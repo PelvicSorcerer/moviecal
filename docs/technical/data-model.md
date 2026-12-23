@@ -50,6 +50,12 @@ watchlist_items
 - added_at TIMESTAMP WITH TIME ZONE DEFAULT now()
 - UNIQUE(watchlist_id, movie_id)
 
+watched_movies
+- user_id UUID NOT NULL REFERENCES users(id)
+- movie_id BIGINT NOT NULL REFERENCES movies(id)
+- watched_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now()
+- PRIMARY KEY (user_id, movie_id)
+
 calendar_tokens
 - id UUID PRIMARY KEY DEFAULT gen_random_uuid()
 - user_id UUID REFERENCES users(id) UNIQUE
@@ -60,6 +66,7 @@ Notes
 - `watchlists` is the durable ownership boundary. Personal and shared watchlists use the same table; current sharing uses memberships and hashed invite links, while further collaboration work may add schema constraints where needed.
 - Every user can own exactly one `personal` watchlist. Shared watchlists use the same owner field, but they do not inherit any friend or contact model assumptions.
 - `watchlist_memberships` is the authorization primitive for access. Accepted membership rows unlock read/write access through RLS; this is intentionally separate from any future social graph.
+- `watched_movies` is private to each person. RLS lets a signed-in user read, add, and delete only their own rows; other members of a shared list can never see them. A mark is tied to the movie rather than to a `watchlist_items` row, so it applies on every list the person can see and survives removing the movie from one. There is no update privilege: a mark is added or removed, and adding it again keeps the first `watched_at`.
 
 Ownership invariants (enforced in the database by `20260924000000_mov_330_watchlist_ownership_invariants.sql`, not only in application code):
 
