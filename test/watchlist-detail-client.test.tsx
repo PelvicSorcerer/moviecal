@@ -38,7 +38,7 @@ describe('WatchlistDetailClient', () => {
     );
 
     expect(screen.getByRole('heading', { name: 'This watchlist is empty' })).toBeTruthy();
-    expect(screen.getByText('Save movies from search and target Movie night to manage them here.')).toBeTruthy();
+    expect(screen.getByText('Search for a movie and add it to Movie night.')).toBeTruthy();
     expect(screen.getByRole('link', { name: 'Search movies' }).getAttribute('href')).toBe('/search');
     expect(screen.queryByRole('button', { name: 'Remove' })).toBeNull();
     expect(fetch).not.toHaveBeenCalled();
@@ -52,8 +52,8 @@ describe('WatchlistDetailClient', () => {
       />,
     );
 
-    expect(screen.getByText('Read-only access')).toBeTruthy();
-    expect(screen.getByText('Search for movies to save to a watchlist you can edit.')).toBeTruthy();
+    expect(screen.getByText('View only')).toBeTruthy();
+    expect(screen.getByText('Nothing has been added to this list yet.')).toBeTruthy();
     expect(screen.getByRole('link', { name: 'Search movies' }).getAttribute('href')).toBe('/search');
     expect(screen.queryByRole('button', { name: 'Remove' })).toBeNull();
   });
@@ -137,6 +137,7 @@ describe('WatchlistDetailClient', () => {
   it('keeps the movie visible when the targeted delete fails', async () => {
     vi.mocked(fetch).mockResolvedValue({
       ok: false,
+      status: 404,
       json: async () => ({
         error: 'Watchlist item not found.',
       }),
@@ -156,11 +157,13 @@ describe('WatchlistDetailClient', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Remove' }));
 
     await waitFor(() => {
-      expect(screen.getByText('Watchlist update failed')).toBeTruthy();
+      expect(
+        screen.getByText('The Matrix is no longer on this list. Refresh the page to see the latest.'),
+      ).toBeTruthy();
     });
 
-    expect(screen.getByText('The Matrix')).toBeTruthy();
-    expect(screen.getByText('Watchlist item not found.')).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'The Matrix' })).toBeTruthy();
+    expect(screen.queryByText('Watchlist item not found.')).toBeNull();
   });
 
   it('shows a read-only state and hides remove actions for non-editable memberships', () => {
@@ -174,11 +177,9 @@ describe('WatchlistDetailClient', () => {
       />,
     );
 
-    expect(screen.getByText('Read-only access')).toBeTruthy();
+    expect(screen.getByText('View only')).toBeTruthy();
     expect(
-      screen.getByText(
-        'You can review the movies saved to Curated picks, but your membership does not allow edits for this watchlist.',
-      ),
+      screen.getByText('You can see the movies on Curated picks, but you can’t add or remove them.'),
     ).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Remove' })).toBeNull();
   });
@@ -209,14 +210,14 @@ describe('WatchlistDetailClient', () => {
     );
 
     fireEvent.click(screen.getByRole('button', { name: 'Rename' }));
-    fireEvent.change(screen.getByLabelText('Watchlist name'), {
+    fireEvent.change(screen.getByLabelText('List name'), {
       target: { value: 'Saturday movie night' },
     });
     fireEvent.click(screen.getByRole('button', { name: 'Save name' }));
 
     await waitFor(() => {
       expect(
-        screen.getByRole('heading', { level: 3, name: 'Saturday movie night' }),
+        screen.getByRole('heading', { level: 1, name: 'Saturday movie night' }),
       ).toBeTruthy();
     });
 
@@ -253,18 +254,18 @@ describe('WatchlistDetailClient', () => {
     );
 
     fireEvent.click(screen.getByRole('button', { name: 'Rename' }));
-    fireEvent.change(screen.getByLabelText('Watchlist name'), {
+    fireEvent.change(screen.getByLabelText('List name'), {
       target: { value: 'Hijacked name' },
     });
     fireEvent.click(screen.getByRole('button', { name: 'Save name' }));
 
     await waitFor(() => {
-      expect(screen.getByText('Watchlist update failed')).toBeTruthy();
+      expect(screen.getByText('We couldn’t rename the list. Try again.')).toBeTruthy();
     });
 
-    expect(screen.getByText('Watchlist access denied.')).toBeTruthy();
+    expect(screen.queryByText('Watchlist access denied.')).toBeNull();
     expect(
-      screen.getByRole('heading', { level: 3, name: 'Friday movie night' }),
+      screen.getByRole('heading', { level: 1, name: 'Friday movie night' }),
     ).toBeTruthy();
     expect(refresh).not.toHaveBeenCalled();
   });

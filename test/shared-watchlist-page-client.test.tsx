@@ -70,7 +70,7 @@ describe('SharedWatchlistPageClient', () => {
       { method: 'POST' },
     );
     expect(
-      screen.getByText('Created an invite link for this shared watchlist.'),
+      screen.getByText('Invite link created.'),
     ).toBeTruthy();
   });
 
@@ -95,11 +95,11 @@ describe('SharedWatchlistPageClient', () => {
       />,
     );
 
-    fireEvent.click(screen.getByRole('button', { name: 'Rotate invite link' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Create a new invite link' }));
 
     await waitFor(() => {
       expect(
-        screen.getByText('Rotated the invite link for this shared watchlist.'),
+        screen.getByText('New invite link created. The old link no longer works.'),
       ).toBeTruthy();
     });
   });
@@ -176,10 +176,10 @@ describe('SharedWatchlistPageClient', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Create invite link' }));
 
     await waitFor(() => {
-      expect(screen.getByText('Shared watchlist update failed')).toBeTruthy();
+      expect(screen.getByText('We couldn’t create an invite link. Try again.')).toBeTruthy();
     });
 
-    expect(screen.getByText('Watchlist access denied.')).toBeTruthy();
+    expect(screen.queryByText('Watchlist access denied.')).toBeNull();
   });
 
   it('hides owner management controls for non-owner members', () => {
@@ -206,7 +206,7 @@ describe('SharedWatchlistPageClient', () => {
       />,
     );
 
-    expect(screen.getByText('Owner-managed access')).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Membership' })).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Create invite link' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Remove access' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Leave watchlist' })).toBeNull();
@@ -270,7 +270,7 @@ describe('SharedWatchlistPageClient', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Confirm removal' }));
 
     await waitFor(() => {
-      expect(screen.getByText('Watchlist access denied.')).toBeTruthy();
+      expect(screen.getByText('We couldn’t remove friend@moviecal.test. Try again.')).toBeTruthy();
     });
     expect(screen.getByText('friend@moviecal.test')).toBeTruthy();
   });
@@ -334,7 +334,7 @@ describe('SharedWatchlistPageClient', () => {
       fireEvent.click(screen.getByRole('button', { name: 'Confirm leave' }));
 
       await waitFor(() => {
-        expect(screen.getByText('Watchlist access denied.')).toBeTruthy();
+        expect(screen.getByText('We couldn’t take you off this list. Try again.')).toBeTruthy();
       });
       expect(router.push).not.toHaveBeenCalled();
       expect(screen.getByRole('button', { name: 'Leave watchlist' })).toBeTruthy();
@@ -422,7 +422,7 @@ describe('SharedWatchlistPageClient', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Confirm delete' }));
 
     await waitFor(() => {
-      expect(screen.getByText('Watchlist access denied.')).toBeTruthy();
+      expect(screen.getByText('We couldn’t delete this list. Try again.')).toBeTruthy();
     });
 
     expect(router.push).not.toHaveBeenCalled();
