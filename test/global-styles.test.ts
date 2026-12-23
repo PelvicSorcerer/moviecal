@@ -32,7 +32,7 @@ describe('global stylesheet', () => {
     );
     const markup = appMarkup();
 
-    for (const utility of ['max-w-5xl', 'rounded-2xl', 'bg-slate-950', 'space-y-8', 'text-sky-700']) {
+    for (const utility of ['max-w-5xl', 'rounded-xl', 'rounded-lg', 'min-h-11', 'gap-6']) {
       expect(markup).toContain(utility);
       expect(css).toContain(`.${utility}`);
     }
