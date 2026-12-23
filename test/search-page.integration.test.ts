@@ -89,7 +89,9 @@ describe('search page integration seam', () => {
 
     expect(markup).toContain('Find a movie');
     expect(markup).toContain('aria-live="polite"');
-    expect(markup).toContain('Find release dates without exposing TMDb in the browser.');
+    expect(markup.match(/<h1/g)).toHaveLength(1);
+    expect(markup).toContain('Find a movie and add it to one of your watchlists.');
+    expect(markup).not.toMatch(/TMDb|server|endpoint|credentials/i);
     expect(markup).toContain('Search by title');
     expect(markup).not.toContain('Save to');
     expect(markup).not.toContain('Sign in to add movies to your watchlist');
