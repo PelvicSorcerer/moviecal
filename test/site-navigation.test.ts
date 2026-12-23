@@ -14,7 +14,6 @@ describe('site navigation', () => {
   });
 
   it.each([
-    ['/', 'Home'],
     ['/search', 'Search'],
     ['/watchlist', 'Watchlists'],
     ['/watchlist/shared-list', 'Watchlists'],
@@ -28,7 +27,7 @@ describe('site navigation', () => {
     expect(markup).toMatch(new RegExp(`<a[^>]*aria-current="page"[^>]*>${label}</a>`));
   });
 
-  it.each(['/sign-in', '/watchlist-other', '/searching', '/settings'])(
+  it.each(['/', '/sign-in', '/watchlist-other', '/searching', '/settings'])(
     'does not mark an unrelated route for %s',
     (pathname) => {
       mocks.usePathname.mockReturnValue(pathname);
@@ -36,4 +35,13 @@ describe('site navigation', () => {
       expect(renderToStaticMarkup(createElement(SiteNavigation))).not.toContain('aria-current');
     },
   );
+
+  it('lists Search, Watchlists and Calendar, with no Home item', () => {
+    mocks.usePathname.mockReturnValue('/');
+
+    const markup = renderToStaticMarkup(createElement(SiteNavigation));
+
+    expect([...markup.matchAll(/<a[^>]*href="([^"]+)"[^>]*>([^<]+)<\/a>/g)].map(([, href, label]) => [href, label]))
+      .toEqual([['/search', 'Search'], ['/watchlist', 'Watchlists'], ['/settings/calendar', 'Calendar']]);
+  });
 });
