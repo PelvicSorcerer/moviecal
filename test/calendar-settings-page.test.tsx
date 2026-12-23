@@ -78,17 +78,19 @@ describe('calendar settings page', () => {
     });
   });
 
-  it('renders the current subscription URL and rotate button', async () => {
+  it('renders the current calendar link and reset button', async () => {
     const { default: CalendarSettingsPage } = await import(
       '../src/app/settings/calendar/page'
     );
     const markup = renderToStaticMarkup(await CalendarSettingsPage());
 
-    expect(markup).toContain('Calendar settings');
-    expect(markup).toContain('dev@example.com');
+    expect(markup.match(/<h1/g)).toHaveLength(1);
+    expect(markup).toContain('Your calendar link');
+    expect(markup).not.toContain('dev@example.com');
     expect(markup).toContain(
       'https://moviecal.test/api/calendar/calendar-token-123',
     );
-    expect(markup).toContain('Rotate subscription URL');
+    expect(markup).toContain('webcal://moviecal.test/api/calendar/calendar-token-123');
+    expect(markup).toContain('Reset link');
   });
 });

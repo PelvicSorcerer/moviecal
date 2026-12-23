@@ -493,7 +493,6 @@ test('authenticated users can open calendar settings', async ({
   await page.goto('/settings/calendar');
 
   await expect(
-    page.getByRole('heading', { name: 'Calendar settings' }),
+    page.getByRole('heading', { level: 1, name: 'Calendar', exact: true }),
   ).toBeVisible();
-  await expect(page.getByRole('main').getByText('e2e@example.com')).toBeVisible();
 });
