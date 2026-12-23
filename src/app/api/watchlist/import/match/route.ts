@@ -11,14 +11,35 @@ import {
   TMDbEnvironmentError,
   TMDbRequestError,
 } from '../../../../../lib/tmdb/client';
+import { normalizeTitle, searchNearTitles } from '../../../../../lib/movie-title';
 import {
   matchImportQuery,
-  normalizeTitle,
   splitTrailingYear,
+  WELL_KNOWN_VOTES,
   type ImportMatch,
+  type RankableMovie,
 } from '../../../../../lib/watchlist/import';
 
 const MAX_TITLE_LENGTH = 200;
+
+/** Settle on a film from `results`, searching more loosely unless one is clearly meant. */
+async function matchOrSearchNear(
+  title: string,
+  year: number | null,
+  results: RankableMovie[],
+): Promise<ImportMatch> {
+  const match = matchImportQuery({ title, year }, results);
+  const film = results.find((movie) => movie.tmdbId === match.confidentId);
+
+  // A little-known film may share its title with a slip for a famous one.
+  if (film && (year !== null || (film.voteCount ?? 0) >= WELL_KNOWN_VOTES)) {
+    return match;
+  }
+
+  const near = await searchNearTitles(title, results, (query) => searchMovieCandidates(query));
+
+  return matchImportQuery({ title, year }, results, near);
+}
 
 async function findMatch(title: string, year: number | null): Promise<ImportMatch> {
   if (year !== null) {
@@ -33,7 +54,7 @@ async function findMatch(title: string, year: number | null): Promise<ImportMatc
     const seen = new Set(sameYearResults.map((movie) => movie.tmdbId));
     const anyYearResults = await searchMovieCandidates(title);
 
-    return matchImportQuery({ title, year }, [
+    return matchOrSearchNear(title, year, [
       ...sameYearResults,
       ...anyYearResults.filter((movie) => !seen.has(movie.tmdbId)),
     ]);
@@ -46,7 +67,7 @@ async function findMatch(title: string, year: number | null): Promise<ImportMatc
   // "Alien 1979": the number was a year, unless a film is really called that.
   return split && !isExact
     ? findMatch(split.title, split.year)
-    : matchImportQuery({ title, year }, results);
+    : matchOrSearchNear(title, year, results);
 }
 
 /** Suggestions for one line of a pasted list: `?title=Heat&year=1995`. */

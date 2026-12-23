@@ -8,8 +8,48 @@ import {
   searchMoviesPage,
   TMDbEnvironmentError,
   TMDbRequestError,
+  type MovieSearchPage,
 } from '../../../../lib/tmdb/client';
+import {
+  CLOSE_TITLE,
+  isSameTitle,
+  searchNearTitles,
+  titleCloseness,
+} from '../../../../lib/movie-title';
 import { apiError, handleDomainError } from '../../../../lib/api/response';
+
+/**
+ * Add films with nearly the same title when the text as typed found little, so
+ * "The Time Bandits" still finds Time Bandits.
+ */
+async function withNearTitles(query: string, found: MovieSearchPage): Promise<MovieSearchPage> {
+  if (found.page !== 1 || found.totalPages > 1
+    || found.results.some((movie) => isSameTitle(movie.title, query))) {
+    return found;
+  }
+
+  // The typed search worked, so a failure here only means there is nothing to add.
+  const near = await searchNearTitles(
+    query,
+    found.results,
+    async (looser) => (await searchMoviesPage(looser)).results,
+  ).catch(() => []);
+  const ranked = near
+    .map((movie) => ({ movie, closeness: titleCloseness(query, movie.title) }))
+    .sort((a, b) => b.closeness - a.closeness);
+  const pick = (isClose: boolean) => ranked
+    .filter(({ closeness }) => closeness >= CLOSE_TITLE === isClose)
+    .map(({ movie }) => movie);
+  const results = [
+    ...pick(true),
+    ...found.results,
+    ...(found.results.length === 0 ? pick(false) : []),
+  ];
+
+  return results.length === found.results.length
+    ? found
+    : { results, page: 1, totalPages: 1, totalResults: results.length };
+}
 
 export async function GET(request: Request) {
   const { searchParams } = new URL(request.url);
@@ -43,7 +83,7 @@ export async function GET(request: Request) {
       }
     }
 
-    const results = await searchMoviesPage(query, page);
+    const results = await withNearTitles(query, await searchMoviesPage(query, page));
 
     return NextResponse.json(results);
   } catch (error) {
