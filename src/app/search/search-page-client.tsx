@@ -1,6 +1,5 @@
 'use client';
 
-import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import {
   startTransition,
@@ -12,7 +11,18 @@ import {
 import { formatReleaseDate } from '../../lib/format-release-date';
 import type { WatchlistSummary } from '../../lib/watchlist';
 import type { NormalizedMovieSummary } from '../../lib/tmdb/client';
-import { MoviePoster } from '../movie-poster';
+import {
+  Alert,
+  Button,
+  ButtonLink,
+  EmptyState,
+  MovieCard,
+  PageHeader,
+  Select,
+  Skeleton,
+  TextField,
+  TextLink,
+} from '../ui';
 
 type SearchStatus = 'idle' | 'loading' | 'success' | 'error';
 export type WatchlistStatus = 'idle' | 'saving' | 'saved' | 'error';
@@ -87,12 +97,10 @@ export function getWatchlistStatusMessage(
 
     return watchlistName
       ? `Saved to ${watchlistName}.`
-      : 'The authenticated add flow succeeded for this movie.';
+      : 'Saved to your watchlist.';
   }
 
-  return targetWatchlistName
-    ? `Add this result to ${targetWatchlistName}.`
-    : 'Add this result to your private watchlist.';
+  return '';
 }
 
 export function SearchPageClient({
@@ -187,7 +195,7 @@ export function SearchPageClient({
         const payload = (await response.json()) as SearchResponse;
 
         if (!response.ok) {
-          throw new Error(payload.error ?? 'Movie search is unavailable right now.');
+          throw new Error('Movie search request failed.');
         }
 
         if (!isCancelled) {
@@ -197,15 +205,12 @@ export function SearchPageClient({
           setTotalPages(Math.min(payload.totalPages ?? 1, 500));
           setStatus('success');
         }
-      } catch (error) {
+      } catch {
         if (!isCancelled) {
           setResults([]);
           setTotalResults(null);
-          setErrorMessage(
-            error instanceof Error
-              ? error.message
-              : 'Movie search is unavailable right now.',
-          );
+          // The service's own error text is written for developers, so it is not shown.
+          setErrorMessage('Movie search is unavailable right now.');
           setStatus('error');
         }
       }
@@ -312,114 +317,121 @@ export function SearchPageClient({
   const resultCountLabel = getResultCountLabel(Math.max(totalResults ?? 0, results.length));
   const selectedWatchlist =
     editableWatchlists.find((watchlist) => watchlist.id === selectedWatchlistId) ?? null;
+  const canAdd = isAuthenticated && editableWatchlists.length > 0;
+  const signInHref = getWatchlistSignInHref(pathname, submittedQuery);
 
   return (
-    <section className="space-y-8">
-      <div className="rounded-3xl bg-slate-950 px-8 py-10 text-white shadow-xl">
-        <p className="text-sm font-medium uppercase tracking-[0.2em] text-sky-200">
-          Movie search
-        </p>
-        <h2 className="mt-3 text-4xl font-semibold leading-tight">
-          Find release dates without exposing TMDb in the browser.
-        </h2>
-        <p className="mt-4 max-w-2xl text-sm leading-7 text-slate-200">
-          Search requests go through moviecal&apos;s server-side endpoint, so TMDb
-          credentials stay private while the app returns normalized results.
-        </p>
+    <div className="flex min-w-0 flex-col gap-6">
+      <PageHeader
+        title="Search"
+        description="Find a movie and add it to one of your watchlists."
+      />
 
-        <form
-          className="mt-6 flex flex-col gap-3 sm:flex-row"
-          onSubmit={(event) => {
-            event.preventDefault();
+      <form
+        role="search"
+        className="flex flex-col gap-3 sm:flex-row"
+        onSubmit={(event) => {
+          event.preventDefault();
 
-            const nextQuery = query.trim();
+          // Read the field itself: text typed before the page finished loading
+          // is in the field but not yet in state.
+          const typed = new FormData(event.currentTarget).get('q');
+          const nextQuery = (typeof typed === 'string' ? typed : query).trim();
 
-            startTransition(() => {
-              router.replace(getSearchHref(pathname, nextQuery));
-              setSubmittedQuery(nextQuery);
-              setSearchNonce((current) => current + 1);
-            });
+          startTransition(() => {
+            router.replace(getSearchHref(pathname, nextQuery));
+            setSubmittedQuery(nextQuery);
+            setSearchNonce((current) => current + 1);
+          });
+        }}
+      >
+        <TextField
+          label="Search for a movie"
+          hideLabel
+          type="search"
+          name="q"
+          placeholder="Search by title"
+          value={query}
+          onChange={(event) => {
+            setQuery(event.target.value);
           }}
-        >
-          <label className="min-w-0 flex-1">
-            <span className="sr-only">Search for a movie</span>
-            <input
-              value={query}
-              onChange={(event) => {
-                setQuery(event.target.value);
-              }}
-              type="search"
-              name="q"
-              placeholder="Search by title"
-              className="w-full rounded-2xl border border-white/10 bg-white px-4 py-3 text-sm text-slate-950 outline-none transition focus:border-sky-400"
-            />
-          </label>
-          <button
-            type="submit"
-            className="rounded-2xl bg-sky-400 px-5 py-3 text-sm font-semibold text-slate-950 transition hover:bg-sky-300"
-          >
-            Search
-          </button>
-        </form>
-      </div>
+          className="flex-1"
+        />
+        <Button type="submit" variant="primary" className="sm:w-28">
+          Search
+        </Button>
+      </form>
 
-      <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
-        <div aria-live="polite" aria-atomic="true" className="[overflow-wrap:anywhere]">
+      <div className="min-w-0">
+        <div aria-live="polite" aria-atomic="true" className="min-w-0 [overflow-wrap:anywhere]">
           {status === 'idle' ? (
-            <div className="space-y-2">
-              <h3 className="text-lg font-semibold text-slate-950">
-                Find a movie
-              </h3>
-              <p className="text-sm leading-6 text-slate-600">
-                Enter a movie title above and select Search to find release dates
-                and movies to add to your watchlist.
-              </p>
-            </div>
+            <EmptyState
+              title="Find a movie"
+              description="Enter a movie title above and select Search to see release dates and add movies to your watchlist."
+            />
           ) : null}
 
           {status === 'loading' ? (
-            <div className="space-y-2">
-              <h3 className="text-lg font-semibold text-slate-950">Searching…</h3>
-              <p className="text-sm leading-6 text-slate-600">
-                Looking up matches for{' '}
-                <span className="font-medium text-slate-950">
-                  {submittedQuery}
-                </span>
-                .
-              </p>
+            <div className="flex flex-col gap-4">
+              <div>
+                <h2 className="text-lg font-semibold text-ink">Searching…</h2>
+                <p className="mt-1 text-sm text-muted">
+                  Looking up matches for{' '}
+                  <span className="font-medium text-ink">{submittedQuery}</span>.
+                </p>
+              </div>
+              <div aria-hidden="true" className="grid gap-4">
+                {[0, 1, 2].map((index) => (
+                  <div
+                    key={index}
+                    className="flex gap-4 rounded-xl border border-line bg-surface p-4 shadow-sm"
+                  >
+                    <Skeleton className="h-24 w-16 shrink-0" />
+                    <div className="flex min-w-0 flex-1 flex-col gap-3 py-1">
+                      <Skeleton className="h-5 w-1/2" />
+                      <Skeleton className="h-4 w-1/4" />
+                      <Skeleton className="h-4 w-5/6" />
+                    </div>
+                  </div>
+                ))}
+              </div>
             </div>
           ) : null}
 
           {status === 'error' ? (
-            <div className="rounded-2xl border border-rose-200 bg-rose-50 p-5 text-sm text-rose-700">
-              <p className="font-semibold text-rose-900">Search unavailable</p>
-              <p className="mt-2 leading-6">{errorMessage}</p>
-              <p className="mt-2 leading-6">
-                Try again, or search for another title.
-              </p>
-              <button
-                type="button"
-                onClick={() => {
-                  setStatus('loading');
-                  setErrorMessage(null);
-                  setSearchNonce((current) => current + 1);
-                }}
-                className="mt-4 rounded-2xl bg-sky-400 px-5 py-3 text-sm font-semibold text-slate-950 transition hover:bg-sky-300"
-              >
-                Try again
-              </button>
-            </div>
+            // The live region around this already announces it, so no alert role.
+            <Alert
+              tone="error"
+              role={undefined}
+              title="Search unavailable"
+              action={(
+                <Button
+                  onClick={() => {
+                    setStatus('loading');
+                    setErrorMessage(null);
+                    setSearchNonce((current) => current + 1);
+                  }}
+                >
+                  Try again
+                </Button>
+              )}
+            >
+              <p>{errorMessage}</p>
+              <p className="mt-1">Try again, or search for another title.</p>
+            </Alert>
           ) : null}
 
           {status === 'success' && hasSearched && results.length === 0 ? (
-            <div className="space-y-2">
-              <h3 className="text-lg font-semibold text-slate-950">No matches yet</h3>
-              <p className="text-sm leading-6 text-slate-600">
-                No movies matched{' '}
-                <span className="font-medium text-slate-950">{submittedQuery}</span>.
-                Check the spelling or try another title or a broader search.
-              </p>
-            </div>
+            <EmptyState
+              title="No matches yet"
+              description={(
+                <>
+                  No movies matched{' '}
+                  <span className="font-medium text-ink">{submittedQuery}</span>.
+                  Check the spelling or try another title or a broader search.
+                </>
+              )}
+            />
           ) : null}
 
           {status === 'success' && results.length > 0 ? (
@@ -430,63 +442,53 @@ export function SearchPageClient({
         </div>
 
         {status === 'success' && results.length > 0 ? (
-          <div className="space-y-5">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <h3 className="text-lg font-semibold text-slate-950">
+          <section aria-labelledby="search-results-title" className="flex min-w-0 flex-col gap-4">
+            <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
+              <div className="min-w-0 [overflow-wrap:anywhere]">
+                <h2 id="search-results-title" className="text-lg font-semibold text-ink">
                   Search results
-                </h3>
-                <p className="text-sm text-slate-600">
+                </h2>
+                <p className="mt-1 text-sm text-muted">
                   {resultCountLabel} for{' '}
-                  <span className="font-medium text-slate-950">{submittedQuery}</span>
+                  <span className="font-medium text-ink">{submittedQuery}</span>
                 </p>
               </div>
-              {!isAuthenticated ? (
-                <Link
-                  href={getWatchlistSignInHref(pathname, submittedQuery)}
-                  className="text-sm font-medium text-sky-700 hover:text-sky-800"
+              {canAdd ? (
+                <Select
+                  label="Save to"
+                  value={selectedWatchlistId}
+                  onChange={(event) => {
+                    setSelectedWatchlistId(event.target.value);
+                  }}
+                  className="w-full sm:w-64"
                 >
-                  Sign in to add movies to your watchlist
-                </Link>
-              ) : (
-                <div className="flex flex-wrap items-center gap-3">
-                  <p className="text-sm text-slate-500">
-                    Signed-in users can add results to an authorized watchlist from here.
-                  </p>
-                  {editableWatchlists.length > 0 ? (
-                    <label className="flex items-center gap-2 text-sm text-slate-600">
-                      <span>Save to</span>
-                      <select
-                        aria-label="Save to"
-                        value={selectedWatchlistId}
-                        onChange={(event) => {
-                          setSelectedWatchlistId(event.target.value);
-                        }}
-                        className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 outline-none transition focus:border-sky-500 focus:ring-2 focus:ring-sky-200"
-                      >
-                        {editableWatchlists.map((watchlist) => (
-                          <option key={watchlist.id} value={watchlist.id}>
-                            {watchlist.name}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-                  ) : watchlistLoadFailed ? (
-                    <p className="text-sm text-amber-600">
-                      Could not load your watchlists. Search is still available.
-                    </p>
-                  ) : (
-                    <p className="text-sm text-slate-500">
-                      You can view shared watchlists, but none of your current targets allow edits.
-                    </p>
-                  )}
-                </div>
-              )}
+                  {editableWatchlists.map((watchlist) => (
+                    <option key={watchlist.id} value={watchlist.id}>
+                      {watchlist.name}
+                    </option>
+                  ))}
+                </Select>
+              ) : null}
             </div>
 
-            {isAuthenticated && readOnlyWatchlists.length > 0 ? (
-              <p className="text-sm text-slate-500">
-                Read-only watchlists: {readOnlyWatchlists.map((watchlist) => watchlist.name).join(', ')}.
+            {!isAuthenticated ? (
+              <p className="text-sm text-muted">
+                <TextLink href={signInHref}>Sign in to add movies to your watchlist</TextLink>
+              </p>
+            ) : null}
+
+            {isAuthenticated && !canAdd ? (
+              <Alert role="note">
+                {watchlistLoadFailed
+                  ? 'We could not load your watchlists, so you cannot add movies right now. You can still search.'
+                  : 'You can only view the watchlists shared with you, so you cannot add movies to them.'}
+              </Alert>
+            ) : null}
+
+            {canAdd && readOnlyWatchlists.length > 0 ? (
+              <p className="text-sm text-muted [overflow-wrap:anywhere]">
+                You can view but not add to:{' '}
+                {readOnlyWatchlists.map((watchlist) => watchlist.name).join(', ')}.
               </p>
             ) : null}
 
@@ -494,85 +496,73 @@ export function SearchPageClient({
               {results.map((movie) => {
                 const watchlistState = watchlistStatusByMovie[movie.tmdbId];
                 const watchlistStatus = watchlistState?.status ?? 'idle';
+                const statusMessage = getWatchlistStatusMessage(
+                  watchlistState,
+                  selectedWatchlist?.name ?? null,
+                );
 
                 return (
-                  <li
+                  <MovieCard
                     key={movie.tmdbId}
-                    className="rounded-2xl border border-slate-200 bg-slate-50 p-5"
+                    as="li"
+                    title={movie.title}
+                    posterPath={movie.posterPath}
+                    releaseDate={formatReleaseDate(movie.releaseDate)}
+                    overview={movie.overview ?? undefined}
+                    actions={
+                      canAdd ? (
+                        <Button
+                          fullWidth
+                          onClick={() => {
+                            void addToWatchlist(movie.tmdbId);
+                          }}
+                          disabled={watchlistStatus === 'saving' || !selectedWatchlist}
+                        >
+                          {watchlistStatus === 'saving'
+                            ? 'Adding…'
+                            : watchlistStatus === 'saved'
+                              ? 'Added'
+                              : 'Add to watchlist'}
+                        </Button>
+                      ) : !isAuthenticated ? (
+                        <ButtonLink href={signInHref} fullWidth>
+                          Sign in to add
+                        </ButtonLink>
+                      ) : undefined
+                    }
                   >
-                    <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
-                      <div className="min-w-0 space-y-3">
-                        <div className="flex items-start gap-3">
-                          <MoviePoster posterPath={movie.posterPath} title={movie.title} />
-                          <div className="min-w-0 break-words">
-                          <h4 className="text-xl font-semibold text-slate-950">
-                            {movie.title}
-                          </h4>
-                          <p className="mt-1 text-sm font-medium text-sky-700">
-                            {formatReleaseDate(movie.releaseDate)}
-                          </p>
-                          </div>
-                        </div>
-                        <p className="max-w-2xl text-sm leading-6 text-slate-600">
-                          {movie.overview ?? 'No overview is available for this title yet.'}
-                        </p>
-                      </div>
-
-                      <div className="shrink-0 sm:w-48">
-                        {isAuthenticated && editableWatchlists.length === 0 ? (
-                          <div className="rounded-xl border border-slate-200 bg-white p-3 text-sm text-slate-600">
-                            {watchlistLoadFailed
-                              ? 'Could not load your watchlists. Search is still available.'
-                              : 'Your current watchlist memberships are read-only, so you cannot add this movie from search.'}
-                          </div>
-                        ) : isAuthenticated ? (
-                          <div className="space-y-2">
-                            <button
-                              type="button"
-                              onClick={() => {
-                                void addToWatchlist(movie.tmdbId);
-                              }}
-                              disabled={watchlistStatus === 'saving' || !selectedWatchlist}
-                              className="w-full rounded-xl bg-sky-700 px-4 py-3 text-sm font-semibold text-white transition hover:bg-sky-800 disabled:cursor-not-allowed disabled:bg-sky-400"
-                            >
-                              {watchlistStatus === 'saving'
-                                ? 'Adding...'
-                                : watchlistStatus === 'saved'
-                                  ? 'Added'
-                                  : 'Add to watchlist'}
-                            </button>
-                            <p className="text-xs leading-5 text-slate-500">
-                              {getWatchlistStatusMessage(
-                                watchlistState,
-                                selectedWatchlist?.name ?? null,
-                              )}
-                            </p>
-                          </div>
-                        ) : (
-                          <div className="rounded-xl border border-slate-200 bg-white p-3 text-sm text-slate-600">
-                            Sign in to save this movie to your private watchlist.
-                          </div>
-                        )}
-                      </div>
-                    </div>
-                  </li>
+                    {statusMessage ? (
+                      <p
+                        className={
+                          watchlistStatus === 'error'
+                            ? 'font-medium text-danger'
+                            : 'font-medium text-success'
+                        }
+                      >
+                        {statusMessage}
+                      </p>
+                    ) : null}
+                  </MovieCard>
                 );
               })}
             </ul>
-            {pagingError ? <p role="alert" className="text-sm text-amber-700">{pagingError}</p> : null}
+
+            {pagingError ? <Alert tone="error">{pagingError}</Alert> : null}
             {page < totalPages ? (
-              <button
-                type="button"
-                onClick={() => { void loadMore(); }}
+              <Button
+                onClick={() => {
+                  void loadMore();
+                }}
                 disabled={isLoadingMore}
-                className="rounded-xl bg-sky-700 px-5 py-3 text-sm font-semibold text-white transition hover:bg-sky-800 disabled:cursor-not-allowed disabled:bg-sky-400"
+                fullWidth
+                className="sm:w-auto sm:self-center"
               >
                 {isLoadingMore ? 'Loading more…' : 'Load more'}
-              </button>
+              </Button>
             ) : null}
-          </div>
+          </section>
         ) : null}
       </div>
-    </section>
+    </div>
   );
 }

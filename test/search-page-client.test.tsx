@@ -240,9 +240,8 @@ describe('SearchPageClient', () => {
       expect(screen.getByText('Search unavailable')).toBeTruthy();
     });
 
-    expect(
-      screen.getByText('Movie search is unavailable until TMDb is configured.'),
-    ).toBeTruthy();
+    expect(screen.getByText('Movie search is unavailable right now.')).toBeTruthy();
+    expect(screen.queryByText(/TMDb/)).toBeNull();
     expect(screen.queryByRole('heading', { name: 'Search results' })).toBeNull();
   });
 
@@ -311,9 +310,9 @@ describe('SearchPageClient', () => {
       ).toBeTruthy();
     });
 
-    expect(
-      screen.getByText('Sign in to save this movie to your private watchlist.'),
-    ).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Sign in to add' }).getAttribute('href')).toBe(
+      '/sign-in?next=%2Fsearch%3Fq%3Dmatrix',
+    );
     expect(screen.queryByRole('button', { name: 'Add to watchlist' })).toBeNull();
   });
 
@@ -345,7 +344,7 @@ describe('SearchPageClient', () => {
       expect(saveTo.value).toBe('personal-watchlist-1');
       expect(screen.getByRole('option', { name: 'My watchlist' })).toBeTruthy();
       expect(screen.queryByRole('option', { name: 'Curated picks' })).toBeNull();
-      expect(screen.getByText('Read-only watchlists: Curated picks.')).toBeTruthy();
+      expect(screen.getByText('You can view but not add to: Curated picks.')).toBeTruthy();
     });
   });
 
@@ -372,17 +371,13 @@ describe('SearchPageClient', () => {
 
     await waitFor(() => {
       expect(
-        screen.getByText(
-          'You can view shared watchlists, but none of your current targets allow edits.',
+        screen.getAllByText(
+          'You can only view the watchlists shared with you, so you cannot add movies to them.',
         ),
-      ).toBeTruthy();
+      ).toHaveLength(1);
       expect(screen.queryByLabelText('Save to')).toBeNull();
       expect(screen.queryByRole('button', { name: 'Add to watchlist' })).toBeNull();
-      expect(
-        screen.getByText(
-          'Your current watchlist memberships are read-only, so you cannot add this movie from search.',
-        ),
-      ).toBeTruthy();
+      expect(screen.queryByRole('link', { name: 'Sign in to add' })).toBeNull();
     });
   });
 
@@ -403,18 +398,15 @@ describe('SearchPageClient', () => {
 
     await waitFor(() => {
       expect(
-        screen.getAllByText('Could not load your watchlists. Search is still available.'),
-      ).toHaveLength(2); // header notice + per-movie card notice
+        screen.getAllByText(
+          'We could not load your watchlists, so you cannot add movies right now. You can still search.',
+        ),
+      ).toHaveLength(1);
       expect(screen.queryByLabelText('Save to')).toBeNull();
       expect(screen.queryByRole('button', { name: 'Add to watchlist' })).toBeNull();
       expect(
         screen.queryByText(
-          'You can view shared watchlists, but none of your current targets allow edits.',
-        ),
-      ).toBeNull();
-      expect(
-        screen.queryByText(
-          'Your current watchlist memberships are read-only, so you cannot add this movie from search.',
+          'You can only view the watchlists shared with you, so you cannot add movies to them.',
         ),
       ).toBeNull();
     });
