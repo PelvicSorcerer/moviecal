@@ -2,8 +2,8 @@ import { expect, test } from './test-fixtures';
 
 const placeholderText = /early mvp|scaffold|authentication foundation|protected APIs/i;
 const signedInDestinations = [
-  { name: 'Search', path: '/search', title: 'Search | moviecal' },
-  { name: 'Watchlists', path: '/watchlist', title: 'Watchlists | moviecal' },
+  { name: 'Search movies', path: '/search', title: 'Search | moviecal' },
+  { name: 'View watchlists', path: '/watchlist', title: 'Watchlists | moviecal' },
   { name: 'Calendar settings', path: '/settings/calendar', title: 'Calendar settings | moviecal' },
 ];
 
@@ -15,15 +15,15 @@ for (const width of [375, 1280]) {
       await page.goto('/');
       const main = page.getByRole('main');
 
-      await expect(main.getByRole('heading', { level: 2 })).toHaveText(
-        'Your next movie night starts here.',
+      await expect(main.getByRole('heading', { level: 1 })).toHaveText(
+        'Your next movie night starts here',
       );
-      await expect(main.getByRole('heading', { level: 3 })).toHaveText([
+      await expect(main.getByRole('heading', { level: 2 })).toHaveText([
         'Private watchlists',
         'Shared watchlists',
-        'Release-date calendar',
+        'Release calendar',
       ]);
-      await expect(main).toContainText('private iCalendar feed');
+      await expect(main).toContainText('private calendar link');
       await expect(main).toContainText('Release dates stay up to date as they change.');
       await expect(main.getByRole('link')).toHaveCount(2);
       await expect(main.getByRole('link', { name: 'Sign in to get started' })).toHaveAttribute(
@@ -47,7 +47,7 @@ for (const width of [375, 1280]) {
       await page.goto('/');
       const main = page.getByRole('main');
 
-      await expect(main.getByRole('heading', { level: 2 })).toHaveText('Welcome back to moviecal.');
+      await expect(main.getByRole('heading', { level: 1 })).toHaveText('Welcome back');
       await expect(main.getByRole('link')).toHaveCount(3);
       await expect(page.getByRole('link', { name: /sign in/i })).toHaveCount(0);
 
@@ -72,12 +72,12 @@ for (const width of [375, 1280]) {
         await page.goto('/');
         const main = page.getByRole('main');
 
-        await expect(main.getByRole('heading', { level: 2 })).toBeVisible();
+        await expect(main.getByRole('heading', { level: 1 })).toHaveCount(1);
         // The wordmark is a link home, not a heading.
         await expect(page.getByRole('banner').getByRole('heading')).toHaveCount(0);
         await expect(page.getByRole('banner').getByRole('link', { name: 'moviecal', exact: true }))
           .toHaveAttribute('href', '/');
-        await expect(main.getByRole('heading', { level: 3 })).toHaveCount(signedIn ? 0 : 3);
+        await expect(main.getByRole('heading', { level: 2 })).toHaveCount(3);
         await expect(page.locator('body')).not.toContainText(placeholderText);
         await expect(page.locator('meta[name="description"]')).toHaveAttribute(
           'content',
