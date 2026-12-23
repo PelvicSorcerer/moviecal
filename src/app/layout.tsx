@@ -21,7 +21,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
     <html lang="en">
       <body className="min-h-screen bg-slate-50 text-slate-900">
         <a href="#main-content" className="skip-link">Skip to main content</a>
-        <header className="site-header border-b bg-white shadow-sm">
+        <header className="site-header border-b border-slate-200 bg-white shadow-sm">
           <div className="site-header-inner">
             <div className="site-brand">
               <h1 className="text-lg font-semibold">moviecal</h1>
