@@ -1,4 +1,5 @@
-import styles from './page-loading.module.css';
+import { Card } from './ui/card';
+import { Skeleton } from './ui/skeleton';
 
 interface PageLoadingProps {
   page: 'search' | 'watchlists' | 'watchlist';
@@ -10,45 +11,37 @@ const labels = {
   watchlist: 'Loading watchlist…',
 };
 
-const headings = {
-  search: 'Movie search',
-  watchlists: 'Your watchlists',
-  watchlist: 'Watchlist detail',
-};
-
 export default function PageLoading({ page }: PageLoadingProps) {
   return (
-    <section className={styles.loading} aria-busy="true">
+    <section className="min-w-0" aria-busy="true">
       <div role="status">
-        <span className={styles.srOnly}>{labels[page]}</span>
+        <span className="sr-only">{labels[page]}</span>
       </div>
-      <div aria-hidden="true" className={styles.content}>
-        <div className={styles.hero}>
-          <p className={styles.eyebrow}>{headings[page]}</p>
-          <div className={`${styles.bar} ${styles.title}`} />
-          <div className={`${styles.bar} ${styles.description}`} />
-          {page === 'search' ? (
-            <div className={styles.searchForm}>
-              <div className={`${styles.bar} ${styles.input}`} />
-              <div className={`${styles.bar} ${styles.button}`} />
-            </div>
-          ) : null}
+      <div aria-hidden="true" className="flex flex-col gap-6">
+        <div>
+          <Skeleton className="h-8 w-48 sm:h-9" />
+          <Skeleton className="mt-3 h-4 w-full max-w-md" />
         </div>
-        <div className={styles.panel}>
-          <div className={`${styles.bar} ${styles.subtitle}`} />
-          <div className={styles.cards}>
+        {page === 'search' ? (
+          <div className="flex flex-col gap-3 sm:flex-row">
+            <Skeleton className="h-11 flex-1 rounded-lg" />
+            <Skeleton className="h-11 rounded-lg sm:w-28" />
+          </div>
+        ) : null}
+        <Card flush>
+          <div className="divide-y divide-line">
             {[0, 1, 2].map((index) => (
-              <div key={index} className={styles.card}>
-                {page !== 'watchlists' ? <div className={styles.poster} /> : null}
-                <div className={styles.details}>
-                  <div className={`${styles.bar} ${styles.subtitle}`} />
-                  <div className={styles.bar} />
-                  <div className={`${styles.bar} ${styles.description}`} />
+              <div key={index} className="flex gap-4 p-4 sm:px-6">
+                {page !== 'watchlists' ? <Skeleton className="h-24 w-16 shrink-0" /> : null}
+                <div className="flex min-w-0 flex-1 flex-col gap-3 py-1">
+                  <Skeleton className="h-5 w-1/2" />
+                  <Skeleton className="h-4 w-1/4" />
+                  <Skeleton className="h-4 w-5/6" />
                 </div>
               </div>
             ))}
           </div>
-        </div>
+        </Card>
       </div>
     </section>
   );

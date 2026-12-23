@@ -8,14 +8,13 @@ import ErrorPage from '../src/app/error';
 afterEach(cleanup);
 
 describe('ErrorPage', () => {
-  it('renders branded help with one logical heading', () => {
+  it('renders plain help with the page heading', () => {
     render(<ErrorPage error={new Error('Render failed')} reset={vi.fn()} />);
 
-    expect(screen.getByText('moviecal')).toBeDefined();
     expect(screen.getAllByRole('heading')).toHaveLength(1);
-    expect(screen.getByRole('heading', { level: 2 }).textContent).toBe('Something went wrong');
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Something went wrong');
     expect(screen.getByRole('region', { name: 'Something went wrong' })).toBeDefined();
-    expect(screen.getByText('Try again, or head Home to plan your next movie night.')).toBeDefined();
+    expect(screen.getByText("That didn't work, and it's not your fault. Try again, or go back to the home page.")).toBeDefined();
   });
 
   it('calls reset only when Try again is activated', () => {

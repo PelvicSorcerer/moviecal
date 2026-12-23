@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { getOptionalUser } from '../lib/auth/session';
 import SiteNavigation from './site-navigation';
 import SiteFooter from './site-footer';
+import { buttonClasses } from './ui/button';
 
 // Page titles come from each route's metadata and are suffixed by this template.
 export const metadata = {
@@ -19,34 +20,42 @@ export default async function RootLayout({ children }: { children: React.ReactNo
 
   return (
     <html lang="en">
-      <body className="min-h-screen bg-slate-50 text-slate-900">
+      <body>
         <a href="#main-content" className="skip-link">Skip to main content</a>
-        <header className="site-header border-b border-slate-200 bg-white shadow-sm">
-          <div className="site-header-inner">
-            <div className="site-brand">
-              <h1 className="text-lg font-semibold">moviecal</h1>
-              <p className="text-xs text-slate-500">Shared watchlists and calendar feeds</p>
-            </div>
+        <header className="border-b border-line bg-surface">
+          {/*
+            On phones the wordmark and the sign in or out control share the
+            first row and the page links wrap to a full-width second row.
+          */}
+          <div className="mx-auto flex w-full max-w-5xl flex-wrap items-center gap-x-4 px-4 py-2 sm:flex-nowrap sm:gap-x-6 sm:px-6">
+            <Link
+              href="/"
+              className="-ml-2 inline-flex min-h-11 items-center rounded-lg px-2 text-lg font-semibold tracking-tight text-ink"
+            >
+              moviecal
+            </Link>
             <SiteNavigation />
-            <div className="site-session">
+            <div className="order-2 ml-auto flex min-w-0 items-center gap-2 sm:order-3">
               {user ? (
                 <>
-                  <span className="site-user-email text-sm text-slate-500">{user.email}</span>
+                  <span className="hidden max-w-56 truncate text-sm text-muted md:inline">{user.email}</span>
                   <form action="/auth/sign-out" method="post">
-                    <button type="submit" className="text-sm font-medium text-sky-700">
+                    <button type="submit" className={buttonClasses({ variant: 'quiet', className: '-mr-2 px-3' })}>
                       Sign out
                     </button>
                   </form>
                 </>
               ) : (
-                <Link href="/sign-in" className="text-sm font-medium text-sky-700">
+                <Link href="/sign-in" className={buttonClasses({ variant: 'quiet', className: '-mr-2 px-3' })}>
                   Sign in
                 </Link>
               )}
             </div>
           </div>
         </header>
-        <main id="main-content" tabIndex={-1} className="mx-auto max-w-4xl px-4 py-8">{children}</main>
+        <main id="main-content" tabIndex={-1} className="mx-auto w-full max-w-5xl flex-1 px-4 py-8 sm:px-6">
+          {children}
+        </main>
         <SiteFooter />
       </body>
     </html>

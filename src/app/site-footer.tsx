@@ -1,18 +1,12 @@
-import Link from 'next/link';
-
 export default function SiteFooter() {
   return (
-    <footer className="site-footer">
-      <div className="site-footer-inner">
-        <p className="site-footer-brand">moviecal</p>
-        <nav aria-label="Footer navigation" className="site-footer-navigation">
-          <Link href="/search">Search</Link>
-          <Link href="/watchlist">Watchlists</Link>
-          <Link href="/settings/calendar">Calendar settings</Link>
-        </nav>
-        <p className="site-footer-attribution">
-          This product uses the TMDb API but is not endorsed or certified by TMDb.
+    <footer className="mt-auto border-t border-line">
+      <div className="mx-auto w-full max-w-5xl px-4 py-6 text-xs text-muted sm:px-6">
+        <p>
+          <span className="font-medium text-ink">moviecal</span>
+          {' · Movie watchlists with release dates in your calendar.'}
         </p>
+        <p className="mt-1">This product uses the TMDb API but is not endorsed or certified by TMDb.</p>
       </div>
     </footer>
   );

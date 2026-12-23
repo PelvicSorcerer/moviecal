@@ -9,7 +9,7 @@ export function getMoviePosterUrl(posterPath: string | null): string | null {
 
 export function MoviePoster({ posterPath, title }: MoviePosterProps) {
   const source = getMoviePosterUrl(posterPath);
-  const className = 'h-24 w-16 shrink-0 rounded-lg bg-slate-200 object-cover';
+  const className = 'h-24 w-16 shrink-0 rounded-md border border-line bg-subtle object-cover';
 
   return source ? (
     <img
@@ -24,7 +24,7 @@ export function MoviePoster({ posterPath, title }: MoviePosterProps) {
     <div
       role="img"
       aria-label={`No poster available for ${title}`}
-      className={`${className} flex items-center justify-center p-2 text-center text-xs text-slate-500`}
+      className={`${className} flex items-center justify-center p-1 text-center text-xs text-muted`}
     >
       No poster
     </div>
