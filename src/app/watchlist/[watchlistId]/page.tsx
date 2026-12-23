@@ -13,6 +13,7 @@ import {
   hasE2EAuthenticatedSession,
   readE2EUser,
   findE2EWatchlist,
+  readE2EWatchedMovies,
   readE2EWatchlistItemsForWatchlist,
 } from '../../../lib/e2e/fixtures';
 import { SupabaseEnvironmentError } from '../../../lib/supabase/env';
@@ -25,9 +26,11 @@ import {
   getSharedWatchlistInviteLinkStatus,
   getWatchlistDetail,
   listSharedWatchlistMemberProfiles,
+  listWatchedMovies,
   WatchlistAccessError,
   WatchlistDataError,
   WatchlistNotFoundError,
+  type WatchedMovies,
   type WatchlistMemberProfile,
 } from '../../../lib/watchlist';
 import { Alert, PageHeader } from '../../ui';
@@ -75,6 +78,7 @@ export default async function WatchlistDetailPage({
   );
 
   let detail: Awaited<ReturnType<typeof getWatchlistDetail>> | null = null;
+  let watched: WatchedMovies = {};
   let ownerCanManage = false;
   let activeInviteLinkExists = false;
   let memberEntries: MemberEntry[] = [];
@@ -93,6 +97,8 @@ export default async function WatchlistDetailPage({
         watchlist,
         items: readE2EWatchlistItemsForWatchlist(cookieStore, watchlistId),
       };
+
+      watched = readE2EWatchedMovies(cookieStore);
 
       if (watchlist.kind === 'shared') {
         const access = getE2EWatchlistAccess(cookieStore, user.id, watchlistId);
@@ -137,6 +143,12 @@ export default async function WatchlistDetailPage({
         actorUserId: user.id,
         repository,
         watchlistId,
+      });
+
+      watched = await listWatchedMovies({
+        items: detail.items,
+        repository,
+        userId: user.id,
       });
 
       if (detail.watchlist.kind === 'shared') {
@@ -193,6 +205,7 @@ export default async function WatchlistDetailPage({
     <div className="flex flex-col gap-6">
       <WatchlistDetailClient
         initialItems={detail.items}
+        initialWatched={watched}
         inviteHref={ownerCanManage ? '#invite' : undefined}
         watchlist={detail.watchlist}
       />

@@ -1,15 +1,12 @@
 'use client';
 
 import Link from 'next/link';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 
-import { formatReleaseDate } from '../../lib/format-release-date';
-import type { WatchlistItem, WatchlistSummary } from '../../lib/watchlist';
+import type { WatchedMovies, WatchlistItem, WatchlistSummary } from '../../lib/watchlist';
 import {
-  DEFAULT_WATCHLIST_VIEW,
-  parseWatchlistView,
   selectWatchlistItems,
-  serializeWatchlistView,
+  type WatchlistShow,
   type WatchlistView,
 } from '../../lib/watchlist-view';
 import {
@@ -19,10 +16,12 @@ import {
   ButtonLink,
   Card,
   EmptyState,
-  MovieCard,
   Select,
   TextField,
 } from '../ui';
+import { useWatchedMovies } from './use-watched-movies';
+import { useWatchlistView } from './use-watchlist-view';
+import { WatchedEmptyState, WatchedSwitch, WatchlistMovies } from './watchlist-movies';
 
 interface CreateSharedWatchlistResponse {
   watchlist?: WatchlistSummary;
@@ -33,6 +32,7 @@ const NAME_ERROR_MESSAGE = 'Enter a name of up to 80 characters.';
 
 export interface WatchlistPageClientProps {
   initialItems: WatchlistItem[];
+  initialWatched?: WatchedMovies;
   initialWatchlists: WatchlistSummary[];
   overviewErrorMessage: string | null;
   personalItemsErrorMessage: string | null;
@@ -41,32 +41,14 @@ export interface WatchlistPageClientProps {
 
 export function WatchlistPageClient({
   initialItems,
+  initialWatched = {},
   initialWatchlists,
   overviewErrorMessage,
   personalItemsErrorMessage,
   personalWatchlistId,
 }: WatchlistPageClientProps) {
   const [items, setItems] = useState(initialItems);
-  const [view, setView] = useState(DEFAULT_WATCHLIST_VIEW);
-
-  useEffect(() => {
-    function readView() {
-      setView(parseWatchlistView(new URLSearchParams(window.location.search)));
-    }
-
-    readView();
-    window.addEventListener('popstate', readView);
-    return () => window.removeEventListener('popstate', readView);
-  }, []);
-
-  const visibleItems = selectWatchlistItems(items, view, new Date().toISOString().slice(0, 10));
-
-  function updateView(nextView: WatchlistView) {
-    const url = new URL(window.location.href);
-    url.search = serializeWatchlistView(nextView, url.searchParams).toString();
-    window.history.replaceState(window.history.state, '', url);
-    setView(nextView);
-  }
+  const { updateView, view } = useWatchlistView();
   const [watchlists, setWatchlists] = useState(initialWatchlists);
   const [createName, setCreateName] = useState('');
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -81,6 +63,21 @@ export function WatchlistPageClient({
     watchlists.find((watchlist) => watchlist.id === personalWatchlistId)
     ?? watchlists.find((watchlist) => watchlist.kind === 'personal')
     ?? null;
+
+  const watched = useWatchedMovies({
+    initialWatched,
+    items,
+    watchlistId: personalWatchlist?.id ?? null,
+  });
+  const shownItems = watched.itemsFor(view.show);
+  const visibleItems = view.show === 'watched'
+    ? shownItems
+    : selectWatchlistItems(shownItems, view, new Date().toISOString().slice(0, 10));
+
+  function showMovies(show: WatchlistShow) {
+    watched.settle();
+    updateView({ ...view, show });
+  }
 
   async function createSharedWatchlist(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -251,6 +248,11 @@ export function WatchlistPageClient({
             ? undefined
             : `${items.length} ${items.length === 1 ? 'movie' : 'movies'}`
         }
+        actions={
+          personalItemsErrorMessage || items.length === 0 ? undefined : (
+            <WatchedSwitch counts={watched.counts} show={view.show} onChange={showMovies} />
+          )
+        }
       >
         {personalItemsErrorMessage ? (
           <Alert tone="error" title="We couldn’t load your movies">
@@ -270,70 +272,52 @@ export function WatchlistPageClient({
           />
         ) : (
           <>
-            <div className="grid gap-4 sm:grid-cols-2">
-              <Select
-                label="Sort movies"
-                value={view.sort}
-                onChange={(event) => updateView({ ...view, sort: event.target.value as WatchlistView['sort'] })}
-              >
-                <option value="added-newest">Date added: newest first</option>
-                <option value="added-oldest">Date added: oldest first</option>
-                <option value="release-soonest">Release date: soonest first</option>
-                <option value="release-latest">Release date: latest first</option>
-                <option value="title">Title: A–Z</option>
-              </Select>
-              <Select
-                label="Filter movies"
-                value={view.filter}
-                onChange={(event) => updateView({ ...view, filter: event.target.value as WatchlistView['filter'] })}
-                hint="A movie counts as released from its release date, in UTC. Movies with no release date only show under All."
-              >
-                <option value="all">All</option>
-                <option value="upcoming">Upcoming</option>
-                <option value="released">Released</option>
-              </Select>
-            </div>
+            {view.show === 'to-watch' && shownItems.length > 0 ? (
+              <div className="grid gap-4 sm:grid-cols-2">
+                <Select
+                  label="Sort movies"
+                  value={view.sort}
+                  onChange={(event) => updateView({ ...view, sort: event.target.value as WatchlistView['sort'] })}
+                >
+                  <option value="added-newest">Date added: newest first</option>
+                  <option value="added-oldest">Date added: oldest first</option>
+                  <option value="release-soonest">Release date: soonest first</option>
+                  <option value="release-latest">Release date: latest first</option>
+                  <option value="title">Title: A–Z</option>
+                </Select>
+                <Select
+                  label="Filter movies"
+                  value={view.filter}
+                  onChange={(event) => updateView({ ...view, filter: event.target.value as WatchlistView['filter'] })}
+                  hint="A movie counts as released from its release date, in UTC. Movies with no release date only show under All."
+                >
+                  <option value="all">All</option>
+                  <option value="upcoming">Upcoming</option>
+                  <option value="released">Released</option>
+                </Select>
+              </div>
+            ) : null}
 
-            {visibleItems.length === 0 ? (
+            {shownItems.length === 0 ? (
+              <WatchedEmptyState show={view.show} />
+            ) : visibleItems.length === 0 ? (
               <EmptyState
                 className="mt-4 border-0! py-6!"
                 headingLevel={3}
                 title="No movies match this filter"
-                description="Choose All to see every movie on this list."
+                description="Choose All to see every movie you still have to watch."
                 action={
                   <Button onClick={() => updateView({ ...view, filter: 'all' })}>Clear filter</Button>
                 }
               />
             ) : (
-              <ul className="mt-4 divide-y divide-line border-t border-line [&>li:last-child]:pb-0">
-                {visibleItems.map((item) => {
-                  const isRemoving = removingItemIds[item.id] ?? false;
-
-                  return (
-                    <MovieCard
-                      key={item.id}
-                      as="li"
-                      variant="row"
-                      title={item.movie.title}
-                      posterPath={item.movie.posterPath}
-                      releaseDate={formatReleaseDate(item.movie.releaseDate)}
-                      overview={item.movie.overview ?? undefined}
-                      actions={
-                        <Button
-                          variant="quiet"
-                          fullWidth
-                          disabled={isRemoving}
-                          onClick={() => {
-                            void removeItem(item);
-                          }}
-                        >
-                          {isRemoving ? 'Removing…' : 'Remove'}
-                        </Button>
-                      }
-                    />
-                  );
-                })}
-              </ul>
+              <WatchlistMovies
+                className="mt-4 [&>li:last-child]:pb-0"
+                isRemoving={(item) => removingItemIds[item.id] ?? false}
+                items={visibleItems}
+                onRemove={(item) => void removeItem(item)}
+                watched={watched}
+              />
             )}
           </>
         )}
