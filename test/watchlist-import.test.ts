@@ -81,9 +81,30 @@ describe('matchImportQuery', () => {
     expect(confident('Dune', 1999, dunes)).toBeNull();
   });
 
-  it('never accepts a different title', () => {
+  it('never accepts a misspelt title', () => {
     expect(confident('The Matrx', null, [movie(1, 'The Matrix', 1999, 25000)])).toBeNull();
-    expect(confident('Matrix', null, [movie(1, 'The Matrix', 1999, 25000)])).toBeNull();
+  });
+
+  it('accepts a well-known film whose title differs by small words or a plural', () => {
+    expect(confident('Matrix', null, [movie(1, 'The Matrix', 1999, 25000)])).toBe(1);
+    expect(confident('The Time Bandits', null, [movie(1, 'Time Bandits', 1981, 2800)])).toBe(1);
+    expect(confident('Time Bandit', 1981, [movie(1, 'Time Bandits', 1981, 2800)])).toBe(1);
+    expect(confident('Time Bandit', 1999, [movie(1, 'Time Bandits', 1981, 2800)])).toBeNull();
+  });
+
+  it('asks when the nearly same title is obscure or far less known than another result', () => {
+    expect(confident('Matrix', null, [movie(1, 'The Matrix', 2025, 4)])).toBeNull();
+    expect(confident('Lord of the Rings', null, [
+      movie(1, 'The Lord of the Rings: The Fellowship of the Ring', 2001, 26000),
+      movie(2, 'The Lord of the Rings', 1978, 900),
+    ])).toBeNull();
+  });
+
+  it('keeps an exact title ahead of its plural', () => {
+    const films = [movie(1, 'Alien', 1979, 14000), movie(2, 'Aliens', 1986, 9000)];
+
+    expect(confident('Alien', null, films)).toBe(1);
+    expect(confident('Aliens', null, films)).toBe(2);
   });
 
   it('asks when an obscure exact title sits next to a well-known near match', () => {

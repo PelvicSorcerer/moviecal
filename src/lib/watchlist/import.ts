@@ -2,10 +2,13 @@
  * Reading a pasted movie list and deciding which search result each line means.
  * Pure functions: safe to use in both the browser and server routes.
  */
+import { CLOSE_TITLE, isSameTitle, normalizeTitle, titleCloseness } from '../movie-title';
 import type { NormalizedMovieSummary } from '../tmdb/client';
 
 export const MAX_IMPORT_LINES = 200;
 export const MAX_IMPORT_SUGGESTIONS = 5;
+/** Below this many TMDb votes a film is too little known to trust on its title alone. */
+export const WELL_KNOWN_VOTES = 100;
 
 export interface ImportQuery {
   /** The pasted line, as typed. */
@@ -63,53 +66,76 @@ export function splitTrailingYear(title: string): { title: string; year: number 
   return match ? { title: match[1], year: Number(match[2]) } : null;
 }
 
-export function normalizeTitle(title: string): string {
-  return title
-    .normalize('NFKD')
-    .replace(/\p{M}/gu, '')
-    .toLowerCase()
-    .replace(/&/g, ' and ')
-    .replace(/['’]/g, '')
-    .replace(/[^\p{L}\p{N}]+/gu, ' ')
-    .trim();
-}
-
 function releaseYear(movie: RankableMovie): number | null {
   return movie.releaseDate ? Number(movie.releaseDate.slice(0, 4)) : null;
 }
 
 const votes = (movie: RankableMovie): number => movie.voteCount ?? 0;
 
+/** Films from the year given, or one off: lists often carry a festival or local release year. */
+function fromYear(movies: RankableMovie[], wanted: number | null): RankableMovie[] {
+  if (wanted === null) return movies;
+
+  const sameYear = movies.filter((movie) => releaseYear(movie) === wanted);
+
+  return sameYear.length > 0 ? sameYear : movies.filter((movie) => {
+    const year = releaseYear(movie);
+    return year !== null && Math.abs(year - wanted) === 1;
+  });
+}
+
+/**
+ * `results` come from searching the title as typed, best first. `nearResults` come
+ * from looser searches, so they count only when their title is nearly the same.
+ */
 export function matchImportQuery(
   query: { title: string; year: number | null },
   results: RankableMovie[],
+  nearResults: RankableMovie[] = [],
 ): ImportMatch {
   const wanted = normalizeTitle(query.title);
-  const exact = results
-    .filter((movie) => normalizeTitle(movie.title) === wanted)
+  const all = [...results, ...nearResults];
+  const sameTitle = all
+    .filter((movie) => isSameTitle(movie.title, query.title))
     .sort((a, b) => votes(b) - votes(a));
-  let pool = exact;
-
-  if (query.year !== null) {
-    const sameYear = exact.filter((movie) => releaseYear(movie) === query.year);
-    // Lists often carry a festival or local release year that is one off.
-    pool = sameYear.length > 0 ? sameYear : exact.filter((movie) => {
-      const year = releaseYear(movie);
-      return year !== null && Math.abs(year - query.year!) === 1;
-    });
-  }
-
+  const exact = fromYear(
+    sameTitle.filter((movie) => normalizeTitle(movie.title) === wanted),
+    query.year,
+  );
+  // "Land of the Bad" for Land of Bad: used only when no film has the title as typed.
+  const pool = exact.length > 0 ? exact : fromYear(sameTitle, query.year);
   const [best, next] = pool;
+  const isWellKnown = best !== undefined && votes(best) >= WELL_KNOWN_VOTES;
   // Films that share a title are common. Pick one only when it is far better known.
   const standsOut = best !== undefined && (
-    next === undefined || (votes(best) >= 100 && votes(best) >= votes(next) * 10)
+    next === undefined
+      ? isWellKnown || exact.length > 0
+      : isWellKnown && votes(best) >= votes(next) * 10
   );
-  // An obscure exact title is not safe next to a much better known near match.
-  const overshadowed = best !== undefined && query.year === null && votes(best) < 100
-    && results.some((movie) => votes(movie) >= Math.max(100, votes(best) * 10));
+  // An obscure or inexact title is not safe next to a much better known near match.
+  const overshadowed = best !== undefined && query.year === null
+    && (!isWellKnown || exact.length === 0)
+    && [...results, ...sameTitle].some((movie) => (
+      votes(movie) >= Math.max(WELL_KNOWN_VOTES, votes(best) * 10)
+    ));
   const confident = standsOut && !overshadowed ? best : null;
 
-  const ordered = [...new Set([...(confident ? [confident] : []), ...pool, ...exact, ...results])];
+  const closeness = (movie: RankableMovie) => {
+    const value = titleCloseness(query.title, movie.title);
+    return value >= CLOSE_TITLE ? value : 0;
+  };
+  const others = all
+    .map((movie) => ({ movie, closeness: closeness(movie) }))
+    .sort((a, b) => b.closeness - a.closeness)
+    .map(({ movie }) => movie);
+  const ordered = [
+    ...new Set([
+      ...(confident ? [confident] : []),
+      ...fromYear(sameTitle, query.year),
+      ...sameTitle,
+      ...others,
+    ]),
+  ];
 
   return {
     candidates: ordered.slice(0, MAX_IMPORT_SUGGESTIONS).map((movie) => ({

@@ -102,6 +102,43 @@ describe('GET /api/watchlist/import/match', () => {
     expect(await (await get('title=Blade+Runner+2049')).json()).toMatchObject({ confidentId: 5 });
   });
 
+  // TMDb answers as recorded from live searches on 2026-12-23.
+  it.each([
+    ['Land of the Bad', { 'land bad': [
+      tmdbMovie(1, 'Land of Bad', 2024, 2000), tmdbMovie(2, 'Bad Land', 2027, 0),
+    ] }],
+    ['The Time Bandits', {
+      'The Time Bandits': [tmdbMovie(3, 'Saga of the Vagabonds, Part One', 1937, 3)],
+      'time bandit': [tmdbMovie(1, 'Time Bandits', 1981, 2800)],
+    }],
+  ])('matches %j to the film it nearly names', async (title, answers) => {
+    stubSearch(answers);
+
+    expect(await (await get(new URLSearchParams({ title }).toString())).json())
+      .toMatchObject({ confidentId: 1 });
+  });
+
+  it('asks about "The Gentleman", with the famous near title first', async () => {
+    stubSearch({
+      'The Gentleman': [
+        tmdbMovie(2, 'The Gentleman Thief', 2026, 5), tmdbMovie(3, 'The Gentleman', 2025, 9),
+      ],
+      gentlem: [tmdbMovie(1, 'The Gentlemen', 2020, 6000)],
+    });
+
+    const match = await (await get('title=The+Gentleman')).json();
+
+    expect(match.confidentId).toBeNull();
+    expect(match.candidates.map((movie: { tmdbId: number }) => movie.tmdbId)).toEqual([1, 3, 2]);
+  });
+
+  it('suggests, but does not choose, the film behind a typo', async () => {
+    stubSearch({ 'redemption shawsh': [tmdbMovie(1, 'The Shawshank Redemption', 1994, 27000)] });
+
+    expect(await (await get('title=Shawshenk+Redemption')).json())
+      .toMatchObject({ confidentId: null, candidates: [{ tmdbId: 1 }] });
+  });
+
   it('reports a failed movie search as an error, not as no match', async () => {
     fetchMock.mockResolvedValue(new Response('nope', { status: 401 }));
 
