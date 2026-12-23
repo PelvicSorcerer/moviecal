@@ -98,7 +98,7 @@ describe('watchlist detail page', () => {
 
     expect(markup).toContain('Friday movie night');
     expect(markup).toContain('The Matrix');
-    expect(markup).toContain('Back to watchlists');
+    expect(markup).toContain('href="/watchlist"');
     expect(mocks.getWatchlistDetail).toHaveBeenCalledWith({
       actorUserId: 'user-1',
       repository: { name: 'repository' },
