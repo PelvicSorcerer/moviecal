@@ -157,7 +157,7 @@ test('read-only shared memberships hide mutation affordances on the detail page'
   });
   await page.goto(`/watchlist/${sharedWatchlist.id}`);
 
-  await expect(page.getByText('Read-only access')).toBeVisible();
+  await expect(page.getByText('View only')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Remove' })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Delete watchlist' })).toHaveCount(0);
 });
@@ -281,7 +281,7 @@ test('invite links can be accepted by another signed-in user', async ({
 
   await expect(page).toHaveURL(`/watchlist/${sharedWatchlist.id}`);
   await expect(
-    page.getByText('Owner-managed access'),
+    page.getByRole('heading', { name: 'Membership' }),
   ).toBeVisible();
 });
 
@@ -434,7 +434,7 @@ test('an accepted editor can rename the shared watchlist and the owner sees it a
   await page.goto(`/watchlist/${sharedWatchlist.id}`);
 
   await page.getByRole('button', { name: 'Rename' }).click();
-  await page.getByLabel('Watchlist name').fill('Saturday movie night');
+  await page.getByLabel('List name').fill('Saturday movie night');
   await page.getByRole('button', { name: 'Save name' }).click();
 
   await expect(
@@ -476,10 +476,10 @@ test('a blank rename is rejected and leaves the shared watchlist name unchanged'
   await page.goto(`/watchlist/${sharedWatchlist.id}`);
 
   await page.getByRole('button', { name: 'Rename' }).click();
-  await page.getByLabel('Watchlist name').fill('   ');
+  await page.getByLabel('List name').fill('   ');
   await page.getByRole('button', { name: 'Save name' }).click();
 
-  await expect(page.getByText('Watchlist update failed')).toBeVisible();
+  await expect(page.getByText('Enter a name of up to 80 characters.')).toBeVisible();
   await expect(
     page.getByRole('heading', { level: 1, name: 'Friday movie night' }),
   ).toBeVisible();

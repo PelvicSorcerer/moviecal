@@ -7,6 +7,7 @@ import type {
   WatchlistMembershipRole,
   WatchlistSummary,
 } from '../../../lib/watchlist';
+import { Alert, Badge, Button, Card, TextField } from '../../ui';
 
 interface MemberEntry {
   acceptedAt: string | null;
@@ -19,17 +20,12 @@ interface MemberEntry {
 }
 
 interface InviteLinkResponse {
-  error?: string;
   inviteUrl?: string;
 }
 
-interface RemoveMemberResponse {
-  error?: string;
-}
-
-interface DeleteWatchlistResponse {
-  error?: string;
-}
+const INVITE_ERROR_MESSAGE = 'We couldn’t create an invite link. Try again.';
+const LEAVE_ERROR_MESSAGE = 'We couldn’t take you off this list. Try again.';
+const DELETE_ERROR_MESSAGE = 'We couldn’t delete this list. Try again.';
 
 type DeleteWatchlistState = 'confirming' | 'deleting' | 'idle';
 
@@ -43,20 +39,20 @@ export interface SharedWatchlistPageClientProps {
 
 function formatAcceptedAt(acceptedAt: string | null): string {
   if (!acceptedAt) {
-    return 'Has access through ownership.';
+    return 'Created this list';
   }
 
   const parsedDate = new Date(acceptedAt);
 
   if (Number.isNaN(parsedDate.getTime())) {
-    return 'Joined recently.';
+    return 'Joined recently';
   }
 
   return `Joined ${new Intl.DateTimeFormat('en-US', {
     month: 'short',
     day: 'numeric',
     year: 'numeric',
-  }).format(parsedDate)}.`;
+  }).format(parsedDate)}`;
 }
 
 export function SharedWatchlistPageClient({
@@ -70,6 +66,7 @@ export function SharedWatchlistPageClient({
   const [members, setMembers] = useState(initialMembers);
   const [hasActiveInviteLink, setHasActiveInviteLink] = useState(activeInviteLinkExists);
   const [inviteUrl, setInviteUrl] = useState<string | null>(null);
+  const [copyFeedback, setCopyFeedback] = useState('');
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [isCreatingInvite, setIsCreatingInvite] = useState(false);
@@ -98,22 +95,20 @@ export function SharedWatchlistPageClient({
       const payload = (await response.json()) as InviteLinkResponse;
 
       if (!response.ok || !payload.inviteUrl) {
-        throw new Error(payload.error ?? 'Could not create an invite link right now.');
+        setErrorMessage(INVITE_ERROR_MESSAGE);
+        return;
       }
 
       setInviteUrl(payload.inviteUrl);
+      setCopyFeedback('');
       setHasActiveInviteLink(true);
       setStatusMessage(
         hasActiveInviteLink
-          ? 'Rotated the invite link for this shared watchlist.'
-          : 'Created an invite link for this shared watchlist.',
+          ? 'New invite link created. The old link no longer works.'
+          : 'Invite link created.',
       );
-    } catch (error) {
-      setErrorMessage(
-        error instanceof Error
-          ? error.message
-          : 'Could not create an invite link right now.',
-      );
+    } catch {
+      setErrorMessage(INVITE_ERROR_MESSAGE);
     } finally {
       setIsCreatingInvite(false);
     }
@@ -131,20 +126,17 @@ export function SharedWatchlistPageClient({
           method: 'DELETE',
         },
       );
-      const payload = (await response.json()) as RemoveMemberResponse;
 
       if (!response.ok) {
-        throw new Error(payload.error ?? 'Could not leave this watchlist.');
+        throw new Error(LEAVE_ERROR_MESSAGE);
       }
 
       router.push('/watchlist');
       router.refresh();
-    } catch (error) {
+    } catch {
       setIsConfirmingLeave(false);
       setIsLeaving(false);
-      setErrorMessage(
-        error instanceof Error ? error.message : 'Could not leave this watchlist.',
-      );
+      setErrorMessage(LEAVE_ERROR_MESSAGE);
     }
   }
 
@@ -164,22 +156,17 @@ export function SharedWatchlistPageClient({
           method: 'DELETE',
         },
       );
-      const payload = (await response.json()) as RemoveMemberResponse;
 
       if (!response.ok) {
-        throw new Error(payload.error ?? 'Could not remove this watchlist member.');
+        throw new Error('Member removal failed.');
       }
 
       setMembers((current) => current.filter((entry) => entry.id !== member.id));
       setStatusMessage(
         `Removed ${member.email ?? 'this member'} from ${watchlist.name}.`,
       );
-    } catch (error) {
-      setErrorMessage(
-        error instanceof Error
-          ? error.message
-          : 'Could not remove this watchlist member.',
-      );
+    } catch {
+      setErrorMessage(`We couldn’t remove ${member.email ?? 'this member'}. Try again.`);
     } finally {
       setRemovingMembershipIds((current) => ({
         ...current,
@@ -197,296 +184,193 @@ export function SharedWatchlistPageClient({
       const response = await fetch(`/api/watchlist/shared/${watchlist.id}`, {
         method: 'DELETE',
       });
-      const payload = (await response.json()) as DeleteWatchlistResponse;
 
       if (!response.ok) {
-        throw new Error(payload.error ?? 'Could not delete this watchlist right now.');
+        throw new Error(DELETE_ERROR_MESSAGE);
       }
 
       router.push('/watchlist');
-    } catch (error) {
-      setErrorMessage(
-        error instanceof Error
-          ? error.message
-          : 'Could not delete this watchlist right now.',
-      );
+    } catch {
+      setErrorMessage(DELETE_ERROR_MESSAGE);
       setDeleteState('idle');
     }
   }
 
+  async function copyInviteLink() {
+    try {
+      await navigator.clipboard.writeText(inviteUrl ?? '');
+      setCopyFeedback('Link copied.');
+    } catch {
+      setCopyFeedback('Could not copy automatically. Select the link and copy it.');
+    }
+  }
+
   return (
-    <div className="space-y-8">
-      <div aria-live="polite" className="min-h-6 text-sm text-slate-600">
-        {statusMessage ? (
-          <p className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-emerald-700">
-            {statusMessage}
-          </p>
-        ) : null}
+    <div className="flex flex-col gap-6">
+      <div aria-live="polite" className="empty:-mb-6">
+        {statusMessage ? <Alert tone="success" role={undefined}>{statusMessage}</Alert> : null}
       </div>
 
-      {errorMessage ? (
-        <div className="rounded-2xl border border-rose-200 bg-rose-50 p-5 text-sm text-rose-700">
-          <p className="font-semibold text-rose-900">Shared watchlist update failed</p>
-          <p className="mt-2 leading-6">{errorMessage}</p>
-        </div>
-      ) : null}
-
-      <section className="grid gap-6 lg:grid-cols-[minmax(0,1.1fr)_minmax(20rem,0.9fr)]">
-        <article className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
-          <p className="text-sm font-medium uppercase tracking-[0.2em] text-sky-700">
-            Access
-          </p>
-          <h2 className="mt-2 text-2xl font-semibold text-slate-950">
-            People who can open this watchlist
-          </h2>
-          <p className="mt-3 max-w-2xl text-sm leading-6 text-slate-600">
-            Shared watchlist membership is controlled server-side. Only accepted members
-            and the owner can open this page.
-          </p>
-
-          <ul className="mt-6 grid gap-4">
-            {members.map((member) => {
-              const isRemoving = removingMembershipIds[member.id] ?? false;
-
-              return (
-                <li
-                  key={member.id}
-                  className="rounded-2xl border border-slate-200 bg-slate-50 p-4"
-                >
-                  <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
-                    <div>
-                      <div className="flex flex-wrap items-center gap-2">
-                        <p className="text-sm font-semibold text-slate-950">
-                          {member.email ?? 'Unknown member'}
-                        </p>
-                        {member.isOwner ? (
-                          <span className="rounded-full bg-slate-900 px-2.5 py-1 text-xs font-semibold uppercase tracking-[0.16em] text-white">
-                            Owner
-                          </span>
-                        ) : null}
-                        {member.isCurrentUser ? (
-                          <span className="rounded-full bg-sky-100 px-2.5 py-1 text-xs font-semibold uppercase tracking-[0.16em] text-sky-800">
-                            You
-                          </span>
-                        ) : null}
-                      </div>
-                      <p className="mt-2 text-sm leading-6 text-slate-600">
-                        {member.role === 'editor'
-                          ? 'Can collaborate on shared-watchlist movie updates as detail flows expand.'
-                          : 'Owns this shared watchlist and manages access.'}
-                      </p>
-                      <p className="mt-2 text-xs font-medium uppercase tracking-[0.16em] text-slate-500">
-                        {formatAcceptedAt(member.acceptedAt)}
-                      </p>
-                    </div>
-
-                    {ownerCanManage && member.canRemove ? (
-                      confirmingMembershipId === member.id || isRemoving ? (
-                        <div className="flex flex-col gap-2">
-                          <p className="max-w-xs text-sm text-slate-600">
-                            Remove {member.email ?? 'this member'}? They will immediately
-                            lose access and can rejoin only with a valid invite link.
-                          </p>
-                          <div className="flex gap-2">
-                            <button
-                              type="button"
-                              onClick={() => {
-                                void removeMember(member);
-                              }}
-                              disabled={isRemoving}
-                              className="rounded-xl bg-rose-600 px-4 py-2 text-sm font-semibold text-white transition hover:bg-rose-700 disabled:cursor-not-allowed disabled:bg-slate-400"
-                            >
-                              {isRemoving ? 'Removing…' : 'Confirm removal'}
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setConfirmingMembershipId(null);
-                              }}
-                              disabled={isRemoving}
-                              className="rounded-xl border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700 disabled:cursor-not-allowed disabled:text-slate-400"
-                            >
-                              Cancel
-                            </button>
-                          </div>
-                        </div>
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setConfirmingMembershipId(member.id);
-                          }}
-                          className="rounded-xl border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700 transition hover:border-rose-300 hover:text-rose-700"
-                        >
-                          Remove access
-                        </button>
-                      )
-                    ) : null}
-                  </div>
-                </li>
-              );
-            })}
-          </ul>
-        </article>
-
-        <aside className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
-          <p className="text-sm font-medium uppercase tracking-[0.2em] text-sky-700">
-            Invite link
-          </p>
-          <h2 className="mt-2 text-2xl font-semibold text-slate-950">
-            {ownerCanManage ? 'Share access safely' : 'Access details'}
-          </h2>
-          <p className="mt-3 text-sm leading-6 text-slate-600">
-            {ownerCanManage
-              ? 'Invite links are secret URLs. Creating a new link rotates the previous one so you can replace a leaked or stale share.'
-              : 'Only the shared watchlist owner can create or rotate invite links for new collaborators.'}
-          </p>
-
-          {ownerCanManage ? (
-            <div className="mt-6 space-y-4">
-              <div className="rounded-2xl bg-slate-50 p-4 text-sm text-slate-600">
-                  <p className="font-semibold text-slate-900">
-                  {hasActiveInviteLink
-                    ? 'An active invite link already exists.'
-                    : 'No invite link has been created yet.'}
-                  </p>
-                <p className="mt-2 leading-6">
-                  Raw invite URLs are only shown once when they are created or rotated.
-                </p>
-              </div>
-
-              <button
-                type="button"
-                onClick={() => {
-                  void createInviteLink();
-                }}
-                disabled={isCreatingInvite}
-                className="w-full rounded-xl bg-slate-950 px-4 py-3 text-sm font-semibold text-white transition hover:bg-slate-800 disabled:cursor-not-allowed disabled:bg-slate-400"
-              >
-                {isCreatingInvite
-                  ? 'Creating…'
-                  : hasActiveInviteLink
-                    ? 'Rotate invite link'
-                    : 'Create invite link'}
-              </button>
-
-              {inviteUrl ? (
-                <label className="block space-y-2">
-                  <span className="text-sm font-medium text-slate-700">
-                    Newly created invite URL
-                  </span>
-                  <input
-                    readOnly
-                    value={inviteUrl}
-                    className="w-full rounded-xl border border-slate-300 bg-slate-50 px-4 py-3 text-sm text-slate-900"
-                  />
-                </label>
-              ) : null}
-            </div>
-          ) : (
-            <div className="mt-6 rounded-2xl bg-slate-50 p-4 text-sm text-slate-600">
-              <p className="font-semibold text-slate-900">Owner-managed access</p>
-              <p className="mt-2 leading-6">
-                You currently have access to this shared watchlist, but only the owner can
-                inspect or manage other collaborators.
-              </p>
-              {canLeave ? (
-                isConfirmingLeave ? (
-                  <div className="mt-4 space-y-3">
-                    <p className="leading-6">
-                      Leave {watchlist.name}? You will immediately lose access to its
-                      movies and it will no longer appear on your calendar. You can rejoin
-                      only with a valid invite link.
-                    </p>
-                    <div className="flex gap-2">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          void leaveWatchlist();
-                        }}
-                        disabled={isLeaving}
-                        className="rounded-xl bg-rose-600 px-4 py-2 text-sm font-semibold text-white transition hover:bg-rose-700 disabled:cursor-not-allowed disabled:bg-slate-400"
-                      >
-                        {isLeaving ? 'Leaving…' : 'Confirm leave'}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setIsConfirmingLeave(false);
-                        }}
-                        disabled={isLeaving}
-                        className="rounded-xl border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700 disabled:cursor-not-allowed disabled:text-slate-400"
-                      >
-                        Cancel
-                      </button>
-                    </div>
-                  </div>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setIsConfirmingLeave(true);
-                    }}
-                    className="mt-4 rounded-xl border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700 transition hover:border-rose-300 hover:text-rose-700"
-                  >
-                    Leave watchlist
-                  </button>
-                )
-              ) : null}
-            </div>
-          )}
-        </aside>
-      </section>
+      {errorMessage ? <Alert tone="error">{errorMessage}</Alert> : null}
 
       {ownerCanManage ? (
-        <section className="rounded-3xl border border-rose-200 bg-rose-50 p-6 shadow-sm">
-          <p className="text-sm font-medium uppercase tracking-[0.2em] text-rose-700">
-            Danger zone
-          </p>
-          <h2 className="mt-2 text-2xl font-semibold text-rose-950">
-            Permanently delete this watchlist
-          </h2>
-          <p className="mt-3 max-w-2xl text-sm leading-6 text-rose-700">
-            Deleting {watchlist.name} removes it, every movie saved to it, every
-            member&apos;s access, and any invite link immediately. Members lose access
-            right away, and a movie that only lived on this list disappears from their
-            calendar feed the next time it is requested — a movie also saved to
-            another accessible list is unaffected. This cannot be undone.
-          </p>
+        <div className="grid items-start gap-6 lg:grid-cols-2">
+          <Card as="section" flush title="Members" description="People who can see and change this list.">
+            <ul className="divide-y divide-line border-t border-line px-4 sm:px-6">
+              {members.map((member) => {
+                const isRemoving = removingMembershipIds[member.id] ?? false;
+                const memberName = member.email ?? 'this member';
 
+                return (
+                  <li key={member.id} className="flex flex-col gap-3 py-4">
+                    <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <p className="text-sm font-medium text-ink [overflow-wrap:anywhere]">
+                            {member.email ?? 'Member'}
+                          </p>
+                          {member.isOwner ? <Badge>Owner</Badge> : null}
+                          {member.isCurrentUser ? <Badge tone="accent">You</Badge> : null}
+                        </div>
+                        <p className="mt-1 text-sm text-muted">{formatAcceptedAt(member.acceptedAt)}</p>
+                      </div>
+                      {member.canRemove && confirmingMembershipId !== member.id && !isRemoving ? (
+                        <Button variant="quiet" onClick={() => setConfirmingMembershipId(member.id)}>
+                          Remove access
+                        </Button>
+                      ) : null}
+                    </div>
+
+                    {member.canRemove && (confirmingMembershipId === member.id || isRemoving) ? (
+                      <div className="flex flex-col gap-3">
+                        <p className="text-sm text-ink">
+                          Remove {memberName}? They lose access right away and can rejoin
+                          only with an invite link.
+                        </p>
+                        <div className="flex flex-wrap gap-2">
+                          <Button
+                            variant="danger"
+                            disabled={isRemoving}
+                            onClick={() => void removeMember(member)}
+                          >
+                            {isRemoving ? 'Removing…' : 'Confirm removal'}
+                          </Button>
+                          <Button
+                            autoFocus
+                            disabled={isRemoving}
+                            onClick={() => setConfirmingMembershipId(null)}
+                          >
+                            Cancel
+                          </Button>
+                        </div>
+                      </div>
+                    ) : null}
+                  </li>
+                );
+              })}
+            </ul>
+          </Card>
+
+          <Card
+            as="section"
+            id="invite"
+            title="Invite link"
+            description="Anyone who has the link can join this list, so send it only to people you want here."
+            className="scroll-mt-6"
+          >
+            <p className="text-sm text-muted">
+              {hasActiveInviteLink
+                ? 'This list has an invite link. It is shown only once, when you create it. Creating a new link turns the old one off.'
+                : 'This list has no invite link yet.'}
+            </p>
+            <Button
+              fullWidth
+              disabled={isCreatingInvite}
+              className="mt-4 sm:w-auto"
+              onClick={() => void createInviteLink()}
+            >
+              {isCreatingInvite
+                ? 'Creating…'
+                : hasActiveInviteLink
+                  ? 'Create a new invite link'
+                  : 'Create invite link'}
+            </Button>
+
+            {inviteUrl ? (
+              <div className="mt-4 flex flex-col gap-3 border-t border-line pt-4">
+                <TextField
+                  label="Your new invite link"
+                  readOnly
+                  value={inviteUrl}
+                  hint="Copy it now. It won’t be shown again."
+                  onFocus={(event) => event.target.select()}
+                />
+                <div className="flex flex-wrap items-center gap-3">
+                  <Button onClick={() => void copyInviteLink()}>Copy link</Button>
+                  <p role="status" className="text-sm text-muted">{copyFeedback}</p>
+                </div>
+              </div>
+            ) : null}
+          </Card>
+        </div>
+      ) : (
+        <Card
+          as="section"
+          title="Membership"
+          description="You’re a member of this list. Only its owner can invite or remove people."
+        >
+          {canLeave ? (
+            isConfirmingLeave ? (
+              <div className="flex flex-col gap-3">
+                <p className="text-sm text-ink">
+                  Leave {watchlist.name}? You lose access to its movies right away and they
+                  leave your calendar. You can rejoin only with an invite link.
+                </p>
+                <div className="flex flex-wrap gap-2">
+                  <Button variant="danger" disabled={isLeaving} onClick={() => void leaveWatchlist()}>
+                    {isLeaving ? 'Leaving…' : 'Confirm leave'}
+                  </Button>
+                  <Button autoFocus disabled={isLeaving} onClick={() => setIsConfirmingLeave(false)}>
+                    Cancel
+                  </Button>
+                </div>
+              </div>
+            ) : (
+              <Button variant="quiet" className="-ml-4" onClick={() => setIsConfirmingLeave(true)}>
+                Leave watchlist
+              </Button>
+            )
+          ) : null}
+        </Card>
+      )}
+
+      {ownerCanManage ? (
+        <Card
+          as="section"
+          title="Delete this list"
+          description={`Deleting ${watchlist.name} removes the list and every movie on it for everyone, and turns off its invite link. Movies that are only on this list also leave members’ calendars. This cannot be undone.`}
+        >
           {deleteState === 'confirming' ? (
-            <div className="mt-4 flex flex-wrap items-center gap-3">
-              <p className="text-sm font-semibold text-rose-900">
+            <div className="flex flex-col gap-3">
+              <p className="text-sm font-medium text-ink">
                 {`Permanently delete "${watchlist.name}"?`}
               </p>
-              <button
-                type="button"
-                onClick={() => {
-                  void deleteWatchlist();
-                }}
-                className="rounded-xl bg-rose-700 px-4 py-2 text-sm font-semibold text-white transition hover:bg-rose-800"
-              >
-                Confirm delete
-              </button>
-              <button
-                type="button"
-                onClick={() => setDeleteState('idle')}
-                className="rounded-xl border border-rose-300 px-4 py-2 text-sm font-semibold text-rose-700 transition hover:border-rose-400 hover:bg-rose-100"
-              >
-                Cancel
-              </button>
+              <div className="flex flex-wrap gap-2">
+                <Button variant="danger" onClick={() => void deleteWatchlist()}>Confirm delete</Button>
+                <Button autoFocus onClick={() => setDeleteState('idle')}>Cancel</Button>
+              </div>
             </div>
           ) : (
-            <button
-              type="button"
-              onClick={() => setDeleteState('confirming')}
+            <Button
+              variant="quiet"
+              className="-ml-4"
               disabled={deleteState === 'deleting'}
-              className="mt-4 rounded-xl border border-rose-300 px-4 py-2 text-sm font-semibold text-rose-700 transition hover:border-rose-500 hover:bg-rose-100 disabled:cursor-not-allowed disabled:border-rose-100 disabled:text-rose-300"
+              onClick={() => setDeleteState('confirming')}
             >
               {deleteState === 'deleting' ? 'Deleting…' : 'Delete watchlist'}
-            </button>
+            </Button>
           )}
-        </section>
+        </Card>
       ) : null}
     </div>
   );
