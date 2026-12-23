@@ -108,6 +108,9 @@ export interface DeletedSharedWatchlistResult {
   watchlist: WatchlistSummary;
 }
 
+/** For each movie (by TMDb id), the lists it is on and its item id there. */
+export type SavedMovies = Record<number, Record<string, string>>;
+
 export interface WatchlistRepository {
   findMovieByTmdbId(tmdbId: number): Promise<WatchlistMovieRow | null>;
   createWatchlist(args: {
@@ -171,6 +174,10 @@ export interface WatchlistRepository {
     movieId: number,
   ): Promise<{ errorCode: string | null; row: WatchlistRow | null }>;
   listItemsForWatchlist(watchlistId: string): Promise<WatchlistRow[]>;
+  /** The ids of the movies on one list, without the movies' details. */
+  listSavedMovies(
+    watchlistId: string,
+  ): Promise<Array<{ itemId: string; tmdbId: number }>>;
   listMemberEmailsByUserId(
     userIds: string[],
   ): Promise<Record<string, string | null>>;

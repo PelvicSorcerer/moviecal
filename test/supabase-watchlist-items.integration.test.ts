@@ -55,6 +55,27 @@ function mockClient(result: { data: unknown; error: PostgrestError | null }) {
   } as unknown as ServerSupabaseClient;
 }
 
+describe('createItemsAggregate — listSavedMovies', () => {
+  it('returns item and movie ids for one list, skipping rows without a movie', async () => {
+    const chain = makeChain({
+      data: [{ id: 'item-1', movie: { tmdb_id: 603 } }, { id: 'item-2', movie: null }],
+      error: null,
+    });
+    const adminClient = { from: vi.fn(() => chain) } as unknown as ServerSupabaseClient;
+    const { listSavedMovies } = createItemsAggregate({ adminClient, userClient: adminClient });
+
+    await expect(listSavedMovies('list-1')).resolves.toEqual([{ itemId: 'item-1', tmdbId: 603 }]);
+    expect(chain.eq).toHaveBeenCalledWith('watchlist_id', 'list-1');
+  });
+
+  it('throws when the read fails', async () => {
+    const client = mockClient({ data: null, error: SUPABASE_ERROR });
+    const { listSavedMovies } = createItemsAggregate({ adminClient: client, userClient: client });
+
+    await expect(listSavedMovies('list-1')).rejects.toBeInstanceOf(WatchlistDataError);
+  });
+});
+
 describe('createItemsAggregate — findMovieByTmdbId', () => {
   it.each([VALID_MOVIE_ROW, null])('returns the stored row or null: %j', async (data) => {
     const chain = makeChain({ data, error: null });

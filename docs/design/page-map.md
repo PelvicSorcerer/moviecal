@@ -6,7 +6,7 @@ Key pages and API routes in the current web app. The shared-list operations belo
 
 - `/` — product overview with sign-in and movie search links for signed-out visitors; a welcome with direct Search, Watchlists, and Calendar settings links for signed-in visitors.
 - `/sign-in` — sign-in page or Supabase-powered auth entry point.
-- `/search` — movie search UI.
+- `/search` — movie search UI. Each result shows which of the visitor's lists it is on, and adds it to or takes it off any list they can edit.
 - `/watchlist` — authenticated watchlist overview showing the signed-in user's personal watchlist plus shared watchlists they belong to. Personal item management stays on this page for now.
 - `/watchlist/[watchlistId]` — authenticated watchlist detail page for a personal or shared watchlist the acting user is authorized to access.
 - `/watchlist/import` — authenticated page for pasting a plain-text list, reviewing the matched movies, and saving them to an editable watchlist (`?list=` preselects one).

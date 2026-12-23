@@ -8,29 +8,21 @@ import {
   useState,
 } from 'react';
 
-import { formatReleaseDate } from '../../lib/format-release-date';
-import type { WatchlistSummary } from '../../lib/watchlist';
+import type { SavedMovies, WatchlistSummary } from '../../lib/watchlist';
 import type { NormalizedMovieSummary } from '../../lib/tmdb/client';
 import {
   Alert,
   Button,
-  ButtonLink,
   EmptyState,
-  MovieCard,
   PageHeader,
-  Select,
   Skeleton,
   TextField,
   TextLink,
 } from '../ui';
+import { SearchResult } from './search-result';
+import { useMovieLists } from './use-movie-lists';
 
 type SearchStatus = 'idle' | 'loading' | 'success' | 'error';
-export type WatchlistStatus = 'idle' | 'saving' | 'saved' | 'error';
-
-interface WatchlistMutationState {
-  status: WatchlistStatus;
-  watchlistName?: string;
-}
 
 interface SearchResponse {
   results?: NormalizedMovieSummary[];
@@ -40,15 +32,11 @@ interface SearchResponse {
   error?: string;
 }
 
-interface WatchlistResponse {
-  error?: string;
-  watchlist?: WatchlistSummary;
-}
-
 export interface SearchPageClientProps {
   availableWatchlists: WatchlistSummary[];
   initialQuery: string;
   isAuthenticated: boolean;
+  savedMovies?: SavedMovies;
   watchlistLoadFailed?: boolean;
 }
 
@@ -84,29 +72,13 @@ export function shouldSyncSubmittedQuery(
   return initialQuery !== submittedQuery;
 }
 
-export function getWatchlistStatusMessage(
-  state: WatchlistMutationState | undefined,
-  targetWatchlistName: string | null,
-): string {
-  if (state?.status === 'error') {
-    return 'Could not add this movie right now.';
-  }
-
-  if (state?.status === 'saved') {
-    const watchlistName = state.watchlistName ?? targetWatchlistName;
-
-    return watchlistName
-      ? `Saved to ${watchlistName}.`
-      : 'Saved to your watchlist.';
-  }
-
-  return '';
-}
+const NO_SAVED_MOVIES: SavedMovies = {};
 
 export function SearchPageClient({
   availableWatchlists,
   initialQuery,
   isAuthenticated,
+  savedMovies = NO_SAVED_MOVIES,
   watchlistLoadFailed = false,
 }: SearchPageClientProps) {
   const router = useRouter();
@@ -125,25 +97,8 @@ export function SearchPageClient({
   const pagingRequest = useRef<AbortController | null>(null);
   const editableWatchlists = availableWatchlists.filter((watchlist) => watchlist.canEdit);
   const readOnlyWatchlists = availableWatchlists.filter((watchlist) => !watchlist.canEdit);
-  const [watchlistStatusByMovie, setWatchlistStatusByMovie] = useState<
-    Record<number, WatchlistMutationState>
-  >({});
-  const [selectedWatchlistId, setSelectedWatchlistId] = useState<string>(() => {
-    const personalWatchlist = editableWatchlists.find((watchlist) => watchlist.kind === 'personal');
-
-    return personalWatchlist?.id ?? editableWatchlists[0]?.id ?? '';
-  });
-
-  useEffect(() => {
-    const personalWatchlist = editableWatchlists.find((watchlist) => watchlist.kind === 'personal');
-    const nextSelectedWatchlistId = personalWatchlist?.id ?? editableWatchlists[0]?.id ?? '';
-
-    setSelectedWatchlistId((current) => (
-      editableWatchlists.some((watchlist) => watchlist.id === current)
-        ? current
-        : nextSelectedWatchlistId
-    ));
-  }, [editableWatchlists]);
+  const lists = useMovieLists(savedMovies);
+  const [choosingMovieId, setChoosingMovieId] = useState<number | null>(null);
 
   useEffect(() => {
     setQuery(initialQuery);
@@ -164,6 +119,7 @@ export function SearchPageClient({
     setPage(1);
     setTotalPages(1);
     setTotalResults(null);
+    setChoosingMovieId(null);
     setIsLoadingMore(false);
     setPagingError(null);
 
@@ -270,53 +226,8 @@ export function SearchPageClient({
     }
   }
 
-  async function addToWatchlist(tmdbId: number) {
-    setWatchlistStatusByMovie((current) => ({
-      ...current,
-      [tmdbId]: {
-        status: 'saving',
-      },
-    }));
-
-    try {
-      const body = selectedWatchlistId
-        ? { tmdb_id: tmdbId, watchlist_id: selectedWatchlistId }
-        : { tmdb_id: tmdbId };
-      const response = await fetch('/api/watchlist', {
-        method: 'POST',
-        headers: {
-          'content-type': 'application/json',
-        },
-        body: JSON.stringify(body),
-      });
-
-      const payload = (await response.json()) as WatchlistResponse;
-
-      if (!response.ok) {
-        throw new Error(payload.error ?? 'Could not add this movie right now.');
-      }
-
-      setWatchlistStatusByMovie((current) => ({
-        ...current,
-        [tmdbId]: {
-          status: 'saved',
-          watchlistName: payload.watchlist?.name,
-        },
-      }));
-    } catch {
-      setWatchlistStatusByMovie((current) => ({
-        ...current,
-        [tmdbId]: {
-          status: 'error',
-        },
-      }));
-    }
-  }
-
   const hasSearched = submittedQuery.length > 0;
   const resultCountLabel = getResultCountLabel(Math.max(totalResults ?? 0, results.length));
-  const selectedWatchlist =
-    editableWatchlists.find((watchlist) => watchlist.id === selectedWatchlistId) ?? null;
   const canAdd = isAuthenticated && editableWatchlists.length > 0;
   const signInHref = getWatchlistSignInHref(pathname, submittedQuery);
 
@@ -443,32 +354,14 @@ export function SearchPageClient({
 
         {status === 'success' && results.length > 0 ? (
           <section aria-labelledby="search-results-title" className="flex min-w-0 flex-col gap-4">
-            <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
-              <div className="min-w-0 [overflow-wrap:anywhere]">
-                <h2 id="search-results-title" className="text-lg font-semibold text-ink">
-                  Search results
-                </h2>
-                <p className="mt-1 text-sm text-muted">
-                  {resultCountLabel} for{' '}
-                  <span className="font-medium text-ink">{submittedQuery}</span>
-                </p>
-              </div>
-              {canAdd ? (
-                <Select
-                  label="Save to"
-                  value={selectedWatchlistId}
-                  onChange={(event) => {
-                    setSelectedWatchlistId(event.target.value);
-                  }}
-                  className="w-full sm:w-64"
-                >
-                  {editableWatchlists.map((watchlist) => (
-                    <option key={watchlist.id} value={watchlist.id}>
-                      {watchlist.name}
-                    </option>
-                  ))}
-                </Select>
-              ) : null}
+            <div className="min-w-0 [overflow-wrap:anywhere]">
+              <h2 id="search-results-title" className="text-lg font-semibold text-ink">
+                Search results
+              </h2>
+              <p className="mt-1 text-sm text-muted">
+                {resultCountLabel} for{' '}
+                <span className="font-medium text-ink">{submittedQuery}</span>
+              </p>
             </div>
 
             {!isAuthenticated ? (
@@ -492,59 +385,23 @@ export function SearchPageClient({
               </p>
             ) : null}
 
-            <ul className="grid gap-4">
-              {results.map((movie) => {
-                const watchlistState = watchlistStatusByMovie[movie.tmdbId];
-                const watchlistStatus = watchlistState?.status ?? 'idle';
-                const statusMessage = getWatchlistStatusMessage(
-                  watchlistState,
-                  selectedWatchlist?.name ?? null,
-                );
+            {/* The badges show a change; this says it. */}
+            <p role="status" className="sr-only">{lists.announcement}</p>
 
-                return (
-                  <MovieCard
-                    key={movie.tmdbId}
-                    as="li"
-                    title={movie.title}
-                    posterPath={movie.posterPath}
-                    releaseDate={formatReleaseDate(movie.releaseDate)}
-                    overview={movie.overview ?? undefined}
-                    actions={
-                      canAdd ? (
-                        <Button
-                          fullWidth
-                          onClick={() => {
-                            void addToWatchlist(movie.tmdbId);
-                          }}
-                          disabled={watchlistStatus === 'saving' || !selectedWatchlist}
-                        >
-                          {watchlistStatus === 'saving'
-                            ? 'Adding…'
-                            : watchlistStatus === 'saved'
-                              ? 'Added'
-                              : 'Add to watchlist'}
-                        </Button>
-                      ) : !isAuthenticated ? (
-                        <ButtonLink href={signInHref} fullWidth>
-                          Sign in to add
-                        </ButtonLink>
-                      ) : undefined
-                    }
-                  >
-                    {statusMessage ? (
-                      <p
-                        className={
-                          watchlistStatus === 'error'
-                            ? 'font-medium text-danger'
-                            : 'font-medium text-success'
-                        }
-                      >
-                        {statusMessage}
-                      </p>
-                    ) : null}
-                  </MovieCard>
-                );
-              })}
+            <ul className="grid gap-4">
+              {results.map((movie) => (
+                <SearchResult
+                  key={movie.tmdbId}
+                  isChoosing={choosingMovieId === movie.tmdbId}
+                  lists={lists}
+                  movie={movie}
+                  onChoosingChange={(isChoosing) => {
+                    setChoosingMovieId(isChoosing ? movie.tmdbId : null);
+                  }}
+                  signInHref={isAuthenticated ? null : signInHref}
+                  watchlists={availableWatchlists}
+                />
+              ))}
             </ul>
 
             {pagingError ? <Alert tone="error">{pagingError}</Alert> : null}

@@ -217,7 +217,7 @@ Use it in place of a list that has nothing in it. `headingLevel` defaults to 2.
     releaseDate={formatReleaseDate(movie.releaseDate)}
     overview={movie.overview}
     badges={<Badge tone="accent">Upcoming</Badge>}
-    actions={<Button variant="primary" fullWidth onClick={add}>Add to watchlist</Button>}
+    actions={<Button fullWidth onClick={openLists}>Add to a list</Button>}
   >
     {statusMessage}
   </MovieCard>
@@ -240,6 +240,18 @@ Use it in place of a list that has nothing in it. `headingLevel` defaults to 2.
 `<Skeleton className="h-4 w-2/3" />` is a grey placeholder bar for loading
 states. Wrap a group of them in `aria-hidden="true"` and announce the loading
 state separately, as `src/app/page-loading.tsx` does.
+
+## Choosing lists for a movie
+
+The Search page (`src/app/search/search-result.tsx`) sets the pattern:
+
+- The choice of list belongs to the movie, never to a page-wide setting.
+  **Add to a list** opens one checkbox per list inside that movie's card. A tick
+  saves straight away, and unticking takes the movie off.
+- A green `Badge` names every list the movie is on ("On My watchlist"),
+  including lists it was on before this visit.
+- With only one list to add to, the button names it and adds in one press
+  ("Add to My watchlist"), then becomes **Remove**.
 
 ## Shared states
 
