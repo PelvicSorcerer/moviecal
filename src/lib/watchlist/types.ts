@@ -227,8 +227,14 @@ export interface WatchlistDetail {
   watchlist: WatchlistSummary;
 }
 
+/** One movie in the calendar feed, with the names of the lists it is on. */
+export interface CalendarWatchlistItem extends WatchlistItem {
+  watchlistNames: string[];
+}
+
 export type CalendarWatchlistItemCandidate = {
   item: WatchlistItem;
   watchlistId: string;
   watchlistKind: WatchlistKind;
+  watchlistName: string;
 };

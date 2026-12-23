@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 
-import type { WatchlistItem } from './watchlist';
+import type { CalendarWatchlistItem } from './watchlist';
 
 const CALENDAR_LINE_ENDING = '\r\n';
 const CALENDAR_PROD_ID = '-//moviecal//EN';
@@ -15,12 +15,14 @@ export type CalendarFeedEvent = {
 
 type BuildCalendarFeedOptions = {
   generatedAt?: Date;
-  items: WatchlistItem[];
+  items: CalendarWatchlistItem[];
   userId: string;
 };
 
-function dedupeWatchlistItemsByTmdbId(items: WatchlistItem[]): WatchlistItem[] {
-  const winnersByTmdbId = new Map<number, WatchlistItem>();
+function dedupeWatchlistItemsByTmdbId(
+  items: CalendarWatchlistItem[],
+): CalendarWatchlistItem[] {
+  const winnersByTmdbId = new Map<number, CalendarWatchlistItem>();
 
   for (const item of items) {
     if (!winnersByTmdbId.has(item.movie.tmdbId)) {
@@ -160,11 +162,19 @@ function buildCalendarFeedEvent({
 }: {
   dtstamp: string;
   dtstart: string;
-  item: WatchlistItem;
+  item: CalendarWatchlistItem;
   userId: string;
 }): CalendarFeedEvent {
   const tmdbUrl = `https://www.themoviedb.org/movie/${item.movie.tmdbId}`;
   const descriptionParts = [tmdbUrl];
+  // Other members choose shared list names, so keep each one on a single line.
+  const listNames = item.watchlistNames
+    .map((name) => name.replace(/\s+/g, ' ').trim())
+    .filter(Boolean);
+
+  if (listNames.length > 0) {
+    descriptionParts.unshift(`On: ${listNames.join(', ')}`);
+  }
 
   if (item.movie.overview) {
     descriptionParts.push(item.movie.overview);
