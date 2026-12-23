@@ -229,8 +229,8 @@ describe('calendar feed route integration seam', () => {
     expect(body).toContain('BEGIN:VCALENDAR');
     expect(body).toContain('SUMMARY:The Matrix');
     expect(body).toContain('SUMMARY:Inception');
-    expect(body).toContain('DESCRIPTION:https://www.themoviedb.org/movie/603');
-    expect(body).toContain('DESCRIPTION:https://www.themoviedb.org/movie/27205');
+    expect(body).toContain('DESCRIPTION:On: My watchlist\\n\\nhttps://www.themoviedb.org/movie/603');
+    expect(body).toContain('DESCRIPTION:On: Household picks\\n\\nhttps://www.themoviedb.org/movie/27205');
     expect(body).toContain(
       foldCalendarLine(
         'UID:35c9675c92fcbee5a2b50e3bf7bcc6797211309f5f0513b0f6f8aa66030a959b@moviecal',
