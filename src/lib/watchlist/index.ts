@@ -66,6 +66,7 @@ export type {
   AcceptedWatchlistInviteResult,
   AddWatchlistItemResult,
   AuthorizedWatchlistAccess,
+  CalendarWatchlistItem,
   CalendarWatchlistItemCandidate,
   CreatedWatchlistInviteLinkResult,
   DeletedSharedWatchlistResult,

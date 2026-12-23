@@ -9,7 +9,18 @@ import {
   formatCalendarTimestamp,
 } from '../src/lib/calendar-feed';
 import { TEST_TMDB_IDS, TEST_USER_IDS } from '../src/lib/test-data/catalog';
-import { buildWatchlistItem } from './support';
+import type { CalendarWatchlistItem } from '../src/lib/watchlist';
+import { buildWatchlistItem as buildBaseWatchlistItem } from './support';
+
+function buildWatchlistItem(
+  overrides: Partial<CalendarWatchlistItem> = {},
+): CalendarWatchlistItem {
+  return {
+    ...buildBaseWatchlistItem(),
+    watchlistNames: ['My watchlist'],
+    ...overrides,
+  };
+}
 
 describe('calendar feed helpers', () => {
   it('formats all-day calendar dates as YYYYMMDD', () => {
@@ -105,7 +116,9 @@ describe('buildCalendarFeed', () => {
         'DTSTAMP:20260620T140506Z',
         'DTSTART;VALUE=DATE:19990331',
         'SUMMARY:The Matrix',
-        'DESCRIPTION:https://www.themoviedb.org/movie/603',
+        ...foldCalendarLine(
+          'DESCRIPTION:On: My watchlist\\n\\nhttps://www.themoviedb.org/movie/603',
+        ),
         'STATUS:CONFIRMED',
         'END:VEVENT',
         'BEGIN:VEVENT',
@@ -116,7 +129,7 @@ describe('buildCalendarFeed', () => {
         'DTSTART;VALUE=DATE:20100716',
         'SUMMARY:Inception\\, Part I',
         ...foldCalendarLine(
-          'DESCRIPTION:https://www.themoviedb.org/movie/27205\\n\\nDream invasion\\, commas\\, and semicolons\\; included.',
+          'DESCRIPTION:On: My watchlist\\n\\nhttps://www.themoviedb.org/movie/27205\\n\\nDream invasion\\, commas\\, and semicolons\\; included.',
         ),
         'STATUS:CONFIRMED',
         'END:VEVENT',
@@ -124,6 +137,36 @@ describe('buildCalendarFeed', () => {
         '',
       ].join('\r\n'),
     );
+  });
+
+  it('names every list the movie is on, on one escaped line', () => {
+    const feed = buildCalendarFeed({
+      items: [
+        buildWatchlistItem({
+          movie: { ...buildWatchlistItem().movie, overview: null },
+          watchlistNames: [
+            'My watchlist',
+            'Friends, family; \\o/',
+            'Evil\r\nEND:VEVENT\rX\nY',
+          ],
+        }),
+      ],
+      userId: 'user-1',
+    });
+
+    expect(feed.replace(/\r\n /g, '').split('\r\n')).toContain(
+      'DESCRIPTION:On: My watchlist\\, Friends\\, family\\; \\\\o/\\, Evil END:VEVENT X Y\\n\\nhttps://www.themoviedb.org/movie/603',
+    );
+    expect(feed.match(/END:VEVENT\r\n/g)?.length).toBe(1);
+  });
+
+  it('leaves the list line out when there is no list name', () => {
+    const feed = buildCalendarFeed({
+      items: [buildWatchlistItem({ watchlistNames: [' '] })],
+      userId: 'user-1',
+    });
+
+    expect(feed).toContain('DESCRIPTION:https://www.themoviedb.org/movie/603');
   });
 
   it('folds long property values in generated events', () => {
@@ -154,7 +197,7 @@ describe('buildCalendarFeed', () => {
     );
     expect(feed).toContain(
       foldCalendarLine(
-        `DESCRIPTION:${escapeCalendarText(`https://www.themoviedb.org/movie/700\n\n${'A'.repeat(120)}`)}`,
+        `DESCRIPTION:${escapeCalendarText(`On: My watchlist\n\nhttps://www.themoviedb.org/movie/700\n\n${'A'.repeat(120)}`)}`,
       ).join('\r\n'),
     );
   });
