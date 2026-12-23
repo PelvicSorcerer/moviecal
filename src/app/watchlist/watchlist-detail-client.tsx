@@ -3,18 +3,20 @@
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 
-import { formatReleaseDate } from '../../lib/format-release-date';
-import type { WatchlistItem, WatchlistSummary } from '../../lib/watchlist';
+import type { WatchedMovies, WatchlistItem, WatchlistSummary } from '../../lib/watchlist';
+import type { WatchlistShow } from '../../lib/watchlist-view';
 import {
   Alert,
   Button,
   ButtonLink,
   Card,
   EmptyState,
-  MovieCard,
   PageHeader,
   TextField,
 } from '../ui';
+import { useWatchedMovies } from './use-watched-movies';
+import { useWatchlistView } from './use-watchlist-view';
+import { WatchedEmptyState, WatchedSwitch, WatchlistMovies } from './watchlist-movies';
 
 interface RenameWatchlistResponse {
   watchlist?: WatchlistSummary;
@@ -25,10 +27,12 @@ const NAME_ERROR_MESSAGE = 'Enter a name of up to 80 characters.';
 
 export function WatchlistDetailClient({
   initialItems,
+  initialWatched = {},
   inviteHref,
   watchlist,
 }: {
   initialItems: WatchlistItem[];
+  initialWatched?: WatchedMovies;
   /** Where the "Invite people" link goes. Only passed for the list's owner. */
   inviteHref?: string;
   watchlist: WatchlistSummary;
@@ -45,6 +49,15 @@ export function WatchlistDetailClient({
   const [removingItemIds, setRemovingItemIds] = useState<Record<string, boolean>>(
     {},
   );
+
+  const { updateView, view } = useWatchlistView();
+  const watched = useWatchedMovies({ initialWatched, items, watchlistId: watchlist.id });
+  const visibleItems = watched.itemsFor(view.show);
+
+  function showMovies(show: WatchlistShow) {
+    watched.settle();
+    updateView({ ...view, show });
+  }
 
   const canRename = watchlist.kind === 'shared' && watchlist.canEdit;
 
@@ -217,36 +230,28 @@ export function WatchlistDetailClient({
           }
         />
       ) : (
-        <Card as="section" flush title="Movies">
-          <ul className="divide-y divide-line border-t border-line px-4 sm:px-6">
-            {items.map((item) => {
-              const isRemoving = removingItemIds[item.id] ?? false;
-
-              return (
-                <MovieCard
-                  key={item.id}
-                  as="li"
-                  variant="row"
-                  title={item.movie.title}
-                  posterPath={item.movie.posterPath}
-                  releaseDate={formatReleaseDate(item.movie.releaseDate)}
-                  overview={item.movie.overview ?? undefined}
-                  actions={
-                    watchlist.canEdit ? (
-                      <Button
-                        variant="quiet"
-                        fullWidth
-                        disabled={isRemoving}
-                        onClick={() => void removeItem(item)}
-                      >
-                        {isRemoving ? 'Removing…' : 'Remove'}
-                      </Button>
-                    ) : undefined
-                  }
-                />
-              );
-            })}
-          </ul>
+        <Card
+          as="section"
+          flush
+          title="Movies"
+          description={
+            watchlist.kind === 'shared' ? 'Only you can see what you’ve watched.' : undefined
+          }
+          actions={
+            <WatchedSwitch counts={watched.counts} show={view.show} onChange={showMovies} />
+          }
+        >
+          {visibleItems.length === 0 ? (
+            <WatchedEmptyState className="border-t border-line" show={view.show} />
+          ) : (
+            <WatchlistMovies
+              className="px-4 sm:px-6"
+              isRemoving={(item) => removingItemIds[item.id] ?? false}
+              items={visibleItems}
+              onRemove={watchlist.canEdit ? (item) => void removeItem(item) : undefined}
+              watched={watched}
+            />
+          )}
         </Card>
       )}
     </div>

@@ -8,6 +8,7 @@ const mocks = vi.hoisted(() => ({
   createSupabaseWatchlistRepository: vi.fn(),
   cookies: vi.fn(),
   getWatchlistDetail: vi.fn(),
+  listWatchedMovies: vi.fn(),
   notFound: vi.fn(() => {
     throw new Error('NEXT_NOT_FOUND');
   }),
@@ -43,12 +44,14 @@ vi.mock('../src/lib/watchlist', async () => {
   return {
     ...actual,
     getWatchlistDetail: mocks.getWatchlistDetail,
+    listWatchedMovies: mocks.listWatchedMovies,
   };
 });
 
 describe('watchlist detail page', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mocks.listWatchedMovies.mockResolvedValue({});
     mocks.requireAuthenticatedPageSession.mockResolvedValue({
       accessToken: 'access-token',
       user: {
@@ -99,6 +102,11 @@ describe('watchlist detail page', () => {
     expect(markup).toContain('Friday movie night');
     expect(markup).toContain('The Matrix');
     expect(markup).toContain('href="/watchlist"');
+    expect(mocks.listWatchedMovies).toHaveBeenCalledWith({
+      items: [expect.objectContaining({ id: 'watchlist-item-1' })],
+      repository: { name: 'repository' },
+      userId: 'user-1',
+    });
     expect(mocks.getWatchlistDetail).toHaveBeenCalledWith({
       actorUserId: 'user-1',
       repository: { name: 'repository' },
