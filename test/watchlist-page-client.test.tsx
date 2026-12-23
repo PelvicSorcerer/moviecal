@@ -6,6 +6,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { WatchlistPageClient } from '../src/app/watchlist/watchlist-page-client';
 import {
   buildWatchlistItem,
+  buildWatchlistMovie,
   buildWatchlistSummary,
 } from './support';
 
@@ -34,6 +35,51 @@ describe('WatchlistPageClient', () => {
     expect(window.location.search).toBe('?sort=title&other=keep');
     expect(window.location.hash).toBe('#movies');
     expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it('leaves movies that have left theaters out of soonest first and brings them back', () => {
+    window.history.replaceState(null, '', '/watchlist?sort=release-soonest');
+    render(
+      <WatchlistPageClient
+        initialItems={[
+          buildWatchlistItem(),
+          buildWatchlistItem({
+            id: 'upcoming',
+            movie: buildWatchlistMovie(undefined, { title: 'Next Year', releaseDate: '2999-01-01' }),
+          }),
+        ]}
+        initialWatchlists={[buildWatchlistSummary()]}
+        overviewErrorMessage={null}
+        personalItemsErrorMessage={null}
+        personalWatchlistId="personal-watchlist-1"
+      />,
+    );
+
+    expect(screen.getByRole('heading', { name: 'Next Year' })).toBeTruthy();
+    expect(screen.queryByRole('heading', { name: 'The Matrix' })).toBeNull();
+    expect(screen.getByText(/^1 movie is left out/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Show latest first' }));
+    expect(screen.getByRole('heading', { name: 'The Matrix' })).toBeTruthy();
+    expect(screen.queryByText(/left out/)).toBeNull();
+    expect(window.location.search).toBe('?sort=release-latest');
+  });
+
+  it('explains soonest first when every movie has left theaters', () => {
+    window.history.replaceState(null, '', '/watchlist?sort=release-soonest&filter=released');
+    render(
+      <WatchlistPageClient
+        initialItems={[buildWatchlistItem()]}
+        initialWatchlists={[buildWatchlistSummary()]}
+        overviewErrorMessage={null}
+        personalItemsErrorMessage={null}
+        personalWatchlistId="personal-watchlist-1"
+      />,
+    );
+
+    expect(screen.getByText('These movies have probably left theaters')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Show latest first' }));
+    expect(screen.getByRole('heading', { name: 'The Matrix' })).toBeTruthy();
+    expect(window.location.search).toBe('?sort=release-latest&filter=released');
   });
 
   it('keeps URL state after removing the last matching movie', async () => {

@@ -5,7 +5,9 @@ import { useState } from 'react';
 
 import type { WatchedMovies, WatchlistItem, WatchlistSummary } from '../../lib/watchlist';
 import {
+  countLeftTheaters,
   selectWatchlistItems,
+  THEATRICAL_RUN_DAYS,
   type WatchlistShow,
   type WatchlistView,
 } from '../../lib/watchlist-view';
@@ -70,9 +72,18 @@ export function WatchlistPageClient({
     watchlistId: personalWatchlist?.id ?? null,
   });
   const shownItems = watched.itemsFor(view.show);
+  const today = new Date().toISOString().slice(0, 10);
   const visibleItems = view.show === 'watched'
     ? shownItems
-    : selectWatchlistItems(shownItems, view, new Date().toISOString().slice(0, 10));
+    : selectWatchlistItems(shownItems, view, today);
+  const leftTheatersCount = view.show === 'watched'
+    ? 0
+    : countLeftTheaters(shownItems, view, today);
+  const showLeftTheatersButton = (
+    <Button onClick={() => updateView({ ...view, sort: 'release-latest' })}>
+      Show latest first
+    </Button>
+  );
 
   function showMovies(show: WatchlistShow) {
     watched.settle();
@@ -298,8 +309,28 @@ export function WatchlistPageClient({
               </div>
             ) : null}
 
+            {visibleItems.length > 0 && leftTheatersCount > 0 ? (
+              <div className="mt-4 flex flex-col items-start gap-3 sm:flex-row sm:items-center sm:justify-between">
+                <p className="text-sm text-muted">
+                  {leftTheatersCount === 1
+                    ? '1 movie is left out because it has'
+                    : `${leftTheatersCount} movies are left out because they have`}
+                  {` probably left theaters (released more than ${THEATRICAL_RUN_DAYS} days ago).`}
+                </p>
+                <div className="shrink-0">{showLeftTheatersButton}</div>
+              </div>
+            ) : null}
+
             {shownItems.length === 0 ? (
               <WatchedEmptyState show={view.show} />
+            ) : visibleItems.length === 0 && leftTheatersCount > 0 ? (
+              <EmptyState
+                className="mt-4 border-0! py-6!"
+                headingLevel={3}
+                title="These movies have probably left theaters"
+                description={`Soonest first leaves out movies released more than ${THEATRICAL_RUN_DAYS} days ago. Latest first includes them.`}
+                action={showLeftTheatersButton}
+              />
             ) : visibleItems.length === 0 ? (
               <EmptyState
                 className="mt-4 border-0! py-6!"
