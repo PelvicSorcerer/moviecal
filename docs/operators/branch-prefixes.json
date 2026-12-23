@@ -27,15 +27,10 @@
     ".github/workflows/ios-verify.yml": [
       "ios/**",
       ".github/workflows/ios-verify.yml",
-      "AGENTS.md",
-      "docs/operators/branch-and-ci-conventions.md",
-      "docs/operators/branch-prefixes.json",
-      "docs/planning/testing-lanes.md",
-      "docs/planning/native-ios-app-plan.md",
-      "docs/planning/issue-236-implementation-brief.md"
+      "docs/operators/branch-prefixes.json"
     ]
   },
-  "$comment_conditionalSelfHostedPaths": "The iOS workflow always reports, but schedules its self-hosted lane only for these paths. scripts/ios-lane-changes.mjs reads this list, and the per-PR branch-trust check uses it to detect otherwise-uncovered iOS changes.",
+  "$comment_conditionalSelfHostedPaths": "The iOS workflow always reports, but schedules its self-hosted lane only for these paths. scripts/ios-lane-changes.mjs reads this list (ios/** must stay first: it is matched as a prefix, the rest as exact paths), prose docs and AGENTS.md are deliberately not listed so a docs-only change never consumes the Mac runner, and the per-PR branch-trust check uses it to detect otherwise-uncovered iOS changes.",
   "trustedSelfHostedExecutionGlobs": [
     "agent/**",
     "docs/**",
