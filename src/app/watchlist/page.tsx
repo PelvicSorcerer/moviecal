@@ -4,6 +4,7 @@ import { cookies } from 'next/headers';
 import { requireAuthenticatedPageSession } from '../../lib/auth/session';
 import {
   E2E_USER,
+  readE2EWatchedMovies,
   readE2EWatchlistItems,
   readE2EWatchlists,
 } from '../../lib/e2e/fixtures';
@@ -12,6 +13,8 @@ import { createSupabaseWatchlistRepository } from '../../lib/supabase/watchlist'
 import {
   listPersonalWatchlistItems,
   listUserWatchlists,
+  listWatchedMovies,
+  type WatchedMovies,
   type WatchlistItem,
   type WatchlistSummary,
 } from '../../lib/watchlist';
@@ -28,6 +31,7 @@ export const metadata: Metadata = {
 export default async function WatchlistPage() {
   const { user, accessToken } = await requireAuthenticatedPageSession('/watchlist');
   let items: WatchlistItem[] = [];
+  let watched: WatchedMovies = {};
   let watchlists: WatchlistSummary[] = [];
   let overviewErrorMessage: string | null = null;
   let personalItemsErrorMessage: string | null = null;
@@ -35,6 +39,7 @@ export default async function WatchlistPage() {
   if (user.id === E2E_USER.id) {
     const cookieStore = await cookies();
     items = readE2EWatchlistItems(cookieStore);
+    watched = readE2EWatchedMovies(cookieStore);
     watchlists = readE2EWatchlists(cookieStore);
   } else {
     const repository = createSupabaseWatchlistRepository({
@@ -52,10 +57,17 @@ export default async function WatchlistPage() {
     }
 
     try {
-      items = await listPersonalWatchlistItems({
+      const personalItems = await listPersonalWatchlistItems({
         repository,
         userId: user.id,
       });
+
+      watched = await listWatchedMovies({
+        items: personalItems,
+        repository,
+        userId: user.id,
+      });
+      items = personalItems;
     } catch {
       personalItemsErrorMessage = LOAD_ERROR_MESSAGE;
     }
@@ -73,6 +85,7 @@ export default async function WatchlistPage() {
       />
       <WatchlistPageClient
         initialItems={items}
+        initialWatched={watched}
         initialWatchlists={watchlists}
         overviewErrorMessage={overviewErrorMessage}
         personalItemsErrorMessage={personalItemsErrorMessage}

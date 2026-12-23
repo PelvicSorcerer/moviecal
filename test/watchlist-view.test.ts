@@ -6,6 +6,7 @@ import {
   selectWatchlistItems,
   serializeWatchlistView,
   WATCHLIST_FILTERS,
+  WATCHLIST_SHOWS,
   WATCHLIST_SORTS,
 } from '../src/lib/watchlist-view';
 import { buildWatchlistItem, buildWatchlistMovie } from './support';
@@ -98,15 +99,19 @@ describe('watchlist URL state', () => {
 
   it('validates each parameter independently', () => {
     expect(parseWatchlistView(new URLSearchParams('sort=title&filter=bad')))
-      .toEqual({ sort: 'title', filter: 'all' });
+      .toEqual({ show: 'to-watch', sort: 'title', filter: 'all' });
     expect(parseWatchlistView(new URLSearchParams('sort=bad&filter=released')))
-      .toEqual({ sort: 'added-newest', filter: 'released' });
+      .toEqual({ show: 'to-watch', sort: 'added-newest', filter: 'released' });
+    expect(parseWatchlistView(new URLSearchParams('show=watched&sort=bad')))
+      .toEqual({ show: 'watched', sort: 'added-newest', filter: 'all' });
   });
 
   it.each(WATCHLIST_SORTS)('round-trips every filter with %s', (sort) => {
-    for (const filter of WATCHLIST_FILTERS) {
-      const view = { sort, filter };
-      expect(parseWatchlistView(serializeWatchlistView(view))).toEqual(view);
+    for (const show of WATCHLIST_SHOWS) {
+      for (const filter of WATCHLIST_FILTERS) {
+        const view = { show, sort, filter };
+        expect(parseWatchlistView(serializeWatchlistView(view))).toEqual(view);
+      }
     }
   });
 
@@ -114,7 +119,7 @@ describe('watchlist URL state', () => {
     const source = new URLSearchParams('sort=bad&filter=upcoming&other=keep');
     expect(serializeWatchlistView(DEFAULT_WATCHLIST_VIEW, source).toString()).toBe('other=keep');
     expect(source.toString()).toBe('sort=bad&filter=upcoming&other=keep');
-    expect(serializeWatchlistView({ sort: 'title', filter: 'released' }, source).toString())
+    expect(serializeWatchlistView({ show: 'to-watch', sort: 'title', filter: 'released' }, source).toString())
       .toBe('sort=title&filter=released&other=keep');
   });
 });

@@ -68,6 +68,14 @@ test('disposable Supabase runtime proves real auth, calendar rotation, and watch
   await page.goto('/watchlist');
   await expect(page.getByRole('heading', { name: movieTitle })).toBeVisible();
 
+  await page.getByRole('button', { name: 'Mark as watched' }).click();
+  await expect(page.getByText(`Marked ${movieTitle} as watched.`)).toBeVisible();
+  await page.goto('/watchlist?show=watched');
+  await expect(page.getByRole('heading', { name: movieTitle })).toBeVisible();
+  await page.getByRole('button', { name: 'Mark as unwatched' }).click();
+  await expect(page.getByText(`Moved ${movieTitle} back to To watch.`)).toBeVisible();
+  await page.goto('/watchlist');
+
   await page
     .getByRole('listitem')
     .filter({ hasText: movieTitle })

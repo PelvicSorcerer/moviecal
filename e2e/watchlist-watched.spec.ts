@@ -1,0 +1,51 @@
+import { expect, test } from './test-fixtures';
+import { createE2EWatchlistMember, E2E_COLLABORATOR_USER } from '../src/lib/e2e/fixtures';
+
+const LIST_ID = 'e2e-shared-watchlist-1';
+
+test('a watched movie leaves every list of that person, and only theirs', async ({
+  page,
+  seedAuthenticatedSession,
+  switchAuthenticatedUser,
+}) => {
+  await seedAuthenticatedSession({
+    personalTmdbIds: [603],
+    sharedState: {
+      inviteLinks: [],
+      memberships: [
+        createE2EWatchlistMember({ userId: E2E_COLLABORATOR_USER.id, watchlistId: LIST_ID }),
+      ],
+    },
+    sharedWatchlists: [{ id: LIST_ID, name: 'Friday movie night', tmdbIds: [603, 27205] }],
+  });
+  const matrix = page.getByRole('heading', { name: 'The Matrix' });
+  const matrixRow = page.getByRole('listitem').filter({ hasText: 'The Matrix' });
+
+  await page.goto(`/watchlist/${LIST_ID}`);
+  await matrixRow.getByRole('button', { name: 'Mark as watched' }).click();
+  await expect(page.getByText('Marked The Matrix as watched.')).toBeVisible();
+
+  await page.getByRole('button', { name: 'Undo' }).click();
+  await expect(matrix).toBeVisible();
+
+  await matrixRow.getByRole('button', { name: 'Mark as watched' }).click();
+  await expect(page.getByText('Marked The Matrix as watched.')).toBeVisible();
+  await page.reload();
+  await expect(page.getByRole('heading', { name: 'Inception' })).toBeVisible();
+  await expect(matrix).toHaveCount(0);
+
+  await page.goto('/watchlist');
+  await expect(page.getByRole('heading', { name: 'You’ve watched everything here' })).toBeVisible();
+
+  await switchAuthenticatedUser('collaborator');
+  await page.goto(`/watchlist/${LIST_ID}`);
+  await expect(matrix).toBeVisible();
+
+  await switchAuthenticatedUser('owner');
+  await page.goto(`/watchlist/${LIST_ID}`);
+  await page.getByRole('button', { name: 'Watched (1)' }).click();
+  await page.getByRole('button', { name: 'Mark as unwatched' }).click();
+  await expect(page.getByText('Moved The Matrix back to To watch.')).toBeVisible();
+  await page.getByRole('button', { name: 'To watch (2)' }).click();
+  await expect(matrix).toBeVisible();
+});

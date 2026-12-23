@@ -16,6 +16,9 @@ export interface WatchlistItem {
   movie: WatchlistMovie;
 }
 
+/** When the signed-in person watched each movie, keyed by movie id. */
+export type WatchedMovies = Record<number, string>;
+
 export type WatchlistKind = 'personal' | 'shared';
 export type WatchlistMembershipRole = 'owner' | 'editor';
 
@@ -143,6 +146,8 @@ export interface WatchlistRepository {
     watchlistId: string,
     movieId: number,
   ): Promise<WatchlistRow | null>;
+  /** The movie behind one list item, or null when the item is not on that list. */
+  findMovieIdForItem(watchlistId: string, itemId: string): Promise<number | null>;
   findMembershipByIdForWatchlist(
     watchlistId: string,
     membershipId: string,
@@ -174,7 +179,15 @@ export interface WatchlistRepository {
     options?: { includePending?: boolean },
   ): Promise<WatchlistMember[]>;
   listTrackedMovies(): Promise<WatchlistMovieRow[]>;
+  /**
+   * The user's own watched marks among `movieIds`. Marks are private: like
+   * `markMovieWatched` and `unmarkMovieWatched`, implementations must act as the
+   * signed-in user, never with a service-role client.
+   */
+  listWatchedMovies(userId: string, movieIds: number[]): Promise<WatchedMovies>;
   listWatchlistsForUser(userId: string): Promise<WatchlistSummary[]>;
+  /** Marks a movie as watched and returns when. An existing mark keeps its date. */
+  markMovieWatched(userId: string, movieId: number): Promise<string>;
   removeMembershipFromWatchlist(
     watchlistId: string,
     membershipId: string,
@@ -191,6 +204,8 @@ export interface WatchlistRepository {
     name: string;
     watchlistId: string;
   }): Promise<WatchlistSummary | null>;
+  /** Clears the user's mark. Does nothing when there is none. */
+  unmarkMovieWatched(userId: string, movieId: number): Promise<void>;
   upsertMovie(detail: NormalizedMovieDetail): Promise<{ id: number }>;
 }
 

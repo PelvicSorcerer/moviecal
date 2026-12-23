@@ -11,6 +11,7 @@ const mocks = vi.hoisted(() => ({
   createSupabaseWatchlistRepository: vi.fn(),
   listUserWatchlists: vi.fn(),
   listPersonalWatchlistItems: vi.fn(),
+  listWatchedMovies: vi.fn(),
 }));
 
 vi.mock('../src/lib/auth/session', () => ({
@@ -35,12 +36,14 @@ vi.mock('../src/lib/watchlist', async () => {
     ...actual,
     listUserWatchlists: mocks.listUserWatchlists,
     listPersonalWatchlistItems: mocks.listPersonalWatchlistItems,
+    listWatchedMovies: mocks.listWatchedMovies,
   };
 });
 
 describe('watchlist page', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mocks.listWatchedMovies.mockResolvedValue({});
     mocks.requireAuthenticatedPageSession.mockResolvedValue({
       accessToken: 'access-token',
       user: {

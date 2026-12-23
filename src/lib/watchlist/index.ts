@@ -60,6 +60,7 @@ export {
   renameSharedWatchlist,
   resolveWatchlistInvite,
 } from './shared';
+export { listWatchedMovies, setWatchlistItemWatched } from './watched';
 export type {
   AcceptedWatchlistInviteResult,
   AddWatchlistItemResult,
@@ -68,6 +69,7 @@ export type {
   CreatedWatchlistInviteLinkResult,
   DeletedSharedWatchlistResult,
   ResolvedWatchlistInvite,
+  WatchedMovies,
   WatchlistAccessResult,
   WatchlistDetail,
   WatchlistInviteLink,
