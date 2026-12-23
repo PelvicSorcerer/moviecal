@@ -142,6 +142,11 @@ export function WatchlistDetailClient({
               <Button onClick={() => setIsEditingName(true)}>Rename</Button>
             ) : null}
             {inviteHref ? <ButtonLink href={inviteHref}>Invite people</ButtonLink> : null}
+            {watchlist.canEdit ? (
+              <ButtonLink href={`/watchlist/import?list=${encodeURIComponent(watchlist.id)}`}>
+                Import a list
+              </ButtonLink>
+            ) : null}
             {watchlist.canEdit && items.length > 0 ? (
               <ButtonLink href="/search" variant="primary">Add movies</ButtonLink>
             ) : null}
