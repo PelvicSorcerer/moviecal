@@ -17,7 +17,7 @@ describe('RateOnLetterboxdLink', () => {
     render(<RateOnLetterboxdLink movie={{ title: 'Inception', tmdbId: 27205 }} />);
 
     const link = screen.getByRole('link', {
-      name: 'Rate on Letterboxd: Inception (opens in a new tab)',
+      name: 'Rate on Letterboxd (Inception, opens in a new tab)',
     });
 
     expect(link.getAttribute('href')).toBe('https://letterboxd.com/tmdb/27205');

@@ -17,8 +17,8 @@ export function RateOnLetterboxdLink({
       rel="noopener noreferrer"
       {...props}
     >
-      Rate on Letterboxd
-      <span className="sr-only">: {movie.title} (opens in a new tab)</span>
+      Rate on Letterboxd{' '}
+      <span className="sr-only">({movie.title}, opens in a new tab)</span>
     </ButtonLink>
   );
 }

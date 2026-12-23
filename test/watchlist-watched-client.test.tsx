@@ -11,10 +11,10 @@ import { buildWatchlistItem, buildWatchlistMovie, buildWatchlistSummary } from '
 vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
 
 const matrix = buildWatchlistItem({
-  id: 'matrix', addedAt: '2026-06-02T12:00:00.000Z', movie: buildWatchlistMovie(undefined, { id: 1, title: 'The Matrix' }),
+  id: 'matrix', addedAt: '2026-06-02T12:00:00.000Z', movie: buildWatchlistMovie(undefined, { id: 1, title: 'The Matrix', tmdbId: 603 }),
 });
 const heat = buildWatchlistItem({
-  id: 'heat', addedAt: '2026-06-01T12:00:00.000Z', movie: buildWatchlistMovie(undefined, { id: 2, title: 'Heat' }),
+  id: 'heat', addedAt: '2026-06-01T12:00:00.000Z', movie: buildWatchlistMovie(undefined, { id: 2, title: 'Heat', tmdbId: 949 }),
 });
 const WATCHED_AT = '2026-12-20T12:00:00+00:00';
 
@@ -49,6 +49,8 @@ function respond(watchedAt: string | null, status = 200) {
 
 const movieTitles = () =>
   screen.queryAllByRole('heading', { level: 3 }).map((heading) => heading.textContent);
+const rateLinks = () =>
+  screen.queryAllByRole('link', { name: /^Rate on Letterboxd/ }).map((link) => link.getAttribute('href'));
 const press = (name: string | RegExp, index = 0) =>
   fireEvent.click(screen.getAllByRole('button', { name })[index]);
 
@@ -102,6 +104,36 @@ describe.each([
     );
     expect(movieTitles()).toEqual(['The Matrix', 'Heat']);
     expect(document.activeElement).toBe(screen.getAllByRole('button', { name: 'Mark as watched' })[0]);
+  });
+
+  it('offers Letterboxd only once a movie is saved as watched', async () => {
+    renderPage();
+    expect(rateLinks()).toEqual([]);
+
+    respond(null, 500);
+    press('Mark as watched');
+    await screen.findByRole('alert');
+    expect(rateLinks()).toEqual([]);
+
+    respond(WATCHED_AT);
+    press('Mark as watched');
+    const undo = await screen.findByRole('button', { name: 'Undo' });
+    expect(rateLinks()).toEqual(['https://letterboxd.com/tmdb/603']);
+    expect(undo.closest('li')!.querySelector('a')?.getAttribute('target')).toBe('_blank');
+
+    respond(null);
+    fireEvent.click(undo);
+    await screen.findByRole('heading', { name: 'The Matrix' });
+    expect(rateLinks()).toEqual([]);
+  });
+
+  it('links every watched movie to Letterboxd', () => {
+    renderPage({ 1: WATCHED_AT, 2: '2026-12-22T12:00:00+00:00' });
+    press('Watched (2)');
+    expect(rateLinks()).toEqual([
+      'https://letterboxd.com/tmdb/949',
+      'https://letterboxd.com/tmdb/603',
+    ]);
   });
 
   it('drops the confirmation once the view changes', async () => {

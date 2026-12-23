@@ -7,6 +7,7 @@ import type { WatchlistItem } from '../../lib/watchlist';
 import { WATCHLIST_SHOWS, type WatchlistShow } from '../../lib/watchlist-view';
 import { Badge, Button, EmptyState, MovieCard } from '../ui';
 import { cx } from '../ui/cx';
+import { RateOnLetterboxdLink } from './rate-on-letterboxd-link';
 import type { WatchedMoviesState } from './use-watched-movies';
 
 const SHOW_LABELS: Record<WatchlistShow, string> = {
@@ -102,6 +103,7 @@ function WatchedConfirmation({
         </p>
         {change === 'watched' ? (
           <div className="flex flex-wrap gap-2">
+            <RateOnLetterboxdLink movie={item.movie} />
             <Button
               variant="quiet"
               disabled={isSaving}
@@ -172,7 +174,13 @@ export function WatchlistMovies({
             badges={watchedAt ? <Badge tone="success">{formatWatchedDate(watchedAt)}</Badge> : undefined}
             actions={
               // Side by side on phones, to keep long lists short.
-              <div className="flex gap-2 sm:flex-col">
+              <div className="flex flex-wrap gap-2 sm:flex-col sm:flex-nowrap">
+                {watchedAt ? (
+                  <RateOnLetterboxdLink
+                    movie={item.movie}
+                    className="basis-full sm:basis-auto"
+                  />
+                ) : null}
                 <Button
                   className="flex-1"
                   autoFocus={watched.isRestored(item)}
