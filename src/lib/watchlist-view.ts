@@ -54,18 +54,54 @@ function compareText(left: string, right: string): number {
   return left === right ? 0 : left < right ? -1 : 1;
 }
 
+/**
+ * How long after its release date a movie is assumed to stay in theaters. TMDb
+ * has no end date for a theatrical run, so this is an estimate: 45 days is
+ * about the run the big studios commit to.
+ */
+export const THEATRICAL_RUN_DAYS = 45;
+
+function hasLeftTheaters(item: WatchlistItem, today: string): boolean {
+  const cutoff = new Date(`${today}T00:00:00.000Z`);
+  cutoff.setUTCDate(cutoff.getUTCDate() - THEATRICAL_RUN_DAYS);
+
+  const { releaseDate } = item.movie;
+  return releaseDate !== null && releaseDate < cutoff.toISOString().slice(0, 10);
+}
+
+function matchesFilter(
+  item: WatchlistItem,
+  filter: WatchlistView['filter'],
+  today: string,
+): boolean {
+  const { releaseDate } = item.movie;
+
+  if (filter === 'all') return true;
+  if (!releaseDate) return false;
+  return filter === 'upcoming' ? releaseDate > today : releaseDate <= today;
+}
+
+/** How many movies "soonest first" leaves out because they have left theaters. */
+export function countLeftTheaters(
+  items: readonly WatchlistItem[],
+  view: Pick<WatchlistView, 'filter' | 'sort'>,
+  today: string,
+): number {
+  if (view.sort !== 'release-soonest') return 0;
+  return items.filter((item) => (
+    matchesFilter(item, view.filter, today) && hasLeftTheaters(item, today)
+  )).length;
+}
+
 export function selectWatchlistItems(
   items: readonly WatchlistItem[],
   view: Pick<WatchlistView, 'filter' | 'sort'>,
   today: string,
 ): WatchlistItem[] {
-  return items.filter((item) => {
-    const releaseDate = item.movie.releaseDate;
-
-    if (view.filter === 'all') return true;
-    if (!releaseDate) return false;
-    return view.filter === 'upcoming' ? releaseDate > today : releaseDate <= today;
-  }).sort((left, right) => {
+  return items.filter((item) => (
+    matchesFilter(item, view.filter, today)
+    && !(view.sort === 'release-soonest' && hasLeftTheaters(item, today))
+  )).sort((left, right) => {
     let comparison = 0;
 
     switch (view.sort) {
