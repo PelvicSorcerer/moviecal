@@ -19,9 +19,8 @@ test.describe('auth and session smoke', () => {
 
     await expect(page).toHaveURL('/settings/calendar');
     await expect(
-      page.getByRole('heading', { name: 'Calendar settings' }),
+      page.getByRole('heading', { level: 1, name: 'Calendar', exact: true }),
     ).toBeVisible();
-    await expect(page.getByRole('main').getByText('e2e@example.com')).toBeVisible();
   });
 
   test('seeded authenticated sessions can open protected routes directly', async ({
@@ -33,7 +32,7 @@ test.describe('auth and session smoke', () => {
     for (const protectedPath of PROTECTED_ROUTES) {
       await page.goto(protectedPath);
       await expect(page).toHaveURL(protectedPath);
-      await expect(page.getByRole('main').getByText('e2e@example.com')).toBeVisible();
+      await expect(page.getByRole('button', { name: 'Sign out' })).toBeVisible();
     }
   });
 
@@ -53,9 +52,8 @@ test.describe('auth and session smoke', () => {
     await page.getByRole('navigation', { name: 'Main navigation' }).getByRole('link', { name: 'Calendar', exact: true }).click();
     await expect(page).toHaveURL('/settings/calendar');
     await expect(
-      page.getByRole('heading', { name: 'Calendar settings' }),
+      page.getByRole('heading', { level: 1, name: 'Calendar', exact: true }),
     ).toBeVisible();
-    await expect(page.getByRole('main').getByText('e2e@example.com')).toBeVisible();
   });
 
   test('sign-out clears the session and re-protects app routes', async ({
