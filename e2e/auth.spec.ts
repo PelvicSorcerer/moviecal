@@ -11,6 +11,18 @@ test.describe('auth and session smoke', () => {
     }
   });
 
+  test('a failed sign-in explains the problem in plain words', async ({ page }) => {
+    await page.goto('/sign-in?next=%2Fsettings%2Fcalendar');
+    await page.getByLabel('Email').fill('e2e@example.com');
+    await page.getByLabel('Password').fill('wrong-password');
+    await page.getByRole('button', { name: 'Sign in' }).click();
+
+    await expect(page).toHaveURL('/sign-in?error=invalid-credentials&next=%2Fsettings%2Fcalendar');
+    await expect(page.getByRole('main').getByRole('alert'))
+      .toHaveText('That email and password didn’t match. Check them and try again.');
+    await expect(page.getByRole('main')).not.toContainText(/supabase|credentials|test account/i);
+  });
+
   test('stubbed sign-in reaches the intended protected route without live credentials', async ({
     page,
     signInAsTestUser,
