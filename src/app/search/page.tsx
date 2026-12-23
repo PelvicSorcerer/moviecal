@@ -13,7 +13,7 @@ import { SearchPageClient } from './search-page-client';
 
 export const metadata: Metadata = {
   title: 'Search',
-  description: 'Search TMDb-backed movie results through the server-side moviecal API.',
+  description: 'Search for movies and add them to your watchlists.',
 };
 
 function readQueryParam(

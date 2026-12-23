@@ -42,9 +42,8 @@ describe('search page helpers', () => {
   });
 
   it('describes watchlist save states without exposing implementation details', () => {
-    expect(getWatchlistStatusMessage(undefined, 'My watchlist')).toBe(
-      'Add this result to My watchlist.',
-    );
+    expect(getWatchlistStatusMessage(undefined, 'My watchlist')).toBe('');
+    expect(getWatchlistStatusMessage({ status: 'saved' }, null)).toBe('Saved to your watchlist.');
     expect(
       getWatchlistStatusMessage(
         {
