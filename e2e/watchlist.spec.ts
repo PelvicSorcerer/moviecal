@@ -231,15 +231,16 @@ test('authenticated users can create a shared watchlist from the overview', asyn
   await seedAuthenticatedSession();
   await page.goto('/watchlist');
 
-  await page.getByLabel('Watchlist name').fill('Friday movie night');
-  await page.getByRole('button', { name: 'Create shared watchlist' }).click();
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Watchlists');
+  await page.getByLabel('New shared list').fill('Friday movie night');
+  await page.getByRole('button', { name: 'Create list' }).click();
 
   await expect(
-    page.getByText('Created shared watchlist Friday movie night.'),
+    page.getByText('Created Friday movie night.'),
   ).toBeVisible();
   await expect(
-    page.getByRole('heading', { name: 'Friday movie night' }),
-  ).toBeVisible();
+    page.getByRole('link', { name: 'Friday movie night' }),
+  ).toHaveAttribute('href', /^\/watchlist\/.+/);
 });
 
 test('invite links can be accepted by another signed-in user', async ({

@@ -9,20 +9,20 @@ import {
 } from '../../lib/e2e/fixtures';
 import { createServerSupabaseClient, createServerSupabaseServiceRoleClient } from '../../lib/supabase/server';
 import { createSupabaseWatchlistRepository } from '../../lib/supabase/watchlist';
-import { SupabaseEnvironmentError } from '../../lib/supabase/env';
 import {
   listPersonalWatchlistItems,
   listUserWatchlists,
-  WatchlistAccessError,
-  WatchlistDataError,
   type WatchlistItem,
   type WatchlistSummary,
 } from '../../lib/watchlist';
+import { PageHeader } from '../ui';
 import { WatchlistPageClient } from './watchlist-page-client';
+
+const LOAD_ERROR_MESSAGE = 'Refresh the page to try again.';
 
 export const metadata: Metadata = {
   title: 'Watchlists',
-  description: 'Create shared watchlists and manage the movies saved to your personal moviecal watchlist.',
+  description: 'Your movie watchlists, and the lists you share with other people.',
 };
 
 export default async function WatchlistPage() {
@@ -47,17 +47,8 @@ export default async function WatchlistPage() {
         repository,
         userId: user.id,
       });
-    } catch (error) {
-      if (error instanceof SupabaseEnvironmentError) {
-        overviewErrorMessage =
-          'Watchlist access is unavailable until Supabase is configured for this environment.';
-      } else if (error instanceof WatchlistAccessError) {
-        overviewErrorMessage = error.message;
-      } else if (error instanceof WatchlistDataError) {
-        overviewErrorMessage = error.message;
-      } else {
-        overviewErrorMessage = 'Could not load your watchlists right now.';
-      }
+    } catch {
+      overviewErrorMessage = LOAD_ERROR_MESSAGE;
     }
 
     try {
@@ -65,17 +56,8 @@ export default async function WatchlistPage() {
         repository,
         userId: user.id,
       });
-    } catch (error) {
-      if (error instanceof SupabaseEnvironmentError) {
-        personalItemsErrorMessage =
-          'Personal watchlist items are unavailable until Supabase is configured for this environment.';
-      } else if (error instanceof WatchlistAccessError) {
-        personalItemsErrorMessage = error.message;
-      } else if (error instanceof WatchlistDataError) {
-        personalItemsErrorMessage = error.message;
-      } else {
-        personalItemsErrorMessage = 'Could not load your personal watchlist right now.';
-      }
+    } catch {
+      personalItemsErrorMessage = LOAD_ERROR_MESSAGE;
     }
   }
 
@@ -83,22 +65,11 @@ export default async function WatchlistPage() {
     watchlists.find((watchlist) => watchlist.kind === 'personal') ?? null;
 
   return (
-    <section className="space-y-8">
-      <div className="rounded-3xl bg-slate-950 px-8 py-10 text-white shadow-xl">
-        <p className="text-sm font-medium uppercase tracking-[0.2em] text-sky-200">
-          Watchlist overview
-        </p>
-        <h2 className="mt-3 text-4xl font-semibold leading-tight">Your personal and shared watchlists</h2>
-        <p className="mt-4 max-w-2xl text-sm leading-7 text-slate-200">
-          Create shared watchlists for collaborators, keep your personal watchlist private,
-          and use this overview as the stable entry point for future watchlist detail and
-          invite flows.
-        </p>
-        <p className="mt-5 text-sm text-slate-300">
-          Signed in as <span className="font-medium text-white">{user.email ?? 'unknown user'}</span>.
-        </p>
-      </div>
-
+    <div className="flex flex-col gap-6">
+      <PageHeader
+        title="Watchlists"
+        description="Your own list, and the lists you share with other people."
+      />
       <WatchlistPageClient
         initialItems={items}
         initialWatchlists={watchlists}
@@ -106,6 +77,6 @@ export default async function WatchlistPage() {
         personalItemsErrorMessage={personalItemsErrorMessage}
         personalWatchlistId={personalWatchlist?.id ?? null}
       />
-    </section>
+    </div>
   );
 }
