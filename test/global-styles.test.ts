@@ -36,5 +36,18 @@ describe('global stylesheet', () => {
       expect(markup).toContain(utility);
       expect(css).toContain(`.${utility}`);
     }
+
+    // The design tokens from @theme, as used by src/app/ui and the layout.
+    for (const utility of [
+      'bg-surface', 'bg-subtle', 'border-line', 'border-line-strong', 'text-ink',
+      'text-muted', 'bg-accent', 'bg-accent-soft', 'text-accent', 'bg-danger', 'text-danger',
+      'bg-danger-soft', 'text-success', 'bg-success-soft',
+    ]) {
+      expect(markup).toContain(utility);
+      expect(css).toContain(`.${utility}`);
+    }
+    expect(css).toContain('--color-page');
+    expect(css).toMatch(/color-scheme:\s*light/);
+    expect(css).toMatch(/:focus-visible\s*\{[^}]*outline:\s*3px solid/);
   }, 30_000);
 });
