@@ -121,6 +121,9 @@ export function createWatchlistRepository(
     async listItemsForWatchlist() {
       return [];
     },
+    async listSavedMovies() {
+      return [];
+    },
     async listMemberEmailsByUserId(userIds) {
       return Object.fromEntries(
         userIds.map((userId) => [userId, `${userId}@moviecal.test`]),

@@ -13,6 +13,7 @@ import {
 } from '../test-data/catalog';
 import type { NormalizedMovieDetail, NormalizedMovieSummary } from '../tmdb/client';
 import type {
+  SavedMovies,
   WatchedMovies,
   WatchlistInviteLink,
   WatchlistItem,
@@ -322,6 +323,21 @@ export function readE2EWatchlistItemsForWatchlist(
   watchlistId: string,
 ): WatchlistItem[] {
   return readE2EWatchlistItemsByWatchlist(reader)[watchlistId] ?? [];
+}
+
+export function readE2ESavedMovies(reader: CookieValueReader): SavedMovies {
+  const savedMovies: SavedMovies = {};
+
+  for (const [watchlistId, items] of Object.entries(readE2EWatchlistItemsByWatchlist(reader))) {
+    for (const item of items) {
+      savedMovies[item.movie.tmdbId] = {
+        ...savedMovies[item.movie.tmdbId],
+        [watchlistId]: item.id,
+      };
+    }
+  }
+
+  return savedMovies;
 }
 
 function isWatchlistSummary(value: unknown): value is WatchlistSummary {

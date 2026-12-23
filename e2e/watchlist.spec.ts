@@ -25,9 +25,9 @@ test.describe('full-stack watchlist persistence', () => {
     await page.goto('/search');
     await page.getByRole('searchbox', { name: 'Search for a movie' }).fill('matrix');
     await page.getByRole('button', { name: 'Search' }).click();
-    await page.getByRole('button', { name: 'Add to watchlist' }).click();
+    await page.getByRole('button', { name: 'Add to My watchlist' }).click();
 
-    await expect(page.getByText('Saved to My watchlist.')).toBeVisible();
+    await expect(page.getByText('On My watchlist', { exact: true })).toBeVisible();
     await expect(
       (await getPersonalWatchlistViaApi()).items.map((item) => item.movie.tmdbId).sort(),
     ).toEqual([TEST_TMDB_IDS.INCEPTION, TEST_TMDB_IDS.MATRIX].sort());
