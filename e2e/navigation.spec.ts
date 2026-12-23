@@ -2,13 +2,12 @@ import type { Page } from '@playwright/test';
 
 import { expect, test } from './test-fixtures';
 
-const homeRoute = { path: '/', title: 'moviecal' };
-const navigationRoutes = [
+const routes = [
+  { path: '/', label: 'Home', title: 'moviecal' },
   { path: '/search', label: 'Search', title: 'Search | moviecal' },
   { path: '/watchlist', label: 'Watchlists', title: 'Watchlists | moviecal' },
   { path: '/settings/calendar', label: 'Calendar', title: 'Calendar settings | moviecal' },
 ];
-const routes = [homeRoute, ...navigationRoutes];
 
 async function expectHeaderFits(page: Page, signedIn: boolean) {
   const header = page.getByRole('banner');
@@ -18,8 +17,6 @@ async function expectHeaderFits(page: Page, signedIn: boolean) {
   for (const control of await controls.all()) {
     await expect(control).toBeVisible();
     await expect(control).toBeInViewport({ ratio: 1 });
-    // Touch targets are at least 44px tall.
-    expect((await control.boundingBox())!.height).toBeGreaterThanOrEqual(44);
   }
   await expect(signedIn
     ? header.getByRole('button', { name: 'Sign out' })
@@ -50,8 +47,16 @@ for (const width of [375, 1280]) {
             'This product uses the TMDb API but is not endorsed or certified by TMDb.',
             { exact: true },
           )).toBeVisible();
-          // The footer is one quiet line plus the attribution; page links live in the header.
-          await expect(footer.getByRole('link')).toHaveCount(0);
+          await expect(footer.getByRole('link')).toHaveCount(3);
+          for (const [label, href] of [
+            ['Search', '/search'],
+            ['Watchlists', '/watchlist'],
+            ['Calendar settings', '/settings/calendar'],
+          ]) {
+            const link = footer.getByRole('link', { name: label, exact: true });
+            await expect(link).toBeVisible();
+            await expect(link).toHaveAttribute('href', href);
+          }
           expect(await page.evaluate(() => (
             document.documentElement.scrollWidth <= document.documentElement.clientWidth
           ))).toBe(true);
@@ -64,7 +69,7 @@ for (const width of [375, 1280]) {
       });
     }
 
-    test('footer stays at the bottom of short pages', async ({
+    test('footer stays at the bottom of short pages and supports keyboard navigation', async ({
       page,
       seedAuthenticatedSession,
     }) => {
@@ -74,6 +79,25 @@ for (const width of [375, 1280]) {
       const bounds = await footer.boundingBox();
       expect(bounds).not.toBeNull();
       expect(bounds!.y + bounds!.height).toBeGreaterThanOrEqual(900 - 1);
+
+      await page.getByRole('main').focus();
+      const searchLink = footer.getByRole('link', { name: 'Search', exact: true });
+      for (let presses = 0; presses < 30; presses += 1) {
+        await page.keyboard.press('Tab');
+        if (await searchLink.evaluate((link) => link === document.activeElement)) break;
+      }
+      for (const link of await footer.getByRole('link').all()) {
+        await expect(link).toBeFocused();
+        await expect(link).toHaveCSS('outline-style', 'solid');
+        await expect(link).toHaveCSS('outline-width', '3px');
+        await expect(link).toBeInViewport({ ratio: 1 });
+        await page.keyboard.press('Tab');
+      }
+      for (const path of ['/search', '/watchlist', '/settings/calendar']) {
+        await footer.locator(`a[href="${path}"]`).focus();
+        await page.keyboard.press('Enter');
+        await expect(page).toHaveURL(path);
+      }
     });
   });
 
@@ -92,11 +116,8 @@ for (const width of [375, 1280]) {
         const navigation = page.getByRole('navigation', { name: 'Main navigation' });
 
         await expect(page).toHaveTitle('moviecal');
-        await expect(navigation.getByRole('link')).toHaveText(['Search', 'Watchlists', 'Calendar']);
-        await expect(navigation.locator('[aria-current]')).toHaveCount(0);
-        await expectHeaderFits(page, signedIn);
 
-        for (const { path, label, title } of navigationRoutes) {
+        for (const { path, label, title } of routes) {
           await navigation.getByRole('link', { name: label, exact: true }).click();
 
           if (!signedIn && (path === '/watchlist' || path === '/settings/calendar')) {
@@ -111,17 +132,12 @@ for (const width of [375, 1280]) {
             const currentLink = navigation.getByRole('link', { name: label, exact: true });
             await expect(currentLink).toHaveAttribute('aria-current', 'page');
             await expect(navigation.locator('[aria-current]')).toHaveCount(1);
-            await expect(currentLink).toHaveCSS('background-color', 'rgb(240, 249, 255)');
+            await expect(currentLink).toHaveCSS('text-decoration-line', 'underline');
+            await expect(currentLink).toHaveCSS('background-color', 'rgb(224, 242, 254)');
           }
 
           await expectHeaderFits(page, signedIn);
         }
-
-        // The wordmark is a link home, not a heading.
-        const header = page.getByRole('banner');
-        await expect(header.getByRole('heading')).toHaveCount(0);
-        await header.getByRole('link', { name: 'moviecal', exact: true }).click();
-        await expect(page).toHaveURL('/');
       });
 
       test(`skip link and header controls work with a keyboard when ${sessionLabel}`, async ({

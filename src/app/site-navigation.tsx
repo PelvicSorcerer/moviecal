@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 
 const navigationLinks = [
+  { href: '/', label: 'Home' },
   { href: '/search', label: 'Search' },
   { href: '/watchlist', label: 'Watchlists' },
   { href: '/settings/calendar', label: 'Calendar' },
@@ -13,20 +14,13 @@ export default function SiteNavigation() {
   const pathname = usePathname();
 
   return (
-    <nav
-      aria-label="Main navigation"
-      className="order-3 -mx-2 flex w-full items-center gap-1 sm:order-2 sm:mx-0 sm:w-auto"
-    >
+    <nav aria-label="Main navigation" className="site-navigation">
       {navigationLinks.map(({ href, label }) => {
-        const isCurrent = pathname === href || pathname.startsWith(`${href}/`);
+        const isCurrent = pathname === href ||
+          (href !== '/' && pathname.startsWith(`${href}/`));
 
         return (
-          <Link
-            key={href}
-            href={href}
-            aria-current={isCurrent ? 'page' : undefined}
-            className="inline-flex min-h-11 items-center rounded-lg px-3 text-sm font-medium text-muted hover:bg-subtle hover:text-ink aria-[current=page]:bg-accent-soft aria-[current=page]:text-accent-hover"
-          >
+          <Link key={href} href={href} aria-current={isCurrent ? 'page' : undefined}>
             {label}
           </Link>
         );

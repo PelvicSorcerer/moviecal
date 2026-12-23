@@ -23,15 +23,16 @@ for (const width of [375, 1280]) {
         expect(response?.status()).toBe(404);
         await expect(page).toHaveURL('/no-such-page');
         await expect(page).toHaveTitle('Page not found | moviecal');
-        await expect(page.getByRole('banner').getByRole('link', { name: 'moviecal', exact: true })).toBeVisible();
+        await expect(page.getByRole('banner').getByRole('heading', { name: 'moviecal' })).toBeVisible();
         await expect(page.getByRole('navigation', { name: 'Main navigation' })).toBeVisible();
         await expect(page.getByRole('navigation', { name: 'Main navigation' }).locator('[aria-current]')).toHaveCount(0);
 
         const main = page.getByRole('main');
         await expect(main.getByRole('heading')).toHaveCount(1);
-        await expect(main.getByRole('heading', { level: 1, name: 'Page not found' })).toBeVisible();
+        await expect(main.getByRole('heading', { level: 2, name: 'Page not found' })).toBeVisible();
+        await expect(main.getByText('404 · moviecal', { exact: true })).toBeVisible();
         await expect(main.getByText(
-          "We couldn't find that page. The link may be wrong, or the page may have moved.",
+          'This page is missing, but your next movie night can start at Home, Search, or Watchlists.',
           { exact: true },
         )).toBeVisible();
 

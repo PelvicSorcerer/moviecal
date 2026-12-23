@@ -18,7 +18,7 @@ describe('PageLoading', () => {
 
     const status = screen.getByRole('status');
     const statusLabel = within(status).getByText(label);
-    expect(statusLabel.className).toContain('sr-only');
+    expect(statusLabel.className).toContain('srOnly');
     expect(status.closest('[aria-busy="true"]')).not.toBeNull();
     expect(status.closest('[aria-hidden="true"]')).toBeNull();
   });
@@ -28,8 +28,7 @@ describe('PageLoading', () => {
 
     const decoration = container.querySelector('[aria-hidden="true"]');
     expect(decoration).not.toBeNull();
-    expect(decoration?.textContent).toBe('');
-    expect(screen.queryByRole('heading')).toBeNull();
+    expect(decoration?.contains(screen.getByText('Movie search'))).toBe(true);
     expect(screen.queryByRole('button')).toBeNull();
     expect(screen.queryByRole('textbox')).toBeNull();
     expect(screen.queryByRole('img')).toBeNull();

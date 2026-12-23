@@ -1,5 +1,6 @@
-import { ButtonLink } from './ui/button';
-import { PageHeader } from './ui/page-header';
+import Link from 'next/link';
+
+import styles from './not-found.module.css';
 
 export const metadata = {
   title: 'Page not found',
@@ -7,16 +8,16 @@ export const metadata = {
 
 export default function NotFound() {
   return (
-    <section aria-labelledby="not-found-heading" className="flex flex-col gap-6">
-      <PageHeader
-        titleId="not-found-heading"
-        title="Page not found"
-        description="We couldn't find that page. The link may be wrong, or the page may have moved."
-      />
-      <nav aria-label="Find your next page" className="flex flex-wrap gap-3">
-        <ButtonLink href="/" variant="primary">Home</ButtonLink>
-        <ButtonLink href="/search">Search</ButtonLink>
-        <ButtonLink href="/watchlist">Watchlists</ButtonLink>
+    <section className={styles.notFound} aria-labelledby="not-found-heading">
+      <p className={styles.eyebrow}>404 · moviecal</p>
+      <h2 id="not-found-heading" className={styles.heading}>Page not found</h2>
+      <p className={styles.help}>
+        This page is missing, but your next movie night can start at Home, Search, or Watchlists.
+      </p>
+      <nav className={styles.actions} aria-label="Find your next page">
+        <Link href="/" className={styles.primaryLink}>Home</Link>
+        <Link href="/search">Search</Link>
+        <Link href="/watchlist">Watchlists</Link>
       </nav>
     </section>
   );

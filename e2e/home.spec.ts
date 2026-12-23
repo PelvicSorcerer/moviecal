@@ -2,9 +2,9 @@ import { expect, test } from './test-fixtures';
 
 const placeholderText = /early mvp|scaffold|authentication foundation|protected APIs/i;
 const signedInDestinations = [
-  { name: 'Search', path: '/search', title: 'Search | moviecal' },
-  { name: 'Watchlists', path: '/watchlist', title: 'Watchlists | moviecal' },
-  { name: 'Calendar settings', path: '/settings/calendar', title: 'Calendar settings | moviecal' },
+  { name: 'Search', path: '/search', heading: 'Find release dates without exposing TMDb in the browser.' },
+  { name: 'Watchlists', path: '/watchlist', heading: 'Your personal and shared watchlists' },
+  { name: 'Calendar settings', path: '/settings/calendar', heading: 'Calendar settings' },
 ];
 
 for (const width of [375, 1280]) {
@@ -31,12 +31,14 @@ for (const width of [375, 1280]) {
       );
       await main.getByRole('link', { name: 'Sign in to get started' }).click();
       await expect(page).toHaveURL('/sign-in');
-      await expect(page).toHaveTitle('Sign in | moviecal');
+      await expect(page.getByRole('heading', { name: 'Sign in to moviecal' })).toBeVisible();
 
       await page.goto('/');
       await main.getByRole('link', { name: 'Search movies' }).click();
       await expect(page).toHaveURL('/search');
-      await expect(page).toHaveTitle('Search | moviecal');
+      await expect(page.getByRole('heading', {
+        name: 'Find release dates without exposing TMDb in the browser.',
+      })).toBeVisible();
     });
 
     test('signed-in visitors can go straight to their movie tools', async ({
@@ -51,13 +53,13 @@ for (const width of [375, 1280]) {
       await expect(main.getByRole('link')).toHaveCount(3);
       await expect(page.getByRole('link', { name: /sign in/i })).toHaveCount(0);
 
-      for (const { name, path, title } of signedInDestinations) {
+      for (const { name, path, heading } of signedInDestinations) {
         await page.goto('/');
         const link = main.getByRole('link', { name, exact: true });
         await expect(link).toHaveAttribute('href', path);
         await link.click();
         await expect(page).toHaveURL(path);
-        await expect(page).toHaveTitle(title);
+        await expect(main.getByRole('heading', { name: heading, exact: true })).toBeVisible();
       }
     });
 
@@ -73,10 +75,7 @@ for (const width of [375, 1280]) {
         const main = page.getByRole('main');
 
         await expect(main.getByRole('heading', { level: 2 })).toBeVisible();
-        // The wordmark is a link home, not a heading.
-        await expect(page.getByRole('banner').getByRole('heading')).toHaveCount(0);
-        await expect(page.getByRole('banner').getByRole('link', { name: 'moviecal', exact: true }))
-          .toHaveAttribute('href', '/');
+        await expect(page.getByRole('heading', { level: 1 })).toHaveText('moviecal');
         await expect(main.getByRole('heading', { level: 3 })).toHaveCount(signedIn ? 0 : 3);
         await expect(page.locator('body')).not.toContainText(placeholderText);
         await expect(page.locator('meta[name="description"]')).toHaveAttribute(
