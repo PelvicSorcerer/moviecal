@@ -95,11 +95,13 @@ export function lastPreflightFailureReason(recentComments = []) {
  * @returns {{ promote: boolean, reason: string, specViolations: string[], planningViolations: string[] }}
  */
 export function evaluatePromotion(issue, ctx) {
-  const verdict = evaluatePromotionCore(issue, ctx);
+  const { planningRulesMode = DEFAULT_PLANNING_RULES_MODE, dispatcher } = ctx;
+  const planning = planningRulesMode === "off" ? { missing: [] } : evaluatePlanningRules(issue, { dispatcher });
+  const planningViolations = planning.missing.map((item) => item.message);
+  const verdict = evaluatePromotionCore(issue, { ...ctx, planningViolations });
   // Present only when there is something to report, so the shape every
   // pre-MOV-514 caller sees is unchanged.
-  if (verdict.planningViolations.length === 0) delete verdict.planningViolations;
-  return verdict;
+  return planningViolations.length > 0 ? { ...verdict, planningViolations } : verdict;
 }
 
 function evaluatePromotionCore(issue, ctx) {
@@ -107,7 +109,7 @@ function evaluatePromotionCore(issue, ctx) {
     isBlockerSatisfied,
     issueSpecMode = DEFAULT_ISSUE_SPEC_MODE,
     planningRulesMode = DEFAULT_PLANNING_RULES_MODE,
-    dispatcher,
+    planningViolations,
   } = ctx;
   const labels = issue.labels || [];
 
@@ -117,14 +119,12 @@ function evaluatePromotionCore(issue, ctx) {
   // enforcement branch.
   const spec = issueSpecMode === "off" ? { missing: [] } : evaluateIssueSpec(issue);
   const specViolations = spec.missing.map((item) => item.message);
-  const planning = planningRulesMode === "off" ? { missing: [] } : evaluatePlanningRules(issue, { dispatcher });
-  const planningViolations = planning.missing.map((item) => item.message);
 
   if (!PROMOTABLE_STATES.includes(issue.stateName)) {
-    return { promote: false, reason: `state "${issue.stateName}" is not auto-promotable`, specViolations, planningViolations };
+    return { promote: false, reason: `state "${issue.stateName}" is not auto-promotable`, specViolations };
   }
   if (labels.includes("human-only")) {
-    return { promote: false, reason: "labeled human-only", specViolations, planningViolations };
+    return { promote: false, reason: "labeled human-only", specViolations };
   }
   // Coordination issues (execution route "none", from `type:coordination`)
   // must never auto-promote — they produce no PR. This is inference-based and
@@ -135,14 +135,13 @@ function evaluatePromotionCore(issue, ctx) {
       promote: false,
       reason: "coordination issue — never auto-promoted (route execution:none)",
       specViolations,
-      planningViolations,
     };
   }
   if (!sectionHasContent(issue.description, ACCEPTANCE_HEADING_RE)) {
-    return { promote: false, reason: "no non-empty acceptance-criteria section", specViolations, planningViolations };
+    return { promote: false, reason: "no non-empty acceptance-criteria section", specViolations };
   }
   if (!sectionHasContent(issue.description, TESTING_HEADING_RE)) {
-    return { promote: false, reason: "no non-empty Testing Expectations section", specViolations, planningViolations };
+    return { promote: false, reason: "no non-empty Testing Expectations section", specViolations };
   }
 
   // MOV-303: the completeness gate. In `enforce` mode an issue that is not
@@ -156,7 +155,6 @@ function evaluatePromotionCore(issue, ctx) {
       promote: false,
       reason: `incomplete issue spec (MOV-303): ${formatIssueSpecMissing(spec.missing)}`,
       specViolations,
-      planningViolations,
     };
   }
 
@@ -167,13 +165,12 @@ function evaluatePromotionCore(issue, ctx) {
       promote: false,
       reason: `planning rule violation (MOV-514): ${planningViolations.join("; ")}`,
       specViolations,
-      planningViolations,
     };
   }
 
   const unresolved = (issue.blockedByIds || []).filter((id) => !isBlockerSatisfied(id));
   if (unresolved.length > 0) {
-    return { promote: false, reason: `unresolved blocker(s): ${unresolved.join(", ")}`, specViolations, planningViolations };
+    return { promote: false, reason: `unresolved blocker(s): ${unresolved.join(", ")}`, specViolations };
   }
 
   if (issue.stateName === "Blocked") {
@@ -183,7 +180,6 @@ function evaluatePromotionCore(issue, ctx) {
         promote: false,
         reason: "in Blocked with no dispatcher preflight-failure comment — left for a human",
         specViolations,
-        planningViolations,
       };
     }
     if (!RELATION_BLOCK_REASON_RE.test(reason)) {
@@ -191,7 +187,6 @@ function evaluatePromotionCore(issue, ctx) {
         promote: false,
         reason: `in Blocked for a non-relation reason: "${reason}"`,
         specViolations,
-        planningViolations,
       };
     }
     // Relation block, and every blocker is now resolved (checked above) -> recover it.
@@ -201,7 +196,6 @@ function evaluatePromotionCore(issue, ctx) {
     promote: true,
     reason: "acceptance criteria ✓, Testing Expectations ✓, not human-only ✓, blockers resolved ✓",
     specViolations,
-    planningViolations,
   };
 }
 
@@ -264,7 +258,7 @@ export async function promoteEligible(issues, ctx) {
           promoted: false,
           reason: `owner assignment: ${ownerOutcome.reason}`,
           specViolations: verdict.specViolations || [],
-        ...(verdict.planningViolations?.length ? { planningViolations: verdict.planningViolations } : {}),
+          ...(verdict.planningViolations?.length ? { planningViolations: verdict.planningViolations } : {}),
         });
         continue;
       }
@@ -283,7 +277,7 @@ export async function promoteEligible(issues, ctx) {
           promoted: false,
           reason: `delegate assignment: ${delegateOutcome.reason}`,
           specViolations: verdict.specViolations || [],
-        ...(verdict.planningViolations?.length ? { planningViolations: verdict.planningViolations } : {}),
+          ...(verdict.planningViolations?.length ? { planningViolations: verdict.planningViolations } : {}),
         });
         continue;
       }
@@ -298,7 +292,7 @@ export async function promoteEligible(issues, ctx) {
       promoted: true,
       reason: verdict.reason,
       specViolations: verdict.specViolations || [],
-        ...(verdict.planningViolations?.length ? { planningViolations: verdict.planningViolations } : {}),
+      ...(verdict.planningViolations?.length ? { planningViolations: verdict.planningViolations } : {}),
       // Present only when an assignment was actually attempted this pass —
       // omitted (not merely false) when `ownerAssignment` was never supplied
       // or the issue already had an owner, so every caller that predates

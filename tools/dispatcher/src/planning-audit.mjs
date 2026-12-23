@@ -11,13 +11,9 @@
 //   4. Exit stated: every non-completed project and milestone, except the
 //      standing Operations backlog, states an `Exit:` / `Done when` line.
 //
-// Bucket drift needs a definition because Linear has no "exit issue" object. An
-// *exit issue* is any issue identifier named on the project's `Exit:` /
-// `Done when` line. A project has drifted when all its exit issues are
-// completed, it still has open issues, and every open issue was created after
-// the last exit issue completed. A project that names no exit issues cannot
-// drift by this definition and is skipped (rule 4 already flags a missing
-// exit line).
+// Drift: an *exit issue* is any issue ID named on the project's Exit line (see
+// docs/governance/linear-information-architecture.md). A project with no exit
+// issues cannot drift; rule 4 already flags a missing exit line.
 
 import { JsonStateStore } from "./state-store.mjs";
 

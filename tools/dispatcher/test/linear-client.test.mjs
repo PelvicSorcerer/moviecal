@@ -1225,43 +1225,16 @@ describe("LinearClient planning reads (MOV-514)", () => {
   });
 
   it("reads open projects and a project's issues with only read queries", async () => {
+    const reply = (data) => ({ json: async () => ({ data }) });
+    const page = { hasNextPage: false };
+    const prUrl = "https://github.com/o/r/pull/1";
+    const attachments = { nodes: [{ url: prUrl, sourceType: "github" }, { url: prUrl, sourceType: "github" }, { url: "https://example.test", sourceType: "x" }] };
+    const issue = { identifier: "MOV-1", description: null, createdAt: "2026-01-01T00:00:00Z", completedAt: null, state: { type: "backlog" }, parent: null, attachments };
+    const proj = (id, name, state, description, milestones) => ({ id, name, state, description, content: null, projectMilestones: { nodes: milestones } });
     const fetchImpl = vi
       .fn()
-      .mockResolvedValueOnce({
-        json: async () => ({
-          data: {
-            projects: {
-              pageInfo: { hasNextPage: false },
-              nodes: [
-                { id: "p1", name: "Open", state: "started", description: "Exit: x", content: null, projectMilestones: { nodes: [{ id: "m", name: "M", description: null }] } },
-                { id: "p2", name: "Done", state: "completed", description: "", content: null, projectMilestones: { nodes: [] } },
-              ],
-            },
-          },
-        }),
-      })
-      .mockResolvedValueOnce({
-        json: async () => ({
-          data: {
-            project: {
-              issues: {
-                pageInfo: { hasNextPage: false },
-                nodes: [
-                  {
-                    identifier: "MOV-1",
-                    description: null,
-                    createdAt: "2026-01-01T00:00:00Z",
-                    completedAt: null,
-                    state: { type: "backlog" },
-                    parent: null,
-                    attachments: { nodes: [{ url: "https://github.com/o/r/pull/1", sourceType: "github" }, { url: "https://github.com/o/r/pull/1", sourceType: "github" }, { url: "https://example.test", sourceType: "x" }] },
-                  },
-                ],
-              },
-            },
-          },
-        }),
-      });
+      .mockResolvedValueOnce(reply({ projects: { pageInfo: page, nodes: [proj("p1", "Open", "started", "Exit: x", [{ id: "m", name: "M", description: null }]), proj("p2", "Done", "completed", "", [])] } }))
+      .mockResolvedValueOnce(reply({ project: { issues: { pageInfo: page, nodes: [issue] } } }));
     const client = new LinearClient({ apiKey: "k", fetchImpl });
     const projects = await client.projectsForPlanningAudit();
     expect(projects.map((p) => p.name)).toEqual(["Open"]);

@@ -32,6 +32,7 @@ const opsIssue = (overrides = {}) => ({
   linkedPrCount: 0,
   ...overrides,
 });
+const ops = { name: OPERATIONS_BACKLOG_PROJECT, status: "started", description: "", milestones: [] };
 const run = (projects) => auditPlanning(projects, { nowMs: NOW, backlogMaxAgeDays: 60 });
 const rules = (findings) => findings.map((f) => f.rule);
 
@@ -51,36 +52,29 @@ describe("exitCondition", () => {
 
 describe("auditPlanning", () => {
   it("flags a 61-day-old Operations backlog issue but not a 59-day-old one", () => {
-    const ops = { name: OPERATIONS_BACKLOG_PROJECT, status: "started", description: "", milestones: [] };
     const findings = run([{ ...ops, issues: [opsIssue({ identifier: "MOV-61", createdAt: daysAgo(61) }), opsIssue({ identifier: "MOV-59", createdAt: daysAgo(59) })] }]);
     expect(findings).toEqual([expect.objectContaining({ rule: "bucket-age", subject: "MOV-61" })]);
   });
 
   it("ignores finished Operations backlog issues", () => {
-    const ops = { name: OPERATIONS_BACKLOG_PROJECT, status: "started", description: "", milestones: [], issues: [opsIssue({ createdAt: daysAgo(200), stateType: "completed" })] };
-    expect(run([ops])).toEqual([]);
+    expect(run([{ ...ops, issues: [opsIssue({ createdAt: daysAgo(200), stateType: "completed" })] }])).toEqual([]);
   });
 
   it("flags an Operations backlog issue larger than one PR with no parent", () => {
-    const ops = { name: OPERATIONS_BACKLOG_PROJECT, status: "started", description: "", milestones: [] };
-    const findings = run([
-      {
-        ...ops,
-        issues: [
-          opsIssue({ identifier: "MOV-A", linkedPrCount: 2 }),
-          opsIssue({ identifier: "MOV-B", description: "Ships in PR #10 and PR #11." }),
-          opsIssue({ identifier: "MOV-C", description: "Needs three separate PRs." }),
-          opsIssue({ identifier: "MOV-D", linkedPrCount: 2, parentId: "p" }),
-          opsIssue({ identifier: "MOV-E", linkedPrCount: 1, description: "One PR #5." }),
-        ],
-      },
-    ]);
+    const issues = [
+      opsIssue({ identifier: "MOV-A", linkedPrCount: 2 }),
+      opsIssue({ identifier: "MOV-B", description: "Ships in PR #10 and PR #11." }),
+      opsIssue({ identifier: "MOV-C", description: "Needs three separate PRs." }),
+      opsIssue({ identifier: "MOV-D", linkedPrCount: 2, parentId: "p" }),
+      opsIssue({ identifier: "MOV-E", linkedPrCount: 1, description: "One PR #5." }),
+    ];
+    const findings = run([{ ...ops, issues }]);
     expect(findings.map((f) => f.subject)).toEqual(["MOV-A", "MOV-B", "MOV-C"]);
     expect(rules(findings)).toEqual(["bucket-oversize", "bucket-oversize", "bucket-oversize"]);
   });
 
   it("never flags Operations backlog for a missing exit or milestones", () => {
-    expect(run([{ name: OPERATIONS_BACKLOG_PROJECT, status: "started", description: "", milestones: [], issues: [] }])).toEqual([]);
+    expect(run([{ ...ops, issues: [] }])).toEqual([]);
   });
 
   it("flags a project with only post-exit issues (bucket drift)", () => {
@@ -115,7 +109,7 @@ describe("auditPlanning", () => {
     const findings = run([
       project(),
       project({ name: "Phased", description: "Done when: both phases ship.", milestones: [{ name: "A", description: "Exit: a" }] }),
-      { name: OPERATIONS_BACKLOG_PROJECT, status: "started", description: "", milestones: [], issues: [opsIssue()] },
+      { ...ops, issues: [opsIssue()] },
       project({ name: "Old finished", status: "completed", description: "" }),
     ]);
     expect(findings).toEqual([]);

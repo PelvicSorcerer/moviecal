@@ -288,9 +288,7 @@ The rules and their rationale are in `docs/governance/linear-information-archite
 
 **Raising it to `enforce`** is the owner's step. Read a `report` run first, fix or exempt what it names, then set `MOVIECAL_PLANNING_RULES_MODE=enforce` in the dispatcher's environment on the Mac and restart the daemon (a restart needs the owner's go). To roll back, set it to `report` or `off` and restart.
 
-**Dispatcher identity.** The provenance rule recognizes the dispatcher's own issues by matching the issue creator against `resolveDispatcherDelegate()` (the app-actor id, or the name `moviecal-dispatcher`); nothing is hardcoded in the rule.
-
-**Query size.** The per-issue rules add `creator`, `parent` and `children(first: 2)` to the promote and audit reads, only when the mode is not `off`. `first: 2` is enough to decide "2 or more children" and keeps the audit read well under Linear's complexity limit (MOV-435).
+**Identity and query size.** The provenance rule matches the issue creator against `resolveDispatcherDelegate()`. The per-issue rules add `creator`, `parent` and `children(first: 2)` to the promote and audit reads only when the mode is not `off` (MOV-435 complexity limit).
 
 **Pending:** `AGENTS.md`'s "Planning-object changes" bullet still needs a one-line pointer to the contract for anyone filing an issue. `AGENTS.md` is a worker-protected path (§Security model), so a dispatched worker cannot write it — that line is an owner edit.
 
