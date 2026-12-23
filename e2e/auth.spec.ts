@@ -55,7 +55,7 @@ test.describe('auth and session smoke', () => {
     await seedAuthenticatedSession();
 
     await page.goto('/watchlist');
-    await expect(page.getByText('Signed in as')).toContainText('e2e@example.com');
+    await expect(page.getByText('e2e@example.com').first()).toBeVisible();
 
     await page.getByRole('navigation', { name: 'Main navigation' }).getByRole('link', { name: 'Search', exact: true }).click();
     await expect(page).toHaveURL('/search');

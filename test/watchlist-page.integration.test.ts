@@ -74,7 +74,8 @@ describe('watchlist page integration seam', () => {
     const { default: WatchlistPage } = await import('../src/app/watchlist/page');
     const markup = renderToStaticMarkup(await WatchlistPage());
 
-    expect(markup).toContain('Your personal and shared watchlists');
+    expect(markup).toMatch(/<h1[^>]*>Watchlists<\/h1>/);
+    expect(markup).toContain('Your lists');
     expect(markup).toContain('The Matrix');
     expect(markup).toContain('Friday movie night');
     expect(markup).toContain('Remove');
@@ -93,7 +94,7 @@ describe('watchlist page integration seam', () => {
     const markup = renderToStaticMarkup(await WatchlistPage());
 
     expect(markup).toContain('Your watchlist is empty');
-    expect(markup).toContain('Save movies from the search page');
+    expect(markup).toContain('Search for a movie and add it');
     expect(markup).toContain('Friday movie night');
   });
 
@@ -109,10 +110,10 @@ describe('watchlist page integration seam', () => {
     const { default: WatchlistPage } = await import('../src/app/watchlist/page');
     const markup = renderToStaticMarkup(await WatchlistPage());
 
-    expect(markup).toContain('Watchlist overview unavailable');
-    expect(markup).toContain('Could not load your watchlists right now.');
+    expect(markup).toContain('We couldn’t load your lists');
+    expect(markup).toContain('Refresh the page to try again.');
     expect(markup).toContain('The Matrix');
-    expect(markup).toContain('Personal watchlist');
+    expect(markup).toContain('My watchlist');
   });
 
   it('keeps the watchlist overview visible when only personal items fail to load', async () => {
@@ -131,10 +132,10 @@ describe('watchlist page integration seam', () => {
     const { default: WatchlistPage } = await import('../src/app/watchlist/page');
     const markup = renderToStaticMarkup(await WatchlistPage());
 
-    expect(markup).toContain('Personal watchlist unavailable');
-    expect(markup).toContain('Could not load your personal watchlist right now.');
+    expect(markup).toContain('We couldn’t load your movies');
+    expect(markup).toContain('Refresh the page to try again.');
     expect(markup).toContain('Friday movie night');
-    expect(markup).toContain('Watchlists you can access');
+    expect(markup).toContain('Your lists');
     expect(markup).not.toContain('The Matrix');
   });
 
@@ -152,8 +153,9 @@ describe('watchlist page integration seam', () => {
 
     // ensurePersonalWatchlist is called by both listUserWatchlists and
     // listPersonalWatchlistItems, so both error banners are shown.
-    expect(markup).toContain('Watchlist overview unavailable');
-    expect(markup).toContain('Personal watchlist unavailable');
+    expect(markup).toContain('We couldn’t load your lists');
+    expect(markup).toContain('We couldn’t load your movies');
+    expect(markup).not.toContain('Supabase');
     expect(markup).not.toContain('The Matrix');
   });
 });
