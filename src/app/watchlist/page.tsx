@@ -15,7 +15,7 @@ import {
   type WatchlistItem,
   type WatchlistSummary,
 } from '../../lib/watchlist';
-import { PageHeader } from '../ui';
+import { ButtonLink, PageHeader } from '../ui';
 import { WatchlistPageClient } from './watchlist-page-client';
 
 const LOAD_ERROR_MESSAGE = 'Refresh the page to try again.';
@@ -69,6 +69,7 @@ export default async function WatchlistPage() {
       <PageHeader
         title="Watchlists"
         description="Your own list, and the lists you share with other people."
+        actions={<ButtonLink href="/watchlist/import">Import a list</ButtonLink>}
       />
       <WatchlistPageClient
         initialItems={items}

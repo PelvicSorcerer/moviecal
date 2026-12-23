@@ -9,6 +9,7 @@ Key pages and API routes in the current web app. The shared-list operations belo
 - `/search` — movie search UI.
 - `/watchlist` — authenticated watchlist overview showing the signed-in user's personal watchlist plus shared watchlists they belong to. Personal item management stays on this page for now.
 - `/watchlist/[watchlistId]` — authenticated watchlist detail page for a personal or shared watchlist the acting user is authorized to access.
+- `/watchlist/import` — authenticated page for pasting a plain-text list, reviewing the matched movies, and saving them to an editable watchlist (`?list=` preselects one).
 - `/watchlist/invite/[token]` — authenticated preview and acceptance page for a valid shared-list invitation.
 - `/settings/calendar` — calendar token management and subscription URL.
 
@@ -16,6 +17,7 @@ Key pages and API routes in the current web app. The shared-list operations belo
 
 - `/api/movies/search?q=` — server-side movie search proxy backed by TMDb.
 - `/api/watchlist` — authenticated `GET` and `POST` watchlist operations. `POST` may target a specific authorized watchlist with `watchlist_id`; otherwise it falls back to the actor's personal watchlist.
+- `/api/watchlist/import/match` — authenticated `GET` that suggests movies for one line of a pasted list. It writes nothing.
 - `/api/watchlist/shared` — authenticated `POST` endpoint for creating a shared watchlist owned by the current user.
 - `/api/watchlist/shared/[watchlistId]` — `PATCH` to rename a shared watchlist, available to the owner and any accepted editor.
 - `/api/watchlist/shared/[watchlistId]/invite` — owner-only `POST` to generate or rotate a secret invitation URL.
