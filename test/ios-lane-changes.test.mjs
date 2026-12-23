@@ -26,6 +26,9 @@ describe("ios-lane change detection", () => {
     ["an iOS-only diff", ["ios/Moviecal/App.swift"], true],
     ["a web-only diff", ["src/app/page.tsx"], false],
     ["the iOS workflow", [".github/workflows/ios-verify.yml"], true],
+    ["AGENTS.md", ["AGENTS.md"], false],
+    ["a prose doc", ["docs/planning/testing-lanes.md", "docs/operators/branch-and-ci-conventions.md"], false],
+    ["the lane registry", ["docs/operators/branch-prefixes.json"], true],
     ["a mixed diff", ["src/app/page.tsx", "ios/Moviecal/App.swift"], true],
   ])("runs for %s only when iOS-relevant", (_name, changedPaths, expected) => {
     expect(shouldRunIosLane(changedPaths)).toBe(expected);
