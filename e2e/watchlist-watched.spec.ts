@@ -39,6 +39,9 @@ test('a watched movie leaves every list of that person, and only theirs', async 
   await expect(matrix).toHaveCount(0);
 
   await page.goto('/watchlist');
+  await expect(page.getByRole('listitem').filter({ hasText: 'My watchlist' }))
+    .toContainText('Everything watched');
+  await page.getByRole('link', { name: 'My watchlist' }).click();
   await expect(page.getByRole('heading', { name: 'You’ve watched everything here' })).toBeVisible();
 
   await switchAuthenticatedUser('collaborator');

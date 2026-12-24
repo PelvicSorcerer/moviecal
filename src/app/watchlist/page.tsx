@@ -5,23 +5,20 @@ import { requireAuthenticatedPageSession } from '../../lib/auth/session';
 import {
   E2E_USER,
   readE2EWatchedMovies,
-  readE2EWatchlistItems,
+  readE2EWatchlistItemsForWatchlist,
   readE2EWatchlists,
 } from '../../lib/e2e/fixtures';
 import { createServerSupabaseClient, createServerSupabaseServiceRoleClient } from '../../lib/supabase/server';
 import { createSupabaseWatchlistRepository } from '../../lib/supabase/watchlist';
 import {
-  listPersonalWatchlistItems,
   listUserWatchlists,
-  listWatchedMovies,
-  type WatchedMovies,
-  type WatchlistItem,
+  listWatchlistOverviewSummaries,
+  summarizeWatchlistItems,
+  type WatchlistOverviewSummary,
   type WatchlistSummary,
 } from '../../lib/watchlist';
 import { ButtonLink, PageHeader } from '../ui';
 import { WatchlistPageClient } from './watchlist-page-client';
-
-const LOAD_ERROR_MESSAGE = 'Refresh the page to try again.';
 
 export const metadata: Metadata = {
   title: 'Watchlists',
@@ -30,17 +27,19 @@ export const metadata: Metadata = {
 
 export default async function WatchlistPage() {
   const { user, accessToken } = await requireAuthenticatedPageSession('/watchlist');
-  let items: WatchlistItem[] = [];
-  let watched: WatchedMovies = {};
+  const today = new Date().toISOString().slice(0, 10);
   let watchlists: WatchlistSummary[] = [];
-  let overviewErrorMessage: string | null = null;
-  let personalItemsErrorMessage: string | null = null;
+  let summaries: Record<string, WatchlistOverviewSummary> = {};
+  let loadFailed = false;
 
   if (user.id === E2E_USER.id) {
     const cookieStore = await cookies();
-    items = readE2EWatchlistItems(cookieStore);
-    watched = readE2EWatchedMovies(cookieStore);
+    const watched = readE2EWatchedMovies(cookieStore);
     watchlists = readE2EWatchlists(cookieStore);
+    summaries = Object.fromEntries(watchlists.map(({ id }) => [
+      id,
+      summarizeWatchlistItems(readE2EWatchlistItemsForWatchlist(cookieStore, id), watched, today),
+    ]));
   } else {
     const repository = createSupabaseWatchlistRepository({
       userClient: createServerSupabaseClient(accessToken),
@@ -48,33 +47,22 @@ export default async function WatchlistPage() {
     });
 
     try {
-      watchlists = await listUserWatchlists({
-        repository,
-        userId: user.id,
-      });
+      watchlists = await listUserWatchlists({ repository, userId: user.id });
     } catch {
-      overviewErrorMessage = LOAD_ERROR_MESSAGE;
+      loadFailed = true;
     }
 
     try {
-      const personalItems = await listPersonalWatchlistItems({
+      summaries = await listWatchlistOverviewSummaries({
         repository,
+        today,
         userId: user.id,
+        watchlists,
       });
-
-      watched = await listWatchedMovies({
-        items: personalItems,
-        repository,
-        userId: user.id,
-      });
-      items = personalItems;
     } catch {
-      personalItemsErrorMessage = LOAD_ERROR_MESSAGE;
+      // The lists still open without their counts, so show them on their own.
     }
   }
-
-  const personalWatchlist =
-    watchlists.find((watchlist) => watchlist.kind === 'personal') ?? null;
 
   return (
     <div className="flex flex-col gap-6">
@@ -84,12 +72,9 @@ export default async function WatchlistPage() {
         actions={<ButtonLink href="/watchlist/import">Import a list</ButtonLink>}
       />
       <WatchlistPageClient
-        initialItems={items}
-        initialWatched={watched}
+        initialSummaries={summaries}
         initialWatchlists={watchlists}
-        overviewErrorMessage={overviewErrorMessage}
-        personalItemsErrorMessage={personalItemsErrorMessage}
-        personalWatchlistId={personalWatchlist?.id ?? null}
+        loadFailed={loadFailed}
       />
     </div>
   );

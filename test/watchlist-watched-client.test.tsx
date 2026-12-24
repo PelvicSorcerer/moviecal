@@ -4,7 +4,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 
 import { WatchlistDetailClient } from '../src/app/watchlist/watchlist-detail-client';
-import { WatchlistPageClient } from '../src/app/watchlist/watchlist-page-client';
 import type { WatchedMovies } from '../src/lib/watchlist';
 import { buildWatchlistItem, buildWatchlistMovie, buildWatchlistSummary } from './support';
 
@@ -28,15 +27,12 @@ function renderDetail(initialWatched: WatchedMovies = {}, canEdit = true) {
   );
 }
 
-function renderOverview(initialWatched: WatchedMovies = {}) {
+function renderPersonal(initialWatched: WatchedMovies = {}) {
   return render(
-    <WatchlistPageClient
+    <WatchlistDetailClient
       initialItems={[matrix, heat]}
       initialWatched={initialWatched}
-      initialWatchlists={[buildWatchlistSummary({ id: 'list-1' })]}
-      overviewErrorMessage={null}
-      personalItemsErrorMessage={null}
-      personalWatchlistId="list-1"
+      watchlist={buildWatchlistSummary({ id: 'list-1' })}
     />,
   );
 }
@@ -55,9 +51,9 @@ const press = (name: string | RegExp, index = 0) =>
   fireEvent.click(screen.getAllByRole('button', { name })[index]);
 
 describe.each([
-  ['list page', renderDetail],
-  ['Watchlists page', renderOverview],
-] as const)('watched movies on the %s', (_page, renderPage) => {
+  ['shared', renderDetail],
+  ['personal', renderPersonal],
+] as const)('watched movies on a %s list', (_page, renderPage) => {
   beforeEach(() => {
     vi.stubGlobal('fetch', vi.fn());
     window.history.replaceState(null, '', '/watchlist');

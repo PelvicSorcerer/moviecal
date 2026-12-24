@@ -3,21 +3,9 @@
 import Link from 'next/link';
 import { useState } from 'react';
 
-import type { WatchedMovies, WatchlistItem, WatchlistSummary } from '../../lib/watchlist';
-import type { WatchlistShow } from '../../lib/watchlist-view';
-import {
-  Alert,
-  Badge,
-  Button,
-  ButtonLink,
-  Card,
-  EmptyState,
-  TextField,
-} from '../ui';
-import { useWatchedMovies } from './use-watched-movies';
-import { useWatchlistView } from './use-watchlist-view';
-import { WatchlistBrowser } from './watchlist-browser';
-import { WatchedSwitch } from './watchlist-movies';
+import { formatReleaseDate } from '../../lib/format-release-date';
+import type { WatchlistOverviewSummary, WatchlistSummary } from '../../lib/watchlist';
+import { Alert, Badge, Button, Card, TextField } from '../ui';
 
 interface CreateSharedWatchlistResponse {
   watchlist?: WatchlistSummary;
@@ -25,51 +13,54 @@ interface CreateSharedWatchlistResponse {
 
 const CREATE_ERROR_MESSAGE = 'We couldn’t create the list. Try again.';
 const NAME_ERROR_MESSAGE = 'Enter a name of up to 80 characters.';
+const EMPTY_SUMMARY: WatchlistOverviewSummary = {
+  movieCount: 0,
+  nextRelease: null,
+  toWatchCount: 0,
+};
 
-export interface WatchlistPageClientProps {
-  initialItems: WatchlistItem[];
-  initialWatched?: WatchedMovies;
-  initialWatchlists: WatchlistSummary[];
-  overviewErrorMessage: string | null;
-  personalItemsErrorMessage: string | null;
-  personalWatchlistId: string | null;
+/** Nothing when the counts could not be loaded. */
+function SummaryLines({ summary }: { summary?: WatchlistOverviewSummary }) {
+  if (!summary) return null;
+
+  const { movieCount, nextRelease, toWatchCount } = summary;
+
+  return (
+    <div className="mt-1 text-sm text-muted">
+      <p>
+        {movieCount === 0
+          ? 'No movies yet'
+          : toWatchCount === 0
+            ? 'Everything watched'
+            : `${toWatchCount} to watch`}
+      </p>
+      {nextRelease ? (
+        <p>{`Next out: ${nextRelease.title}, ${formatReleaseDate(nextRelease.releaseDate)}`}</p>
+      ) : null}
+    </div>
+  );
 }
 
+export interface WatchlistPageClientProps {
+  /** By list id. A list with no entry is shown without its counts. */
+  initialSummaries: Record<string, WatchlistOverviewSummary>;
+  initialWatchlists: WatchlistSummary[];
+  loadFailed: boolean;
+}
+
+/** The index of lists. Movies are only shown on each list's own page. */
 export function WatchlistPageClient({
-  initialItems,
-  initialWatched = {},
+  initialSummaries,
   initialWatchlists,
-  overviewErrorMessage,
-  personalItemsErrorMessage,
-  personalWatchlistId,
+  loadFailed,
 }: WatchlistPageClientProps) {
-  const [items, setItems] = useState(initialItems);
-  const { updateView, view } = useWatchlistView();
   const [watchlists, setWatchlists] = useState(initialWatchlists);
+  const [summaries, setSummaries] = useState(initialSummaries);
   const [createName, setCreateName] = useState('');
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [nameErrorMessage, setNameErrorMessage] = useState<string | null>(null);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [isCreatingWatchlist, setIsCreatingWatchlist] = useState(false);
-  const [removingItemIds, setRemovingItemIds] = useState<Record<string, boolean>>(
-    {},
-  );
-
-  const personalWatchlist =
-    watchlists.find((watchlist) => watchlist.id === personalWatchlistId)
-    ?? watchlists.find((watchlist) => watchlist.kind === 'personal')
-    ?? null;
-
-  const watched = useWatchedMovies({
-    initialWatched,
-    items,
-    watchlistId: personalWatchlist?.id ?? null,
-  });
-
-  function showMovies(show: WatchlistShow) {
-    watched.settle();
-    updateView({ ...view, show });
-  }
 
   async function createSharedWatchlist(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -102,6 +93,7 @@ export function WatchlistPageClient({
       const nextWatchlist = payload.watchlist;
 
       setWatchlists((current) => [...current, nextWatchlist]);
+      setSummaries((current) => ({ ...current, [nextWatchlist.id]: EMPTY_SUMMARY }));
       setCreateName('');
       setStatusMessage(`Created ${nextWatchlist.name}.`);
     } catch {
@@ -110,49 +102,6 @@ export function WatchlistPageClient({
       setIsCreatingWatchlist(false);
     }
   }
-
-  async function removeItem(item: WatchlistItem) {
-    setErrorMessage(null);
-    setStatusMessage(null);
-    setRemovingItemIds((current) => ({
-      ...current,
-      [item.id]: true,
-    }));
-
-    try {
-      const response = await fetch(
-        `/api/watchlist/${item.id}?watchlist_id=${encodeURIComponent(
-          personalWatchlist?.id ?? '',
-        )}`,
-        {
-        method: 'DELETE',
-        },
-      );
-      if (response.status === 404) {
-        setErrorMessage(
-          `${item.movie.title} is no longer on this list. Refresh the page to see the latest.`,
-        );
-        return;
-      }
-
-      if (!response.ok) {
-        setErrorMessage(`We couldn’t remove ${item.movie.title}. Try again.`);
-        return;
-      }
-
-      setItems((current) => current.filter((entry) => entry.id !== item.id));
-      setStatusMessage(`Removed ${item.movie.title} from ${personalWatchlist?.name ?? 'your watchlist'}.`);
-    } catch {
-      setErrorMessage(`We couldn’t remove ${item.movie.title}. Try again.`);
-    } finally {
-      setRemovingItemIds((current) => ({
-        ...current,
-        [item.id]: false,
-      }));
-    }
-  }
-
-  const personalName = personalWatchlist?.name ?? 'My watchlist';
 
   return (
     <div className="flex flex-col gap-6">
@@ -167,10 +116,10 @@ export function WatchlistPageClient({
       {errorMessage ? <Alert tone="error">{errorMessage}</Alert> : null}
 
       <Card as="section" flush title="Your lists">
-        {overviewErrorMessage ? (
+        {loadFailed ? (
           <div className="border-t border-line p-4 sm:p-6">
             <Alert tone="error" title="We couldn’t load your lists">
-              {overviewErrorMessage}
+              Refresh the page to try again.
             </Alert>
           </div>
         ) : watchlists.length === 0 ? (
@@ -184,12 +133,15 @@ export function WatchlistPageClient({
                 key={watchlist.id}
                 className="relative flex min-h-14 items-center justify-between gap-3 px-4 py-3 hover:bg-subtle sm:px-6"
               >
-                <Link
-                  href={`/watchlist/${watchlist.id}`}
-                  className="min-w-0 font-medium text-ink [overflow-wrap:anywhere] after:absolute after:inset-0"
-                >
-                  {watchlist.name}
-                </Link>
+                <div className="min-w-0 [overflow-wrap:anywhere]">
+                  <Link
+                    href={`/watchlist/${watchlist.id}`}
+                    className="font-medium text-ink after:absolute after:inset-0"
+                  >
+                    {watchlist.name}
+                  </Link>
+                  <SummaryLines summary={summaries[watchlist.id]} />
+                </div>
                 <span className="flex shrink-0 items-center gap-3">
                   {watchlist.kind === 'personal' ? (
                     <Badge>Private</Badge>
@@ -230,50 +182,6 @@ export function WatchlistPageClient({
             {isCreatingWatchlist ? 'Creating…' : 'Create list'}
           </Button>
         </form>
-      </Card>
-
-      <Card
-        as="section"
-        flush
-        title={personalName}
-        description={
-          personalItemsErrorMessage || items.length === 0
-            ? undefined
-            : `${items.length} ${items.length === 1 ? 'movie' : 'movies'}`
-        }
-        actions={
-          personalItemsErrorMessage || items.length === 0 ? undefined : (
-            <WatchedSwitch counts={watched.counts} show={view.show} onChange={showMovies} />
-          )
-        }
-      >
-        {personalItemsErrorMessage ? (
-          <div className="border-t border-line p-4 sm:p-6">
-            <Alert tone="error" title="We couldn’t load your movies">
-              {personalItemsErrorMessage}
-            </Alert>
-          </div>
-        ) : items.length === 0 ? (
-          <EmptyState
-            className="border-0!"
-            headingLevel={3}
-            title="Your watchlist is empty"
-            description="Search for a movie and add it to see its release date here."
-            action={
-              <ButtonLink href="/search" variant="primary">
-                Search movies
-              </ButtonLink>
-            }
-          />
-        ) : (
-          <WatchlistBrowser
-            isRemoving={(item) => removingItemIds[item.id] ?? false}
-            onRemove={(item) => void removeItem(item)}
-            onViewChange={updateView}
-            view={view}
-            watched={watched}
-          />
-        )}
       </Card>
     </div>
   );
