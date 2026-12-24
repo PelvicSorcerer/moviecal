@@ -1,0 +1,131 @@
+// @vitest-environment jsdom
+
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { WatchlistDetailClient } from '../src/app/watchlist/watchlist-detail-client';
+import { findE2EShowtimes } from '../src/lib/e2e/showtimes';
+import type { ShowtimesResponse } from '../src/lib/showtimes/shared';
+import { buildWatchlistItem, buildWatchlistMovie, buildWatchlistSummary } from './support';
+
+vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
+
+const TODAY = '2026-12-24';
+const found = findE2EShowtimes({ date: TODAY, zip: '66062' });
+const answer = (status: ShowtimesResponse['sources'][number]['status']): ShowtimesResponse => (
+  { sources: [{ source: 'amc', status, theaters: [] }] }
+);
+
+const item = (id: number, title: string, releaseDate: string | null) => buildWatchlistItem({
+  id: title,
+  movie: buildWatchlistMovie(undefined, { id, releaseDate, title, tmdbId: id }),
+});
+
+function renderList(showtimesEnabled = true) {
+  render(
+    <WatchlistDetailClient
+      initialItems={[
+        item(1, 'A Movie Out Now', '2026-12-18'),
+        item(2, 'Coming Soon', '2027-01-08'),
+        item(3, 'Long Gone', '1999-03-31'),
+        item(4, 'No Date', null),
+      ]}
+      showtimesEnabled={showtimesEnabled}
+      watchlist={buildWatchlistSummary({ id: 'list-1' })}
+    />,
+  );
+}
+
+const respond = (body: unknown, status = 200) =>
+  vi.mocked(fetch).mockResolvedValueOnce(Response.json(body, { status }));
+const press = (name: string | RegExp, index = 0) =>
+  fireEvent.click(screen.getAllByRole('button', { name })[index]);
+const requests = () => vi.mocked(fetch).mock.calls.map(([url]) => url);
+
+describe('showtimes on a list', () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ now: new Date(`${TODAY}T18:00:00`), toFake: ['Date'] });
+    vi.stubGlobal('fetch', vi.fn());
+    window.localStorage.clear();
+  });
+
+  afterEach(() => {
+    cleanup();
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  it('is hidden when no source is set up', () => {
+    renderList(false);
+    expect(screen.queryByRole('button', { name: 'Showtimes' })).toBeNull();
+  });
+
+  it('is offered only for movies that may be in theaters, and looks nothing up itself', () => {
+    renderList();
+    expect(screen.getAllByRole('button', { name: 'Showtimes' })).toHaveLength(2);
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it('asks for a ZIP code once, then shows times that open the booking page', async () => {
+    renderList();
+    press('Showtimes');
+    fireEvent.change(screen.getByLabelText('ZIP code'), { target: { value: '123' } });
+    press('Find theaters');
+    expect(screen.getByText('Enter a five-digit ZIP code.')).toBeTruthy();
+    expect(fetch).not.toHaveBeenCalled();
+
+    respond(found);
+    fireEvent.change(screen.getByLabelText('ZIP code'), { target: { value: '66062' } });
+    press('Find theaters');
+
+    const link = await screen.findByRole('link', {
+      name: /1:15 PM \(A Movie Out Now at AMC Test Town 12, opens in a new tab\)/,
+    });
+    expect(link.getAttribute('href')).toBe('https://www.amctheatres.com/showtimes/101');
+    expect(link.getAttribute('target')).toBe('_blank');
+    expect(screen.getByText('7:00 PM · Sold out').closest('a')).toBeNull();
+    expect(requests()).toEqual([`/api/showtimes?date=${TODAY}&tmdb_id=1&zip=66062`]);
+
+    // Another movie opens in its place, on its release date, with the same ZIP code.
+    respond(found);
+    press('Showtimes');
+    await waitFor(() => expect(requests()[1]).toBe('/api/showtimes?date=2027-01-08&tmdb_id=2&zip=66062'));
+    expect(screen.getAllByRole('button', { name: 'Hide showtimes' })).toHaveLength(1);
+  });
+
+  it('looks again when the date changes', async () => {
+    window.localStorage.setItem('moviecal:showtimes-zip', '66062');
+    respond(answer('ok'));
+    renderList();
+    press('Showtimes');
+    expect(await screen.findByText('No showtimes found near 66062 on this day.')).toBeTruthy();
+
+    respond(found);
+    fireEvent.change(screen.getByLabelText('Date'), { target: { value: '2026-12-26' } });
+    expect(await screen.findByText('AMC Test Town 12')).toBeTruthy();
+    expect(requests()[1]).toContain('date=2026-12-26');
+  });
+
+  it('says when the ZIP code is unknown', async () => {
+    window.localStorage.setItem('moviecal:showtimes-zip', '00000');
+    respond(answer('unknown-area'));
+    renderList();
+    press('Showtimes');
+    expect(await screen.findByText(/couldn’t find ZIP code 00000/)).toBeTruthy();
+  });
+
+  it.each([
+    ['the source is unavailable', answer('unavailable'), 200, /aren’t available right now/],
+    ['the request fails', {}, 500, /couldn’t get showtimes/],
+  ])('offers to try again when %s', async (_case, body, status, message) => {
+    window.localStorage.setItem('moviecal:showtimes-zip', '66062');
+    respond(body, status);
+    renderList();
+    press('Showtimes');
+    expect(await screen.findByText(message)).toBeTruthy();
+
+    respond(found);
+    press('Try again');
+    expect(await screen.findByText('AMC Test Town 12')).toBeTruthy();
+  });
+});

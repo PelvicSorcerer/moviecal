@@ -15,6 +15,7 @@ export function WatchlistBrowser({
   isRemoving,
   onRemove,
   onViewChange,
+  showtimesEnabled,
   view,
   watched,
 }: {
@@ -22,6 +23,7 @@ export function WatchlistBrowser({
   /** Leave out when the person cannot change the list. */
   onRemove?(item: WatchlistItem): void;
   onViewChange(view: WatchlistView): void;
+  showtimesEnabled?: boolean;
   view: WatchlistView;
   watched: WatchedMoviesState;
 }) {
@@ -101,6 +103,7 @@ export function WatchlistBrowser({
           isRemoving={isRemoving}
           items={visibleItems}
           onRemove={onRemove}
+          showtimesEnabled={showtimesEnabled}
           watched={watched}
         />
       ) : (

@@ -19,6 +19,7 @@ Use Supabase auth for all interactive user-scoped endpoints. Frontend code may u
 
 - `GET /api/watchlist` — returns the authenticated user's personal watchlist with joined movie metadata.
 - `POST /api/watchlist` with `{ tmdb_id, watchlist_id? }` — adds a movie to the authenticated user's personal watchlist by default, or to a specific authorized personal/shared watchlist when `watchlist_id` is supplied. Duplicate adds remain a no-op only within the targeted watchlist.
+- `GET /api/showtimes?tmdb_id=&zip=&date=` — cookie-session lookup of nearby showtimes for one movie. See `showtimes.md`.
 - `GET /api/watchlist/import/match?title=&year=` — cookie-session lookup for one line of a pasted list. Returns `{ candidates, confidentId }`: up to five suggestions, and the `tmdbId` of the one that is clearly meant, or `null`. The confidence rule is `matchImportQuery` in `src/lib/watchlist/import.ts`. When the typed title gives no sure match it also tries looser searches (see `tmdb-integration.md`). It writes nothing; the import page saves each movie through `POST /api/watchlist`.
 - `POST /api/watchlist/shared` with `{ name }` — creates a shared watchlist owned by the authenticated user and returns the new watchlist summary.
 - `DELETE /api/watchlist/[id]?watchlist_id=` — removes one item from the explicitly targeted authorized watchlist, or from the authenticated user's personal watchlist when no target is provided. Deleting from one watchlist must not remove the same movie from any other watchlist.
