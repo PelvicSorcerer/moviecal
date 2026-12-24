@@ -142,6 +142,8 @@ final class AuthStoreTests: XCTestCase {
         let session = MockSupabaseAuthClient.makeSession()
         let appleUsers = AppleUserStore(storage: InMemoryAuthStorage())
         try appleUsers.save(appleUserID: "apple-user", accountID: session.user.id)
+        // A new client: the store from setUp would take this one's events.
+        mockClient = MockSupabaseAuthClient()
         store = AuthStore(authClient: mockClient, appleUsers: appleUsers, appleCredentialState: { _ in .revoked })
 
         mockClient.emit(.initialSession, session: session)
@@ -153,6 +155,8 @@ final class AuthStoreTests: XCTestCase {
     func testAnotherAccountIgnoresAnEarlierAppleRecord() async throws {
         let appleUsers = AppleUserStore(storage: InMemoryAuthStorage())
         try appleUsers.save(appleUserID: "apple-user", accountID: UUID())
+        // A new client: the store from setUp would take this one's events.
+        mockClient = MockSupabaseAuthClient()
         store = AuthStore(authClient: mockClient, appleUsers: appleUsers, appleCredentialState: { _ in .revoked })
 
         mockClient.emit(.initialSession, session: MockSupabaseAuthClient.makeSession())
