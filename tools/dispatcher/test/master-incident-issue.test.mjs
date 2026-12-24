@@ -95,6 +95,10 @@ describe("the master remediation issue (MOV-305)", () => {
     }
   });
 
+  it("asks for a local iOS run when the required iOS lane failed", () => {
+    expect(masterIncidentIssueBody({ evidence, decision })).toContain("only if the failing lane was `lane-ios-core` or `lane-ios`");
+  });
+
   it("states in the issue itself that master is never written to directly", () => {
     const body = masterIncidentIssueBody({ evidence, decision });
     expect(body).toMatch(/No commit, merge, revert, force-push, or blind re-run is performed against `master` directly/);

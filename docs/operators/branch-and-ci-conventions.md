@@ -15,7 +15,7 @@ This table is the single source of truth for branch-prefix mapping. When you cha
 
 `supabase-verify.yml` deliberately runs on `pull_request` and on `push` to `master`, but not on a feature-branch push. The PR event validates a matching feature change before merge; the `master` push validates the merged result. Running both events for the same PR head starts duplicate heavyweight local-Supabase image pulls and can create avoidable GHCR contention. The real-stack job authenticates the GHCR pulls with its read-only `GITHUB_TOKEN` package scope because `supabase/setup-cli` routes its local image registry there on GitHub-hosted runners. It is therefore excluded from `pathRestrictedPushWorkflows`, whose static branch-prefix check applies only to workflows that depend on a restricted feature-branch push for coverage.
 
-`ios-verify.yml` declares **only** `push` + `workflow_dispatch` — deliberately, since it targets a self-hosted macOS runner and a bare `pull_request` trigger would let an untrusted fork PR execute code on that Mac (see `docs/planning/native-ios-app-plan.md` §Open investigation items). For this workflow a push-branch mismatch is **zero** coverage, not a weaker one: the lane never runs on that PR at all, while the unrelated `verify.yml` Linux lane still goes green, so the PR looks fully checked when it isn't. (`MOV-106` hit exactly this: its branch was created as `claude/mov-106-76983f`, a retired prefix, and would have opened a PR that never ran `ios-verify` had it not been renamed under `agent/**` before pushing.)
+No workflow is listed there today. `ios-verify.yml` was, until MOV-578 made it manual only. It had **only** a `push` trigger, because it targets a self-hosted macOS runner and a bare `pull_request` trigger would let an untrusted fork PR execute code on that Mac (see `docs/planning/native-ios-app-plan.md` §Open investigation items). For such a workflow a push-branch mismatch is **zero** coverage, not a weaker one: the lane never runs on that PR at all, while the unrelated `verify.yml` Linux lane still goes green, so the PR looks fully checked when it isn't. (`MOV-106` hit exactly this: its branch was created as `claude/mov-106-76983f`, a retired prefix, and would have opened a PR that never ran `ios-verify` had it not been renamed under `agent/**` before pushing.)
 
 ## Automated drift check
 
@@ -26,7 +26,7 @@ This table is the single source of truth for branch-prefix mapping. When you cha
 - a prefix marked `requiresPathRestrictedPushTrigger: true` is missing from one of those workflows' push-branch list, or
 - one of those workflows lists a push-branch pattern that isn't documented in `branch-prefixes.json` at all (an undocumented prefix is just as much drift as a missing one).
 
-**2. Per-PR branch-trust check (only inside a `pull_request`-triggered job).** For every `pathRestrictedPushWorkflows` entry that has *no* `pull_request:` trigger of its own (today, that's `ios-verify.yml`), fails if this PR's branch doesn't match `trustedSelfHostedExecutionGlobs` (or `master`) **and** the PR's diff touches a path that workflow's push trigger guards — the exact `claude/**`-branch gap above. This check fails open (never blocks) if it can't determine the PR's changed paths — a git/network hiccup should never turn into a spurious failure on an unrelated PR.
+**2. Per-PR branch-trust check (only inside a `pull_request`-triggered job).** For every `pathRestrictedPushWorkflows` entry that has *no* `pull_request:` trigger of its own (today there are none), fails if this PR's branch doesn't match `trustedSelfHostedExecutionGlobs` (or `master`) **and** the PR's diff touches a path that workflow's push trigger guards — the exact `claude/**`-branch gap above. This check fails open (never blocks) if it can't determine the PR's changed paths — a git/network hiccup should never turn into a spurious failure on an unrelated PR.
 
 Together these turn what would otherwise be a manual audit — and, in the second case, a genuinely easy-to-miss silent gap — into something CI catches automatically on every push and PR.
 
@@ -35,16 +35,9 @@ Together these turn what would otherwise be a manual audit — and, in the secon
 The dedicated iOS workflow is `.github/workflows/ios-verify.yml`.
 
 - It targets runner labels `self-hosted`, `macOS`, and `ios`.
-- It may run only on trusted in-repo branch families:
-  - `agent/**`
-  - `docs/**`
-  - `chore/**`
-- It should trigger on trusted in-repo branch pushes and manual dispatch, not on `pull_request`.
-- Its conditional self-hosted path set in `docs/operators/branch-prefixes.json` should cover both:
-  - `ios/**` changes
-  - the workflow file and the registry itself (`docs/operators/branch-prefixes.json`), which decide when the lane runs and on which branches. Prose docs and `AGENTS.md` are deliberately **not** listed: a docs-only change must not consume the 8 GB Mac runner.
-- The workflow itself reports on every trusted branch push. Its Ubuntu change-detection job reads that path set, and only then schedules the self-hosted `lane-ios` job; a skipped `lane-ios` satisfies the required check without consuming the Mac runner.
-- A trial workflow, `.github/workflows/ios-hosted-trial.yml` (job `lane-ios-hosted`, MOV-560), runs the same build and tests on a GitHub-hosted Mac runner. It is not self-hosted, not a required check, and deliberately not listed in `pathRestrictedPushWorkflows` or `conditionalSelfHostedPaths`, so it never affects when the Mac runner is used. It must not hold up a merge: its simulator still freezes now and then (MOV-567). See `docs/planning/testing-lanes.md` §Hosted-runner trial.
+- It is started by hand only (`workflow_dispatch`). No push or pull request may start a job on the Mac runner (MOV-578); `test/ios-verify-workflow.test.mjs` enforces this.
+- If it ever gets an automatic trigger again, restrict it to trusted in-repo branch pushes (`agent/**`, `docs/**`, `chore/**`), never `pull_request`, and list it in `docs/operators/branch-prefixes.json`.
+- A trial workflow, `.github/workflows/ios-hosted-trial.yml` (job `lane-ios-hosted`, MOV-560), runs the same build and tests on a GitHub-hosted Mac runner. It is not self-hosted and not a required check. It must not hold up a merge: its simulator still freezes now and then (MOV-567). See `docs/planning/testing-lanes.md` §Hosted-runner trial.
 - `.github/workflows/ios-core-verify.yml` (job `lane-ios-core`, MOV-568) also runs on a GitHub-hosted Mac. It triggers on every `pull_request`, whatever the branch is called, so it needs no entry in `docs/operators/branch-prefixes.json`. See `docs/planning/testing-lanes.md` §iOS core lane.
 - Historically, before `ios/` existed, `ios-verify` ran as a successful no-op/config-validation workflow that proved runner routing plus basic toolchain presence, including `xcodebuild -version`.
 - `#237` / `MOV-104` switched `ios-verify` from bootstrap mode to real CI: its `lane-ios` job now runs `xcodebuild build` plus `xcodebuild test` (XCTest smoke coverage) against `ios/Moviecal.xcodeproj`.
