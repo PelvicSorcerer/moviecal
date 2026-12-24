@@ -5,6 +5,7 @@ Key pages and API routes in the current web app. The shared-list operations belo
 ## Frontend pages
 
 - `/` — product overview with sign-up (while new accounts are open), sign-in and movie search links for signed-out visitors; a welcome with direct Search, Watchlists, and Calendar settings links for signed-in visitors.
+- `/privacy` — public privacy policy, linked from the footer of every page. Change it, and its date, whenever what the app stores or shares changes.
 - `/sign-in` — sign-in with email and password, or with Apple when it is available. `?connect=apple` signs in and connects an Apple account.
 - `/sign-up` — create an account with Apple or with an email address. Goes to `/sign-in` while new accounts are closed.
 - `/auth/sign-up/check-email` — shown after every email sign-up, the same whether or not the address already has an account. Sends the confirmation email again. Only reachable right after signing up.
