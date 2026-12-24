@@ -2,11 +2,11 @@ import { NextResponse } from 'next/server';
 
 import {
   APPLE_CALLBACK_PATH,
-  createAppleAuthClient,
   isAppleSignInAvailable,
   setAppleFlowCookie,
 } from '../../../lib/auth/apple';
 import { sanitizeNextPath } from '../../../lib/auth/cookies';
+import { createPkceAuthClient } from '../../../lib/auth/pkce';
 import { redirectWithSignInError, seeOther } from '../../../lib/auth/redirects';
 import { E2E_USER, isE2ETestModeEnabled, setE2EAuthCookie } from '../../../lib/e2e/fixtures';
 
@@ -28,7 +28,7 @@ export async function POST(request: Request) {
     return redirectWithSignInError(request, 'apple-unavailable', nextPath);
   }
 
-  const { client, readVerifier } = createAppleAuthClient();
+  const { client, readVerifier } = createPkceAuthClient();
   const { data, error } = await client.auth.signInWithOAuth({
     provider: 'apple',
     options: {
