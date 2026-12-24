@@ -17,6 +17,20 @@ export async function GET(request: NextRequest) {
   const path = params.get('path');
   let body: unknown;
 
+  // The key's shape only, to spot a bad paste.
+  if (params.has('shape')) {
+    const raw = process.env.AMC_API_KEY ?? '';
+    return NextResponse.json({
+      length: raw.length,
+      trimmedLength: key.length,
+      isUuid: /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(key),
+      hasSpaceInside: /\s/.test(key),
+      hasQuotesOrLabel: /["':=]/.test(key),
+      hasNonAscii: /[^\x20-\x7e]/.test(key),
+      looksLikePlaceholder: /placeholder|replace|your|paste|todo|change|key/i.test(key),
+    });
+  }
+
   try {
     if (path) {
       if (!/^\/v2\/[\w/-]+(\?[\w=&.-]*)?$/.test(path)) return NextResponse.json({ error: 'path' }, { status: 400 });
