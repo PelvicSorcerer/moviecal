@@ -47,6 +47,7 @@ The app is built and uploaded with **Xcode 27.3 (build 27C47)**. The Siri APIs t
 
 - GitHub's checks use it from the `xcode-27` image (`/Applications/Xcode_27.3.app`). The image has no iOS 27.3 simulator, so `lane-ios-hosted` runs its tests on the iOS 27.0 one.
 - TestFlight archives and uploads are made with it too.
+- To move to a newer Xcode, change `DEVELOPER_DIR` in `ios-core-verify.yml` and `ios-hosted-trial.yml` and update this section in the same pull request.
 
 **Installing it on the Mac.** The Mac has only Xcode 27.0 so far. Install 27.3 beside it, keeping 27.0, and only after the repository owner says "go":
 
