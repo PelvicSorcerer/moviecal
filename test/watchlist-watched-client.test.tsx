@@ -72,7 +72,7 @@ describe.each([
 
     press('Watched (1)');
     expect(movieTitles()).toEqual(['The Matrix']);
-    expect(screen.getByText('Watched Dec 20, 2026')).toBeTruthy();
+    expect(screen.getByText('Watched', { exact: true })).toBeTruthy();
     expect(window.location.search).toBe('?show=watched');
   });
 

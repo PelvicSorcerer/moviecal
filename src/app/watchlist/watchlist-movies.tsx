@@ -119,18 +119,6 @@ function WatchedConfirmation({
   );
 }
 
-function formatWatchedDate(watchedAt: string): string {
-  const date = new Date(watchedAt);
-
-  return Number.isNaN(date.getTime())
-    ? 'Watched'
-    : `Watched ${new Intl.DateTimeFormat('en-US', {
-        month: 'short',
-        day: 'numeric',
-        year: 'numeric',
-      }).format(date)}`;
-}
-
 /** The rows of a list, with the watched and remove actions for each movie. */
 export function WatchlistMovies({
   className,
@@ -171,7 +159,7 @@ export function WatchlistMovies({
             posterPath={item.movie.posterPath}
             releaseDate={formatReleaseDate(item.movie.releaseDate)}
             overview={item.movie.overview ?? undefined}
-            badges={watchedAt ? <Badge tone="success">{formatWatchedDate(watchedAt)}</Badge> : undefined}
+            badges={watchedAt ? <Badge tone="success">Watched</Badge> : undefined}
             actions={
               // Side by side on phones, to keep long lists short.
               <div className="flex flex-wrap gap-2 sm:flex-col sm:flex-nowrap">
