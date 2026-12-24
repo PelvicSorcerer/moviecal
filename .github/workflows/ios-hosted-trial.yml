@@ -20,13 +20,16 @@ on:
     paths:
       - ios/**
       - .github/workflows/ios-hosted-trial.yml
+      - scripts/ios-hosted-disabled-services.txt
   workflow_dispatch:
 
 permissions:
   contents: read
 
+# A newer push replaces the run for an older one. Manual runs each get their own
+# group, so several can run side by side to measure how steady the job is.
 concurrency:
-  group: ios-hosted-trial-${{ github.ref }}
+  group: ios-hosted-trial-${{ github.event_name == 'workflow_dispatch' && github.run_id || github.ref }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/master' }}
 
 jobs:
@@ -62,7 +65,25 @@ jobs:
         run: |
           xcrun simctl create moviecal-ci \
             com.apple.CoreSimulator.SimDeviceType.iPhone-17 \
-            com.apple.CoreSimulator.SimRuntime.iOS-27-0
+            com.apple.CoreSimulator.SimRuntime.iOS-27-0 | tee sim-udid.txt
+      # On the xcode-27 image a booted simulator's background services overload
+      # this 3-core runner, which made tests start 4 to 8 minutes late and stall
+      # (MOV-562, github.com/actions/runner-images/issues/15553). launchd reads
+      # this per-device list when the simulator first boots, so it has to exist
+      # before then. The path is a CoreSimulator detail that Apple does not
+      # document: if a new Xcode stops reading it, the job only gets slow again.
+      - name: Turn off simulator services the tests do not use
+        run: |
+          dir="/private/var/tmp/com.apple.CoreSimulator.SimDevice.$(cat sim-udid.txt)"
+          mkdir -p "$dir"
+          python3 - scripts/ios-hosted-disabled-services.txt "$dir/disabled.plist" <<'PY'
+          import plistlib, sys
+          lines = (line.strip() for line in open(sys.argv[1]))
+          labels = [line for line in lines if line and not line.startswith("#")]
+          with open(sys.argv[2], "wb") as plist:
+              plistlib.dump({label: True for label in labels}, plist)
+          print(f"Turned off {len(labels)} services")
+          PY
       - name: lane-ios-hosted (xcodebuild build)
         run: |
           SECONDS=0
@@ -75,6 +96,8 @@ jobs:
           exit "$status"
       - name: lane-ios-hosted (xcodebuild test)
         id: test
+        # A step timeout, unlike the job's, still leaves a readable log.
+        timeout-minutes: 20
         run: |
           SECONDS=0
           status=0
@@ -88,6 +111,7 @@ jobs:
             -default-test-execution-time-allowance 120 \
             -maximum-test-execution-time-allowance 300 || status=$?
           echo "TEST_SECONDS=$SECONDS" >> "$GITHUB_ENV"
+          echo "Load averages after the tests: $(sysctl -n vm.loadavg)"
           exit "$status"
       # When the tests fail, the first question is whether the screenshots
       # rendered differently here than on the Mac. Re-render them in record
