@@ -42,7 +42,7 @@ extension LiveSupabaseAuthClient {
             configuration: AuthClient.Configuration(
                 url: configuration.projectURL.appendingPathComponent("auth/v1"),
                 headers: ["apikey": configuration.anonKey],
-                localStorage: KeychainLocalStorage(service: "com.moviecal.ios.supabase-auth"),
+                localStorage: KeychainLocalStorage(service: "com.pelvicsorcerer.moviecal.supabase-auth"),
                 autoRefreshToken: true
             )
         )

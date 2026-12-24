@@ -2,7 +2,7 @@
 
 Use this procedure to install the iOS app from the checkout you intend to
 test. Device Hub does not select a Git branch: it shows the simulator's
-currently installed com.moviecal.ios binary. Installing a build from another
+currently installed com.pelvicsorcerer.moviecal binary. Installing a build from another
 checkout replaces that binary, while the simulator's app container and
 Keychain state can remain.
 
