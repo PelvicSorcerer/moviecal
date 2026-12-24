@@ -21,7 +21,7 @@ afterEach(() => {
 describe('isAppleSignInAvailable', () => {
   it.each([
     ['Apple on, sign-ups off', { external: { apple: true }, disable_signup: true }, true],
-    ['Apple on, sign-ups on', { external: { apple: true }, disable_signup: false }, false],
+    ['Apple on, sign-ups on', { external: { apple: true }, disable_signup: false }, true],
     ['Apple off', { external: { apple: false }, disable_signup: true }, false],
     ['an unexpected answer', {}, false],
     ['an empty answer', null, false],

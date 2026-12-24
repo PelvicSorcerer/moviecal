@@ -6,6 +6,7 @@ Key pages and API routes in the current web app. The shared-list operations belo
 
 - `/` — product overview with sign-in and movie search links for signed-out visitors; a welcome with direct Search, Watchlists, and Calendar settings links for signed-in visitors.
 - `/sign-in` — sign-in with email and password, or with Apple when it is available. `?connect=apple` signs in and connects an Apple account.
+- `/auth/apple/new` — asks someone whose Apple account is new to moviecal whether to create an account or connect Apple to the one they have. Only reachable right after Apple sign-in.
 - `/search` — movie search UI. Each result shows which of the visitor's lists it is on, and adds it to or takes it off any list they can edit.
 - `/watchlist` — authenticated index of the signed-in user's personal watchlist and the shared watchlists they belong to. Each row opens a list and says how many movies are left to watch and which comes out next. Shared lists are created here. It shows no list's movies.
 - `/watchlist/[watchlistId]` — authenticated page for one personal or shared watchlist the acting user is authorized to access. The only place a list's movies are shown, sorted, filtered, marked as watched or removed. `?show=`, `?sort=` and `?filter=` hold the view.
@@ -18,6 +19,7 @@ Key pages and API routes in the current web app. The shared-list operations belo
 - `/auth/sign-in` and `/auth/sign-out` — form `POST` endpoints that set and clear the session cookies.
 - `/auth/apple` — form `POST` that starts signing in with Apple.
 - `/auth/apple/callback` — `GET` that Apple sign-in returns to.
+- `/auth/apple/create` — form `POST` that keeps the new account and signs in.
 
 ## API routes
 

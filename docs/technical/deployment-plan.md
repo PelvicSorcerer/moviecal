@@ -47,7 +47,7 @@ The website shows **Continue with Apple** by itself once the Supabase project is
 In the production Supabase project's Authentication settings, finish with the provider so the button only appears when the rest is ready:
 
 1. URL Configuration: add `https://moviecal-nine.vercel.app/auth/apple/callback` to the redirect URLs.
-2. Sign-in settings: turn **off** "Allow new users to sign up" and turn **on** "Allow manual linking".
+2. Sign-in settings: turn **on** "Allow manual linking". "Allow new users to sign up" can be on or off: when it is on, people new to moviecal can join with Apple; when it is off, only existing accounts can use Apple.
 3. Apple provider: set the client ID to the Services ID `com.pelvicsorcerer.moviecal.web`, set the secret key to a client secret generated from the Apple `.p8` key file, and enable it.
 
 The client secret is a signed token that Apple limits to six months. Generate it on your own machine or in the browser-only generator in [Supabase's Apple guide](https://supabase.com/docs/guides/auth/social-login/auth-apple) (use Chrome or Firefox; it does not work in Safari), and never paste the `.p8` file or the secret into a chat, issue or pull request. Set a reminder to replace it: when it expires, Apple sign-in fails and email sign-in keeps working.
