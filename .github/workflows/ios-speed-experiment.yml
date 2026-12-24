@@ -24,10 +24,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # overlap: boot a new device while building, twice for a second sample
-        # probe:   which simulator services use the CPU, where launchd keeps
-        #          its disabled list, and how a second boot behaves
-        variant: [overlap-1, overlap-2, probe]
+        # probe:        find where launchd keeps the disabled list, list services
+        # slim-serial:  disabled list seeded before first boot; build, boot, test
+        # slim-overlap: the same, booting while building
+        variant: [probe, slim-serial, slim-overlap]
     env:
       DEVELOPER_DIR: /Applications/Xcode_27.app/Contents/Developer
       VARIANT: ${{ matrix.variant }}
@@ -36,36 +36,63 @@ jobs:
       - name: Measure
         timeout-minutes: 11
         run: |
-          set -uo pipefail
+          set +e -uo pipefail
           SECONDS=0
           mark() { echo "MARK ${SECONDS}s $* | load $(sysctl -n vm.loadavg)"; }
           limit() { perl -e 'alarm shift; exec @ARGV' "$@"; }
+          root=$(xcrun simctl list runtimes -j | python3 -c 'import json,sys; print(next(r["runtimeRoot"] for r in json.load(sys.stdin)["runtimes"] if r["identifier"].endswith("iOS-27-0")))')
+          echo "ROOT $root"
+          cat > slim.py <<'PY'
+          import glob, os, plistlib, re, sys
+          root, out = sys.argv[1], sys.argv[2]
+          drop = re.compile(r"health|intelligence|chronod|sharingd|searchd|spotlight|assetsd|photo|media(analysis|stream|library)|apsd|suggest|knowledge|siri|assistant|news|tips|calaccess|contacts|cloudd|bird|passd|game|itunes|appstore|storekit|ams|triald|duet|parsec|remind|routined|geod|maps|navd|homed|homekit|biome|weather|stocks|podcast|wallet|findmy|icloud|familycircle|screentime|usagetracking|askpermission|donotdisturb|focus|voice|translation|proactive|context|feedback|analytics|diagnosticextensions|watch|nano|carplay|mail|message|imagent|identityservices|facetime|telephony|callhistory|safari|webbookmark|bookassets|fitness|sleep|journal|generative|model(catalog|manager)|visual|poi|ad(platforms|services|_)|adid|followup", re.I)
+          keep = re.compile(r"springboard|backboard|testmanager|install|runningboard|lsd|containermanager|cfprefs|securityd|trustd|access|keyboard|textinput|font|posterboard", re.I)
+          labels = {}
+          for d in ("LaunchDaemons", "LaunchAgents"):
+              for p in glob.glob(f"{root}/System/Library/{d}/*.plist"):
+                  try:
+                      j = plistlib.load(open(p, "rb"))
+                  except Exception as e:
+                      print("UNREADABLE", p, e); continue
+                  l = j.get("Label")
+                  if l: labels[l] = (d, os.path.basename((j.get("ProgramArguments") or [j.get("Program", "")])[0]))
+          off = sorted(l for l in labels if drop.search(l) and not keep.search(l))
+          for l in sorted(labels): print("LABEL", "off" if l in off else "on ", labels[l][0], l, labels[l][1])
+          plistlib.dump({l: True for l in off}, open(out, "wb"))
+          print("DISABLING", len(off), "of", len(labels))
+          PY
+          python3 slim.py "$root" slim.plist > labels.txt; tail -1 labels.txt
           udid=$(xcrun simctl create moviecal-ci com.apple.CoreSimulator.SimDeviceType.iPhone-17 com.apple.CoreSimulator.SimRuntime.iOS-27-0)
+          dev=~/Library/Developer/CoreSimulator/Devices/$udid
           mark "device $udid"
           common=(-project ios/Moviecal.xcodeproj -scheme Moviecal -destination "platform=iOS Simulator,id=$udid")
           testflags=(-collect-test-diagnostics never -parallel-testing-enabled NO -test-timeouts-enabled YES -default-test-execution-time-allowance 120 -maximum-test-execution-time-allowance 300)
           boot() { limit 240 xcrun simctl bootstatus "$udid" -b < /dev/null > boot.log 2>&1; mark "boot finished ($?)"; }
-          top_procs() { echo "TOP at ${SECONDS}s"; ps -axo time,%cpu,rss,comm | grep -v "^ *TIME" | sort -t: -k1,1nr -k2,2nr | head -45 | sed -E 's#/.*(RuntimeRoot|\.app/Contents)#..\1#'; }
+          top_procs() { ps -axo time,%cpu,rss,comm > ps.txt; echo "TOP at ${SECONDS}s, $(grep -c RuntimeRoot ps.txt) simulator processes"; sort -t: -k1,1nr -k2,2nr ps.txt > ps2.txt; head -40 ps2.txt | sed -E 's#/.*RuntimeRoot#..#'; }
+          disabled() { limit 60 xcrun simctl spawn "$udid" launchctl print-disabled system > off.txt 2>&1; echo "OFF count $(grep -cE '=> (disabled|true)' off.txt)"; head -5 off.txt; }
           if [ "$VARIANT" = probe ]; then
-            boot
-            cat boot.log | tail -30
-            for _ in 1 2 3 4 5 6; do sleep 15; mark sample; done
-            top_procs
+            grep LABEL labels.txt
+            limit 60 xcrun simctl boot "$udid"; mark "boot returned ($?)"
             limit 60 xcrun simctl spawn "$udid" launchctl disable system/com.apple.healthd; mark "disable ($?)"
-            find ~/Library/Developer/CoreSimulator/Devices/"$udid" -name "disabled*.plist" -exec sh -c 'echo "PLIST $1"; plutil -p "$1"' _ {} \;
-            limit 60 xcrun simctl spawn "$udid" launchctl list | awk '{print "SVC", $0}'
-            limit 60 xcrun simctl shutdown "$udid"; mark "shutdown ($?)"
-            boot
-            for _ in 1 2 3; do sleep 10; mark sample; done
+            disabled
+            sleep 5
+            find "$dev" -name "*disabled*" | sed 's/^/PLIST /'
+            find "$dev" -path "*xpc.launchd*" | head | sed 's/^/XPC /'
             exit 0
           fi
+          ls -la "$dev/data" 2>&1 | head
+          for base in var/db private/var/db; do
+            mkdir -p "$dev/data/$base/com.apple.xpc.launchd"
+            cp slim.plist "$dev/data/$base/com.apple.xpc.launchd/disabled.plist"
+          done
           status=0
-          boot & bootpid=$!
+          if [ "$VARIANT" = slim-overlap ]; then boot & bootpid=$!; fi
           xcodebuild build-for-testing "${common[@]}" < /dev/null > build.log 2>&1 || status=$?
           mark "build-for-testing finished ($status)"
-          wait "$bootpid"
+          if [ "$VARIANT" = slim-overlap ]; then wait "$bootpid"; else boot; fi
+          disabled
           mark "test start"
-          limit 420 xcodebuild test-without-building "${common[@]}" "${testflags[@]}" < /dev/null > test.log 2>&1 || status=$?
+          limit 360 xcodebuild test-without-building "${common[@]}" "${testflags[@]}" < /dev/null > test.log 2>&1 || status=$?
           mark "tests finished ($status)"
           grep -E "Test Suite 'All|Executed 1|error:|TEST |Running tests" test.log
           top_procs
