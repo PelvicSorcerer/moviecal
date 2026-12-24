@@ -11,7 +11,7 @@ export const metadata: Metadata = {
   description: 'Create a moviecal account, or connect the one you have.',
 };
 
-/** Asks someone whose Apple account is new to moviecal whether they are too. */
+/** Asks someone whose Apple or Google account is new to moviecal whether they are too. */
 export default async function NewAccountPage({
   params,
 }: {

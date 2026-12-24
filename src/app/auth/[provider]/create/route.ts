@@ -50,7 +50,7 @@ async function createAccount(request: NextRequest, provider: SocialProvider) {
   }
 }
 
-/** Keeps the account that a first sign-in elsewhere made, and signs in to it. */
+/** Keeps the account that a first Apple or Google sign-in made, and signs in to it. */
 export async function POST(
   request: NextRequest,
   { params }: { params: Promise<{ provider: string }> },
