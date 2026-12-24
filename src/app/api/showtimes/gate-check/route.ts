@@ -26,6 +26,13 @@ export async function GET(request: NextRequest) {
     path = `/v1/cinemas?country=US&zip_code=${area}&limit=50`;
   }
 
+  const link = params.get('link') ?? '';
+
+  if (/^[cs]\/[a-z0-9_.]+$/.test(link)) {
+    const redirect = await fetch(`https://go.api-cinema.com/${link}`, { redirect: 'manual' });
+    return NextResponse.json({ status: redirect.status, location: redirect.headers.get('location') });
+  }
+
   const response = await fetch(`https://api.api-cinema.com${path}`, {
     headers: { authorization: `Bearer ${key}` },
     next: { revalidate: 3600 },

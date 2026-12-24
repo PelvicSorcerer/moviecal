@@ -10,7 +10,7 @@ The Showtimes button on a list shows when a movie plays nearby, with links to th
 
 ## Adding a source
 
-Write a `find` function that returns the shared shapes, add its id and name in `shared.ts`, and list it in `src/lib/showtimes/sources.ts`. The screen needs no change unless the source requires a credit.
+Write a `find` function that returns the shared shapes, add its id and name in `shared.ts`, and list it in `src/lib/showtimes/sources.ts`. A source that requires a credit gets an entry in `SHOWTIMES_CREDITS`, and the screen shows it under the times.
 
 ## AMC
 
@@ -19,3 +19,14 @@ Write a `find` function that returns the shared shapes, add its id and name in `
 - A showing matches by IMDb id when AMC lists one for the movie (`/v2/movies/views/now-playing` and `/advance`), and otherwise by title.
 - Answers are kept in the Next.js data cache: showtimes 30 minutes, movies 6 hours, theaters a day, ZIP codes a week. Errors are not cached.
 - AMC's developer site refuses automated visitors, so this was built from search excerpts of its documentation and from public client code. Check it against live answers when the key first works.
+
+## API Cinéma
+
+- Covers most other US theaters, Malco included, with the server-only `API_CINEMA_KEY`. Terms: https://api-cinema.com/en/terms. The free plan is for non-commercial use, allows one account per person, and requires a visible credit with a link.
+- The limit is 100 requests a week, reset on Monday at 00:00 UTC, and 50 showings per request. Every deployment shares it, previews included. Past it, the source answers `limit-reached`.
+- Steps: one `/v1/showtimes` search by TMDb id, day and the first two digits of the ZIP code, up to four pages. If that finds more than 200 showings, it searches 10 km around the ZIP code instead, the widest circle the free plan allows. Theaters more than 30 miles away are left out.
+- Theaters just across a two-digit ZIP boundary are missed: a search from Memphis (38) does not find West Memphis (72).
+- ZIP code coordinates come from the `us-zips` package, so no other service sees the ZIP code.
+- AMC theaters are left out when `AMC_API_KEY` is set, because AMC's own times are fresher.
+- Answers are kept for 12 hours. Theaters themselves are read again every one to three days.
+- Checked on 2026-12-24: 31 Malco theaters are listed, and the times sampled matched another listing. Malco showings have no booking page of their own, so the screen links to the theater's ticket page instead.

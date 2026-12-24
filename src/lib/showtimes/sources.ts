@@ -1,5 +1,6 @@
 import { isE2ETestModeEnabled } from '../e2e/fixtures';
 import { findAmcShowtimes, readAmcApiKey } from './amc';
+import { findApiCinemaShowtimes, readApiCinemaKey } from './api-cinema';
 import type {
   ShowtimesQuery,
   ShowtimesResponse,
@@ -16,6 +17,7 @@ interface ShowtimesSource {
 
 const SOURCES: ShowtimesSource[] = [
   { id: 'amc', isConfigured: () => readAmcApiKey() !== null, find: findAmcShowtimes },
+  { id: 'api-cinema', isConfigured: () => readApiCinemaKey() !== null, find: findApiCinemaShowtimes },
 ];
 
 /** Without a source, the app does not offer showtimes at all. */

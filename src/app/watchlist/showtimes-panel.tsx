@@ -5,12 +5,13 @@ import { useEffect, useState, type FormEvent } from 'react';
 import {
   formatShowingTime,
   isZipCode,
+  SHOWTIMES_CREDITS,
   SHOWTIMES_SOURCE_NAMES,
   type ShowtimesResponse,
   type TheaterShowtimes,
 } from '../../lib/showtimes/shared';
 import type { WatchlistItem } from '../../lib/watchlist';
-import { Button, ButtonLink, TextField } from '../ui';
+import { Button, ButtonLink, TextField, TextLink } from '../ui';
 
 const ZIP_STORAGE_KEY = 'moviecal:showtimes-zip';
 
@@ -102,9 +103,18 @@ function Theater({ date, movieTitle, theater }: {
           </li>
         ))}
       </ul>
+      {theater.ticketsUrl && theater.showings.some(({ bookingUrl, soldOut }) => !bookingUrl && !soldOut) ? (
+        <p className="mt-2">
+          <TextLink href={theater.ticketsUrl} prefetch={false} target="_blank" rel="noopener noreferrer">
+            Get tickets <span className="sr-only">at {theater.name} (opens in a new tab)</span>
+          </TextLink>
+        </p>
+      ) : null}
     </li>
   );
 }
+
+const LIMIT_REACHED = 'This week’s searches for theaters other than AMC are used up. They start again on Monday.';
 
 function describeSearch(search: Search, zip: string, theaterCount: number): string {
   if (search.status === 'loading') return 'Looking for showtimes…';
@@ -113,7 +123,9 @@ function describeSearch(search: Search, zip: string, theaterCount: number): stri
 
   const { sources } = search.response;
 
-  if (sources.every(({ status }) => status === 'unavailable')) {
+  if (sources.every(({ status }) => status === 'limit-reached')) return LIMIT_REACHED;
+
+  if (sources.every(({ status }) => status === 'unavailable' || status === 'limit-reached')) {
     return 'Showtimes aren’t available right now. Try again in a few minutes.';
   }
 
@@ -184,6 +196,10 @@ export function ShowtimesPanel({
   const missing = sources
     .filter(({ status }) => status === 'unavailable')
     .map(({ source }) => SHOWTIMES_SOURCE_NAMES[source]);
+  const isLimitReached = sources.some(({ status }) => status === 'limit-reached');
+  const credits = sources
+    .filter((result) => result.theaters.length > 0)
+    .flatMap(({ source }) => SHOWTIMES_CREDITS[source] ?? []);
   const canRetry = search.status === 'failed' || missing.length > 0;
 
   return (
@@ -221,8 +237,20 @@ export function ShowtimesPanel({
           </ul>
           {missing.length > 0 ? <p>{missing.join(' and ')} times aren’t available right now.</p> : null}
           <p>Times can change. Check with the theater before you go.</p>
+          {credits.map(({ name, url }) => (
+            <p key={name}>
+              Some showtimes by{' '}
+              <TextLink href={url} prefetch={false} target="_blank" rel="noopener noreferrer">
+                {name}<span className="sr-only"> (opens in a new tab)</span>
+              </TextLink>
+            </p>
+          ))}
         </>
       ) : null}
+
+      {isLimitReached && sources.some(({ status }) => status !== 'limit-reached')
+        ? <p>{LIMIT_REACHED}</p>
+        : null}
 
       {canRetry ? (
         <div><Button onClick={() => setAttempt((current) => current + 1)}>Try again</Button></div>

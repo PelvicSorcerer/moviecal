@@ -65,7 +65,8 @@
         "@supabase/supabase-js": "^2.108.1",
         "next": "^16.2.6",
         "react": "^19.2.6",
-        "react-dom": "^19.2.6"
+        "react-dom": "^19.2.6",
+        "us-zips": "^2022.9.1"
     },
     "devDependencies": {
         "@playwright/test": "^1.60.0",

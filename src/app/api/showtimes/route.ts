@@ -55,6 +55,7 @@ export async function GET(request: NextRequest) {
         imdbId: readImdbId((detail.rawJson as { imdb_id?: unknown }).imdb_id),
         releaseDate: detail.releaseDate,
         title: detail.title,
+        tmdbId,
       },
       date,
       zip,
