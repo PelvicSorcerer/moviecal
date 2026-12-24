@@ -7,11 +7,20 @@ import XCTest
 /// three signed-in tabs' placeholder/content states.
 @MainActor
 final class AppShellSnapshotTests: XCTestCase {
-    private func waitForSignedIn(_ authStore: AuthStore, email: String) async {
-        let deadline = Date().addingTimeInterval(1)
+    /// Resolves in milliseconds on an idle machine. The deadline only bounds a
+    /// hang: on an overloaded CI runner one second was not enough, and the
+    /// signed-out screen was compared with the signed-in reference (MOV-562).
+    private func waitForSignedIn(
+        _ authStore: AuthStore,
+        email: String,
+        file: StaticString = #filePath,
+        line: UInt = #line
+    ) async {
+        let deadline = Date().addingTimeInterval(30)
         while authStore.state != .signedIn(email: email) && Date() < deadline {
             await Task.yield()
         }
+        XCTAssertEqual(authStore.state, .signedIn(email: email), file: file, line: line)
     }
 
     func testSignInSnapshot() {
