@@ -1,20 +1,22 @@
+import { notFound } from 'next/navigation';
 import type { NextRequest } from 'next/server';
 
 import { sanitizeNextPath } from '../../../../lib/auth/cookies';
 import {
-  clearNewAppleAccountCookie,
-  keepNewAppleAccount,
-  readNewAppleAccount,
-} from '../../../../lib/auth/new-apple-account';
+  clearNewAccountCookie,
+  keepNewAccount,
+  readNewAccount,
+} from '../../../../lib/auth/new-social-account';
+import { isSocialProvider, type SocialProvider } from '../../../../lib/auth/providers';
 import { redirectWithSignInError, seeOther } from '../../../../lib/auth/redirects';
 import { setAuthCookies } from '../../../../lib/auth/session';
 import { E2E_USER, isE2ETestModeEnabled, setE2EAuthCookie } from '../../../../lib/e2e/fixtures';
 
-async function createAccount(request: NextRequest) {
-  const account = readNewAppleAccount(request.cookies);
+async function createAccount(request: NextRequest, provider: SocialProvider) {
+  const account = readNewAccount(request.cookies, provider);
 
   if (!account) {
-    return redirectWithSignInError(request, 'apple-failed', sanitizeNextPath(null));
+    return redirectWithSignInError(request, `${provider}-failed`, sanitizeNextPath(null));
   }
 
   if (isE2ETestModeEnabled()) {
@@ -26,10 +28,10 @@ async function createAccount(request: NextRequest) {
   }
 
   try {
-    const session = await keepNewAppleAccount(account);
+    const session = await keepNewAccount(account);
 
     if (!session) {
-      return redirectWithSignInError(request, 'apple-failed', account.nextPath);
+      return redirectWithSignInError(request, `${provider}-failed`, account.nextPath);
     }
 
     const response = seeOther(request, account.nextPath);
@@ -48,11 +50,20 @@ async function createAccount(request: NextRequest) {
   }
 }
 
-/** Keeps the account that a first Apple sign-in made, and signs in to it. */
-export async function POST(request: NextRequest) {
-  const response = await createAccount(request);
+/** Keeps the account that a first sign-in elsewhere made, and signs in to it. */
+export async function POST(
+  request: NextRequest,
+  { params }: { params: Promise<{ provider: string }> },
+) {
+  const { provider } = await params;
 
-  clearNewAppleAccountCookie(response);
+  if (!isSocialProvider(provider)) {
+    notFound();
+  }
+
+  const response = await createAccount(request, provider);
+
+  clearNewAccountCookie(response, provider);
 
   return response;
 }

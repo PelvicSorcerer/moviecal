@@ -1,17 +1,24 @@
+import { notFound } from 'next/navigation';
 import { NextResponse } from 'next/server';
 
-import {
-  APPLE_CALLBACK_PATH,
-  isAppleSignInAvailable,
-  setAppleFlowCookie,
-} from '../../../lib/auth/apple';
 import { sanitizeNextPath } from '../../../lib/auth/cookies';
 import { createPkceAuthClient } from '../../../lib/auth/pkce';
+import { isSocialProvider } from '../../../lib/auth/providers';
 import { redirectWithSignInError, seeOther } from '../../../lib/auth/redirects';
+import { callbackPath, isProviderAvailable, setFlowCookie } from '../../../lib/auth/social-flow';
 import { E2E_USER, isE2ETestModeEnabled, setE2EAuthCookie } from '../../../lib/e2e/fixtures';
 
-/** Starts signing in with Apple by sending the browser to Apple's page. */
-export async function POST(request: Request) {
+/** Starts signing in by sending the browser to the provider's page. */
+export async function POST(
+  request: Request,
+  { params }: { params: Promise<{ provider: string }> },
+) {
+  const { provider } = await params;
+
+  if (!isSocialProvider(provider)) {
+    notFound();
+  }
+
   const formData = await request.formData();
   const nextPath = sanitizeNextPath(formData.get('next')?.toString());
 
@@ -24,27 +31,27 @@ export async function POST(request: Request) {
   }
 
   // Checked here as well as on the page, which may have been open for a while.
-  if (!(await isAppleSignInAvailable())) {
-    return redirectWithSignInError(request, 'apple-unavailable', nextPath);
+  if (!(await isProviderAvailable(provider))) {
+    return redirectWithSignInError(request, `${provider}-unavailable`, nextPath);
   }
 
   const { client, readVerifier } = createPkceAuthClient();
   const { data, error } = await client.auth.signInWithOAuth({
-    provider: 'apple',
+    provider,
     options: {
-      redirectTo: new URL(APPLE_CALLBACK_PATH, request.url).toString(),
+      redirectTo: new URL(callbackPath(provider), request.url).toString(),
       skipBrowserRedirect: true,
     },
   });
   const verifier = readVerifier();
 
   if (error || !data.url || !verifier) {
-    return redirectWithSignInError(request, 'apple-failed', nextPath);
+    return redirectWithSignInError(request, `${provider}-failed`, nextPath);
   }
 
   const response = NextResponse.redirect(data.url, 303);
 
-  setAppleFlowCookie(response, { verifier, nextPath, connecting: false });
+  setFlowCookie(response, provider, { verifier, nextPath, connecting: false });
 
   return response;
 }

@@ -2,16 +2,18 @@ import { NextRequest } from 'next/server';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { GET as finishApple } from '../src/app/auth/apple/callback/route';
-import { POST as startApple } from '../src/app/auth/apple/route';
+import { GET } from '../src/app/auth/[provider]/callback/route';
+import { POST } from '../src/app/auth/[provider]/route';
 import { POST as signIn } from '../src/app/auth/sign-in/route';
 import SignInPage from '../src/app/sign-in/page';
-import { APPLE_FLOW_COOKIE } from '../src/lib/auth/apple';
 import { ACCESS_TOKEN_COOKIE, REFRESH_TOKEN_COOKIE } from '../src/lib/auth/cookies';
+import { flowCookieName } from '../src/lib/auth/social-flow';
 
 vi.mock('next/headers', () => ({ cookies: async () => ({ get: () => undefined }) }));
 
 const SUPABASE_URL = 'https://project.example.co';
+const APPLE_FLOW_COOKIE = flowCookieName('apple');
+const params = { params: Promise.resolve({ provider: 'apple' }) };
 const APPLE_URL = 'https://appleid.apple.com/auth/authorize?state=abc';
 const CALLBACK_URL = 'http://localhost/auth/apple/callback';
 
@@ -85,7 +87,8 @@ function callback(query: string, flowCookie?: string): NextRequest {
   });
 }
 
-const start = (next = '/settings/calendar') => startApple(post('/auth/apple', { next }));
+const finishApple = (request: NextRequest) => GET(request, params);
+const start = (next = '/settings/calendar') => POST(post('/auth/apple', { next }), params);
 const connect = () =>
   signIn(post('/auth/sign-in', {
     email: 'adam@example.com',
