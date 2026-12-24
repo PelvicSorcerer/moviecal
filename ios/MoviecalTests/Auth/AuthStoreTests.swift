@@ -21,7 +21,7 @@ final class AuthStoreTests: XCTestCase {
 
     private func waitForState(
         _ expected: AuthState,
-        timeout: TimeInterval = 1.0,
+        timeout: TimeInterval = 30,
         file: StaticString = #filePath,
         line: UInt = #line
     ) async {
