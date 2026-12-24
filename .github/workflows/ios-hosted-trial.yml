@@ -20,13 +20,16 @@ on:
     paths:
       - ios/**
       - .github/workflows/ios-hosted-trial.yml
+      - scripts/ios-hosted-disabled-services.txt
   workflow_dispatch:
 
 permissions:
   contents: read
 
+# A newer push replaces the run for an older one. Manual runs each get their own
+# group, so several can run side by side to measure how steady the job is.
 concurrency:
-  group: ios-hosted-trial-${{ github.ref }}
+  group: ios-hosted-trial-${{ github.event_name == 'workflow_dispatch' && github.run_id || github.ref }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/master' }}
 
 jobs:
@@ -62,23 +65,71 @@ jobs:
         run: |
           xcrun simctl create moviecal-ci \
             com.apple.CoreSimulator.SimDeviceType.iPhone-17 \
-            com.apple.CoreSimulator.SimRuntime.iOS-27-0
+            com.apple.CoreSimulator.SimRuntime.iOS-27-0 | tee sim-udid.txt
+      # On the xcode-27 image a booted simulator's background services overload
+      # this 3-core runner, which made tests start 4 to 8 minutes late and stall
+      # (MOV-562, github.com/actions/runner-images/issues/15553). launchd reads
+      # this per-device list when the simulator first boots, so it has to exist
+      # before then. The path is a CoreSimulator detail that Apple does not
+      # document: if a new Xcode stops reading it, the job only gets slow again.
+      - name: Turn off simulator services the tests do not use
+        run: |
+          dir="/private/var/tmp/com.apple.CoreSimulator.SimDevice.$(cat sim-udid.txt)"
+          mkdir -p "$dir"
+          python3 - scripts/ios-hosted-disabled-services.txt "$dir/disabled.plist" <<'PY'
+          import plistlib, sys
+          lines = (line.strip() for line in open(sys.argv[1]))
+          labels = [line for line in lines if line and not line.startswith("#")]
+          with open(sys.argv[2], "wb") as plist:
+              plistlib.dump({label: True for label in labels}, plist)
+          print(f"Turned off {len(labels)} services")
+          PY
+      # Everything is compiled before the simulator boots, test bundles
+      # included, because compiling next to a booting simulator overloads the
+      # runner. lane-ios compiles the test bundles in its test step instead.
       - name: lane-ios-hosted (xcodebuild build)
         run: |
           SECONDS=0
           status=0
-          xcodebuild build \
+          xcodebuild build-for-testing \
             -project ios/Moviecal.xcodeproj \
             -scheme Moviecal \
             -destination "$IOS_DESTINATION" || status=$?
           echo "BUILD_SECONDS=$SECONDS" >> "$GITHUB_ENV"
           exit "$status"
-      - name: lane-ios-hosted (xcodebuild test)
-        id: test
+      # A new simulator keeps working for minutes after it reports that it
+      # booted. Tests that start in that window can stall with the whole VM. This
+      # makes freezes rarer but does not prevent them (MOV-567).
+      - name: Boot the simulator and let it settle
+        timeout-minutes: 10
         run: |
           SECONDS=0
+          xcrun simctl boot moviecal-ci
+          xcrun simctl bootstatus moviecal-ci
+          echo "Booted after $SECONDS s"
+          while [ "$SECONDS" -lt 360 ]; do
+            load="$(sysctl -n vm.loadavg | awk '{print int($2)}')"
+            echo "$SECONDS s: load $load"
+            if [ "$load" -lt 30 ]; then break; fi
+            sleep 15
+          done
+          echo "BOOT_SECONDS=$SECONDS" >> "$GITHUB_ENV"
+      - name: lane-ios-hosted (xcodebuild test)
+        id: test
+        # A step timeout, unlike the job's, still leaves a readable log.
+        timeout-minutes: 20
+        run: |
+          # Shows what the machine was doing when a run freezes (MOV-567).
+          (
+            while sleep 20; do
+              echo "[host] $(date -u +%T) load $(sysctl -n vm.loadavg) $(memory_pressure -Q | tail -1) $(sysctl -n vm.swapusage)"
+              ps -Aceo pcpu,rss,comm -r | sed -n '2,6s/^/[host]   /p'
+            done
+          ) &
+          sampler=$!
+          SECONDS=0
           status=0
-          xcodebuild test \
+          xcodebuild test-without-building \
             -project ios/Moviecal.xcodeproj \
             -scheme Moviecal \
             -destination "$IOS_DESTINATION" \
@@ -87,14 +138,17 @@ jobs:
             -test-timeouts-enabled YES \
             -default-test-execution-time-allowance 120 \
             -maximum-test-execution-time-allowance 300 || status=$?
+          kill "$sampler" || true
           echo "TEST_SECONDS=$SECONDS" >> "$GITHUB_ENV"
           exit "$status"
       # When the tests fail, the first question is whether the screenshots
       # rendered differently here than on the Mac. Re-render them in record
       # mode (which never fails on a mismatch) and upload the result so they
       # can be compared with the committed references. Nothing is committed.
+      # TEST_SECONDS is unset when the test step timed out: the VM is frozen then,
+      # and there is nothing to compare.
       - name: Re-render screenshots for comparison
-        if: failure() && steps.test.conclusion == 'failure'
+        if: failure() && steps.test.conclusion == 'failure' && env.TEST_SECONDS != ''
         continue-on-error: true
         timeout-minutes: 10
         env:
@@ -108,7 +162,7 @@ jobs:
             -collect-test-diagnostics never \
             -parallel-testing-enabled NO
       - name: Upload hosted-runner screenshots
-        if: failure() && steps.test.conclusion == 'failure'
+        if: failure() && steps.test.conclusion == 'failure' && env.TEST_SECONDS != ''
         continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
@@ -129,6 +183,7 @@ jobs:
             echo "|---|---|"
             echo "| Result | $JOB_STATUS |"
             echo "| Build | ${BUILD_SECONDS:-not reached} s |"
+            echo "| Boot and settle | ${BOOT_SECONDS:-not reached} s |"
             echo "| Test | ${TEST_SECONDS:-not reached} s |"
             echo "| Xcode | $(xcodebuild -version | tr '\n' ' ') |"
             echo ""
