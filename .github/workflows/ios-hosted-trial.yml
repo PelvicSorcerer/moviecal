@@ -43,9 +43,9 @@ jobs:
     # the simulator. Nothing queues here, so 40 minutes is a generous cap.
     timeout-minutes: 40
     env:
-      # Pinned to the Xcode build the Mac runner uses (27.0, 27A266a) rather
-      # than the image default, so screenshot comparisons are like for like.
-      DEVELOPER_DIR: /Applications/Xcode_27.app/Contents/Developer
+      # The one Xcode version the app is built with (MOV-571), not the image
+      # default. The image has no iOS 27.3 simulator, so tests run on 27.0.
+      DEVELOPER_DIR: /Applications/Xcode_27.3.app/Contents/Developer
       # Same destination string as lane-ios. The device is created below.
       IOS_DESTINATION: platform=iOS Simulator,name=moviecal-ci,OS=27.0
     steps:

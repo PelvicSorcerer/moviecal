@@ -20,17 +20,9 @@
       "requiresPathRestrictedPushTrigger": false
     }
   ],
-  "pathRestrictedPushWorkflows": [
-    ".github/workflows/ios-verify.yml"
-  ],
-  "conditionalSelfHostedPaths": {
-    ".github/workflows/ios-verify.yml": [
-      "ios/**",
-      ".github/workflows/ios-verify.yml",
-      "docs/operators/branch-prefixes.json"
-    ]
-  },
-  "$comment_conditionalSelfHostedPaths": "The iOS workflow always reports, but schedules its self-hosted lane only for these paths. scripts/ios-lane-changes.mjs reads this list (ios/** must stay first: it is matched as a prefix, the rest as exact paths), prose docs and AGENTS.md are deliberately not listed so a docs-only change never consumes the Mac runner, and the per-PR branch-trust check uses it to detect otherwise-uncovered iOS changes.",
+  "pathRestrictedPushWorkflows": [],
+  "conditionalSelfHostedPaths": {},
+  "$comment_conditionalSelfHostedPaths": "Both lists are empty since MOV-578: no workflow runs on a self-hosted runner from a push or pull request. ios-verify is started by hand only. List a workflow here again if one gets a path-restricted push trigger.",
   "trustedSelfHostedExecutionGlobs": [
     "agent/**",
     "docs/**",
