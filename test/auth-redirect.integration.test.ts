@@ -30,6 +30,19 @@ describe('auth form redirects', () => {
     expect(new URL(response.headers.get('location')!).pathname).toBe(pathname);
   });
 
+  it.each(['/\\evil.example.com', '/\t/evil.example.com', '//evil.example.com'])(
+    'keeps sign-in on this site for next=%j',
+    async (next) => {
+      vi.stubEnv('MOVIECAL_E2E_TEST_MODE', '1');
+
+      const response = await signIn(
+        post('/auth/sign-in', { email: 'e2e@example.com', password: 'password123', next }),
+      );
+
+      expect(response.headers.get('location')).toBe('http://localhost/watchlist');
+    },
+  );
+
   it('answers sign-out with a 303', async () => {
     const response = await signOut(post('/auth/sign-out', {}));
 
