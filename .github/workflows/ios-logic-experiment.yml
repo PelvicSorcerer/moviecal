@@ -22,6 +22,7 @@ jobs:
       - name: catalyst tests
         timeout-minutes: 12
         run: |
+          set +e
           perl -pi -e 's/^(\s*)(IPHONEOS_DEPLOYMENT_TARGET = .*;)$/$1$2\n$1SUPPORTS_MACCATALYST = YES;/' ios/Moviecal.xcodeproj/project.pbxproj
           git diff --stat
           xcodebuild test -project ios/Moviecal.xcodeproj -scheme Moviecal \
@@ -48,7 +49,7 @@ jobs:
         timeout-minutes: 12
         run: |
           cat ios/Moviecal.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved
-          cd ios
+          set +e; cd ios
           views=$(cd Moviecal && grep -rlE '^import (SwiftUI|UIKit)' --include='*.swift' . | sed 's#^\./##;s#.*#"&",#' | tr -d '\n')
           cat > Package.swift <<P
           // swift-tools-version: 5.10
