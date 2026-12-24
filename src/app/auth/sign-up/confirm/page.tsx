@@ -11,7 +11,7 @@ import {
   readPendingSignUp,
   type PasswordError,
 } from '../../../../lib/auth/sign-up';
-import { Alert, Button, Card, PageHeader, TextField } from '../../../ui';
+import { Alert, Button, Card, PageHeader, PasswordField } from '../../../ui';
 
 export const metadata: Metadata = {
   title: 'Choose a password',
@@ -62,9 +62,8 @@ export default async function ConfirmPage({
       <form action="/auth/sign-up/finish" method="post" className="mt-6 flex flex-col gap-4">
         <input type="hidden" name="next" value={nextPath} />
         {tokenHash ? <input type="hidden" name="token_hash" value={tokenHash} /> : null}
-        <TextField
+        <PasswordField
           label="Password"
-          type="password"
           name="password"
           autoComplete="new-password"
           minLength={MIN_PASSWORD_LENGTH}
