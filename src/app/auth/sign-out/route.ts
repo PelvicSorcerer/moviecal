@@ -33,7 +33,8 @@ function readRequestCookies(request: Request) {
 }
 
 export async function POST(request: Request) {
-  const response = NextResponse.redirect(new URL('/sign-in', request.url));
+  // 303, not the default 307: see the sign-in route.
+  const response = NextResponse.redirect(new URL('/sign-in', request.url), 303);
 
   clearE2ECalendarToken(readRequestCookies(request));
   clearAuthCookies(response);
