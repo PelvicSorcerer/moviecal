@@ -2,13 +2,14 @@ import { Card } from './ui/card';
 import { Skeleton } from './ui/skeleton';
 
 interface PageLoadingProps {
-  page: 'search' | 'watchlists' | 'watchlist';
+  page: 'search' | 'watchlists' | 'watchlist' | 'calendar';
 }
 
 const labels = {
   search: 'Loading search…',
   watchlists: 'Loading watchlists…',
   watchlist: 'Loading watchlist…',
+  calendar: 'Loading calendar…',
 };
 
 export default function PageLoading({ page }: PageLoadingProps) {
@@ -32,7 +33,7 @@ export default function PageLoading({ page }: PageLoadingProps) {
           <div className="divide-y divide-line">
             {[0, 1, 2].map((index) => (
               <div key={index} className="flex gap-4 p-4 sm:px-6">
-                {page !== 'watchlists' ? <Skeleton className="h-24 w-16 shrink-0" /> : null}
+                {page === 'search' || page === 'watchlist' ? <Skeleton className="h-24 w-16 shrink-0" /> : null}
                 <div className="flex min-w-0 flex-1 flex-col gap-3 py-1">
                   <Skeleton className="h-5 w-1/2" />
                   <Skeleton className="h-4 w-1/4" />

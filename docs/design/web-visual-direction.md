@@ -265,6 +265,9 @@ The Search page (`src/app/search/search-result.tsx`) sets the pattern:
 ## Shared states
 
 - **Loading:** `PageLoading` (`src/app/page-loading.tsx`) with
-  `page="search" | "watchlists" | "watchlist"`.
+  `page="search" | "watchlists" | "watchlist" | "calendar"`. A route
+  whose page can call `notFound()` gets no `loading.tsx`, which would turn the
+  404 into a 200; show the pending state on the link instead
+  (`src/app/watchlist/opening-list-indicator.tsx`).
 - **Error:** `src/app/error.tsx`. **Not found:** `src/app/not-found.tsx`. Both
   use `PageHeader` and buttons, and are the pattern for a full-page message.
