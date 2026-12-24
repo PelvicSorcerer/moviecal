@@ -2,7 +2,6 @@ import { NextResponse, type NextRequest } from 'next/server';
 
 import {
   APPLE_CALLBACK_PATH,
-  createAppleAuthClient,
   setAppleFlowCookie,
 } from '../../../lib/auth/apple';
 import { sanitizeNextPath } from '../../../lib/auth/cookies';
@@ -12,6 +11,7 @@ import {
   readNewAppleAccount,
   type DiscardResult,
 } from '../../../lib/auth/new-apple-account';
+import { createPkceAuthClient } from '../../../lib/auth/pkce';
 import { redirectWithSignInError, seeOther, type SignInError } from '../../../lib/auth/redirects';
 import {
   findE2EUserByEmail,
@@ -39,7 +39,7 @@ async function signInAndConnectApple(
   credentials: { email: string; password: string },
   nextPath: string,
 ): Promise<NextResponse> {
-  const { client, readVerifier } = createAppleAuthClient();
+  const { client, readVerifier } = createPkceAuthClient();
   const { data: signedIn, error: signInError } = await client.auth.signInWithPassword(credentials);
 
   if (signInError || !signedIn.session) {

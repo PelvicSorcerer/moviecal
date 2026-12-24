@@ -1,10 +1,7 @@
-import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import type { NextResponse } from 'next/server';
 
-import { isE2ETestModeEnabled } from '../e2e/fixtures';
-import type { Database } from '../supabase/database';
-import { getPublicSupabaseEnv, SupabaseEnvironmentError } from '../supabase/env';
 import { sanitizeNextPath, type CookieValueReader } from './cookies';
+import { getAuthOptions } from './options';
 
 /**
  * Remembers, in the browser that started an Apple sign-in, the one-time secret
@@ -15,9 +12,6 @@ export const APPLE_FLOW_COOKIE = 'moviecal-apple-flow';
 export const APPLE_CALLBACK_PATH = '/auth/apple/callback';
 const APPLE_FLOW_COOKIE_PATH = '/auth/apple';
 const APPLE_FLOW_MAX_AGE_SECONDS = 60 * 10;
-const SETTINGS_TIMEOUT_MS = 3000;
-const STORAGE_KEY = 'moviecal-apple';
-const VERIFIER_KEY = `${STORAGE_KEY}-code-verifier`;
 
 export interface AppleFlow {
   /** The stored code verifier, exactly as the Supabase client wrote it. */
@@ -27,78 +21,9 @@ export interface AppleFlow {
   connecting: boolean;
 }
 
-/**
- * Whether to offer Apple sign-in. It works with new sign-ups on or off: an
- * Apple account that matches no moviecal account is asked about in the first
- * case (see new-apple-account.ts) and refused by Supabase in the second.
- */
+/** Whether to offer Apple sign-in. It works with new sign-ups on or off. */
 export async function isAppleSignInAvailable(): Promise<boolean> {
-  if (isE2ETestModeEnabled()) {
-    return true;
-  }
-
-  try {
-    const { url, anonKey } = getPublicSupabaseEnv();
-    const response = await fetch(new URL('/auth/v1/settings', url), {
-      headers: { apikey: anonKey },
-      cache: 'no-store',
-      signal: AbortSignal.timeout(SETTINGS_TIMEOUT_MS),
-    });
-
-    if (!response.ok) {
-      return false;
-    }
-
-    const settings = (await response.json()) as {
-      external?: { apple?: unknown };
-    } | null;
-
-    return settings?.external?.apple === true;
-  } catch (error) {
-    if (!(error instanceof SupabaseEnvironmentError)) {
-      console.error('Could not check whether Apple sign-in is available.', error);
-    }
-
-    return false;
-  }
-}
-
-/**
- * A Supabase client for one request of the Apple flow. Its storage lives only
- * as long as the request; `readVerifier` gets the secret out for the cookie.
- */
-export function createAppleAuthClient(verifier?: string): {
-  client: SupabaseClient<Database>;
-  readVerifier(): string | null;
-} {
-  const { url, anonKey } = getPublicSupabaseEnv();
-  const store = new Map<string, string>();
-
-  if (verifier) {
-    store.set(VERIFIER_KEY, verifier);
-  }
-
-  const client = createClient<Database>(url, anonKey, {
-    auth: {
-      autoRefreshToken: false,
-      detectSessionInUrl: false,
-      flowType: 'pkce',
-      // The client ignores custom storage unless this is on.
-      persistSession: true,
-      storageKey: STORAGE_KEY,
-      storage: {
-        getItem: (key) => store.get(key) ?? null,
-        setItem: (key, value) => {
-          store.set(key, value);
-        },
-        removeItem: (key) => {
-          store.delete(key);
-        },
-      },
-    },
-  });
-
-  return { client, readVerifier: () => store.get(VERIFIER_KEY) ?? null };
+  return (await getAuthOptions()).apple;
 }
 
 function flowCookieOptions(maxAge: number) {
