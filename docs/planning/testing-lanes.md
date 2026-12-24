@@ -216,6 +216,8 @@ The runner Mac has 8 GB of RAM and one simulator's worth of capacity, shared wit
 - New logic tests are picked up automatically. A test that needs a simulator, such as a new screenshot class, must be added to the job's `-skip-testing` list. Until then it fails here rather than being missed.
 - It reports on every pull request. An Ubuntu job (`scripts/ios-core-changes.mjs`) compares the whole pull request with its base and skips the Mac job when nothing under `ios/`, and neither the workflow nor that script, changed. A skipped job counts as passing. If the detection fails, the Mac job runs.
 
+First sample (2026-12-24, run 51672005300): 5 of 5 runs passed with 83 tests each, in about 3 minutes a job. The tests themselves take about 1.5 seconds; the rest is compiling.
+
 **What it does not cover:** how screens look, the tap-through sign-in test, and behavior that differs between iOS and Mac Catalyst. Those need the simulator tests below.
 
 ### Simulator tests never block a merge
