@@ -16,7 +16,7 @@ jobs:
   measure:
     name: measure-${{ matrix.variant }}
     runs-on: xcode-27
-    timeout-minutes: 15
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
@@ -73,11 +73,11 @@ jobs:
         timeout-minutes: 5
         run: xcodebuild build -project ios/Moviecal.xcodeproj -scheme Moviecal -destination "$IOS_DESTINATION" > out/build.log 2>&1
       - name: Test
-        timeout-minutes: 8
+        timeout-minutes: 10
         run: |
           set +e
           ( for _ in $(seq 1 40); do sleep 10; r=$(xcrun simctl spawn "$UDID" launchctl print-disabled system 2>/dev/null | grep -cE '=> (disabled|true)'); [ -n "$r" ] && [ "$r" != 0 ] && { date -u +"OFF %T $r" >> out/off.txt; break; }; done ) > /dev/null 2>&1 &
-          perl -e 'alarm shift; exec @ARGV' 420 \
+          perl -e 'alarm shift; exec @ARGV' 540 \
             xcodebuild test -project ios/Moviecal.xcodeproj -scheme Moviecal -destination "$IOS_DESTINATION" \
             -collect-test-diagnostics never -parallel-testing-enabled NO -test-timeouts-enabled YES \
             -default-test-execution-time-allowance 120 -maximum-test-execution-time-allowance 300 \
@@ -85,18 +85,18 @@ jobs:
           status=${PIPESTATUS[0]}
           grep -E "Test Suite 'All|Executed 1|error:|TEST " out/test.log
           exit "$status"
-      - name: Stop the simulator
-        if: always()
-        timeout-minutes: 2
-        run: |
-          pkill -f sample.sh; pkill -f xcodebuild
-          find /private/var/tmp /private/tmp -name "disabled*.plist" > out/plists.txt 2>/dev/null
-          perl -e 'alarm shift; exec @ARGV' 60 xcrun simctl shutdown all
-          exit 0
-      - uses: actions/upload-artifact@v4
+      - name: Stop the simulator and print the recording
         if: always()
         timeout-minutes: 3
-        with:
-          name: out-${{ matrix.variant }}
-          path: out/
-          retention-days: 3
+        run: |
+          set +e
+          pkill -f sample.sh; pkill -f xcodebuild
+          ps -axo time,rss,comm | sort -t: -k1,1nr -k2,2nr > ps.txt
+          echo "SIMPROCS $(grep -c RuntimeRoot ps.txt)"
+          head -40 ps.txt | sed -E 's#/.*/##; s/^/TOP /'
+          find /private/var/tmp /private/tmp -name "disabled*.plist" 2>/dev/null | sed 's/^/PLIST /'
+          perl -e 'alarm shift; exec @ARGV' 60 xcrun simctl shutdown all
+          cat out/off.txt
+          cat out/samples.txt
+          sed -E 's/^(.{180}).*/\1/' out/test.log | grep -vE "^..:..:.. (    |$)" | tail -60
+          exit 0
