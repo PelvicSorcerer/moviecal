@@ -92,8 +92,8 @@ export default function Page() {
 ## Components
 
 Everything is exported from `src/app/ui` (`import { Button } from '../ui'`,
-adjusting the relative path). The components have no client-side state, so
-they work in server and client components alike. Every component accepts
+adjusting the relative path). Only `PasswordField` has client-side state; all of
+them can be used from server and client components alike. Every component accepts
 `className` for layout (width, margin, grid placement); do not use it to change
 colors or shape.
 
@@ -178,6 +178,16 @@ parent page above the title. `titleId` sets the `h1` id for `aria-labelledby`.
   wrapper; `inputClassName` / `selectClassName` style the control.
 - An `id` is generated when you do not pass one.
 - Text is 16px on phones so iOS does not zoom the page on focus.
+
+### PasswordField
+
+```tsx
+<PasswordField label="Password" name="password" autoComplete="current-password" required />
+```
+
+Use it for every password box. It takes the same props as `TextField` except
+`type`, and adds a **Show password** button (only once JavaScript runs). Do not
+ask people to type a password twice.
 
 ### Alert
 

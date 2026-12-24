@@ -7,6 +7,7 @@ export { cx } from './cx';
 export { EmptyState, type EmptyStateProps } from './empty-state';
 export { MovieCard, type MovieCardProps } from './movie-card';
 export { PageHeader, type PageHeaderProps } from './page-header';
+export { PasswordField, type PasswordFieldProps } from './password-field';
 export { Select, type SelectProps } from './select';
 export { Skeleton } from './skeleton';
 export { TextField, type TextFieldProps } from './text-field';

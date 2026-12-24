@@ -7,7 +7,7 @@ import { isPasswordResetOn } from '../../lib/auth/password-reset';
 import type { SignInError } from '../../lib/auth/redirects';
 import { getSignedInRedirect } from '../../lib/auth/session';
 import { ContinueWithApple } from '../continue-with-apple';
-import { Alert, Button, Card, PageHeader, TextField, TextLink } from '../ui';
+import { Alert, Button, Card, PageHeader, PasswordField, TextField, TextLink } from '../ui';
 
 export const metadata: Metadata = {
   title: 'Sign in',
@@ -78,7 +78,7 @@ export default async function SignInPage({
         <input type="hidden" name="next" value={nextPath ?? '/watchlist'} />
         {connectingApple ? <input type="hidden" name="connect" value="apple" /> : null}
         <TextField label="Email" type="email" name="email" autoComplete="email" required />
-        <TextField label="Password" type="password" name="password" autoComplete="current-password" required />
+        <PasswordField label="Password" name="password" autoComplete="current-password" required />
         {isPasswordResetOn() ? (
           <p className="text-sm">
             <TextLink href={`/forgot-password?next=${encodeURIComponent(sanitizeNextPath(nextPath))}`}>
