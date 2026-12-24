@@ -60,7 +60,7 @@ export default function PrivacyPage() {
         </List>
         <p>
           If you start creating an account and do not finish, we may still have the email address you
-          typed. You can ask us to delete it.
+          typed or, with Google or Apple, the details they sent us. You can ask us to delete them.
         </p>
       </Section>
 
@@ -76,14 +76,16 @@ export default function PrivacyPage() {
         </p>
         <p>
           We use these details only to create your account and sign you in. We do not show your name or
-          picture anywhere. The email address becomes your moviecal email address: we send account emails
-          to it, and the owner of a shared list you join can see it.
+          picture anywhere. If you create your account with Google or Apple, the email address they send
+          becomes your moviecal email address: we send account emails to it, and the owner of a shared
+          list you join can see it. Connecting Google or Apple to an account you already have does not
+          change its email address.
         </p>
         <p>
           Our use of information from Google follows the{' '}
           <TextLink href={GOOGLE_POLICY_URL}>Google API Services User Data Policy</TextLink>, including
           its Limited Use requirements. It is passed only to the services that run moviecal, listed
-          below.
+          below, except that the owner of a shared list you join can see your email address.
         </p>
       </Section>
 
@@ -173,11 +175,12 @@ export default function PrivacyPage() {
         </p>
         <p>
           Deleting your account also deletes the lists you own, including shared ones, for everyone on
-          them, and the movies you added to other people’s lists.
+          them. Movies you added to lists other people own stay there, with nothing recording that you
+          added them.
         </p>
         <p>
-          Removing moviecal in your Google or Apple account settings stops that sign-in, but does not
-          delete your moviecal account.
+          Removing moviecal in your Google or Apple account settings does not delete your moviecal
+          account or sign you out of it.
         </p>
       </Section>
 
