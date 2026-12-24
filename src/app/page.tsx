@@ -1,3 +1,4 @@
+import { getAuthOptions } from '../lib/auth/options';
 import { getOptionalUser } from '../lib/auth/session';
 import { ButtonLink, Card, PageHeader } from './ui';
 
@@ -65,6 +66,8 @@ export default async function Home() {
     );
   }
 
+  const { signUp } = await getAuthOptions();
+
   return (
     <div className="flex flex-col gap-6">
       <div className="flex flex-col gap-6 py-4 sm:py-10">
@@ -74,9 +77,14 @@ export default async function Home() {
           description="Keep a watchlist, plan with friends, and see movie release dates in your calendar."
         />
         <div className="flex flex-col gap-3 sm:flex-row">
-          <ButtonLink href="/sign-in" variant="primary">
-            Sign in to get started
-          </ButtonLink>
+          {signUp ? (
+            <>
+              <ButtonLink href="/sign-up" variant="primary">Create an account</ButtonLink>
+              <ButtonLink href="/sign-in">Sign in</ButtonLink>
+            </>
+          ) : (
+            <ButtonLink href="/sign-in" variant="primary">Sign in to get started</ButtonLink>
+          )}
           <ButtonLink href="/search">Search movies</ButtonLink>
         </div>
       </div>

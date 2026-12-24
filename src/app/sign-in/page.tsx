@@ -1,11 +1,12 @@
 import type { Metadata } from 'next';
 import { redirect } from 'next/navigation';
 
-import { isAppleSignInAvailable } from '../../lib/auth/apple';
+import { sanitizeNextPath } from '../../lib/auth/cookies';
+import { getAuthOptions } from '../../lib/auth/options';
 import type { SignInError } from '../../lib/auth/redirects';
 import { getSignedInRedirect } from '../../lib/auth/session';
 import { ContinueWithApple } from '../continue-with-apple';
-import { Alert, Button, Card, PageHeader, TextField } from '../ui';
+import { Alert, Button, Card, PageHeader, TextField, TextLink } from '../ui';
 
 export const metadata: Metadata = {
   title: 'Sign in',
@@ -19,8 +20,10 @@ const errorMessages: Record<SignInError, string> = {
   'apple-not-connected': 'Sign in with your email and password once to connect it. After that, Apple signs you in to the same account.',
   'apple-unavailable': 'Signing in with Apple isn’t available right now. Use your email and password instead.',
   'auth-unavailable': 'Sign-in isn’t available right now. Please try again in a little while.',
+  'confirm-link-expired': 'That link was already used or is too old. If you already chose a password, sign in. Otherwise, create your account again to get a new link.',
   'invalid-credentials': 'That email and password didn’t match. Check them and try again.',
   'missing-fields': 'Enter both your email address and your password.',
+  'sign-up-unavailable': 'New accounts aren’t open right now. If you already have one, sign in here.',
 };
 
 function readSearchParam(
@@ -48,7 +51,7 @@ export default async function SignInPage({
 
   const errorKey = readSearchParam(params.error);
   const error = isSignInError(errorKey) ? errorKey : undefined;
-  const appleAvailable = await isAppleSignInAvailable();
+  const { apple: appleAvailable, signUp } = await getAuthOptions();
   const connectingApple = appleAvailable && readSearchParam(params.connect) === 'apple';
 
   return (
@@ -82,6 +85,15 @@ export default async function SignInPage({
 
       {appleAvailable && !connectingApple ? (
         <ContinueWithApple nextPath={nextPath ?? '/watchlist'} className="mt-6 border-t border-line pt-6" />
+      ) : null}
+
+      {signUp && !connectingApple ? (
+        <p className="mt-6 text-sm text-muted">
+          New to moviecal?{' '}
+          <TextLink href={`/sign-up?next=${encodeURIComponent(sanitizeNextPath(nextPath))}`}>
+            Create an account
+          </TextLink>
+        </p>
       ) : null}
     </Card>
   );

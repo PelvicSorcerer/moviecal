@@ -11,7 +11,7 @@ for (const width of [375, 1280]) {
   test.describe(`home page at ${width}px`, () => {
     test.use({ viewport: { width, height: 900 } });
 
-    test('signed-out visitors learn about moviecal and can sign in or search', async ({ page }) => {
+    test('signed-out visitors learn about moviecal and can join, sign in or search', async ({ page }) => {
       await page.goto('/');
       const main = page.getByRole('main');
 
@@ -25,11 +25,13 @@ for (const width of [375, 1280]) {
       ]);
       await expect(main).toContainText('private calendar link');
       await expect(main).toContainText('Release dates stay up to date as they change.');
-      await expect(main.getByRole('link')).toHaveCount(2);
-      await expect(main.getByRole('link', { name: 'Sign in to get started' })).toHaveAttribute(
-        'href', '/sign-in',
-      );
-      await main.getByRole('link', { name: 'Sign in to get started' }).click();
+      await expect(main.getByRole('link')).toHaveCount(3);
+      await main.getByRole('link', { name: 'Create an account' }).click();
+      await expect(page).toHaveURL('/sign-up');
+      await expect(page).toHaveTitle('Create an account | moviecal');
+
+      await page.goto('/');
+      await main.getByRole('link', { name: 'Sign in', exact: true }).click();
       await expect(page).toHaveURL('/sign-in');
       await expect(page).toHaveTitle('Sign in | moviecal');
 

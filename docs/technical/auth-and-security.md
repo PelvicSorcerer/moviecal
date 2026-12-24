@@ -22,6 +22,15 @@
 - With new sign-ups off, any other Apple account, including one using Hide My Email, comes back as `signup_disabled`. The sign-in page then asks for one email/password sign-in, which starts Supabase's manual identity linking. That needs "Allow manual linking" on in the Supabase project.
 - The provider's client secret lives only in the Supabase project's auth settings, never in this repository or in Vercel. See `docs/technical/deployment-plan.md` for the setup.
 
+## Creating an account (website)
+
+- `getAuthOptions` reads the Supabase project's public auth settings. Email sign-up is offered only while new sign-ups are on, the email provider is on **and** addresses must be confirmed. If the settings cannot be read, nothing is offered.
+- `POST /auth/sign-up` takes only an email address, and asks Supabase for an account with a random password nobody knows. The email template links to `/auth/sign-up/confirm` with a one-time `token_hash`. That page asks for a password and uses nothing up, because some mail apps open links. `POST /auth/sign-up/finish` confirms the address with the token, sets the password and signs in, in any browser.
+- **The answer never says whether an address has an account.** Supabase sends nothing to an address that has one and returns a made-up user. Every sign-up ends on the same page. Errors that only an address without a confirmed account can cause, such as the email limit, are logged and not shown. The resend wait is counted in the browser's own cookie for the same reason. Response time is not evened out.
+- **Whoever can read the mailbox sets the password.** Supabase keeps the first password when an unconfirmed address signs up again, so a stranger could register someone's address early and know the password after the owner confirms it. Setting the password with the confirmed session replaces it. If the chosen password is refused, a random one replaces the stranger's straight away. Never change the user between sending the email and the link being used: in Supabase, storing a password cancels the link.
+- The address and page to return to sit in the HTTP-only `moviecal-sign-up` cookie (24 hours, `/auth/sign-up` only). When a password is refused after the link was used up, the refresh token waits in `moviecal-sign-up-confirmed`, with the same limits, for the next try.
+- `next` also travels in the emailed link, so it survives another browser. It goes through `sanitizeNextPath` every time it is read.
+
 ## iOS client
 
 - The iOS app authenticates via `supabase-swift`'s `Auth` module (email/password), added in `MOV-106`.

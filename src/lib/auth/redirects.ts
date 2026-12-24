@@ -7,8 +7,10 @@ export type SignInError =
   | 'apple-not-connected'
   | 'apple-unavailable'
   | 'auth-unavailable'
+  | 'confirm-link-expired'
   | 'invalid-credentials'
-  | 'missing-fields';
+  | 'missing-fields'
+  | 'sign-up-unavailable';
 
 export function seeOther(request: Request, path: string): NextResponse {
   // 303 loads the destination with GET. The default 307 repeats the POST, so
