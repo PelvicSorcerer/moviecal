@@ -6,8 +6,10 @@
 # to use one of these (push notifications need apsd, StoreKit needs storekitd),
 # remove its line, or its tests will fail only on the hosted runner.
 #
-# Keep donotdisturbd and sleepd out of this list: with them off, SpringBoard and
-# mobiletimerd spin and the simulator never finishes booting.
+# These must stay out of the list. With them off, the simulator never reports
+# that it finished booting and xcodebuild waits forever:
+#   donotdisturbd, sleepd, and the nano* (Apple Watch pairing) services.
+# After any change, check that the hosted job still boots and passes.
 com.apple.CarPlayApp
 com.apple.GenerativeFunctions.agentstored
 com.apple.Maps.geocorrectiond
@@ -96,7 +98,6 @@ com.apple.managedassetsd
 com.apple.maps.destinationd
 com.apple.mediaanalysisd
 com.apple.mediaanalysisd.service
-com.apple.medialibraryd
 com.apple.mediastream.mstreamd
 com.apple.merchantd
 com.apple.messagesescrowd
@@ -104,12 +105,6 @@ com.apple.mlhostd
 com.apple.mlruntimed
 com.apple.modelcatalogd
 com.apple.modelmanagerd
-com.apple.musicd
-com.apple.nanobackupd
-com.apple.nanoprefsyncd.2
-com.apple.nanoregistryd
-com.apple.nanoregistrylaunchd
-com.apple.nanotimekitcompaniond
 com.apple.navd
 com.apple.newsd
 com.apple.parsec-fbf
