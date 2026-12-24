@@ -128,4 +128,37 @@ describe('showtimes on a list', () => {
     press('Try again');
     expect(await screen.findByText('AMC Test Town 12')).toBeTruthy();
   });
+
+  it('links a theater without booking pages to its tickets, and credits the source', async () => {
+    window.localStorage.setItem('moviecal:showtimes-zip', '66062');
+    respond(found);
+    renderList();
+    press('Showtimes');
+
+    const tickets = await screen.findByRole('link', { name: /Get tickets at Malco Test Cinema Grill/ });
+    expect(tickets.getAttribute('href')).toBe('https://go.api-cinema.com/c/test');
+    expect(screen.getAllByRole('link', { name: /Get tickets/ })).toHaveLength(1);
+    expect(screen.getByRole('link', { name: /API Cinéma/ }).getAttribute('href')).toBe('https://api-cinema.com');
+  });
+
+  it('does not credit a source that found nothing', async () => {
+    window.localStorage.setItem('moviecal:showtimes-zip', '66062');
+    respond({ sources: [found.sources[0], { source: 'api-cinema', status: 'ok', theaters: [] }] });
+    renderList();
+    press('Showtimes');
+
+    expect(await screen.findByText('AMC Test Town 12')).toBeTruthy();
+    expect(screen.queryByRole('link', { name: /API Cinéma/ })).toBeNull();
+  });
+
+  it('says when the weekly limit is reached, and keeps the other times', async () => {
+    window.localStorage.setItem('moviecal:showtimes-zip', '66062');
+    respond({ sources: [found.sources[0], { source: 'api-cinema', status: 'limit-reached', theaters: [] }] });
+    renderList();
+    press('Showtimes');
+
+    expect(await screen.findByText('AMC Test Town 12')).toBeTruthy();
+    expect(screen.getByText(/start again on Monday/)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
+  });
 });

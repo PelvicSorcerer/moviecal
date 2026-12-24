@@ -1,5 +1,7 @@
 import { NextResponse, type NextRequest } from 'next/server';
 
+import { findApiCinemaShowtimes } from '../../../../lib/showtimes/api-cinema';
+
 /**
  * TEMPORARY, for MOV-546's gate check. Preview deployments only; removed before
  * the pull request is ready. Answers fixed questions about theater coverage.
@@ -24,6 +26,16 @@ export async function GET(request: NextRequest) {
     path = `/v1/showtimes?country=US&zip_code=${area}&tmdb_id=${tmdbId}&date=${date}&limit=50`;
   } else if (/^\d{2,3}$/.test(area)) {
     path = `/v1/cinemas?country=US&zip_code=${area}&limit=50`;
+  }
+
+  const zip = params.get('zip') ?? '';
+
+  if (/^\d{5}$/.test(zip) && /^\d+$/.test(tmdbId) && isDate) {
+    const started = Date.now();
+    const result = await findApiCinemaShowtimes({
+      date, zip, movie: { releaseDate: null, title: '', tmdbId: Number(tmdbId) },
+    }).catch((error: Error) => ({ error: `${error.name}: ${error.message}` }));
+    return NextResponse.json({ ms: Date.now() - started, amcKey: Boolean(process.env.AMC_API_KEY), result });
   }
 
   const link = params.get('link') ?? '';
