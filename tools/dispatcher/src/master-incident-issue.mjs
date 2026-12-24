@@ -123,7 +123,7 @@ export function masterIncidentIssueBody({ evidence = {}, decision = {}, mileston
     "* **Unit:** cover the specific defect the failed lane exposed, where it is unit-coverable.",
     "* **Integration:** extend the deterministic integration lane when the failure only reproduces across module boundaries.",
     "* **Browser E2E:** only if the failing lane was `lane-browser`.",
-    `* **iOS:** only if the failing lane was \`lane-ios\`; in that case run the iOS lane locally before handoff.`,
+    `* **iOS:** only if the failing lane was \`lane-ios-core\` or \`lane-ios\`; in that case run \`xcodebuild test\` locally before handoff.`,
     "* **Regression:** `npm run verify` must pass locally before publication.",
     "",
     "## Manual Verification",

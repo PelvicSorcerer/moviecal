@@ -1,51 +1,19 @@
 name: ios-verify
 
+# MOV-578: started by hand only. `lane-ios-core` (ios-core-verify.yml) is the
+# required iOS check and `lane-ios-hosted` (ios-hosted-trial.yml) runs the
+# simulator tests, both on GitHub. No push or pull request may start a job on
+# the Mac runner. See docs/planning/testing-lanes.md §iOS lane on the Mac.
+
 on:
-  push:
-    branches:
-      - master
-      - agent/**
-      - docs/**
-      - chore/**
   workflow_dispatch:
 
 permissions:
   contents: read
 
-# The Mac runner and its simulator are a single scarce resource (one machine,
-# 8 GB of RAM), so a superseded push must not leave an older run holding the
-# lease. `master` is deliberately excluded: its runs are the record of what
-# landed, and cancelling one would leave a commit unverified.
-concurrency:
-  group: ios-verify-${{ github.ref }}
-  cancel-in-progress: ${{ github.ref != 'refs/heads/master' }}
-
 jobs:
-  changes:
-    name: iOS lane changes
-    runs-on: ubuntu-latest
-    outputs:
-      should_run: ${{ steps.detect.outputs.should_run || steps.fail_safe.outputs.should_run }}
-    steps:
-      - id: fail_safe
-        name: Default to running iOS if detection cannot complete
-        run: echo "should_run=true" >> "$GITHUB_OUTPUT"
-      - uses: actions/checkout@v4
-        id: checkout
-        continue-on-error: true
-        with:
-          fetch-depth: 0
-      - id: detect
-        name: Detect iOS-relevant changes
-        if: steps.checkout.outcome == 'success'
-        continue-on-error: true
-        env:
-          BEFORE: ${{ github.event.before }}
-        run: node scripts/ios-lane-changes.mjs >> "$GITHUB_OUTPUT"
   lane-ios:
     name: lane-ios
-    needs: changes
-    if: github.event_name == 'workflow_dispatch' || (needs.changes.result == 'success' && needs.changes.outputs.should_run == 'true')
     env:
       DEVELOPER_DIR: /Applications/Xcode.app/Contents/Developer
       # The CI lane's own device (MOV-309/MOV-310), never the shared
