@@ -13,6 +13,10 @@ const shared = buildWatchlistSummary({
   name: 'Friday movie night',
 });
 
+const refresh = vi.fn();
+
+vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh }) }));
+
 describe('WatchlistPageClient', () => {
   beforeEach(() => {
     vi.stubGlobal('fetch', vi.fn());
@@ -29,10 +33,13 @@ describe('WatchlistPageClient', () => {
         initialSummaries={{
           [personal.id]: {
             movieCount: 4,
-            nextRelease: { releaseDate: '2027-03-05', title: 'Next Year' },
             toWatchCount: 3,
+            upcomingReleases: [
+              { releaseDate: '2020-01-01', title: 'Already Out' },
+              { releaseDate: '2099-03-05', title: 'Next Year' },
+            ],
           },
-          [shared.id]: { movieCount: 2, nextRelease: null, toWatchCount: 0 },
+          [shared.id]: { movieCount: 2, toWatchCount: 0, upcomingReleases: [] },
         }}
         initialWatchlists={[personal, shared]}
         loadFailed={false}
@@ -45,7 +52,7 @@ describe('WatchlistPageClient', () => {
       .toBe(`/watchlist/${personal.id}`);
     expect(personalRow.textContent).toContain('Private');
     expect(personalRow.textContent).toContain('3 to watch');
-    expect(personalRow.textContent).toContain('Next out: Next Year, Mar 5, 2027');
+    expect(personalRow.textContent).toContain('Next out: Next Year, Mar 5, 2099');
     expect(screen.getByRole('link', { name: 'Friday movie night' }).getAttribute('href'))
       .toBe(`/watchlist/${shared.id}`);
     expect(sharedRow.textContent).toContain('Shared');
@@ -53,6 +60,36 @@ describe('WatchlistPageClient', () => {
     expect(sharedRow.textContent).not.toContain('Next out');
     expect(screen.getAllByRole('heading').map((heading) => heading.textContent))
       .toEqual(['Your lists']);
+  });
+
+  it('picks the next movie by the date where the viewer is, not by UTC', () => {
+    vi.stubEnv('TZ', 'America/Chicago');
+    // 8 pm on March 5 in Chicago, already March 6 in UTC.
+    vi.useFakeTimers({ now: new Date('2027-03-06T02:00:00Z') });
+
+    try {
+      render(
+        <WatchlistPageClient
+          initialSummaries={{
+            [personal.id]: {
+              movieCount: 2,
+              toWatchCount: 2,
+              upcomingReleases: [
+                { releaseDate: '2027-03-05', title: 'Out Today' },
+                { releaseDate: '2027-03-06', title: 'Out Tomorrow' },
+              ],
+            },
+          }}
+          initialWatchlists={[personal]}
+          loadFailed={false}
+        />,
+      );
+
+      expect(screen.getByRole('listitem').textContent).toContain('Next out: Out Today, Mar 5, 2027');
+    } finally {
+      vi.useRealTimers();
+      vi.unstubAllEnvs();
+    }
   });
 
   it('still opens the lists when their counts are missing', () => {

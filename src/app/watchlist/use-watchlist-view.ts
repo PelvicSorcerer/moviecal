@@ -26,7 +26,9 @@ export function useWatchlistView() {
   function updateView(nextView: WatchlistView) {
     const url = new URL(window.location.href);
     url.search = serializeWatchlistView(nextView, url.searchParams).toString();
-    window.history.replaceState(window.history.state, '', url);
+    // Null lets the Next.js router note the new address. Given its own state
+    // back, it does not, and its next refresh would restore the old one.
+    window.history.replaceState(null, '', url);
     setView(nextView);
   }
 

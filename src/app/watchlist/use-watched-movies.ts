@@ -1,5 +1,6 @@
 'use client';
 
+import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
 
 import type { WatchedMovies, WatchlistItem } from '../../lib/watchlist';
@@ -37,6 +38,7 @@ export function useWatchedMovies({
   /** Null means the person's own list. */
   watchlistId: string | null;
 }): WatchedMoviesState {
+  const router = useRouter();
   const [watched, setWatchedMovies] = useState(initialWatched);
   const [recent, setRecent] = useState<Record<string, RecentChange>>({});
   const [saving, setSaving] = useState<Record<string, boolean>>({});
@@ -106,6 +108,8 @@ export function useWatchedMovies({
             }
       ));
       setRestoredItemId(isUndo ? id : null);
+      // Otherwise Back and Forward show the pages as they were before.
+      router.refresh();
     } catch {
       setErrors((current) => ({
         ...current,
