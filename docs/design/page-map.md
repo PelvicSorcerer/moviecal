@@ -23,6 +23,7 @@ Key pages and API routes in the current web app. The shared-list operations belo
 
 - `/api/movies/search?q=` — server-side movie search proxy backed by TMDb.
 - `/api/watchlist` — authenticated `GET` and `POST` watchlist operations. `POST` may target a specific authorized watchlist with `watchlist_id`; otherwise it falls back to the actor's personal watchlist.
+- `/api/showtimes` — authenticated `GET` for when one movie plays near a ZIP code on a day. See `docs/technical/showtimes.md`.
 - `/api/watchlist/import/match` — authenticated `GET` that suggests movies for one line of a pasted list. It writes nothing.
 - `/api/watchlist/shared` — authenticated `POST` endpoint for creating a shared watchlist owned by the current user.
 - `/api/watchlist/shared/[watchlistId]` — `PATCH` to rename a shared watchlist, available to the owner and any accepted editor.

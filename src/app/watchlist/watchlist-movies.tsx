@@ -1,14 +1,17 @@
 'use client';
 
-import { useLayoutEffect, useRef } from 'react';
+import { useId, useLayoutEffect, useRef, useState } from 'react';
 
 import { formatReleaseDate } from '../../lib/format-release-date';
+import { mayBeInTheaters } from '../../lib/showtimes/shared';
 import type { WatchlistItem } from '../../lib/watchlist';
 import { WATCHLIST_SHOWS, type WatchlistShow } from '../../lib/watchlist-view';
 import { ImdbLink } from '../imdb-link';
 import { Badge, Button, EmptyState, MovieCard } from '../ui';
 import { cx } from '../ui/cx';
 import { RateOnLetterboxdLink } from './rate-on-letterboxd-link';
+import { ShowtimesPanel } from './showtimes-panel';
+import { useLocalToday } from './use-local-today';
 import type { WatchedMoviesState } from './use-watched-movies';
 
 const SHOW_LABELS: Record<WatchlistShow, string> = {
@@ -126,6 +129,7 @@ export function WatchlistMovies({
   isRemoving,
   items,
   onRemove,
+  showtimesEnabled = false,
   watched,
 }: {
   className?: string;
@@ -133,8 +137,14 @@ export function WatchlistMovies({
   items: WatchlistItem[];
   /** Leave out when the person cannot change the list. */
   onRemove?(item: WatchlistItem): void;
+  /** Offers showtimes for movies that may be in theaters. */
+  showtimesEnabled?: boolean;
   watched: WatchedMoviesState;
 }) {
+  const today = useLocalToday();
+  const showtimesId = useId();
+  const [showtimesItemId, setShowtimesItemId] = useState<string | null>(null);
+
   return (
     <ul className={cx('divide-y divide-line border-t border-line', className)}>
       {items.map((item) => {
@@ -150,6 +160,9 @@ export function WatchlistMovies({
         const isSaving = watched.isSaving(item);
         const error = watched.errorFor(item);
         const removing = isRemoving(item);
+        const hasShowtimes = showtimesEnabled && !watchedAt
+          && mayBeInTheaters(item.movie.releaseDate, today);
+        const showtimesOpen = hasShowtimes && showtimesItemId === item.id;
 
         return (
           <MovieCard
@@ -175,6 +188,16 @@ export function WatchlistMovies({
                     className="basis-full sm:basis-auto"
                   />
                 ) : null}
+                {hasShowtimes ? (
+                  <Button
+                    className="basis-full sm:basis-auto"
+                    aria-controls={showtimesOpen ? showtimesId : undefined}
+                    aria-expanded={showtimesOpen}
+                    onClick={() => setShowtimesItemId(showtimesOpen ? null : item.id)}
+                  >
+                    {showtimesOpen ? 'Hide showtimes' : 'Showtimes'}
+                  </Button>
+                ) : null}
                 <Button
                   className="flex-1"
                   autoFocus={watched.isRestored(item)}
@@ -196,6 +219,9 @@ export function WatchlistMovies({
             }
           >
             {error ? <p role="alert" className="text-danger">{error}</p> : null}
+            {showtimesOpen ? (
+              <ShowtimesPanel id={showtimesId} movie={item.movie} today={today} />
+            ) : null}
           </MovieCard>
         );
       })}
