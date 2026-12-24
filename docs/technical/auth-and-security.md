@@ -22,6 +22,15 @@
 - With new sign-ups off, any other Apple account, including one using Hide My Email, comes back as `signup_disabled`. The sign-in page then asks for one email/password sign-in, which starts Supabase's manual identity linking. That needs "Allow manual linking" on in the Supabase project.
 - The provider's client secret lives only in the Supabase project's auth settings, never in this repository or in Vercel. See `docs/technical/deployment-plan.md` for the setup.
 
+## Creating an account (website)
+
+- `getAuthOptions` reads the Supabase project's public auth settings. Email sign-up is offered only while new sign-ups are on, the email provider is on **and** addresses must be confirmed. If the settings cannot be read, nothing is offered.
+- `POST /auth/sign-up` creates the account without signing in. The emailed link goes through Supabase to `GET /auth/sign-up/confirm`.
+- **The answer never says whether an address has an account.** Supabase sends nothing to an address that has one and returns a made-up user. Every sign-up ends on the same page. Errors that only an address without a confirmed account can cause, such as the email limit, are logged and not shown. The resend wait is counted in the browser's own cookie for the same reason. Response time is not evened out.
+- **The newest password wins until the address is confirmed.** Supabase keeps the first password when an unconfirmed address signs up again, so a stranger could register someone's address early and know the password after the owner confirms it. `startSignUp` therefore stores the submitted password with the service role, and only on a user that Supabase just returned as real and unconfirmed. What remains: a stranger who signs up with the address between the owner's own sign-up and their confirming it.
+- The flow uses PKCE. The one-time verifier, address and page to return to sit in the HTTP-only `moviecal-sign-up` cookie (24 hours, `/auth/sign-up` only). The password is never stored in it. The link signs in only in that browser, and only within Supabase's flow lifetime (five minutes by default); otherwise it confirms the address and asks the person to sign in.
+- `next` also travels in the emailed link, so it survives another browser. It goes through `sanitizeNextPath` every time it is read.
+
 ## iOS client
 
 - The iOS app authenticates via `supabase-swift`'s `Auth` module (email/password), added in `MOV-106`.

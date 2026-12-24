@@ -2,7 +2,6 @@ import type { NextRequest } from 'next/server';
 
 import {
   clearAppleFlowCookie,
-  createAppleAuthClient,
   readAppleFlow,
   type AppleFlow,
 } from '../../../../lib/auth/apple';
@@ -13,6 +12,7 @@ import {
   NEW_APPLE_ACCOUNT_PATH,
   setNewAppleAccountCookie,
 } from '../../../../lib/auth/new-apple-account';
+import { createPkceAuthClient } from '../../../../lib/auth/pkce';
 import { redirectWithSignInError, seeOther } from '../../../../lib/auth/redirects';
 import { setAuthCookies } from '../../../../lib/auth/session';
 
@@ -43,7 +43,7 @@ async function finishAppleSignIn(request: NextRequest, flow: AppleFlow | null) {
   }
 
   try {
-    const { client } = createAppleAuthClient(flow.verifier);
+    const { client } = createPkceAuthClient(flow.verifier);
     const { data, error } = await client.auth.exchangeCodeForSession(code);
 
     if (error || !data.session) {

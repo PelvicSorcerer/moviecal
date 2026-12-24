@@ -2,7 +2,6 @@ import { NextResponse, type NextRequest } from 'next/server';
 
 import {
   APPLE_CALLBACK_PATH,
-  createAppleAuthClient,
   setAppleFlowCookie,
 } from '../../../lib/auth/apple';
 import { sanitizeNextPath } from '../../../lib/auth/cookies';
@@ -12,7 +11,9 @@ import {
   readNewAppleAccount,
   type DiscardResult,
 } from '../../../lib/auth/new-apple-account';
+import { createPkceAuthClient } from '../../../lib/auth/pkce';
 import { redirectWithSignInError, seeOther, type SignInError } from '../../../lib/auth/redirects';
+import { CHECK_EMAIL_PATH, setPendingSignUpCookie } from '../../../lib/auth/sign-up';
 import {
   findE2EUserByEmail,
   isE2ETestModeEnabled,
@@ -29,6 +30,18 @@ const discardErrors: Record<Exclude<DiscardResult, 'discarded'>, SignInError> = 
 };
 
 /**
+ * The password was right, but the address was never confirmed. Offers the email
+ * again instead of saying that the password is wrong.
+ */
+function askToConfirmEmail(request: NextRequest, email: string, nextPath: string): NextResponse {
+  const response = seeOther(request, `${CHECK_EMAIL_PATH}?notice=unconfirmed`);
+
+  setPendingSignUpCookie(response, { email, nextPath, verifier: null, sentAt: 0 });
+
+  return response;
+}
+
+/**
  * Signs in with email and password, then sends the browser to Apple to connect
  * that Apple account. The session is only handed over once Apple is done, so a
  * failure can be explained on the sign-in page. If this Apple account just made
@@ -39,8 +52,12 @@ async function signInAndConnectApple(
   credentials: { email: string; password: string },
   nextPath: string,
 ): Promise<NextResponse> {
-  const { client, readVerifier } = createAppleAuthClient();
+  const { client, readVerifier } = createPkceAuthClient();
   const { data: signedIn, error: signInError } = await client.auth.signInWithPassword(credentials);
+
+  if (signInError?.code === 'email_not_confirmed') {
+    return askToConfirmEmail(request, credentials.email, nextPath);
+  }
 
   if (signInError || !signedIn.session) {
     return redirectWithSignInError(request, 'invalid-credentials', nextPath, { connectApple: true });
@@ -121,6 +138,10 @@ export async function POST(request: NextRequest) {
       email,
       password,
     });
+
+    if (error?.code === 'email_not_confirmed') {
+      return askToConfirmEmail(request, email, nextPath);
+    }
 
     if (error || !data.session) {
       return redirectWithSignInError(request, 'invalid-credentials', nextPath);
