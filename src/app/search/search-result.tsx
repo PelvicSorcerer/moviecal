@@ -5,6 +5,7 @@ import { useId } from 'react';
 import { formatReleaseDate } from '../../lib/format-release-date';
 import type { NormalizedMovieSummary } from '../../lib/tmdb/client';
 import type { WatchlistSummary } from '../../lib/watchlist';
+import { ImdbLink } from '../imdb-link';
 import { Badge, Button, ButtonLink, MovieCard } from '../ui';
 import type { MovieListsState } from './use-movie-lists';
 
@@ -128,7 +129,13 @@ export function SearchResult({
           </Badge>
         ))
         : undefined}
-      actions={renderActions()}
+      actions={
+        // Side by side on phones, to keep long results short.
+        <div className="flex flex-wrap gap-2 sm:flex-col sm:flex-nowrap">
+          <div className="min-w-0 flex-1 empty:hidden">{renderActions()}</div>
+          <ImdbLink movie={movie} />
+        </div>
+      }
     >
       {isListOpen || error ? (
         <>

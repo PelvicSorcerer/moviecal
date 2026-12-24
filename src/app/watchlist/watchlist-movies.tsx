@@ -5,6 +5,7 @@ import { useLayoutEffect, useRef } from 'react';
 import { formatReleaseDate } from '../../lib/format-release-date';
 import type { WatchlistItem } from '../../lib/watchlist';
 import { WATCHLIST_SHOWS, type WatchlistShow } from '../../lib/watchlist-view';
+import { ImdbLink } from '../imdb-link';
 import { Badge, Button, EmptyState, MovieCard } from '../ui';
 import { cx } from '../ui/cx';
 import { RateOnLetterboxdLink } from './rate-on-letterboxd-link';
@@ -186,6 +187,7 @@ export function WatchlistMovies({
                     {removing ? 'Removing…' : 'Remove'}
                   </Button>
                 ) : null}
+                <ImdbLink movie={item.movie} />
               </div>
             }
           >

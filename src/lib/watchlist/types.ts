@@ -3,6 +3,8 @@ import type { NormalizedMovieDetail } from '../tmdb/client';
 
 export interface WatchlistMovie {
   id: number;
+  /** Left out when the stored details have no IMDb id. */
+  imdbId?: string;
   overview: string | null;
   posterPath: string | null;
   releaseDate: string | null;
