@@ -22,10 +22,10 @@ jobs:
         # Which labels are off at first boot, as lines of the list (sed ranges).
         # twice: a normal first boot, then a second boot with the whole list off.
         include:
-          - { variant: plus-71-88, range: "1,70p;71,88p" }
-          - { variant: plus-89-105, range: "1,70p;89,105p" }
-          - { variant: plus-106-122, range: "1,70p;106,122p" }
-          - { variant: plus-123-139, range: "1,70p;123,139p" }
+          - { variant: keep-media-nano, range: "1,200p", on: "medialibraryd|musicd|nano" }
+          - { variant: keep-media, range: "1,200p", on: "medialibraryd|musicd" }
+          - { variant: keep-nano, range: "1,200p", on: "nano" }
+          - { variant: keep-group, range: "1,88p;106,200p", on: "NONE" }
     steps:
       - uses: actions/checkout@v4
       - name: Boot and sample
@@ -49,7 +49,7 @@ jobs:
           seed() {
             dir="/private/var/tmp/com.apple.CoreSimulator.SimDevice.$udid"
             mkdir -p "$dir"
-            grep -v '^#' scripts/ios-hosted-disabled-services.txt | sed -n "${{ matrix.range }}" > off.txt
+            grep -v '^#' scripts/ios-hosted-disabled-services.txt | sed -n "${{ matrix.range }}" | grep -vE "${{ matrix.on }}" > off.txt
             python3 -c 'import plistlib,sys; plistlib.dump({l.strip(): True for l in open("off.txt") if l.strip()}, open(sys.argv[1],"wb"))' "$dir/disabled.plist"
             echo "MARK seeded $(wc -l < off.txt)"
           }
