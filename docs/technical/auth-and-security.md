@@ -3,24 +3,27 @@
 ## Supabase
 
 - Use Supabase Auth for user sign-in and identity.
-- The website signs people in with email/password or with Apple (see below). Other providers can be added later if needed.
+- The website signs people in with email/password, Apple or Google (see below). Other providers can be added later if needed.
 - Enforce Row Level Security on user-owned and membership-scoped tables so users can only read and write rows authorized by owned watchlists, accepted memberships, or server-side bearer-token flows.
 - Client-safe Supabase values may be exposed to browser code when prefixed with `NEXT_PUBLIC_`.
 - The Supabase service-role key stays server-side only and must never be committed.
 - The app session should be established server-side with HTTP-only cookies so protected pages and API routes do not rely on client-only auth checks.
 
-## Sign in with Apple (website)
+## Sign in with Apple and Google (website)
+
+Both providers share the routes under `src/app/auth/[provider]` (the list is in `src/lib/auth/providers.ts`); any other name is refused. `apple` stands for either below.
 
 - `POST /auth/apple` sends the browser to Apple through Supabase, and `GET /auth/apple/callback` exchanges the returned code for a session and sets the same HTTP-only cookies as email sign-in.
 - The flow uses PKCE. The one-time verifier and the page to return to sit in the HTTP-only `moviecal-apple-flow` cookie (10 minutes, `/auth/apple` only), so a callback opened in another browser cannot sign anyone in. `next` goes through `sanitizeNextPath` when it is stored and again when it is read.
-- `isAppleSignInAvailable` reads the Supabase project's public auth settings and offers Apple when the Apple provider is on, whether new sign-ups are on or off.
-- **Apple never silently creates a second account.** With new sign-ups on, Supabase creates a user as soon as an unknown Apple account returns. The callback treats a user as new when Apple is its only provider and it owns or belongs to no watchlist (`src/lib/auth/new-apple-account.ts`). A new user is not signed in: its refresh token waits in the HTTP-only `moviecal-apple-new` cookie (30 minutes, `/auth` only) while `/auth/apple/new` asks whether the person already has an account. If that check fails, nobody is signed in.
+- `getAuthOptions` reads the Supabase project's public auth settings and offers each provider that is on, whether new sign-ups are on or off.
+- **Neither provider silently creates a second account.** With new sign-ups on, Supabase creates a user as soon as an unknown Apple or Google account returns. The callback treats a user as new when Apple and Google are its only providers and it owns or belongs to no watchlist (`src/lib/auth/new-social-account.ts`). A new user is not signed in: its refresh token waits in the HTTP-only `moviecal-apple-new` cookie (30 minutes, `/auth` only) while `/auth/apple/new` asks whether the person already has an account. If that check fails, nobody is signed in.
   - Creating the account creates its personal watchlist, which marks it as kept.
-  - Connecting an existing account first checks that account's password, then deletes the new user with the service role and starts identity linking. A user that owns or belongs to a watchlist, has another provider, or is the account just signed in to is never deleted.
-  - Leaving the question unanswered leaves an unused user behind, and the next Apple sign-in asks again.
-- An Apple account with the same verified email as an existing account is connected to it automatically by Supabase.
-- With new sign-ups off, any other Apple account, including one using Hide My Email, comes back as `signup_disabled`. The sign-in page then asks for one email/password sign-in, which starts Supabase's manual identity linking. That needs "Allow manual linking" on in the Supabase project.
-- The provider's client secret lives only in the Supabase project's auth settings, never in this repository or in Vercel. See `docs/technical/deployment-plan.md` for the setup.
+  - Connecting an existing account first checks that account's password, or has the person sign in to it with the other provider, then deletes the new user with the service role and starts identity linking. A user that owns or belongs to a watchlist, has an email sign-in, or is the account just signed in to is never deleted.
+  - Leaving the question unanswered leaves an unused user behind, and the next sign-in asks again.
+  - Signing in with the other provider keeps `thenConnect` in that provider's flow cookie. If that account is itself new, nothing is deleted or connected.
+- An Apple or Google account with the same verified email as an existing account is connected to it automatically by Supabase.
+- With new sign-ups off, any other Apple or Google account, including one using Hide My Email, comes back as `signup_disabled`. The sign-in page then asks for one sign-in the person already uses, which starts Supabase's manual identity linking. That needs "Allow manual linking" on in the Supabase project.
+- Each provider's client secret lives only in the Supabase project's auth settings, never in this repository or in Vercel. See `docs/technical/deployment-plan.md` for the setup.
 
 ## Creating an account (website)
 

@@ -6,19 +6,20 @@ import {
   createServerSupabaseServiceRoleClient,
 } from '../supabase/server';
 import { sanitizeNextPath, type CookieValueReader } from './cookies';
+import { isSocialProvider, type SocialProvider } from './providers';
 
 /**
- * With new sign-ups on, Supabase creates a user as soon as an unknown Apple
- * account comes back. If that person already has a moviecal account, keeping
+ * With new sign-ups on, Supabase creates a user as soon as an unknown Apple or
+ * Google account comes back. If that person already has a moviecal account, keeping
  * the new user would leave them with two. So the browser is not signed in yet:
  * the unfinished sign-in waits in this cookie while the person is asked.
  */
-export const NEW_APPLE_ACCOUNT_COOKIE = 'moviecal-apple-new';
-export const NEW_APPLE_ACCOUNT_PATH = '/auth/apple/new';
-const NEW_APPLE_ACCOUNT_COOKIE_PATH = '/auth';
-const NEW_APPLE_ACCOUNT_MAX_AGE_SECONDS = 60 * 30;
+export const newAccountCookieName = (provider: SocialProvider) => `moviecal-${provider}-new`;
+export const newAccountPath = (provider: SocialProvider) => `/auth/${provider}/new`;
+const NEW_ACCOUNT_COOKIE_PATH = '/auth';
+const NEW_ACCOUNT_MAX_AGE_SECONDS = 60 * 30;
 
-export interface NewAppleAccount {
+export interface NewAccount {
   refreshToken: string;
   nextPath: string;
 }
@@ -32,32 +33,39 @@ function cookieOptions(maxAge: number) {
     // the person.
     sameSite: 'lax' as const,
     secure: process.env.NODE_ENV === 'production',
-    path: NEW_APPLE_ACCOUNT_COOKIE_PATH,
+    path: NEW_ACCOUNT_COOKIE_PATH,
     maxAge,
   };
 }
 
-export function setNewAppleAccountCookie(response: NextResponse, account: NewAppleAccount): void {
+export function setNewAccountCookie(
+  response: NextResponse,
+  provider: SocialProvider,
+  account: NewAccount,
+): void {
   response.cookies.set(
-    NEW_APPLE_ACCOUNT_COOKIE,
+    newAccountCookieName(provider),
     JSON.stringify(account),
-    cookieOptions(NEW_APPLE_ACCOUNT_MAX_AGE_SECONDS),
+    cookieOptions(NEW_ACCOUNT_MAX_AGE_SECONDS),
   );
 }
 
-export function clearNewAppleAccountCookie(response: NextResponse): void {
-  response.cookies.set(NEW_APPLE_ACCOUNT_COOKIE, '', cookieOptions(0));
+export function clearNewAccountCookie(response: NextResponse, provider: SocialProvider): void {
+  response.cookies.set(newAccountCookieName(provider), '', cookieOptions(0));
 }
 
-export function readNewAppleAccount(reader: CookieValueReader): NewAppleAccount | null {
-  const value = reader.get(NEW_APPLE_ACCOUNT_COOKIE)?.value;
+export function readNewAccount(
+  reader: CookieValueReader,
+  provider: SocialProvider,
+): NewAccount | null {
+  const value = reader.get(newAccountCookieName(provider))?.value;
 
   if (!value) {
     return null;
   }
 
   try {
-    const account = JSON.parse(value) as Partial<NewAppleAccount> | null;
+    const account = JSON.parse(value) as Partial<NewAccount> | null;
 
     if (typeof account?.refreshToken !== 'string' || !account.refreshToken) {
       return null;
@@ -72,22 +80,23 @@ export function readNewAppleAccount(reader: CookieValueReader): NewAppleAccount 
   }
 }
 
-function hasOnlyApple(user: User): boolean {
+function hasOnlySocialProviders(user: User): boolean {
   const providers: unknown = user.app_metadata?.providers;
 
   return Array.isArray(providers)
     && providers.length > 0
-    && providers.every((provider) => provider === 'apple')
-    && (user.identities ?? []).every(({ provider }) => provider === 'apple');
+    && providers.every(isSocialProvider)
+    && (user.identities ?? []).every(({ provider }) => isSocialProvider(provider));
 }
 
 /**
- * Whether nobody has chosen to keep this account: Apple is its only way in and
- * it owns or belongs to no watchlist. Keeping an account creates its personal
+ * Whether nobody has chosen to keep this account: Apple and Google are its only
+ * ways in and it owns or belongs to no watchlist. It can have both, because
+ * Supabase puts two that share an email address on one account. Keeping an account creates its personal
  * watchlist, and so does using the app.
  */
-export async function isUnclaimedAppleAccount(user: User): Promise<boolean> {
-  if (!hasOnlyApple(user)) {
+export async function isUnclaimedAccount(user: User): Promise<boolean> {
+  if (!hasOnlySocialProviders(user)) {
     return false;
   }
 
@@ -106,8 +115,8 @@ export async function isUnclaimedAppleAccount(user: User): Promise<boolean> {
   return answers.every(({ data }) => data?.length === 0);
 }
 
-async function resumeNewAppleAccount(
-  account: NewAppleAccount,
+async function resumeNewAccount(
+  account: NewAccount,
 ): Promise<{ session: Session; user: User } | null> {
   const { data, error } = await createServerSupabaseClient().auth.refreshSession({
     refresh_token: account.refreshToken,
@@ -117,8 +126,8 @@ async function resumeNewAppleAccount(
 }
 
 /** Keeps the new account. Returns null when the unfinished sign-in expired. */
-export async function keepNewAppleAccount(account: NewAppleAccount): Promise<Session | null> {
-  const resumed = await resumeNewAppleAccount(account);
+export async function keepNewAccount(account: NewAccount): Promise<Session | null> {
+  const resumed = await resumeNewAccount(account);
 
   if (!resumed) {
     return null;
@@ -137,22 +146,22 @@ export async function keepNewAppleAccount(account: NewAppleAccount): Promise<Ses
 }
 
 /**
- * Deletes the unused account so its Apple sign-in can be connected to the
+ * Deletes the unused account so its sign-in can be connected to the
  * account the person just proved is theirs. Never deletes an account that is in
  * use, or the one being connected to.
  */
-export async function discardNewAppleAccount(
-  account: NewAppleAccount,
+export async function discardNewAccount(
+  account: NewAccount,
   existingUserId: string,
 ): Promise<DiscardResult> {
   try {
-    const resumed = await resumeNewAppleAccount(account);
+    const resumed = await resumeNewAccount(account);
 
     if (!resumed) {
       return 'expired';
     }
 
-    if (resumed.user.id === existingUserId || !(await isUnclaimedAppleAccount(resumed.user))) {
+    if (resumed.user.id === existingUserId || !(await isUnclaimedAccount(resumed.user))) {
       return 'in-use';
     }
 

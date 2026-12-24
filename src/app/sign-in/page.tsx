@@ -4,9 +4,10 @@ import { redirect } from 'next/navigation';
 import { sanitizeNextPath } from '../../lib/auth/cookies';
 import { getAuthOptions } from '../../lib/auth/options';
 import { isPasswordResetOn } from '../../lib/auth/password-reset';
+import { isSocialProvider, PROVIDER_NAMES, type SocialProvider } from '../../lib/auth/providers';
 import type { SignInError } from '../../lib/auth/redirects';
 import { getSignedInRedirect } from '../../lib/auth/session';
-import { ContinueWithApple } from '../continue-with-apple';
+import { ContinueWith } from '../continue-with';
 import { Alert, Button, Card, PageHeader, PasswordField, TextField, TextLink } from '../ui';
 
 export const metadata: Metadata = {
@@ -14,12 +15,22 @@ export const metadata: Metadata = {
   description: 'Sign in to access your private movie watchlist and calendar settings.',
 };
 
+function socialMessages<P extends SocialProvider>(provider: P) {
+  const name = PROVIDER_NAMES[provider];
+
+  return {
+    [`${provider}-connect-failed`]: `We couldn’t connect your ${name} account. Sign in the way you usually do instead.`,
+    [`${provider}-failed`]: `Signing in with ${name} didn’t finish. Try again, or sign in another way.`,
+    [`${provider}-in-use`]: `That ${name} account already belongs to another moviecal account. Continue with ${name} to open it.`,
+    [`${provider}-no-account`]: `No moviecal account uses that ${name} account. Sign in the way you usually do.`,
+    [`${provider}-not-connected`]: `Sign in the way you usually do once to connect it. After that, ${name} signs you in to the same account.`,
+    [`${provider}-unavailable`]: `Signing in with ${name} isn’t available right now. Sign in another way instead.`,
+  } as Record<Extract<SignInError, `${P}-${string}`>, string>;
+}
+
 const errorMessages: Record<SignInError, string> = {
-  'apple-connect-failed': 'We couldn’t connect your Apple account. Sign in with your email and password instead.',
-  'apple-failed': 'Signing in with Apple didn’t finish. Try again, or use your email and password.',
-  'apple-in-use': 'That Apple account already belongs to another moviecal account. Continue with Apple to open it.',
-  'apple-not-connected': 'Sign in with your email and password once to connect it. After that, Apple signs you in to the same account.',
-  'apple-unavailable': 'Signing in with Apple isn’t available right now. Use your email and password instead.',
+  ...socialMessages('apple'),
+  ...socialMessages('google'),
   'auth-unavailable': 'Sign-in isn’t available right now. Please try again in a little while.',
   'confirm-link-expired': 'That link was already used or is too old. If you already chose a password, sign in. Otherwise, create your account again to get a new link.',
   'invalid-credentials': 'That email and password didn’t match. Check them and try again.',
@@ -52,22 +63,25 @@ export default async function SignInPage({
 
   const errorKey = readSearchParam(params.error);
   const error = isSignInError(errorKey) ? errorKey : undefined;
-  const { apple: appleAvailable, signUp } = await getAuthOptions();
-  const connectingApple = appleAvailable && readSearchParam(params.connect) === 'apple';
+  const { providers, signUp } = await getAuthOptions();
+  const requested = readSearchParam(params.connect);
+  const connecting = isSocialProvider(requested) && providers.includes(requested) ? requested : undefined;
+  const connectingName = connecting && PROVIDER_NAMES[connecting];
+  const notConnected = error === 'apple-not-connected' || error === 'google-not-connected';
 
   return (
     <Card className="mx-auto w-full max-w-md sm:mt-8">
       <PageHeader
-        title={connectingApple ? 'Connect Apple to your account' : 'Sign in to moviecal'}
-        description={connectingApple
-          ? 'Sign in with your email and password. Apple will then ask you to confirm once more.'
+        title={connecting ? `Connect ${connectingName} to your account` : 'Sign in to moviecal'}
+        description={connecting
+          ? `Sign in the way you usually do. ${connectingName} may then ask you to confirm once more.`
           : 'See your watchlists and calendar.'}
       />
 
       {error ? (
         <Alert
-          tone={error === 'apple-not-connected' ? 'info' : 'error'}
-          title={error === 'apple-not-connected' ? 'This Apple account isn’t connected yet' : undefined}
+          tone={notConnected ? 'info' : 'error'}
+          title={notConnected ? `This ${error.startsWith('apple') ? 'Apple' : 'Google'} account isn’t connected yet` : undefined}
           className="mt-6"
         >
           {errorMessages[error]}
@@ -76,7 +90,7 @@ export default async function SignInPage({
 
       <form action="/auth/sign-in" method="post" className="mt-6 flex flex-col gap-4">
         <input type="hidden" name="next" value={nextPath ?? '/watchlist'} />
-        {connectingApple ? <input type="hidden" name="connect" value="apple" /> : null}
+        {connecting ? <input type="hidden" name="connect" value={connecting} /> : null}
         <TextField label="Email" type="email" name="email" autoComplete="email" required />
         <PasswordField label="Password" name="password" autoComplete="current-password" required />
         {isPasswordResetOn() ? (
@@ -87,15 +101,18 @@ export default async function SignInPage({
           </p>
         ) : null}
         <Button type="submit" variant="primary" fullWidth>
-          {connectingApple ? 'Sign in and connect Apple' : 'Sign in'}
+          {connecting ? `Sign in and connect ${connectingName}` : 'Sign in'}
         </Button>
       </form>
 
-      {appleAvailable && !connectingApple ? (
-        <ContinueWithApple nextPath={nextPath ?? '/watchlist'} className="mt-6 border-t border-line pt-6" />
-      ) : null}
+      <ContinueWith
+        providers={providers.filter((provider) => provider !== connecting)}
+        nextPath={nextPath ?? '/watchlist'}
+        connect={connecting}
+        className="mt-6 border-t border-line pt-6"
+      />
 
-      {signUp && !connectingApple ? (
+      {signUp && !connecting ? (
         <p className="mt-6 text-sm text-muted">
           New to moviecal?{' '}
           <TextLink href={`/sign-up?next=${encodeURIComponent(sanitizeNextPath(nextPath))}`}>

@@ -5,7 +5,7 @@ import { sanitizeNextPath } from '../../lib/auth/cookies';
 import { getAuthOptions } from '../../lib/auth/options';
 import { getSignedInRedirect } from '../../lib/auth/session';
 import type { SignUpError } from '../../lib/auth/sign-up';
-import { ContinueWithApple } from '../continue-with-apple';
+import { ContinueWith } from '../continue-with';
 import { Alert, Button, Card, PageHeader, TextField, TextLink } from '../ui';
 
 export const metadata: Metadata = {
@@ -63,13 +63,13 @@ export default async function SignUpPage({
 
       {error ? <Alert tone="error" className="mt-6">{errorMessages[error]}</Alert> : null}
 
-      {options.apple ? <ContinueWithApple nextPath={nextPath} className="mt-6" /> : null}
+      <ContinueWith providers={options.providers} nextPath={nextPath} className="mt-6" />
 
       {options.emailSignUp ? (
         <form
           action="/auth/sign-up"
           method="post"
-          className={`mt-6 flex flex-col gap-4 ${options.apple ? 'border-t border-line pt-6' : ''}`}
+          className={`mt-6 flex flex-col gap-4 ${options.providers.length > 0 ? 'border-t border-line pt-6' : ''}`}
         >
           <input type="hidden" name="next" value={nextPath} />
           <TextField
