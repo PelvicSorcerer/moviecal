@@ -69,10 +69,13 @@ jobs:
             CODE_SIGNING_ALLOWED=NO
       # The app does not ship for the Mac, so Catalyst is switched on only in
       # this checkout. xcodebuild ignores the setting on its command line when
-      # it picks a destination, so it has to be in the project file.
+      # it picks a destination, so it has to be in the project file. The Mac
+      # deployment target goes with it (15.0 is the Mac release that matches
+      # iOS 18): left out, it defaults to the SDK's version, and tests built
+      # with a newer SDK than the runner's macOS then refuse to run.
       - name: Allow the tests to run on this Mac
         run: |
-          perl -pi -e 's/^(\s*)(IPHONEOS_DEPLOYMENT_TARGET = .*;)$/$1$2\n$1SUPPORTS_MACCATALYST = YES;/' \
+          perl -pi -e 's/^(\s*)(IPHONEOS_DEPLOYMENT_TARGET = .*;)$/$1$2\n$1SUPPORTS_MACCATALYST = YES;\n$1MACOSX_DEPLOYMENT_TARGET = 15.0;/' \
             ios/Moviecal.xcodeproj/project.pbxproj
           grep -q 'SUPPORTS_MACCATALYST = YES;' ios/Moviecal.xcodeproj/project.pbxproj
       - name: lane-ios-core (tests without a simulator)
