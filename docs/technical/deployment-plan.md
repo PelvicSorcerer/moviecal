@@ -39,6 +39,20 @@ Notes:
 11. Keep the fallback `x-cron-secret` header documented only for trusted non-Vercel server-side callers when needed; do not normalize it as a public/manual browser workflow.
 12. Run the post-deploy smoke checks below.
 
+## Turning on Sign in with Apple
+
+The website shows **Continue with Apple** by itself once the Supabase project is set up, with no deploy or new environment variable. Apple's return address is registered only for the production project, so previews cannot complete a real Apple sign-in.
+
+In the production Supabase project's Authentication settings, finish with the provider so the button only appears when the rest is ready:
+
+1. URL Configuration: add `https://moviecal-nine.vercel.app/auth/apple/callback` to the redirect URLs.
+2. Sign-in settings: turn **off** "Allow new users to sign up" and turn **on** "Allow manual linking".
+3. Apple provider: set the client ID to the Services ID `com.pelvicsorcerer.moviecal.web`, set the secret key to a client secret generated from the Apple `.p8` key file, and enable it.
+
+The client secret is a signed token that Apple limits to six months. Generate it on your own machine or in the browser-only generator in [Supabase's Apple guide](https://supabase.com/docs/guides/auth/social-login/auth-apple) (use Chrome or Firefox; it does not work in Safari), and never paste the `.p8` file or the secret into a chat, issue or pull request. Set a reminder to replace it: when it expires, Apple sign-in fails and email sign-in keeps working.
+
+To turn Apple sign-in off, disable the provider. If the public hostname changes, add its callback URL in step 1 and register the new domain on the Services ID.
+
 ## Post-deploy smoke checks
 
 CI's `smoke-post-deploy` lane runs against `SMOKE_URL=https://moviecal-nine.vercel.app`. This hostname was chosen because Vercel Deployment Protection on this project is scoped `all_except_custom_domains`: every other `*.vercel.app` host on the project 302s to a Vercel login page that an unauthenticated CI runner can't pass, and the project has no custom domain. Two alternatives were rejected: adding a custom domain (protection-exempt, but unnecessary infrastructure just to unblock smoke checks) and issuing a Protection Bypass for Automation token (an extra long-lived secret for no additional coverage over the exempt hostname).

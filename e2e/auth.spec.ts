@@ -35,6 +35,25 @@ test.describe('auth and session smoke', () => {
     ).toBeVisible();
   });
 
+  test('continuing with Apple returns to the intended page', async ({ page }) => {
+    await page.goto('/sign-in?next=%2Fsettings%2Fcalendar');
+    await page.getByRole('button', { name: 'Continue with Apple' }).click();
+
+    await expect(page).toHaveURL('/settings/calendar');
+  });
+
+  test('an Apple account that is not connected can be connected by signing in', async ({ page }) => {
+    await page.goto('/sign-in?error=apple-not-connected&next=%2Fsettings%2Fcalendar&connect=apple');
+
+    await expect(page.getByRole('main').getByRole('status'))
+      .toContainText('This Apple account isn’t connected yet');
+    await page.getByLabel('Email').fill('e2e@example.com');
+    await page.getByLabel('Password').fill('password123');
+    await page.getByRole('button', { name: 'Sign in and connect Apple' }).click();
+
+    await expect(page).toHaveURL('/settings/calendar');
+  });
+
   test('seeded authenticated sessions can open protected routes directly', async ({
     page,
     seedAuthenticatedSession,

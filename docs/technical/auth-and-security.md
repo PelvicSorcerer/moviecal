@@ -3,11 +3,20 @@
 ## Supabase
 
 - Use Supabase Auth for user sign-in and identity.
-- Email/password is sufficient for MVP; OAuth can be added later if needed.
+- The website signs people in with email/password or with Apple (see below). Other providers can be added later if needed.
 - Enforce Row Level Security on user-owned and membership-scoped tables so users can only read and write rows authorized by owned watchlists, accepted memberships, or server-side bearer-token flows.
 - Client-safe Supabase values may be exposed to browser code when prefixed with `NEXT_PUBLIC_`.
 - The Supabase service-role key stays server-side only and must never be committed.
 - The app session should be established server-side with HTTP-only cookies so protected pages and API routes do not rely on client-only auth checks.
+
+## Sign in with Apple (website)
+
+- `POST /auth/apple` sends the browser to Apple through Supabase, and `GET /auth/apple/callback` exchanges the returned code for a session and sets the same HTTP-only cookies as email sign-in.
+- The flow uses PKCE. The one-time verifier and the page to return to sit in the HTTP-only `moviecal-apple-flow` cookie (10 minutes, `/auth/apple` only), so a callback opened in another browser cannot sign anyone in. `next` goes through `sanitizeNextPath` when it is stored and again when it is read.
+- **Apple never creates a moviecal account.** `isAppleSignInAvailable` reads the Supabase project's public auth settings and offers Apple only when the Apple provider is on **and** new sign-ups are off. With sign-ups on, an Apple account whose email doesn't match would silently get a second, empty account, so the button is hidden and the start route refuses.
+- An Apple account with the same verified email as an existing account is connected to it automatically by Supabase.
+- Any other Apple account, including one using Hide My Email, comes back as `signup_disabled`. The sign-in page then asks for one email/password sign-in, which starts Supabase's manual identity linking. That needs "Allow manual linking" on in the Supabase project.
+- The provider's client secret lives only in the Supabase project's auth settings, never in this repository or in Vercel. See `docs/technical/deployment-plan.md` for the setup.
 
 ## iOS client
 
