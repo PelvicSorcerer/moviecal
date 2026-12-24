@@ -22,10 +22,10 @@ jobs:
       matrix:
         # Boot only, no build: how busy is the simulator by itself?
         include:
-          - { variant: plain-270, runtime: "27.0", slim: "" }
           - { variant: slim-270, runtime: "27.0", slim: all }
-          - { variant: plain-272, runtime: "27.2", slim: "" }
           - { variant: slim-272, runtime: "27.2", slim: all }
+          - { variant: more-270, runtime: "27.0", slim: more }
+          - { variant: quiet-270, runtime: "27.0", slim: quiet }
     env:
       RUNTIME: ${{ matrix.runtime }}
       SLIM: ${{ matrix.slim }}
@@ -55,14 +55,16 @@ jobs:
                       print("UNREADABLE", p, e); continue
                   l = j.get("Label")
                   if l: labels[l] = (d, os.path.basename((j.get("ProgramArguments") or [j.get("Program", "")])[0]))
-          off = sorted(l for l in labels if drop.search(l) and not keep.search(l))
+          extra = {"com.apple.mobileassetd", "com.apple.diagnosticd", "com.apple.assetsubscriptiond", "com.apple.dasd", "com.apple.calaccessd", "com.apple.accountsd", "com.apple.akd", "com.apple.appleaccountd", "com.apple.linkd", "com.apple.locationd", "com.apple.coredatad", "com.apple.datastored", "com.apple.relatived", "com.apple.rapportd", "com.apple.mediaremoted", "com.apple.replicatord", "com.apple.eligibilityd", "com.apple.nsurlsessiond.sync", "com.apple.swcd", "com.apple.storagedatad"} if sys.argv[3] == "more" else set()
+          off = sorted(l for l in labels if l in extra or (drop.search(l) and not keep.search(l)))
           for l in sorted(labels): print("LABEL", "off" if l in off else "on ", labels[l][0], l, labels[l][1])
           plistlib.dump({l: True for l in off}, open(out, "wb"))
           print("DISABLING", len(off), "of", len(labels))
           PY
           python3 slim.py "$root" slim.plist "$SLIM" | tail -1
           dir="/private/var/tmp/com.apple.CoreSimulator.SimDevice.$udid"
-          ls -la "$dir" 2>&1; mkdir -p "$dir" && cp slim.plist "$dir/disabled.plist"
+          mkdir -p "$dir" && cp slim.plist "$dir/disabled.plist"
+          if [ "$SLIM" = quiet ]; then sudo launchctl bootout system/com.apple.diagnosticd || true; fi
       - name: Boot and sample
         run: |
           set +e
