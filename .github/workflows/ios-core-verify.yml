@@ -9,7 +9,7 @@ name: ios-core-verify
 
 on:
   push:
-    branches: [ master, agent/project-thread-zs23l0 ]
+    branches: [ master ]
   # No `paths` filter: a required check that never reports blocks the merge.
   # The `changes` job decides whether a Mac is needed, and GitHub counts the
   # skipped lane as passing.
@@ -20,8 +20,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: ios-core-proof-${{ github.ref }}
-  cancel-in-progress: false
+  group: ios-core-verify-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/master' }}
 
 jobs:
   changes:
@@ -48,10 +48,6 @@ jobs:
     if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.should_run != 'false') }}
     runs-on: xcode-27
     timeout-minutes: 25
-    strategy:
-      fail-fast: false
-      matrix:
-        attempt: [1, 2, 3, 4, 5]
     env:
       # The Xcode build the Mac runner uses (27.0), not the image default.
       DEVELOPER_DIR: /Applications/Xcode_27.app/Contents/Developer

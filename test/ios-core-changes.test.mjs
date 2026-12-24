@@ -51,7 +51,7 @@ describe("ios-core-verify workflow", () => {
   it("reports on every pull request, so a required check can never be left waiting", () => {
     const triggers = workflow.slice(workflow.indexOf("\non:"), workflow.indexOf("\npermissions:"));
     expect(triggers).toMatch(/^ {2}pull_request:$/m);
-    expect(triggers).not.toMatch(/paths/);
+    expect(triggers).not.toMatch(/^\s*paths(-ignore)?:/m);
   });
 
   it("skips the lane only on an explicit false, never because detection failed", () => {
