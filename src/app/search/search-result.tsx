@@ -122,20 +122,17 @@ export function SearchResult({
       posterPath={movie.posterPath}
       releaseDate={formatReleaseDate(movie.releaseDate)}
       overview={movie.overview ?? undefined}
-      badges={current.length > 0
-        ? current.map((watchlist) => (
-          <Badge key={watchlist.id} tone="success" className="whitespace-normal!">
-            On {watchlist.name}
-          </Badge>
-        ))
-        : undefined}
-      actions={
-        // Side by side on phones, to keep long results short.
-        <div className="flex flex-wrap gap-2 sm:flex-col sm:flex-nowrap">
-          <div className="min-w-0 flex-1 empty:hidden">{renderActions()}</div>
+      badges={
+        <>
           <ImdbLink movie={movie} />
-        </div>
+          {current.map((watchlist) => (
+            <Badge key={watchlist.id} tone="success" className="whitespace-normal!">
+              On {watchlist.name}
+            </Badge>
+          ))}
+        </>
       }
+      actions={renderActions()}
     >
       {isListOpen || error ? (
         <>
