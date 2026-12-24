@@ -59,7 +59,7 @@ To turn Apple sign-in off, disable the provider. If the public hostname changes,
 
 The website shows **Continue with Google** by itself once the Google provider is on in the Supabase project, with no deploy or new environment variable. Previews cannot complete a real Google sign-in.
 
-1. Google Cloud console, in a project for moviecal: set up the Google Auth Platform with an **External** audience, only the `openid`, `email` and `profile` scopes, and publish the app to production. While it is in testing, only listed test users can sign in.
+1. Google Cloud console, in a project for moviecal: set up the Google Auth Platform with an **External** audience, only the `openid`, `email` and `profile` scopes, and publish the app to production. While it is in testing, only listed test users can sign in. On 2026-12-24 **Publish app** stayed greyed out with a home page set on the Branding page and no privacy policy link (MOV-563).
 2. Create an OAuth client of type **Web application** with the redirect URI `https://qcolvrlqdsmitdsrlhsk.supabase.co/auth/v1/callback`.
 3. Production Supabase project, Authentication → URL Configuration: add `https://moviecal-nine.vercel.app/auth/google/callback` to the redirect URLs. "Allow manual linking" must be on, as for Apple.
 4. Google provider: enter the client ID and client secret, leave "Skip nonce checks" off, and enable it last. Never paste the secret into a chat, issue or pull request.
