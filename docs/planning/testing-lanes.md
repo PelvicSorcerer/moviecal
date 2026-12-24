@@ -215,6 +215,7 @@ A second workflow, `ios-hosted-trial` (job `lane-ios-hosted`), runs the same `xc
 - It uses no simulator lease, cleanup step or host telemetry. Those protect the shared Mac; a hosted VM is new for every job.
 - Each run's summary shows build and test seconds. When tests fail, it re-renders the screenshots in record mode and uploads them as the `hosted-runner-screenshots` artifact for comparison. It never commits references.
 - The job must never be named `lane-ios`, because that name is the required check.
+- First sample (2026-12-24, run 51622884299): passed with all screenshot references matching; 57 s build and 5 min 28 s test, against 58 s and 11 min 27 s on the Mac (`7ff697d`). The job waited about 10 minutes in GitHub's queue for a runner, so record queue time as well as run time when comparing.
 
 ### Bootstrap state (historical, before `ios/` existed)
 
