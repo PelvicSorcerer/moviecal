@@ -66,6 +66,7 @@ describe('readFlow', () => {
       verifier: 'v',
       nextPath: '/watchlist',
       connecting: false,
+      thenConnect: null,
     });
   });
 });

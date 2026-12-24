@@ -9,8 +9,8 @@ import { sanitizeNextPath, type CookieValueReader } from './cookies';
 import { isSocialProvider, type SocialProvider } from './providers';
 
 /**
- * With new sign-ups on, Supabase creates a user as soon as an unknown Apple
- * account comes back. If that person already has a moviecal account, keeping
+ * With new sign-ups on, Supabase creates a user as soon as an unknown Apple or
+ * Google account comes back. If that person already has a moviecal account, keeping
  * the new user would leave them with two. So the browser is not signed in yet:
  * the unfinished sign-in waits in this cookie while the person is asked.
  */
@@ -90,8 +90,9 @@ function hasOnlySocialProviders(user: User): boolean {
 }
 
 /**
- * Whether nobody has chosen to keep this account: social providers are
- * its only way in and it owns or belongs to no watchlist. Keeping an account creates its personal
+ * Whether nobody has chosen to keep this account: Apple and Google are its only
+ * ways in and it owns or belongs to no watchlist. It can have both, because
+ * Supabase puts two that share an email address on one account. Keeping an account creates its personal
  * watchlist, and so does using the app.
  */
 export async function isUnclaimedAccount(user: User): Promise<boolean> {

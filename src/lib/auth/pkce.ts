@@ -8,7 +8,7 @@ const VERIFIER_KEY = `${STORAGE_KEY}-code-verifier`;
 
 /**
  * A Supabase client for one request of a flow that leaves the site and comes back
- * (Apple, or an emailed link). Its storage lives only as long as the request;
+ * (Apple, Google, or an emailed link). Its storage lives only as long as the request;
  * `readVerifier` gets the one-time secret out, to keep in a cookie.
  */
 export function createPkceAuthClient(verifier?: string): {

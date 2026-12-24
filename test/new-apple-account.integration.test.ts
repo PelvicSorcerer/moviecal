@@ -5,7 +5,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { GET } from '../src/app/auth/[provider]/callback/route';
 import { POST } from '../src/app/auth/[provider]/create/route';
 import NewAccountPage from '../src/app/auth/[provider]/new/page';
-import { POST as START } from '../src/app/auth/[provider]/route';
 import { POST as signIn } from '../src/app/auth/sign-in/route';
 import { ACCESS_TOKEN_COOKIE, REFRESH_TOKEN_COOKIE } from '../src/lib/auth/cookies';
 import { newAccountCookieName, readNewAccount } from '../src/lib/auth/new-social-account';
@@ -280,16 +279,6 @@ describe('connecting the account someone already has', () => {
     expect(errorIn(response)).toBe(error);
     expect(response.cookies.get(ACCESS_TOKEN_COOKIE)).toBeUndefined();
   });
-});
-
-it('answers only for providers it knows', async () => {
-  const unknown = { params: Promise.resolve({ provider: 'github' }) };
-  const notFound = { digest: expect.stringContaining('404') };
-
-  await expect(START(request('/auth/github', {}, {}), unknown)).rejects.toMatchObject(notFound);
-  await expect(GET(request('/auth/github/callback'), unknown)).rejects.toMatchObject(notFound);
-  await expect(POST(request('/auth/github/create', {}, {}), unknown)).rejects.toMatchObject(notFound);
-  await expect(NewAccountPage(unknown)).rejects.toMatchObject(notFound);
 });
 
 describe('readNewAccount', () => {

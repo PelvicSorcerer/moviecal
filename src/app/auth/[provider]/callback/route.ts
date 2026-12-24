@@ -1,6 +1,7 @@
 import { notFound } from 'next/navigation';
 import type { NextRequest } from 'next/server';
 
+import { connectProvider } from '../../../../lib/auth/connect-provider';
 import { sanitizeNextPath } from '../../../../lib/auth/cookies';
 import {
   clearNewAccountCookie,
@@ -21,11 +22,14 @@ async function finishSignIn(
 ) {
   const nextPath = flow?.nextPath ?? sanitizeNextPath(null);
   const failure = flow?.connecting ? `${provider}-connect-failed` as const : `${provider}-failed` as const;
+  const thenConnect = flow?.thenConnect ?? null;
   const params = request.nextUrl.searchParams;
 
   // Supabase refuses to make a new account, so this account matches none.
   if (params.get('error_code') === 'signup_disabled') {
-    return redirectWithSignInError(request, `${provider}-not-connected`, nextPath, { connect: provider });
+    return thenConnect
+      ? redirectWithSignInError(request, `${provider}-no-account`, nextPath, { connect: thenConnect })
+      : redirectWithSignInError(request, `${provider}-not-connected`, nextPath, { connect: provider });
   }
 
   if (params.get('error_code') === 'identity_already_exists') {
@@ -42,20 +46,32 @@ async function finishSignIn(
       errorCode: params.get('error_code') ?? params.get('error'),
     });
 
-    return redirectWithSignInError(request, failure, nextPath);
+    return redirectWithSignInError(request, failure, nextPath, { connect: thenConnect });
   }
 
   try {
-    const { client } = createPkceAuthClient(flow.verifier);
-    const { data, error } = await client.auth.exchangeCodeForSession(code);
+    const pkce = createPkceAuthClient(flow.verifier);
+    const { data, error } = await pkce.client.auth.exchangeCodeForSession(code);
 
     if (error || !data.session) {
       console.warn('A sign-in could not be completed.', { provider, errorCode: error?.code });
 
-      return redirectWithSignInError(request, failure, nextPath);
+      return redirectWithSignInError(request, failure, nextPath, { connect: thenConnect });
     }
 
-    if (await isUnclaimedAccount(data.session.user)) {
+    const unclaimed = await isUnclaimedAccount(data.session.user);
+
+    if (thenConnect) {
+      return unclaimed
+        ? redirectWithSignInError(request, `${provider}-no-account`, nextPath, { connect: thenConnect })
+        : await connectProvider(request, pkce, {
+          userId: data.session.user.id,
+          provider: thenConnect,
+          nextPath,
+        });
+    }
+
+    if (unclaimed) {
       const response = seeOther(request, newAccountPath(provider));
 
       setNewAccountCookie(response, provider, {
@@ -81,11 +97,11 @@ async function finishSignIn(
     // anyway could leave the person with two accounts.
     console.error('A sign-in could not be completed.', error);
 
-    return redirectWithSignInError(request, 'auth-unavailable', nextPath);
+    return redirectWithSignInError(request, 'auth-unavailable', nextPath, { connect: thenConnect });
   }
 }
 
-/** Where providers return to, by way of Supabase. */
+/** Where Apple and Google return to, by way of Supabase. */
 export async function GET(
   request: NextRequest,
   { params }: { params: Promise<{ provider: string }> },

@@ -16,6 +16,7 @@ for (const width of [390, 1280]) {
       await expect(page).toHaveURL('/sign-up?next=%2Fsettings%2Fcalendar');
       await expect(main.getByRole('heading', { level: 1 })).toHaveText('Create your account');
       await expect(main.getByRole('button', { name: 'Continue with Apple' })).toBeVisible();
+      await expect(main.getByRole('button', { name: 'Continue with Google' })).toBeVisible();
       await expect(main.getByRole('link', { name: 'Sign in' }))
         .toHaveAttribute('href', '/sign-in?next=%2Fsettings%2Fcalendar');
       expect(await fitsTheScreen()).toBe(true);

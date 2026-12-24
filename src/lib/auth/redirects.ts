@@ -6,6 +6,7 @@ type SocialSignInProblem =
   | 'connect-failed'
   | 'failed'
   | 'in-use'
+  | 'no-account'
   | 'not-connected'
   | 'unavailable';
 
