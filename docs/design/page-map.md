@@ -5,13 +5,19 @@ Key pages and API routes in the current web app. The shared-list operations belo
 ## Frontend pages
 
 - `/` — product overview with sign-in and movie search links for signed-out visitors; a welcome with direct Search, Watchlists, and Calendar settings links for signed-in visitors.
-- `/sign-in` — sign-in page or Supabase-powered auth entry point.
+- `/sign-in` — sign-in with email and password, or with Apple when it is available. `?connect=apple` signs in and connects an Apple account.
 - `/search` — movie search UI. Each result shows which of the visitor's lists it is on, and adds it to or takes it off any list they can edit.
 - `/watchlist` — authenticated index of the signed-in user's personal watchlist and the shared watchlists they belong to. Each row opens a list and says how many movies are left to watch and which comes out next. Shared lists are created here. It shows no list's movies.
 - `/watchlist/[watchlistId]` — authenticated page for one personal or shared watchlist the acting user is authorized to access. The only place a list's movies are shown, sorted, filtered, marked as watched or removed. `?show=`, `?sort=` and `?filter=` hold the view.
 - `/watchlist/import` — authenticated page for pasting a plain-text list, reviewing the matched movies, and saving them to an editable watchlist (`?list=` preselects one).
 - `/watchlist/invite/[token]` — authenticated preview and acceptance page for a valid shared-list invitation.
 - `/settings/calendar` — calendar token management and subscription URL.
+
+## Sign-in routes
+
+- `/auth/sign-in` and `/auth/sign-out` — form `POST` endpoints that set and clear the session cookies.
+- `/auth/apple` — form `POST` that starts signing in with Apple.
+- `/auth/apple/callback` — `GET` that Apple sign-in returns to.
 
 ## API routes
 
