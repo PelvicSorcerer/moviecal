@@ -1,0 +1,86 @@
+name: ios-speed-experiment
+
+# Temporary measurement for speeding up the hosted iOS job (MOV-562). Removed
+# before the pull request opens.
+on:
+  push:
+    branches:
+      - agent/project-thread-msr3we
+    paths:
+      - .github/workflows/ios-speed-experiment.yml
+
+permissions:
+  contents: read
+
+jobs:
+  boot:
+    name: boot-${{ matrix.variant }}
+    runs-on: xcode-27
+    timeout-minutes: 14
+    strategy:
+      fail-fast: false
+      matrix:
+        # Boot only, no build: how busy is the simulator by itself?
+        include:
+          - { variant: plain-270, runtime: "27.0", slim: "" }
+          - { variant: slim-270, runtime: "27.0", slim: all }
+          - { variant: plain-272, runtime: "27.2", slim: "" }
+          - { variant: slim-272, runtime: "27.2", slim: all }
+    env:
+      RUNTIME: ${{ matrix.runtime }}
+      SLIM: ${{ matrix.slim }}
+    steps:
+      - name: Prepare
+        run: |
+          ls -d /Applications/Xcode*; xcrun simctl list runtimes
+          echo "IMAGE $ImageOS $ImageVersion"
+          id="com.apple.CoreSimulator.SimRuntime.iOS-${RUNTIME/./-}"
+          udid=$(xcrun simctl create moviecal-ci com.apple.CoreSimulator.SimDeviceType.iPhone-17 "$id")
+          echo "UDID=$udid" >> "$GITHUB_ENV"
+          [ -n "$SLIM" ] || exit 0
+          root=$(xcrun simctl list runtimes -j | python3 -c 'import json,sys; print(next(r["runtimeRoot"] for r in json.load(sys.stdin)["runtimes"] if r["identifier"]==sys.argv[1]))' "$id")
+          cat > slim.py <<'PY'
+          import glob, os, plistlib, re, sys
+          root, out = sys.argv[1], sys.argv[2]
+          drop = re.compile(r"health|intelligence|chronod|sharingd|searchd|spotlight|assetsd|photo|media(analysis|stream|library)|apsd|suggest|knowledge|siri|assistant|news|tips|calaccess|contacts|cloudd|bird|passd|gamed|gamesaved|itunes|appstore|storekit|ams|triald|duet|parsec|remind|routined|geod|maps|navd|homed|homekit|biome|weather|stocks|podcast|wallet|findmy|icloud|familycircle|screentime|usagetracking|askpermission|donotdisturb|focus|voice|translation|proactive|companiond|peopled|musicd|shazam|imageplayground|sociallayer|liveactivit|corespeech|mlhost|mlruntime|fitcore|activityawards|promotedcontent|adprivacy|financed|merchantd|videosubs|stickers|handwriting|contentlinking|homeevents|feedback|analytics|diagnosticextensions|watch|nano|carplay|mail|message|imagent|identityservices|facetime|telephony|callhistory|safari|webbookmark|bookassets|fitness|sleep|journal|generative|model(catalog|manager)|visual|ad(platforms|services|_)|adid|followup", re.I)
+          keep = re.compile(r"springboard|backboard|testmanager|install|runningboard|lsd|containermanager|cfprefs|securityd|trustd|access|keyboard|textinput|font|posterboard|pointerui", re.I)
+          if sys.argv[3] == "min":
+              drop = re.compile(r"chronod|intelligenceplatformd|assetsd|photoanalysisd|mediaanalysisd|sharingd|apsd|newsd|searchd|assistantd|siriknowledged|suggestd|knowledgeconstructiond|biomed|healthd|cloudd|triald|parsecd")
+          labels = {}
+          for d in ("LaunchDaemons", "LaunchAgents"):
+              for p in glob.glob(f"{root}/System/Library/{d}/*.plist"):
+                  try:
+                      j = plistlib.load(open(p, "rb"))
+                  except Exception as e:
+                      print("UNREADABLE", p, e); continue
+                  l = j.get("Label")
+                  if l: labels[l] = (d, os.path.basename((j.get("ProgramArguments") or [j.get("Program", "")])[0]))
+          off = sorted(l for l in labels if drop.search(l) and not keep.search(l))
+          for l in sorted(labels): print("LABEL", "off" if l in off else "on ", labels[l][0], l, labels[l][1])
+          plistlib.dump({l: True for l in off}, open(out, "wb"))
+          print("DISABLING", len(off), "of", len(labels))
+          PY
+          python3 slim.py "$root" slim.plist "$SLIM" | tail -1
+          dir="/private/var/tmp/com.apple.CoreSimulator.SimDevice.$udid"
+          ls -la "$dir" 2>&1; mkdir -p "$dir" && cp slim.plist "$dir/disabled.plist"
+      - name: Boot and sample
+        run: |
+          set +e
+          SECONDS=0
+          perl -e 'alarm shift; exec @ARGV' 200 xcrun simctl bootstatus "$UDID" -b > boot.log 2>&1
+          echo "MARK booted ($?) after ${SECONDS}s"
+          for _ in 1 2 3 4 5 6; do
+            echo "SAMPLE ${SECONDS}s $(sysctl -n vm.loadavg) $(sysctl -n vm.swapusage) sim processes: $(ps -axo comm | grep -c RuntimeRoot)"
+            ps -axro %cpu,rss,comm | head -6 | sed -E 's#/.*/##'
+            sleep 20
+          done
+          perl -e 'alarm shift; exec @ARGV' 40 xcrun simctl spawn "$UDID" launchctl print-disabled system > off.txt 2>&1
+          echo "OFF $(grep -cE '=> (disabled|true)' off.txt)"; head -3 off.txt
+          find /private/var/tmp /private/tmp -maxdepth 3 -name "disabled*" 2>/dev/null | sed 's/^/PLIST /'
+          ps -axo time,rss,comm | sort -t: -k1,1nr -k2,2nr > ps.txt
+          head -40 ps.txt | sed -E 's#/.*/##; s/^/TOP /'
+      - name: Kill the simulator
+        if: always()
+        run: |
+          pkill -9 launchd_sim || true
+          sleep 5; sysctl -n vm.loadavg
