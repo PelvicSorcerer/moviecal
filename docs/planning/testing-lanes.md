@@ -205,6 +205,18 @@ The runner Mac has 8 GB of RAM and one simulator's worth of capacity, shared wit
 - **Element waits.** `SignInToMainTabsUITests` waits 45 s for its elements. They resolve in about a second on an idle machine; the margin exists so swap pressure cannot produce a false red.
 - **Concurrency.** A new push to a PR branch cancels that branch's in-progress `ios-verify` run so it stops holding the runner. A push to `master` never cancels an in-progress `master` run.
 
+### Hosted-runner trial (MOV-560)
+
+A second workflow, `ios-hosted-trial` (job `lane-ios-hosted`), runs the same `xcodebuild build` and `xcodebuild test` on GitHub's hosted `xcode-27` Mac runner, to measure whether the iOS checks can leave the 8 GB runner Mac. It is a trial only:
+
+- It is **not** a required check and does not replace `lane-ios`. A red `lane-ios-hosted` never blocks a merge. Moving the iOS lane to hosted runners, or removing this trial, is a separate decision for the repository owner.
+- It runs on trusted branch pushes that touch `ios/**` or its own workflow file, and on manual dispatch, so it lines up with the pushes that send `lane-ios` to the Mac.
+- It pins `DEVELOPER_DIR` to the Xcode build the Mac uses and creates its own `moviecal-ci` device (iPhone 17, iOS 27.0), so the screenshot references recorded on the Mac are compared like for like.
+- It uses no simulator lease, cleanup step or host telemetry. Those protect the shared Mac; a hosted VM is new for every job.
+- Each run's summary shows build and test seconds. When tests fail, it re-renders the screenshots in record mode and uploads them as the `hosted-runner-screenshots` artifact for comparison. It never commits references.
+- The job must never be named `lane-ios`, because that name is the required check.
+- First sample (2026-12-24, run 51622884299): passed with all screenshot references matching; 57 s build and 5 min 28 s test, against 58 s and 11 min 27 s on the Mac (`7ff697d`). The job waited about 10 minutes in GitHub's queue for a runner, so record queue time as well as run time when comparing.
+
 ### Bootstrap state (historical, before `ios/` existed)
 
 - `ios-verify` ran as a successful no-op/config-validation workflow.
@@ -252,6 +264,7 @@ GitHub Actions workflows and jobs use the `lane-*` prefix so a failing check nam
 - `smoke-external.yml`: `lane-smoke-external`
 - `smoke-post-deploy.yml`: `lane-smoke-post-deploy`
 - `ios-verify.yml`: `lane-ios`
+- `ios-hosted-trial.yml`: `lane-ios-hosted` (trial, not required)
 
 When a lane fails, fix or investigate within that lane's scope before rerunning unrelated lanes.
 
