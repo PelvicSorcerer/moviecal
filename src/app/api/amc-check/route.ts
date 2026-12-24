@@ -58,7 +58,7 @@ export async function GET(request: NextRequest) {
     body = { error: error instanceof Error ? `${error.name}: ${error.message}` : 'unknown' };
   }
 
-  return new NextResponse(JSON.stringify(body).replaceAll(key, '[KEY]'), {
+  return new NextResponse(JSON.stringify(body).split(key).join('[KEY]'), {
     headers: { 'content-type': 'application/json', 'cache-control': 'no-store' },
   });
 }
