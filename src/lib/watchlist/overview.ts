@@ -8,26 +8,40 @@ import type {
 } from './types';
 import { listWatchedMovies } from './watched';
 
-/** What one row of the Watchlists page says about a list, for one person. */
+/** How many release dates a row may need: yesterday, today and the one after. */
+const UPCOMING_DATE_LIMIT = 3;
+
+function dayBefore(date: string): string {
+  const day = new Date(`${date}T00:00:00.000Z`);
+  day.setUTCDate(day.getUTCDate() - 1);
+  return day.toISOString().slice(0, 10);
+}
+
+/**
+ * What one row of the Watchlists page says about a list, for one person.
+ * `today` is the UTC date. The viewer may still be on the day before.
+ */
 export function summarizeWatchlistItems(
   items: readonly WatchlistItem[],
   watched: WatchedMovies,
   today: string,
 ): WatchlistOverviewSummary {
   const toWatch = items.filter((item) => !watched[item.movie.id]);
-  let nextRelease: WatchlistOverviewSummary['nextRelease'] = null;
+  const earliest = dayBefore(today);
+  const titlesByDate = new Map<string, string>();
 
   for (const { movie: { releaseDate, title } } of toWatch) {
-    if (
-      releaseDate
-      && releaseDate >= today
-      && (!nextRelease || releaseDate < nextRelease.releaseDate)
-    ) {
-      nextRelease = { releaseDate, title };
+    if (releaseDate && releaseDate >= earliest && !titlesByDate.has(releaseDate)) {
+      titlesByDate.set(releaseDate, title);
     }
   }
 
-  return { movieCount: items.length, nextRelease, toWatchCount: toWatch.length };
+  const upcomingReleases = [...titlesByDate]
+    .sort(([left], [right]) => left.localeCompare(right))
+    .slice(0, UPCOMING_DATE_LIMIT)
+    .map(([releaseDate, title]) => ({ releaseDate, title }));
+
+  return { movieCount: items.length, toWatchCount: toWatch.length, upcomingReleases };
 }
 
 /** Summaries by list id. Pass only lists that this user can open. */

@@ -6,6 +6,7 @@ import {
   type WatchlistView,
 } from '../../lib/watchlist-view';
 import { Button, EmptyState, Select } from '../ui';
+import { useLocalToday } from './use-local-today';
 import type { WatchedMoviesState } from './use-watched-movies';
 import { WatchedEmptyState, WatchlistMovies } from './watchlist-movies';
 
@@ -24,6 +25,7 @@ export function WatchlistBrowser({
   view: WatchlistView;
   watched: WatchedMoviesState;
 }) {
+  const today = useLocalToday();
   const shownItems = watched.itemsFor(view.show);
 
   if (shownItems.length === 0) {
@@ -43,7 +45,6 @@ export function WatchlistBrowser({
     );
   }
 
-  const today = new Date().toISOString().slice(0, 10);
   const visibleItems = selectWatchlistItems(shownItems, view, today);
   const leftTheatersCount = countLeftTheaters(shownItems, view, today);
   const showLeftTheatersButton = (
@@ -73,7 +74,7 @@ export function WatchlistBrowser({
             onChange={(event) => onViewChange({ ...view, filter: event.target.value as WatchlistView['filter'] })}
             hint={view.filter === 'all'
               ? undefined
-              : 'A movie counts as released from its release date, in UTC. Movies with no release date only show under All.'}
+              : 'A movie counts as released from its release date. Movies with no release date only show under All.'}
           >
             <option value="all">All</option>
             <option value="upcoming">Upcoming</option>

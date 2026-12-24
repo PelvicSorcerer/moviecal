@@ -1,5 +1,6 @@
 'use client';
 
+import { useRouter } from 'next/navigation';
 import { useRef, useState } from 'react';
 
 import { formatReleaseDate } from '../../../lib/format-release-date';
@@ -60,6 +61,7 @@ export function ImportClient({
   const [savingDone, setSavingDone] = useState<number | null>(null);
   const isSaving = savingDone !== null;
   const [saved, setSaved] = useState<{ added: number; existing: number; listId: string } | null>(null);
+  const router = useRouter();
   const run = useRef(0);
   const checkList = useRef<HTMLUListElement>(null);
   const statusLine = useRef<HTMLParagraphElement>(null);
@@ -197,6 +199,8 @@ export function ImportClient({
     }));
     setSaved({ added, existing: done.size - added, listId: watchlistId });
     setSavingDone(null);
+    // Otherwise Back and Forward show the pages as they were before.
+    if (done.size > 0) router.refresh();
     statusLine.current?.focus({ preventScroll: true });
   }
 

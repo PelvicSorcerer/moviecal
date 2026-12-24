@@ -30,19 +30,38 @@ describe('summarizeWatchlistItems', () => {
 
     expect(summarizeWatchlistItems(items, { 2: WATCHED_AT }, TODAY)).toEqual({
       movieCount: 5,
-      nextRelease: { releaseDate: '2027-01-15', title: 'Next' },
       toWatchCount: 4,
+      upcomingReleases: [
+        { releaseDate: '2026-12-23', title: 'Out already' },
+        { releaseDate: '2027-01-15', title: 'Next' },
+        { releaseDate: '2027-05-01', title: 'Later' },
+      ],
     });
   });
 
-  it('counts a movie that comes out today as next', () => {
-    expect(summarizeWatchlistItems([item(1, 'Today', TODAY)], {}, TODAY).nextRelease?.title)
-      .toBe('Today');
+  it('reaches back one day, for viewers who are behind UTC, and no further', () => {
+    const items = [item(1, 'Two days ago', '2026-12-22'), item(2, 'Yesterday', '2026-12-23')];
+
+    expect(summarizeWatchlistItems(items, {}, TODAY).upcomingReleases)
+      .toEqual([{ releaseDate: '2026-12-23', title: 'Yesterday' }]);
+  });
+
+  it('keeps one title per date, and only the soonest three dates', () => {
+    const items = [
+      item(1, 'First', TODAY),
+      item(2, 'Same day', TODAY),
+      item(3, 'Second', '2026-12-25'),
+      item(4, 'Third', '2026-12-26'),
+      item(5, 'Fourth', '2026-12-27'),
+    ];
+
+    expect(summarizeWatchlistItems(items, {}, TODAY).upcomingReleases.map(({ title }) => title))
+      .toEqual(['First', 'Second', 'Third']);
   });
 
   it('handles an empty list', () => {
     expect(summarizeWatchlistItems([], {}, TODAY))
-      .toEqual({ movieCount: 0, nextRelease: null, toWatchCount: 0 });
+      .toEqual({ movieCount: 0, toWatchCount: 0, upcomingReleases: [] });
   });
 });
 
@@ -63,8 +82,8 @@ describe('listWatchlistOverviewSummaries', () => {
         buildWatchlistSummary({ id: TEST_WATCHLIST_IDS.SHARED, kind: 'shared' }),
       ],
     })).resolves.toEqual({
-      [TEST_WATCHLIST_IDS.PERSONAL]: { movieCount: 1, nextRelease: null, toWatchCount: 0 },
-      [TEST_WATCHLIST_IDS.SHARED]: { movieCount: 1, nextRelease: null, toWatchCount: 0 },
+      [TEST_WATCHLIST_IDS.PERSONAL]: { movieCount: 1, toWatchCount: 0, upcomingReleases: [] },
+      [TEST_WATCHLIST_IDS.SHARED]: { movieCount: 1, toWatchCount: 0, upcomingReleases: [] },
     });
     expect(listWatchedMovies).toHaveBeenCalledExactlyOnceWith(TEST_USER_IDS.OWNER, [movieId]);
   });

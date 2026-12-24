@@ -91,6 +91,7 @@ export function WatchlistDetailClient({
 
       setItems((current) => current.filter((entry) => entry.id !== item.id));
       setStatusMessage(`Removed ${item.movie.title} from ${name}.`);
+      router.refresh();
     } catch {
       setErrorMessage(`We couldn’t remove ${item.movie.title}. Try again.`);
     } finally {

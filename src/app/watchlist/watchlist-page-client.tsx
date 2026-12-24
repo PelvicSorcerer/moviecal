@@ -1,11 +1,13 @@
 'use client';
 
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 
 import { formatReleaseDate } from '../../lib/format-release-date';
 import type { WatchlistOverviewSummary, WatchlistSummary } from '../../lib/watchlist';
 import { Alert, Badge, Button, Card, TextField } from '../ui';
+import { useLocalToday } from './use-local-today';
 
 interface CreateSharedWatchlistResponse {
   watchlist?: WatchlistSummary;
@@ -15,15 +17,22 @@ const CREATE_ERROR_MESSAGE = 'We couldn’t create the list. Try again.';
 const NAME_ERROR_MESSAGE = 'Enter a name of up to 80 characters.';
 const EMPTY_SUMMARY: WatchlistOverviewSummary = {
   movieCount: 0,
-  nextRelease: null,
   toWatchCount: 0,
+  upcomingReleases: [],
 };
 
 /** Nothing when the counts could not be loaded. */
-function SummaryLines({ summary }: { summary?: WatchlistOverviewSummary }) {
+function SummaryLines({
+  summary,
+  today,
+}: {
+  summary?: WatchlistOverviewSummary;
+  today: string;
+}) {
   if (!summary) return null;
 
-  const { movieCount, nextRelease, toWatchCount } = summary;
+  const { movieCount, toWatchCount, upcomingReleases } = summary;
+  const nextRelease = upcomingReleases.find(({ releaseDate }) => releaseDate >= today);
 
   return (
     <div className="mt-1 text-sm text-muted">
@@ -54,6 +63,8 @@ export function WatchlistPageClient({
   initialWatchlists,
   loadFailed,
 }: WatchlistPageClientProps) {
+  const router = useRouter();
+  const today = useLocalToday();
   const [watchlists, setWatchlists] = useState(initialWatchlists);
   const [summaries, setSummaries] = useState(initialSummaries);
   const [createName, setCreateName] = useState('');
@@ -96,6 +107,8 @@ export function WatchlistPageClient({
       setSummaries((current) => ({ ...current, [nextWatchlist.id]: EMPTY_SUMMARY }));
       setCreateName('');
       setStatusMessage(`Created ${nextWatchlist.name}.`);
+      // Otherwise Back and Forward show the pages as they were before.
+      router.refresh();
     } catch {
       setErrorMessage(CREATE_ERROR_MESSAGE);
     } finally {
@@ -140,7 +153,7 @@ export function WatchlistPageClient({
                   >
                     {watchlist.name}
                   </Link>
-                  <SummaryLines summary={summaries[watchlist.id]} />
+                  <SummaryLines summary={summaries[watchlist.id]} today={today} />
                 </div>
                 <span className="flex shrink-0 items-center gap-3">
                   {watchlist.kind === 'personal' ? (

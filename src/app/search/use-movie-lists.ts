@@ -1,5 +1,6 @@
 'use client';
 
+import { useRouter } from 'next/navigation';
 import { useRef, useState } from 'react';
 
 import type { SavedMovies, WatchlistSummary } from '../../lib/watchlist';
@@ -25,6 +26,7 @@ const keyOf = (tmdbId: number, watchlistId: string) => `${tmdbId}:${watchlistId}
 
 /** Tracks which lists each movie is on, and saves changes one list at a time. */
 export function useMovieLists(savedMovies: SavedMovies): MovieListsState {
+  const router = useRouter();
   // Changes made on this page win over what the page was loaded with.
   const [changes, setChanges] = useState<Record<string, Placement>>({});
   const [saving, setSaving] = useState<Record<string, boolean>>({});
@@ -91,6 +93,8 @@ export function useMovieLists(savedMovies: SavedMovies): MovieListsState {
 
       setChanges((current) => ({ ...current, [key]: { itemId } }));
       setAnnouncement(onList ? `Added to ${watchlist.name}.` : `Removed from ${watchlist.name}.`);
+      // Otherwise Back and Forward show the pages as they were before.
+      router.refresh();
     } catch {
       setErrors((current) => ({
         ...current,

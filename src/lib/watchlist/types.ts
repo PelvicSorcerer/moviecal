@@ -25,8 +25,12 @@ export type WatchlistMembershipRole = 'owner' | 'editor';
 /** What the Watchlists page says about one list, for the person viewing it. */
 export interface WatchlistOverviewSummary {
   movieCount: number;
-  /** The next unwatched movie to come out, counting today. */
-  nextRelease: { releaseDate: string; title: string } | null;
+  /**
+   * The soonest unwatched movies still to come out, one per release date,
+   * soonest first. It reaches back a day, so that the viewer's own date can
+   * pick which one is next.
+   */
+  upcomingReleases: Array<{ releaseDate: string; title: string }>;
   toWatchCount: number;
 }
 

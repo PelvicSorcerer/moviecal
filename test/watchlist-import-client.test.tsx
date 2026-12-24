@@ -6,6 +6,8 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { ImportClient } from '../src/app/watchlist/import/import-client';
 import { buildWatchlistSummary } from './support';
 
+vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
+
 const film = (tmdbId: number, title: string, year: number) => ({
   tmdbId, title, releaseDate: `${year}-06-01`, posterPath: null, overview: null,
 });

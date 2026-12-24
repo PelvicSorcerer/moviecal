@@ -241,6 +241,8 @@ describe('WatchlistDetailClient', () => {
       screen.getByText('Removed The Matrix from Friday movie night.'),
     ).toBeTruthy();
     expect(screen.getByRole('link', { name: 'Search movies' })).toBeTruthy();
+    // Drops the pages Next.js keeps for Back and Forward.
+    expect(refresh).toHaveBeenCalledOnce();
   });
 
   it('keeps the movie visible when the targeted delete fails', async () => {

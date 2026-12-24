@@ -16,6 +16,8 @@ const mocks = vi.hoisted(() => ({
   createSupabaseWatchlistRepository: vi.fn(),
 }));
 
+vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
+
 vi.mock('../src/lib/auth/session', () => ({
   requireAuthenticatedPageSession: mocks.requireAuthenticatedPageSession,
 }));
