@@ -68,12 +68,14 @@ const NEXT_PATH_BASE = 'http://moviecal.invalid';
 export function sanitizeNextPath(value: string | null | undefined): string {
   // Browsers read "\" as "/" and drop tabs and newlines, so "/\host" and
   // "/<tab>/host" both lead to another site.
-  if (!value || !value.startsWith('/') || /[\\\u0000-\u001f\u007f]/.test(value)) {
+  // "//host" is rejected here because a malformed one, such as "//[", would make
+  // the URL parser below throw.
+  if (!value || !value.startsWith('/') || value.startsWith('//') || /[\\\u0000-\u001f\u007f]/.test(value)) {
     return DEFAULT_NEXT_PATH;
   }
 
-  // Catches "//host", and dot segments such as "/..//host" that resolve to a
-  // path starting with "//".
+  // Catches dot segments such as "/..//host" that resolve to a path starting
+  // with "//".
   const url = new URL(value, NEXT_PATH_BASE);
 
   if (url.origin !== NEXT_PATH_BASE || url.pathname.startsWith('//')) {
