@@ -49,8 +49,9 @@ jobs:
     runs-on: xcode-27
     timeout-minutes: 25
     env:
-      # The Xcode build the Mac runner uses (27.0), not the image default.
-      DEVELOPER_DIR: /Applications/Xcode_27.app/Contents/Developer
+      # The one Xcode version the app is built with (MOV-571), not the image
+      # default. See docs/operators/ios-manual-testing.md §Xcode version.
+      DEVELOPER_DIR: /Applications/Xcode_27.3.app/Contents/Developer
     steps:
       - uses: actions/checkout@v4
       - name: Show host and toolchain
