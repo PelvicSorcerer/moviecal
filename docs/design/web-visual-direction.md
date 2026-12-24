@@ -70,7 +70,8 @@ every page. Pages do not render their own.
   wordmark and Sign in/out share the first row, the three links wrap to a
   second row, and the email is hidden. The current section has
   `aria-current="page"` and the soft accent fill.
-- **Footer:** one quiet line plus the TMDb attribution. No links.
+- **Footer:** one quiet line, the TMDb attribution and one link, to the privacy
+  policy.
 - **Headings:** because the wordmark is not a heading, **each page renders
   exactly one `h1`, through `PageHeader`.** Sections under it start at `h2`.
 
