@@ -49,7 +49,7 @@ In the production Supabase project's Authentication settings, finish with the pr
 2. Sign-in settings: turn **off** "Allow new users to sign up" and turn **on** "Allow manual linking".
 3. Apple provider: set the client ID to the Services ID `com.pelvicsorcerer.moviecal.web`, set the secret key to a client secret generated from the Apple `.p8` key file, and enable it.
 
-The client secret is a signed token that Apple limits to six months. Generate it on your own machine or in the browser-only generator in Supabase's Apple guide, and never paste the `.p8` file or the secret into a chat, issue or pull request. Set a reminder to replace it: when it expires, Apple sign-in fails and email sign-in keeps working.
+The client secret is a signed token that Apple limits to six months. Generate it on your own machine or in the browser-only generator in [Supabase's Apple guide](https://supabase.com/docs/guides/auth/social-login/auth-apple) (use Chrome or Firefox; it does not work in Safari), and never paste the `.p8` file or the secret into a chat, issue or pull request. Set a reminder to replace it: when it expires, Apple sign-in fails and email sign-in keeps working.
 
 To turn Apple sign-in off, disable the provider. If the public hostname changes, add its callback URL in step 1 and register the new domain on the Services ID.
 
