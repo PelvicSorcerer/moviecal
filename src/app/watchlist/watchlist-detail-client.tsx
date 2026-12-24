@@ -30,12 +30,14 @@ export function WatchlistDetailClient({
   initialItems,
   initialWatched = {},
   inviteHref,
+  showtimesEnabled,
   watchlist,
 }: {
   initialItems: WatchlistItem[];
   initialWatched?: WatchedMovies;
   /** Where the "Invite people" link goes. Only passed for the list's owner. */
   inviteHref?: string;
+  showtimesEnabled?: boolean;
   watchlist: WatchlistSummary;
 }) {
   const router = useRouter();
@@ -246,6 +248,7 @@ export function WatchlistDetailClient({
             isRemoving={(item) => removingItemIds[item.id] ?? false}
             onRemove={watchlist.canEdit ? (item) => void removeItem(item) : undefined}
             onViewChange={updateView}
+            showtimesEnabled={showtimesEnabled}
             view={view}
             watched={watched}
           />

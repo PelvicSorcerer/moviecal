@@ -16,6 +16,7 @@ import {
   readE2EWatchedMovies,
   readE2EWatchlistItemsForWatchlist,
 } from '../../../lib/e2e/fixtures';
+import { areShowtimesConfigured } from '../../../lib/showtimes/sources';
 import { SupabaseEnvironmentError } from '../../../lib/supabase/env';
 import {
   createServerSupabaseClient,
@@ -207,6 +208,7 @@ export default async function WatchlistDetailPage({
         initialItems={detail.items}
         initialWatched={watched}
         inviteHref={ownerCanManage ? '#invite' : undefined}
+        showtimesEnabled={areShowtimesConfigured()}
         watchlist={detail.watchlist}
       />
 

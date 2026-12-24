@@ -1,0 +1,34 @@
+import type { ShowtimesQuery, ShowtimesResponse } from '../showtimes/shared';
+
+/** Stands in for the live services in browser tests. */
+export function findE2EShowtimes({ date, zip }: Pick<ShowtimesQuery, 'date' | 'zip'>): ShowtimesResponse {
+  if (zip === '00000') {
+    return { sources: [{ source: 'amc', status: 'unknown-area', theaters: [] }] };
+  }
+
+  const showing = (id: number, time: string, format: string | null = null, soldOut = false) => ({
+    id: `amc-${id}`,
+    startsAt: `${date}T${time}`,
+    format,
+    bookingUrl: soldOut ? null : `https://www.amctheatres.com/showtimes/${id}`,
+    soldOut,
+  });
+
+  const theaters = [
+    {
+      id: 'amc-1', name: 'AMC Test Town 12', city: 'Test Town', distanceMiles: 2.4,
+      showings: [
+        showing(101, '13:15'),
+        showing(102, '16:30', 'IMAX with Laser at AMC'),
+        showing(103, '19:00', 'Dolby Cinema at AMC', true),
+        showing(104, '21:45'),
+      ],
+    },
+    {
+      id: 'amc-2', name: 'AMC Classic Sample 8', city: 'Sampleville', distanceMiles: 11.8,
+      showings: [showing(201, '18:10', 'RealD 3D')],
+    },
+  ];
+
+  return { sources: [{ source: 'amc', status: 'ok', theaters }] };
+}
