@@ -22,10 +22,10 @@ jobs:
         # Which labels are off at first boot, as lines of the list (sed ranges).
         # twice: a normal first boot, then a second boot with the whole list off.
         include:
-          - { variant: first-half, range: "1,70p" }
-          - { variant: second-half, range: "71,200p" }
-          - { variant: whole, range: "1,200p" }
-          - { variant: twice, range: "1,200p" }
+          - { variant: plus-71-88, range: "1,70p;71,88p" }
+          - { variant: plus-89-105, range: "1,70p;89,105p" }
+          - { variant: plus-106-122, range: "1,70p;106,122p" }
+          - { variant: plus-123-139, range: "1,70p;123,139p" }
     steps:
       - uses: actions/checkout@v4
       - name: Boot and sample
@@ -36,8 +36,8 @@ jobs:
           udid=$(xcrun simctl create moviecal-ci com.apple.CoreSimulator.SimDeviceType.iPhone-17 com.apple.CoreSimulator.SimRuntime.iOS-27-0)
           boot() {
             local start=$SECONDS
-            perl -e 'alarm shift; exec @ARGV' 240 script -q /dev/null xcrun simctl bootstatus "$udid" -b 2>&1 < /dev/null | tr -d '\r' | while IFS= read -r l; do echo "WAIT $((SECONDS-start))s $l"; done | grep -E "Status|Waiting|Reason|Finished" | awk '{k=$0; sub(/^WAIT [0-9]+s /,"",k); gsub(/[0-9]/,"",k)} k!=last {print; last=k}' > wait.txt
-            echo "MARK boot ended after $((SECONDS-start))s: $(tail -1 wait.txt)"; cat wait.txt
+            perl -e 'alarm shift; exec @ARGV' 180 script -q /dev/null xcrun simctl bootstatus "$udid" -b 2>&1 < /dev/null | tr -d '\r' | while IFS= read -r l; do echo "WAIT $((SECONDS-start))s $l"; done | grep -E "Status|Waiting|Reason|Finished" | awk '{k=$0; sub(/^WAIT [0-9]+s /,"",k); gsub(/[0-9]/,"",k)} k!=last {print; last=k}' > wait.txt
+            echo "MARK boot ended after $((SECONDS-start))s: $(tail -1 wait.txt)"; grep -vE "Status|Reason" wait.txt | sort -u | tail -5
           }
           sample() {
             for _ in $(seq "$1"); do
