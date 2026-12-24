@@ -11,7 +11,9 @@ export const AUTONOMY_DISABLE_MARKER = /^\s*Autonomy:\s*disabled\s*$/im;
 // This is deliberately an allowlist. New roots or sensitive application
 // classes need explicit governance work before they can become eligible.
 export const AUTONOMY_SAFE_PATH_PREFIXES = Object.freeze(["docs/", "src/", "test/"]);
-export const AUTONOMY_REQUIRED_CHECKS = Object.freeze(["lane-baseline", "lane-unit", "lane-integration", "lane-browser", "lane-review", "lane-ios"]);
+export const AUTONOMY_REQUIRED_CHECKS = Object.freeze(["lane-baseline", "lane-unit", "lane-integration", "lane-browser", "lane-review", "lane-ios", "lane-ios-core"]);
+// The iOS lanes are skipped, which GitHub counts as passing, for changes outside iOS.
+const SKIPPABLE_REQUIRED_CHECKS = new Set(["lane-ios", "lane-ios-core"]);
 
 const BLOCKING_LABELS = new Set([
   "human-only",
@@ -74,7 +76,7 @@ function hasRequiredEvidence(body) {
 function hasPassingAutonomyCheck(name, check, headSha) {
   if (check.sha !== headSha) return false;
   const outcome = String(check.outcome || "").toLowerCase();
-  return outcome === "success" || (name === "lane-ios" && outcome === "skipped");
+  return outcome === "success" || (SKIPPABLE_REQUIRED_CHECKS.has(name) && outcome === "skipped");
 }
 
 /** Decide whether one current PR observation may receive a narrow autonomy action. */
