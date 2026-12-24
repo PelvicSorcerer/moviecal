@@ -1,7 +1,7 @@
 name: ios-speed-experiment
 
-# Temporary measurement for speeding up the hosted iOS job. Removed before the
-# pull request opens.
+# Temporary measurement for speeding up the hosted iOS job (MOV-562). Removed
+# before the pull request opens.
 on:
   push:
     branches:
@@ -12,52 +12,62 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ios-speed-experiment
+  cancel-in-progress: true
+
 jobs:
   measure:
     name: measure-${{ matrix.variant }}
     runs-on: xcode-27
-    timeout-minutes: 25
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
-        # baseline:  the trial's commands, unchanged
-        # serial:    boot, then build, then test, each timed on its own
-        # overlap:   boot a new device while building
-        # preinst:   boot the image's own iPhone 17 while building
-        variant: [baseline, serial, overlap, preinst]
+        # overlap: boot a new device while building, twice for a second sample
+        # probe:   which simulator services use the CPU, where launchd keeps
+        #          its disabled list, and how a second boot behaves
+        variant: [overlap-1, overlap-2, probe]
     env:
       DEVELOPER_DIR: /Applications/Xcode_27.app/Contents/Developer
       VARIANT: ${{ matrix.variant }}
     steps:
       - uses: actions/checkout@v4
       - name: Measure
+        timeout-minutes: 11
         run: |
           set -uo pipefail
           SECONDS=0
-          mark() { echo "MARK ${SECONDS}s $*"; }
-          xcrun simctl list devices available | grep "iPhone 17" || true
-          if [ "$VARIANT" = preinst ]; then
-            udid=$(xcrun simctl list devices "iOS 27.0" available -j | python3 -c 'import json,sys; print(next(d["udid"] for r in json.load(sys.stdin)["devices"].values() for d in r if d["name"]=="iPhone 17"))')
-          else
-            udid=$(xcrun simctl create moviecal-ci com.apple.CoreSimulator.SimDeviceType.iPhone-17 com.apple.CoreSimulator.SimRuntime.iOS-27-0)
-          fi
+          mark() { echo "MARK ${SECONDS}s $* | load $(sysctl -n vm.loadavg)"; }
+          limit() { perl -e 'alarm shift; exec @ARGV' "$@"; }
+          udid=$(xcrun simctl create moviecal-ci com.apple.CoreSimulator.SimDeviceType.iPhone-17 com.apple.CoreSimulator.SimRuntime.iOS-27-0)
           mark "device $udid"
           common=(-project ios/Moviecal.xcodeproj -scheme Moviecal -destination "platform=iOS Simulator,id=$udid")
           testflags=(-collect-test-diagnostics never -parallel-testing-enabled NO -test-timeouts-enabled YES -default-test-execution-time-allowance 120 -maximum-test-execution-time-allowance 300)
-          boot() { xcrun simctl boot "$udid"; xcrun simctl bootstatus "$udid" -d | while IFS= read -r l; do echo "BOOT ${SECONDS}s $l"; done; echo "MARK ${SECONDS}s boot finished"; }
-          status=0
-          if [ "$VARIANT" = baseline ]; then
-            xcodebuild build "${common[@]}" > build.log 2>&1 || status=$?
-            mark "build finished ($status)"
-            xcodebuild test "${common[@]}" "${testflags[@]}" 2>&1 | grep -E "Test Suite|Executed|error:|TEST (SUCC|FAIL)" || status=1
-          else
-            if [ "$VARIANT" = serial ]; then boot; else boot & fi
-            xcodebuild build-for-testing "${common[@]}" > build.log 2>&1 || status=$?
-            mark "build-for-testing finished ($status)"
-            wait
-            mark "test start"; uptime
-            xcodebuild test-without-building "${common[@]}" "${testflags[@]}" 2>&1 | while IFS= read -r l; do echo "${SECONDS}s $l"; done | grep -E "Test Suite|Executed|error:|TEST (EXEC|SUCC|FAIL)|Running tests" || status=1
+          boot() { limit 240 xcrun simctl bootstatus "$udid" -b < /dev/null > boot.log 2>&1; mark "boot finished ($?)"; }
+          top_procs() { echo "TOP at ${SECONDS}s"; ps -axo time,%cpu,rss,comm | grep -v "^ *TIME" | sort -t: -k1,1nr -k2,2nr | head -45 | sed -E 's#/.*(RuntimeRoot|\.app/Contents)#..\1#'; }
+          if [ "$VARIANT" = probe ]; then
+            boot
+            cat boot.log | tail -30
+            for _ in 1 2 3 4 5 6; do sleep 15; mark sample; done
+            top_procs
+            limit 60 xcrun simctl spawn "$udid" launchctl disable system/com.apple.healthd; mark "disable ($?)"
+            find ~/Library/Developer/CoreSimulator/Devices/"$udid" -name "disabled*.plist" -exec sh -c 'echo "PLIST $1"; plutil -p "$1"' _ {} \;
+            limit 60 xcrun simctl spawn "$udid" launchctl list | awk '{print "SVC", $0}'
+            limit 60 xcrun simctl shutdown "$udid"; mark "shutdown ($?)"
+            boot
+            for _ in 1 2 3; do sleep 10; mark sample; done
+            exit 0
           fi
-          mark "tests finished"; uptime
-          [ "$status" -eq 0 ] || tail -50 build.log
+          status=0
+          boot & bootpid=$!
+          xcodebuild build-for-testing "${common[@]}" < /dev/null > build.log 2>&1 || status=$?
+          mark "build-for-testing finished ($status)"
+          wait "$bootpid"
+          mark "test start"
+          limit 420 xcodebuild test-without-building "${common[@]}" "${testflags[@]}" < /dev/null > test.log 2>&1 || status=$?
+          mark "tests finished ($status)"
+          grep -E "Test Suite 'All|Executed 1|error:|TEST |Running tests" test.log
+          top_procs
+          [ "$status" -eq 0 ] || tail -40 build.log
           exit "$status"
