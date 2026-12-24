@@ -214,11 +214,12 @@ A second workflow, `ios-hosted-trial` (job `lane-ios-hosted`), runs the same `xc
 - It pins `DEVELOPER_DIR` to the Xcode build the Mac uses and creates its own `moviecal-ci` device (iPhone 17, iOS 27.0), so the screenshot references recorded on the Mac are compared like for like.
 - It uses no simulator lease, cleanup step or host telemetry. Those protect the shared Mac; a hosted VM is new for every job.
 - Each run's summary shows build and test seconds. When tests fail, it re-renders the screenshots in record mode and uploads them as the `hosted-runner-screenshots` artifact for comparison. It never commits references.
-- Before the simulator first boots, it turns off the background services listed in `scripts/ios-hosted-disabled-services.txt` (MOV-562). On the `xcode-27` image those services overload the 3-core runner (load 450 to 550), which delays the first test by several minutes ([runner-images#15553](https://github.com/actions/runner-images/issues/15553)). The list only affects the hosted VM. The file's header names the services that must stay on; with `nano*`, `sleepd` or `donotdisturbd` off, the simulator never finishes booting.
+- Before the simulator first boots, it turns off the background services listed in `scripts/ios-hosted-disabled-services.txt` (MOV-562). On the `xcode-27` image those services overload the 3-core runner (load 450 to 550), which delays or freezes tests ([runner-images#15553](https://github.com/actions/runner-images/issues/15553)). The list only affects the hosted VM. The file's header names the services that must stay on; with `nano*`, `sleepd` or `donotdisturbd` off, the simulator never finishes booting.
 - The test step stops after 20 minutes. A step timeout still leaves a readable log; a job timeout does not.
 - The job must never be named `lane-ios`, because that name is the required check.
 - First sample (2026-12-24, run 51622884299): passed with all screenshot references matching; 57 s build and 5 min 28 s test, against 58 s and 11 min 27 s on the Mac (`7ff697d`). The job waited about 10 minutes in GitHub's queue for a runner, so record queue time as well as run time when comparing.
-- With the services off (2026-12-24, MOV-562, runs 51657070220, 51657074079 and 51657076996, side by side on `62085a5`): 3 of 3 passed, no hangs; 57 to 74 s build and 302 to 396 s test.
+- It compiles everything first, then boots the simulator and waits up to 6 minutes for the load to drop, because tests that start while a new simulator is still busy can stall with the whole machine.
+- **Known problem: it is steadier, not reliable.** On 2026-12-24, 14 of 16 full runs passed across three versions of this setup, in 6 to 26 minutes. One froze mid-test and one never got past booting the simulator. Expect an occasional red or very slow run that says nothing about the change being tested. MOV-567 records the evidence and the plan to fix this later.
 
 ### Bootstrap state (historical, before `ios/` existed)
 

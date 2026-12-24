@@ -98,7 +98,8 @@ jobs:
           echo "BUILD_SECONDS=$SECONDS" >> "$GITHUB_ENV"
           exit "$status"
       # A new simulator keeps working for minutes after it reports that it
-      # booted. Tests that start in that window can freeze with the whole VM.
+      # booted. Tests that start in that window can stall with the whole VM. This
+      # makes freezes rarer but does not prevent them (MOV-567).
       - name: Boot the simulator and let it settle
         timeout-minutes: 10
         run: |
@@ -106,32 +107,23 @@ jobs:
           xcrun simctl boot moviecal-ci
           xcrun simctl bootstatus moviecal-ci
           echo "Booted after $SECONDS s"
-          # Idle CPU, not the load average, which lags by minutes. Two calm
-          # readings in a row count as settled.
-          calm=0
-          while [ "$calm" -lt 2 ] && [ "$SECONDS" -lt 480 ]; do
-            idle="$(top -l 2 -s 3 -n 0 | awk '/CPU usage/ {idle=int($7)} END {print idle}')"
-            echo "$SECONDS s: CPU idle $idle%, load $(sysctl -n vm.loadavg)"
-            if [ "$idle" -ge 40 ]; then calm=$((calm + 1)); else calm=0; sleep 8; fi
+          while [ "$SECONDS" -lt 360 ]; do
+            load="$(sysctl -n vm.loadavg | awk '{print int($2)}')"
+            echo "$SECONDS s: load $load"
+            if [ "$load" -lt 30 ]; then break; fi
+            sleep 15
           done
-          if [ "$calm" -lt 2 ]; then
-            echo "Never settled. Busiest processes and what they are doing:"
-            ps -Aeo pid,pcpu,rss,args -r | cut -c1-200 | head -12
-            for pid in $(ps -Aeo pid -r | sed -n '2,5p'); do
-              sudo sample "$pid" 1 -mayDie 2>/dev/null | sed -n '1,70p' | cut -c1-180 || true
-            done
-          fi
           echo "BOOT_SECONDS=$SECONDS" >> "$GITHUB_ENV"
       - name: lane-ios-hosted (xcodebuild test)
         id: test
         # A step timeout, unlike the job's, still leaves a readable log.
         timeout-minutes: 20
         run: |
-          # Shows what the machine was doing if a run ever freezes again.
+          # Shows what the machine was doing when a run freezes (MOV-567).
           (
             while sleep 20; do
               echo "[host] $(date -u +%T) load $(sysctl -n vm.loadavg) $(memory_pressure -Q | tail -1) $(sysctl -n vm.swapusage)"
-              ps -Aeo pcpu,rss,args -r | sed -n '2,6s/^/[host]   /p' | cut -c1-200
+              ps -Aceo pcpu,rss,comm -r | sed -n '2,6s/^/[host]   /p'
             done
           ) &
           sampler=$!
@@ -153,8 +145,8 @@ jobs:
       # rendered differently here than on the Mac. Re-render them in record
       # mode (which never fails on a mismatch) and upload the result so they
       # can be compared with the committed references. Nothing is committed.
-      # TEST_SECONDS is unset when the test step timed out, and then there is
-      # nothing to compare.
+      # TEST_SECONDS is unset when the test step timed out: the VM is frozen then,
+      # and there is nothing to compare.
       - name: Re-render screenshots for comparison
         if: failure() && steps.test.conclusion == 'failure' && env.TEST_SECONDS != ''
         continue-on-error: true
@@ -170,7 +162,7 @@ jobs:
             -collect-test-diagnostics never \
             -parallel-testing-enabled NO
       - name: Upload hosted-runner screenshots
-        if: failure() && steps.test.conclusion == 'failure'
+        if: failure() && steps.test.conclusion == 'failure' && env.TEST_SECONDS != ''
         continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
