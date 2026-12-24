@@ -72,7 +72,7 @@ describe('watchlist page integration seam', () => {
 
   async function renderPage(overrides?: Parameters<typeof createPageRepository>[0]) {
     mocks.createSupabaseWatchlistRepository.mockReturnValue(createPageRepository(overrides));
-    const { default: WatchlistPage } = await import('../src/app/watchlist/page');
+    const { default: WatchlistPage } = await import('../src/app/watchlist/(index)/page');
 
     return renderToStaticMarkup(await WatchlistPage());
   }
