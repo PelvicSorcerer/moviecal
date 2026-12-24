@@ -24,6 +24,8 @@ test('a movie in theaters shows nearby times that link to booking', async ({
   // The link is only checked, so AMC is never loaded.
   await expect(inception.getByRole('link', { name: '1:15 PM (Inception at AMC Test Town 12' }))
     .toHaveAttribute('href', 'https://www.amctheatres.com/showtimes/101');
+  await expect(inception.getByRole('link', { name: 'Get tickets at Malco Test Cinema Grill' }))
+    .toHaveAttribute('href', 'https://go.api-cinema.com/c/test');
 
   await page.reload();
   await inception.getByRole('button', { name: 'Showtimes' }).click();

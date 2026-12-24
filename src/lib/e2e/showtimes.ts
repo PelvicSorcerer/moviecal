@@ -30,5 +30,18 @@ export function findE2EShowtimes({ date, zip }: Pick<ShowtimesQuery, 'date' | 'z
     },
   ];
 
-  return { sources: [{ source: 'amc', status: 'ok', theaters }] };
+  const otherTheater = {
+    id: 'api-cinema-1', name: 'Malco Test Cinema Grill', city: 'Test Town', distanceMiles: 4.1,
+    ticketsUrl: 'https://go.api-cinema.com/c/test',
+    showings: ['12:10', '15:35', '19:00'].map((time) => ({
+      id: `api-cinema-${time}`, startsAt: `${date}T${time}`, format: null, bookingUrl: null, soldOut: false,
+    })),
+  };
+
+  return {
+    sources: [
+      { source: 'amc', status: 'ok', theaters },
+      { source: 'api-cinema', status: 'ok', theaters: [otherTheater] },
+    ],
+  };
 }
