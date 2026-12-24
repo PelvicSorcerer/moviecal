@@ -133,42 +133,16 @@ export async function keepNewAccount(account: NewAccount): Promise<Session | nul
     return null;
   }
 
-  await keepUser(resumed.user.id);
-
-  return resumed.session;
-}
-
-/** Marks an account as kept, by creating its personal watchlist. */
-export async function keepUser(userId: string): Promise<void> {
   const { error } = await createServerSupabaseServiceRoleClient().rpc(
     'ensure_personal_watchlist_for_user',
-    { target_user_id: userId },
+    { target_user_id: resumed.user.id },
   );
 
   if (error) {
     throw new Error(`Could not create a personal watchlist: ${error.message}`);
   }
-}
 
-/**
- * Deletes a user nobody chose to keep, so its Apple or Google sign-in can be
- * connected to `existingUserId`. The caller must have proof of both accounts.
- */
-export async function discardUnclaimedUser(
-  user: User,
-  existingUserId: string,
-): Promise<'discarded' | 'in-use'> {
-  if (user.id === existingUserId || !(await isUnclaimedAccount(user))) {
-    return 'in-use';
-  }
-
-  const { error } = await createServerSupabaseServiceRoleClient().auth.admin.deleteUser(user.id);
-
-  if (error) {
-    throw error;
-  }
-
-  return 'discarded';
+  return resumed.session;
 }
 
 /**
@@ -187,7 +161,19 @@ export async function discardNewAccount(
       return 'expired';
     }
 
-    return await discardUnclaimedUser(resumed.user, existingUserId);
+    if (resumed.user.id === existingUserId || !(await isUnclaimedAccount(resumed.user))) {
+      return 'in-use';
+    }
+
+    const { error } = await createServerSupabaseServiceRoleClient().auth.admin.deleteUser(
+      resumed.user.id,
+    );
+
+    if (error) {
+      throw error;
+    }
+
+    return 'discarded';
   } catch (error) {
     console.error('Could not remove an unused account.', error);
 

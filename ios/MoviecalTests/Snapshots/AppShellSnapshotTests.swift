@@ -35,7 +35,7 @@ final class AppShellSnapshotTests: XCTestCase {
         assertSnapshot(of: view.environment(\.colorScheme, .dark), named: "SignIn-Dark")
     }
 
-    func testNewAppleAccountQuestionSnapshot() {
+    func testNewAppleAccountSnapshots() {
         assertSnapshot(
             of: NavigationStack {
                 NewAppleAccountQuestionView(
@@ -47,9 +47,6 @@ final class AppShellSnapshotTests: XCTestCase {
             },
             named: "AppleAccount-Question"
         )
-    }
-
-    func testConnectAppleAccountSnapshot() {
         assertSnapshot(
             of: NavigationStack {
                 ConnectAppleAccountView(

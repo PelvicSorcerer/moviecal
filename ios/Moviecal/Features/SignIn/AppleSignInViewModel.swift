@@ -12,6 +12,7 @@ final class AppleSignInViewModel {
     /// An approved Apple sign-in that is waiting for the person's answer.
     private struct Pending {
         let credential: AppleCredential
+        let question: Question
         /// The unused account Supabase just made. `nil` when it made none
         /// (new sign-ups are off) or when it has already been removed.
         var newSession: Session?
@@ -24,7 +25,7 @@ final class AppleSignInViewModel {
         case connectOnly
     }
 
-    private(set) var question: Question?
+    var question: Question? { pending?.question }
     private(set) var isWorking = false
     private(set) var errorMessage: String?
 
@@ -43,8 +44,6 @@ final class AppleSignInViewModel {
         self.unsavedClient = unsavedClient
         self.makeAPIClient = makeAPIClient
     }
-
-    // MARK: - Apple's sheet
 
     /// Asks only for the email address: moviecal never shows a name.
     func prepare(_ request: ASAuthorizationAppleIDRequest) {
@@ -78,22 +77,18 @@ final class AppleSignInViewModel {
         }
     }
 
-    // MARK: - Signing in
-
     func signIn(with credential: AppleCredential) async {
         await work { [self] in
             do {
                 let session = try await unsavedClient.session(for: credential)
 
                 if try await makeAPIClient(session.accessToken).isNewAccount() {
-                    pending = Pending(credential: credential, newSession: session)
-                    question = .createOrConnect
+                    pending = Pending(credential: credential, question: .createOrConnect, newSession: session)
                 } else {
                     try await authStore.adopt(session, appleUserID: credential.userID)
                 }
             } catch let error as AuthError where error.errorCode == .signupDisabled {
-                pending = Pending(credential: credential, newSession: nil)
-                question = .connectOnly
+                pending = Pending(credential: credential, question: .connectOnly, newSession: nil)
             } catch {
                 // Includes not being able to tell whether the account is new:
                 // signing in anyway could leave the person with two accounts.
@@ -102,10 +97,10 @@ final class AppleSignInViewModel {
         }
     }
 
-    // MARK: - Answering the question
-
     func createAccount() async {
-        guard let pending, let session = pending.newSession else { return }
+        guard let pending else { return }
+        // Already removed, by an attempt to connect that then failed.
+        guard let session = pending.newSession else { return errorMessage = Self.tookTooLong }
 
         await work { [self] in
             do {
@@ -134,7 +129,6 @@ final class AppleSignInViewModel {
                         .discardNewAccount(accessToken: newSession.accessToken)
                     // If connecting fails now, trying again must not remove it again.
                     self.pending?.newSession = nil
-                    question = .connectOnly
                 }
 
                 let connected = try await unsavedClient.connect(pending.credential, to: existing)
@@ -152,11 +146,7 @@ final class AppleSignInViewModel {
         reset()
     }
 
-    func clearError() {
-        errorMessage = nil
-    }
-
-    // MARK: - Helpers
+    func clearError() { errorMessage = nil }
 
     private static let signInFailed = "Unable to sign in with Apple. Try again."
     private static let tookTooLong = "This took too long. Cancel, then continue with Apple again."
@@ -187,7 +177,6 @@ final class AppleSignInViewModel {
 
     private func reset() {
         pending = nil
-        question = nil
-        errorMessage = nil
+        clearError()
     }
 }

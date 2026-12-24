@@ -133,7 +133,7 @@ public final class APIClient {
     /// sign-in can be connected to the caller's account.
     func discardNewAccount(accessToken: String) async throws {
         var request = try await makeRequest(path: "/api/v1/new-account", method: "DELETE")
-        request.httpBody = try encoder.encode(DiscardNewAccountRequestBody(newAccountToken: accessToken))
+        request.httpBody = try encoder.encode(["newAccountToken": accessToken])
         try await sendExpectingNoContent(request)
     }
 
@@ -241,10 +241,6 @@ private struct RemoveWatchlistItemRequestBody: Encodable {
 
 private struct NewAccountResponseBody: Decodable {
     let isNew: Bool
-}
-
-private struct DiscardNewAccountRequestBody: Encodable {
-    let newAccountToken: String
 }
 
 private struct WatchlistListResponseBody: Decodable {

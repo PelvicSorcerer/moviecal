@@ -72,12 +72,9 @@ final class AppleSignInViewModelTests: XCTestCase {
     private nonisolated static func read(_ stream: InputStream) -> Data {
         stream.open()
         defer { stream.close() }
-        var data = Data()
         var buffer = [UInt8](repeating: 0, count: 1024)
-        while case let count = stream.read(&buffer, maxLength: buffer.count), count > 0 {
-            data.append(contentsOf: buffer[..<count])
-        }
-        return data
+        let count = stream.read(&buffer, maxLength: buffer.count)
+        return Data(buffer.prefix(max(0, count)))
     }
 
     private func authError(_ code: ErrorCode) -> AuthError {
@@ -94,8 +91,6 @@ final class AppleSignInViewModelTests: XCTestCase {
     private func assertNothingSaved(line: UInt = #line) {
         XCTAssertNil(mockClient.currentSession, line: line)
     }
-
-    // MARK: - The request
 
     func testRequestAsksOnlyForEmailWithAFreshHashedNonce() {
         let first = ASAuthorizationAppleIDProvider().createRequest()
@@ -123,8 +118,6 @@ final class AppleSignInViewModelTests: XCTestCase {
         await viewModel.finish(.failure(ASAuthorizationError(.failed)))
         XCTAssertNotNil(viewModel.errorMessage)
     }
-
-    // MARK: - Signing in
 
     func testKnownAccountSignsInWithoutAQuestion() async {
         isNew = false
@@ -166,8 +159,6 @@ final class AppleSignInViewModelTests: XCTestCase {
         XCTAssertEqual(requests, [], "there is no new account to remove")
     }
 
-    // MARK: - Creating the account
-
     func testCreatingKeepsTheAccountThenSignsIn() async {
         await viewModel.signIn(with: credential)
         await viewModel.createAccount()
@@ -186,8 +177,6 @@ final class AppleSignInViewModelTests: XCTestCase {
         XCTAssertEqual(viewModel.question, .createOrConnect)
         assertNothingSaved()
     }
-
-    // MARK: - Connecting an existing account
 
     func testConnectingRemovesTheUnusedAccountThenConnectsApple() async {
         await viewModel.signIn(with: credential)
@@ -229,6 +218,8 @@ final class AppleSignInViewModelTests: XCTestCase {
         unsavedClient.connectResult = .failure(URLError(.timedOut))
         await viewModel.connect(email: "person@example.com", password: "secret")
         XCTAssertNotNil(viewModel.errorMessage)
+        assertNothingSaved()
+        await viewModel.createAccount()
         assertNothingSaved()
 
         unsavedClient.connectResult = .success(connectedSession)

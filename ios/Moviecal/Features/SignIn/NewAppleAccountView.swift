@@ -117,14 +117,8 @@ struct ConnectAppleAccountView: View {
             }
 
             Section {
-                Button {
+                Button(isWorking ? "Connecting…" : "Connect Apple") {
                     Task { await onConnect(email, password) }
-                } label: {
-                    if isWorking {
-                        ProgressView()
-                    } else {
-                        Text("Connect Apple")
-                    }
                 }
                 .disabled(isWorking || email.isEmpty || password.isEmpty)
                 .accessibilityIdentifier("connectApple.submit")

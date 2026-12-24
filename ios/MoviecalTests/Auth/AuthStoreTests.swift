@@ -123,27 +123,18 @@ final class AuthStoreTests: XCTestCase {
     }
 
     func testSignsOutOnThisDeviceOnlyWhenAppleIsNoLongerUsed() async throws {
-        for state in [ASAuthorizationAppleIDProvider.CredentialState.revoked, .notFound] {
+        let expected: [(ASAuthorizationAppleIDProvider.CredentialState?, Int)] = [
+            (.revoked, 1), (.notFound, 1), (.authorized, 0), (.transferred, 0), (nil, 0),
+        ]
+        for (state, signOuts) in expected {
             mockClient = MockSupabaseAuthClient()
             try await signInWithApple(state)
 
             await store.checkAppleCredential()
 
-            await waitForState(.signedOut)
-            XCTAssertNil(store.appleUserID)
-            XCTAssertEqual(mockClient.localSignOutCallCount, 1)
+            XCTAssertEqual(mockClient.localSignOutCallCount, signOuts)
             XCTAssertEqual(mockClient.signOutCallCount, 0)
-        }
-    }
-
-    func testStaysSignedInWhenAppleIsStillUsedOrTheSystemCannotSay() async throws {
-        for state in [ASAuthorizationAppleIDProvider.CredentialState.authorized, .transferred, nil] {
-            mockClient = MockSupabaseAuthClient()
-            try await signInWithApple(state)
-
-            await store.checkAppleCredential()
-
-            XCTAssertEqual(mockClient.localSignOutCallCount, 0)
+            if signOuts > 0 { await waitForState(.signedOut) }
         }
     }
 

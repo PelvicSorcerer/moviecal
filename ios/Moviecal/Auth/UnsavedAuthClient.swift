@@ -1,5 +1,7 @@
 import Auth
+import CryptoKit
 import Foundation
+import Security
 
 /// Signs in to Supabase without saving the session or telling the app.
 ///
@@ -44,5 +46,59 @@ struct LiveUnsavedAuthClient: UnsavedAuthClientProtocol {
 private extension AppleCredential {
     var supabaseCredentials: OpenIDConnectCredentials {
         OpenIDConnectCredentials(provider: .apple, idToken: idToken, nonce: nonce)
+    }
+}
+
+/// Keeps values in memory only.
+final class InMemoryAuthStorage: AuthLocalStorage, @unchecked Sendable {
+    private let lock = NSLock()
+    private var values: [String: Data] = [:]
+
+    func store(key: String, value: Data) throws {
+        lock.withLock { values[key] = value }
+    }
+
+    func retrieve(key: String) throws -> Data? {
+        lock.withLock { values[key] }
+    }
+
+    func remove(key: String) throws {
+        lock.withLock { values[key] = nil }
+    }
+}
+
+/// What Apple hands back after a person approves Sign in with Apple.
+struct AppleCredential: Equatable, Sendable {
+    /// The identity token Supabase verifies. Never logged or stored.
+    let idToken: String
+    /// The unhashed nonce the token was requested with.
+    let nonce: String
+    /// Apple's stable identifier for this person, used only to ask the system
+    /// whether they still use Apple with this app.
+    let userID: String
+}
+
+/// A one-time value that ties an identity token to one request, so a stolen
+/// token cannot be replayed. Apple receives the hash and Supabase the original.
+struct AppleNonce: Equatable, Sendable {
+    let value: String
+
+    init() {
+        var bytes = [UInt8](repeating: 0, count: 32)
+        let status = SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes)
+        precondition(status == errSecSuccess, "The system could not generate random bytes.")
+        value = Self.hex(bytes)
+    }
+
+    init(value: String) {
+        self.value = value
+    }
+
+    var sha256: String {
+        Self.hex(SHA256.hash(data: Data(value.utf8)))
+    }
+
+    private static func hex<Bytes: Sequence>(_ bytes: Bytes) -> String where Bytes.Element == UInt8 {
+        bytes.map { String(format: "%02x", $0) }.joined()
     }
 }

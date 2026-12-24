@@ -133,18 +133,6 @@ Bearer-only, actor-scoped to the shared-domain operations the web routes use (`l
 - An accepted editor attempting an owner-only action gets `403` and no member emails. Outsiders and pending invitees get the same `404` `Watchlist not found.` as an unknown list, and nothing changes. Invalid bearer returns `401` before repository construction.
 - Access and calendar contribution end on the next request after removal or leave. Emails are returned only by the owner-only listing.
 
-### New account from Sign in with Apple
-
-Supabase makes a user as soon as an unknown Apple account signs in. Before saving that session, the app checks `/api/v1/new-account` and asks the person whether they already have an account. See `docs/technical/auth-and-security.md`.
-
-- `GET` returns `200` `{ "isNew": boolean }`: whether nobody has chosen to keep the caller's account. It is new when Apple and Google are its only sign-ins and it owns or belongs to no watchlist.
-- `POST` (no body) keeps the caller's account by creating its personal watchlist, and returns `204`. Safe to repeat.
-- `DELETE` with body `{ "newAccountToken": string }` removes the unused account that token belongs to, and returns `204`. The bearer is the account the person is keeping.
-  - `400` if `newAccountToken` is missing.
-  - `409` `{ "error": "That account is in use." }` if it is not new, or is the caller's own. Nothing is removed.
-  - `410` `{ "error": "The new account sign-in has expired." }` if the token is no longer valid.
-- All: `401` for a missing or invalid bearer, `500` if the check or change fails.
-
 ### Calendar
 
 ### `GET /api/v1/calendar-token`
