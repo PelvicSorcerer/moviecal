@@ -3,6 +3,7 @@ import { redirect } from 'next/navigation';
 
 import { sanitizeNextPath } from '../../lib/auth/cookies';
 import { getAuthOptions } from '../../lib/auth/options';
+import { isPasswordResetOn } from '../../lib/auth/password-reset';
 import type { SignInError } from '../../lib/auth/redirects';
 import { getSignedInRedirect } from '../../lib/auth/session';
 import { ContinueWithApple } from '../continue-with-apple';
@@ -78,6 +79,13 @@ export default async function SignInPage({
         {connectingApple ? <input type="hidden" name="connect" value="apple" /> : null}
         <TextField label="Email" type="email" name="email" autoComplete="email" required />
         <TextField label="Password" type="password" name="password" autoComplete="current-password" required />
+        {isPasswordResetOn() ? (
+          <p className="text-sm">
+            <TextLink href={`/forgot-password?next=${encodeURIComponent(sanitizeNextPath(nextPath))}`}>
+              Forgot your password?
+            </TextLink>
+          </p>
+        ) : null}
         <Button type="submit" variant="primary" fullWidth>
           {connectingApple ? 'Sign in and connect Apple' : 'Sign in'}
         </Button>

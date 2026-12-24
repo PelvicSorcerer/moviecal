@@ -3,6 +3,7 @@ import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
 
 import { getAuthOptions } from '../../../../lib/auth/options';
+import { isPasswordResetOn } from '../../../../lib/auth/password-reset';
 import { getSignedInRedirect } from '../../../../lib/auth/session';
 import { readPendingSignUp } from '../../../../lib/auth/sign-up';
 import { ContinueWithApple } from '../../../continue-with-apple';
@@ -82,6 +83,11 @@ export default async function CheckEmailPage({
         </p>
         <ButtonLink href={`/sign-in?next=${next}`} fullWidth className="mt-4">Sign in</ButtonLink>
         {apple ? <ContinueWithApple nextPath={pending.nextPath} className="mt-3" /> : null}
+        {isPasswordResetOn() ? (
+          <p className="mt-4 text-sm text-muted">
+            <TextLink href={`/forgot-password?next=${next}`}>Forgot your password?</TextLink>
+          </p>
+        ) : null}
       </section>
 
       <section className="mt-6 border-t border-line pt-6">

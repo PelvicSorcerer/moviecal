@@ -4,9 +4,9 @@ import { sanitizeNextPath } from '../../../../lib/auth/cookies';
 import { seeOther } from '../../../../lib/auth/redirects';
 import { setAuthCookies } from '../../../../lib/auth/session';
 import {
+  choosePasswordFromLink,
   clearSignUpCookies,
   CONFIRM_PATH,
-  finishSignUp,
   isAcceptablePassword,
   readConfirmedSignUp,
   setConfirmedSignUpCookie,
@@ -44,7 +44,8 @@ export async function POST(request: NextRequest) {
     return response;
   }
 
-  const result = await finishSignUp(
+  const result = await choosePasswordFromLink(
+    'signup',
     tokenHash ? { tokenHash } : { refreshToken: confirmed!.refreshToken },
     password,
   );
