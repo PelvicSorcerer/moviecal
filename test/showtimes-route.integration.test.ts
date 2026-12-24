@@ -87,11 +87,7 @@ describe('GET /api/showtimes', () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
     mocks.authenticateApiRequest.mockResolvedValue({ applyAuthCookies });
     mocks.getMovieDetails.mockResolvedValue({
-      tmdbId: 1,
-      title: 'Heat Wave',
-      releaseDate: '2026-12-18',
-      posterPath: null,
-      overview: null,
+      tmdbId: 1, title: 'Heat Wave', releaseDate: '2026-12-18', posterPath: null, overview: null,
       rawJson: { imdb_id: 'tt7654321' },
     });
   });
@@ -150,18 +146,12 @@ describe('GET /api/showtimes', () => {
       status: 'ok',
       theaters: [
         {
-          id: 'amc-7',
-          name: 'AMC 7',
-          city: 'Olathe',
-          distanceMiles: 3.2,
+          id: 'amc-7', name: 'AMC 7', city: 'Olathe', distanceMiles: 3.2,
           showings: [
             { id: 'amc-1', startsAt: '2026-12-26T14:30', format: null, bookingUrl: null, soldOut: true },
             {
-              id: 'amc-2',
-              startsAt: '2026-12-26T19:00',
-              format: 'IMAX at AMC',
+              id: 'amc-2', startsAt: '2026-12-26T19:00', format: 'IMAX at AMC', soldOut: false,
               bookingUrl: 'https://www.amctheatres.com/showtimes/2',
-              soldOut: false,
             },
           ],
         },

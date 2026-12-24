@@ -1,17 +1,13 @@
 import { NextResponse, type NextRequest } from 'next/server';
 
-import { apiError, handleDomainError } from '../../../lib/api/response';
+import { apiError } from '../../../lib/api/response';
 import { authenticateApiRequest } from '../../../lib/auth/session';
 import { hasE2EAuthenticatedSession } from '../../../lib/e2e/fixtures';
 import { findE2EShowtimes } from '../../../lib/e2e/showtimes';
 import { readImdbId } from '../../../lib/imdb';
 import { isCalendarDate, isZipCode } from '../../../lib/showtimes/shared';
 import { areShowtimesConfigured, findShowtimes } from '../../../lib/showtimes/sources';
-import {
-  getMovieDetails,
-  TMDbEnvironmentError,
-  TMDbRequestError,
-} from '../../../lib/tmdb/client';
+import { getMovieDetails, TMDbRequestError } from '../../../lib/tmdb/client';
 
 /** One movie, near one ZIP code, on one day: `?tmdb_id=27205&zip=66062&date=2026-12-26`. */
 export async function GET(request: NextRequest) {
@@ -64,14 +60,8 @@ export async function GET(request: NextRequest) {
       zip,
     })));
   } catch (error) {
-    if (error instanceof TMDbEnvironmentError) {
-      return respond(apiError('Showtimes are unavailable right now.', 503));
-    }
-
-    if (error instanceof TMDbRequestError) {
-      return respond(apiError(error.message, error.status));
-    }
-
-    return respond(handleDomainError(error));
+    return respond(error instanceof TMDbRequestError
+      ? apiError(error.message, error.status)
+      : apiError('Showtimes are unavailable right now.', 503));
   }
 }

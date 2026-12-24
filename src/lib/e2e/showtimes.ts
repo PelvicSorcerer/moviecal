@@ -14,31 +14,21 @@ export function findE2EShowtimes({ date, zip }: Pick<ShowtimesQuery, 'date' | 'z
     soldOut,
   });
 
-  return {
-    sources: [{
-      source: 'amc',
-      status: 'ok',
-      theaters: [
-        {
-          id: 'amc-1',
-          name: 'AMC Test Town 12',
-          city: 'Test Town',
-          distanceMiles: 2.4,
-          showings: [
-            showing(101, '13:15'),
-            showing(102, '16:30', 'IMAX with Laser at AMC'),
-            showing(103, '19:00', 'Dolby Cinema at AMC', true),
-            showing(104, '21:45'),
-          ],
-        },
-        {
-          id: 'amc-2',
-          name: 'AMC Classic Sample 8',
-          city: 'Sampleville',
-          distanceMiles: 11.8,
-          showings: [showing(201, '18:10', 'RealD 3D')],
-        },
+  const theaters = [
+    {
+      id: 'amc-1', name: 'AMC Test Town 12', city: 'Test Town', distanceMiles: 2.4,
+      showings: [
+        showing(101, '13:15'),
+        showing(102, '16:30', 'IMAX with Laser at AMC'),
+        showing(103, '19:00', 'Dolby Cinema at AMC', true),
+        showing(104, '21:45'),
       ],
-    }],
-  };
+    },
+    {
+      id: 'amc-2', name: 'AMC Classic Sample 8', city: 'Sampleville', distanceMiles: 11.8,
+      showings: [showing(201, '18:10', 'RealD 3D')],
+    },
+  ];
+
+  return { sources: [{ source: 'amc', status: 'ok', theaters }] };
 }

@@ -6,7 +6,6 @@ import {
   formatShowingTime,
   isZipCode,
   SHOWTIMES_SOURCE_NAMES,
-  type Showing,
   type ShowtimesResponse,
   type TheaterShowtimes,
 } from '../../lib/showtimes/shared';
@@ -75,69 +74,32 @@ function ZipForm({ initialZip, onSubmit }: { initialZip: string; onSubmit(zip: s
   );
 }
 
-function ShowingTime({
-  date,
-  movieTitle,
-  showing,
-  theaterName,
-}: {
-  date: string;
-  movieTitle: string;
-  showing: Showing;
-  theaterName: string;
-}) {
-  const time = formatShowingTime(showing.startsAt, date);
-  const format = showing.format ? <span className="text-xs text-muted">{showing.format}</span> : null;
-
-  return (
-    <li className="flex flex-col items-start gap-1">
-      {showing.bookingUrl ? (
-        <ButtonLink
-          href={showing.bookingUrl}
-          prefetch={false}
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          {time}{' '}
-          <span className="sr-only">({movieTitle} at {theaterName}, opens in a new tab)</span>
-        </ButtonLink>
-      ) : (
-        <span className="inline-flex min-h-11 items-center rounded-lg bg-subtle px-4 text-sm text-muted">
-          {time}{showing.soldOut ? ' · Sold out' : ''}
-        </span>
-      )}
-      {format}
-    </li>
-  );
-}
-
-function Theater({
-  date,
-  movieTitle,
-  theater,
-}: {
+function Theater({ date, movieTitle, theater }: {
   date: string;
   movieTitle: string;
   theater: TheaterShowtimes;
 }) {
-  const place = [
-    theater.city,
-    theater.distanceMiles === null ? null : `${theater.distanceMiles.toFixed(1)} miles away`,
-  ].filter(Boolean).join(' · ');
+  const distance = theater.distanceMiles === null ? null : `${theater.distanceMiles.toFixed(1)} miles away`;
 
   return (
     <li>
       <h4 className="font-semibold text-ink">{theater.name}</h4>
-      {place ? <p>{place}</p> : null}
+      <p>{[theater.city, distance].filter(Boolean).join(' · ')}</p>
       <ul className="mt-2 flex flex-wrap gap-x-2 gap-y-3">
         {theater.showings.map((showing) => (
-          <ShowingTime
-            key={showing.id}
-            date={date}
-            movieTitle={movieTitle}
-            showing={showing}
-            theaterName={theater.name}
-          />
+          <li key={showing.id} className="flex flex-col items-start gap-1">
+            {showing.bookingUrl ? (
+              <ButtonLink href={showing.bookingUrl} prefetch={false} target="_blank" rel="noopener noreferrer">
+                {formatShowingTime(showing.startsAt, date)}{' '}
+                <span className="sr-only">({movieTitle} at {theater.name}, opens in a new tab)</span>
+              </ButtonLink>
+            ) : (
+              <span className="inline-flex min-h-11 items-center rounded-lg bg-subtle px-4 text-sm text-muted">
+                {formatShowingTime(showing.startsAt, date)}{showing.soldOut ? ' · Sold out' : ''}
+              </span>
+            )}
+            {showing.format ? <span className="text-xs text-muted">{showing.format}</span> : null}
+          </li>
         ))}
       </ul>
     </li>
@@ -201,17 +163,16 @@ export function ShowtimesPanel({
     return () => controller.abort();
   }, [attempt, date, tmdbId, zip]);
 
+  function changeZip(nextZip: string) {
+    saveZip(nextZip);
+    setZip(nextZip);
+    setIsEditingZip(false);
+  }
+
   if (!zip || isEditingZip) {
     return (
       <section id={id} aria-label={`Showtimes for ${movie.title}`} className="border-t border-line pt-4">
-        <ZipForm
-          initialZip={zip}
-          onSubmit={(nextZip) => {
-            saveZip(nextZip);
-            setZip(nextZip);
-            setIsEditingZip(false);
-          }}
-        />
+        <ZipForm initialZip={zip} onSubmit={changeZip} />
       </section>
     );
   }
@@ -252,22 +213,20 @@ export function ShowtimesPanel({
       ) : null}
 
       {theaters.length > 0 ? (
-        <ul className="flex flex-col gap-5">
-          {theaters.map((theater) => (
-            <Theater key={theater.id} date={date} movieTitle={movie.title} theater={theater} />
-          ))}
-        </ul>
-      ) : null}
-
-      {theaters.length > 0 && missing.length > 0 ? (
-        <p>{missing.join(' and ')} times aren’t available right now.</p>
+        <>
+          <ul className="flex flex-col gap-5">
+            {theaters.map((theater) => (
+              <Theater key={theater.id} date={date} movieTitle={movie.title} theater={theater} />
+            ))}
+          </ul>
+          {missing.length > 0 ? <p>{missing.join(' and ')} times aren’t available right now.</p> : null}
+          <p>Times can change. Check with the theater before you go.</p>
+        </>
       ) : null}
 
       {canRetry ? (
         <div><Button onClick={() => setAttempt((current) => current + 1)}>Try again</Button></div>
       ) : null}
-
-      {theaters.length > 0 ? <p>Times can change. Check with the theater before you go.</p> : null}
     </section>
   );
 }
