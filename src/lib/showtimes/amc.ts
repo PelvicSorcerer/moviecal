@@ -31,7 +31,7 @@ const FORMAT_ATTRIBUTE =
 type JsonRecord = Record<string, unknown>;
 
 export function readAmcApiKey(): string | null {
-  const key = process.env.AMC_API_KEY?.replace(/\s+/g, '');
+  const key = process.env.AMC_API_KEY?.trim();
   return key && key !== PLACEHOLDER_KEY ? key : null;
 }
 
