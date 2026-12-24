@@ -25,7 +25,7 @@ const PLACEHOLDER_VALUES = new Set([
   "your-supabase-anon-key",
   "https://your-project-ref.supabase.co",
 ]);
-const BUNDLE_IDENTIFIER = "com.moviecal.ios";
+const BUNDLE_IDENTIFIER = "com.pelvicsorcerer.moviecal";
 
 export function parseArguments(argv) {
   const options = {
