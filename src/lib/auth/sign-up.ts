@@ -19,6 +19,8 @@ export const SIGN_UP_COOKIE = 'moviecal-sign-up';
 export const CONFIRMED_COOKIE = 'moviecal-sign-up-confirmed';
 const COOKIE_PATH = '/auth/sign-up';
 const MAX_AGE_SECONDS = 60 * 60 * 24;
+const pendingCookie = { name: SIGN_UP_COOKIE, path: COOKIE_PATH };
+const confirmedCookie = { name: CONFIRMED_COOKIE, path: COOKIE_PATH };
 /** Supabase sends one address at most one email a minute. */
 const RESEND_WAIT_MS = 60 * 1000;
 
@@ -41,27 +43,32 @@ export interface ConfirmedSignUp {
   nextPath: string;
 }
 
-function setCookie(response: NextResponse, name: string, value: string, maxAge: number): void {
+export function setFlowCookie(
+  response: NextResponse,
+  { name, path }: { name: string; path: string },
+  value: string,
+  maxAge = MAX_AGE_SECONDS,
+): void {
   response.cookies.set(name, value, {
     httpOnly: true,
     sameSite: 'lax',
     secure: process.env.NODE_ENV === 'production',
-    path: COOKIE_PATH,
+    path,
     maxAge,
   });
 }
 
 export function setPendingSignUpCookie(response: NextResponse, pending: PendingSignUp): void {
-  setCookie(response, SIGN_UP_COOKIE, JSON.stringify(pending), MAX_AGE_SECONDS);
+  setFlowCookie(response, pendingCookie, JSON.stringify(pending));
 }
 
 export function setConfirmedSignUpCookie(response: NextResponse, confirmed: ConfirmedSignUp): void {
-  setCookie(response, CONFIRMED_COOKIE, JSON.stringify(confirmed), MAX_AGE_SECONDS);
+  setFlowCookie(response, confirmedCookie, JSON.stringify(confirmed));
 }
 
 export function clearSignUpCookies(response: NextResponse): void {
-  setCookie(response, SIGN_UP_COOKIE, '', 0);
-  setCookie(response, CONFIRMED_COOKIE, '', 0);
+  setFlowCookie(response, pendingCookie, '', 0);
+  setFlowCookie(response, confirmedCookie, '', 0);
 }
 
 function readCookie(reader: CookieValueReader, name: string): Record<string, unknown> | null {
@@ -76,8 +83,11 @@ function readCookie(reader: CookieValueReader, name: string): Record<string, unk
 
 const readNextPath = (value: unknown) => sanitizeNextPath(typeof value === 'string' ? value : null);
 
-export function readPendingSignUp(reader: CookieValueReader): PendingSignUp | null {
-  const value = readCookie(reader, SIGN_UP_COOKIE);
+export function readPendingSignUp(
+  reader: CookieValueReader,
+  name = SIGN_UP_COOKIE,
+): PendingSignUp | null {
+  const value = readCookie(reader, name);
 
   if (typeof value?.email !== 'string' || !value.email) {
     return null;
@@ -90,8 +100,11 @@ export function readPendingSignUp(reader: CookieValueReader): PendingSignUp | nu
   };
 }
 
-export function readConfirmedSignUp(reader: CookieValueReader): ConfirmedSignUp | null {
-  const value = readCookie(reader, CONFIRMED_COOKIE);
+export function readConfirmedSignUp(
+  reader: CookieValueReader,
+  name = CONFIRMED_COOKIE,
+): ConfirmedSignUp | null {
+  const value = readCookie(reader, name);
 
   if (typeof value?.refreshToken !== 'string' || !value.refreshToken) {
     return null;
@@ -185,17 +198,18 @@ export type FinishResult =
   | { status: 'failed'; error: PasswordError; refreshToken?: string };
 
 /**
- * Confirms the address with the emailed one-time token, or picks up where an
- * earlier try stopped, and sets the password. Setting it also signs out anyone
- * else, so nothing from before the address was confirmed survives.
+ * Uses the emailed one-time token, or picks up where an earlier try stopped, and
+ * sets the password. Setting it also signs out anyone else, so nothing from
+ * before the address was confirmed survives.
  */
-export async function finishSignUp(
+export async function choosePasswordFromLink(
+  type: 'signup' | 'recovery',
   proof: { tokenHash: string } | { refreshToken: string },
   password: string,
 ): Promise<FinishResult> {
   const { auth } = createServerSupabaseClient();
   const { data, error } = 'tokenHash' in proof
-    ? await auth.verifyOtp({ type: 'signup', token_hash: proof.tokenHash })
+    ? await auth.verifyOtp({ type, token_hash: proof.tokenHash })
     : await auth.refreshSession({ refresh_token: proof.refreshToken });
 
   if (error?.name === 'AuthRetryableFetchError') {
@@ -231,7 +245,7 @@ export async function finishSignUp(
     return { status: 'failed', error: leaked ? 'leaked-password' : 'weak-password', refreshToken };
   }
 
-  console.error('A new account has no password yet.', { errorCode: passwordError.code });
+  console.error('A password from an emailed link was not saved.', { errorCode: passwordError.code });
 
   return { status: 'failed', error: 'unavailable', refreshToken };
 }

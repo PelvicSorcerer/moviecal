@@ -9,6 +9,9 @@ Key pages and API routes in the current web app. The shared-list operations belo
 - `/sign-up` — create an account with Apple or with an email address. Goes to `/sign-in` while new accounts are closed.
 - `/auth/sign-up/check-email` — shown after every email sign-up, the same whether or not the address already has an account. Sends the confirmation email again. Only reachable right after signing up.
 - `/auth/sign-up/confirm` — where the emailed link leads: choose a password to finish creating the account.
+- `/forgot-password` — ask for a link to choose a new password. Goes to `/sign-in` unless `PASSWORD_RESET_EMAILS` is `on`.
+- `/auth/reset-password/check-email` — shown after every request, the same whether or not the address has an account. Sends the email again.
+- `/auth/reset-password/confirm` — where the emailed link leads: choose a new password.
 - `/auth/apple/new` — asks someone whose Apple account is new to moviecal whether to create an account or connect Apple to the one they have. Only reachable right after Apple sign-in.
 - `/search` — movie search UI. Each result shows which of the visitor's lists it is on, and adds it to or takes it off any list they can edit.
 - `/watchlist` — authenticated index of the signed-in user's personal watchlist and the shared watchlists they belong to. Each row opens a list and says how many movies are left to watch and which comes out next. Shared lists are created here. It shows no list's movies.
@@ -23,6 +26,9 @@ Key pages and API routes in the current web app. The shared-list operations belo
 - `/auth/sign-up` — form `POST` that asks for a new account and its confirmation email.
 - `/auth/sign-up/resend` — form `POST` that sends the confirmation email again.
 - `/auth/sign-up/finish` — form `POST` that confirms the address, sets the password and signs in.
+- `/auth/reset-password` — form `POST` that asks for the reset email.
+- `/auth/reset-password/resend` — form `POST` that sends it again.
+- `/auth/reset-password/finish` — form `POST` that uses the link, saves the password and signs in.
 - `/auth/apple` — form `POST` that starts signing in with Apple.
 - `/auth/apple/callback` — `GET` that Apple sign-in returns to.
 - `/auth/apple/create` — form `POST` that keeps the new account and signs in.

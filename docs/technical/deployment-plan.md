@@ -67,6 +67,19 @@ The website shows **Create an account** by itself once the Supabase project allo
 
 To close new accounts, turn that setting off. Existing accounts keep working.
 
+## Turning on password reset
+
+The website shows **Forgot your password?** only when `PASSWORD_RESET_EMAILS` is `on`, because it cannot read the Supabase email template. In the production project, in this order:
+
+1. Set up a custom email sender (SMTP).
+2. Authentication → URL Configuration: add `https://moviecal-nine.vercel.app/auth/reset-password/confirm**` to the redirect URLs.
+3. Authentication → Emails: in the "Reset password" template, make the link `{{ .RedirectTo }}&token_hash={{ .TokenHash }}` instead of `{{ .ConfirmationURL }}`. Do this **before turning sign-ups on**, whether or not the site's link is showing: anyone can ask Supabase for this email, and the default link confirms an unconfirmed address without changing its password.
+4. In Vercel, set `PASSWORD_RESET_EMAILS` to `on` for Production and redeploy.
+
+People who joined with Apple and hid their email only receive it once the sending domain is registered with Apple's private email relay.
+
+After step 3, "Send password recovery" in the Supabase dashboard produces a link that does not work; use the website's page.
+
 ## Post-deploy smoke checks
 
 CI's `smoke-post-deploy` lane runs against `SMOKE_URL=https://moviecal-nine.vercel.app`. This hostname was chosen because Vercel Deployment Protection on this project is scoped `all_except_custom_domains`: every other `*.vercel.app` host on the project 302s to a Vercel login page that an unauthenticated CI runner can't pass, and the project has no custom domain. Two alternatives were rejected: adding a custom domain (protection-exempt, but unnecessary infrastructure just to unblock smoke checks) and issuing a Protection Bypass for Automation token (an extra long-lived secret for no additional coverage over the exempt hostname).

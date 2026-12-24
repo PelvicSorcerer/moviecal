@@ -31,6 +31,14 @@
 - The address and page to return to sit in the HTTP-only `moviecal-sign-up` cookie (24 hours, `/auth/sign-up` only). When a password is refused after the link was used up, the refresh token waits in `moviecal-sign-up-confirmed`, with the same limits, for the next try.
 - `next` also travels in the emailed link, so it survives another browser. It goes through `sanitizeNextPath` every time it is read.
 
+## Resetting a forgotten password (website)
+
+- The sign-in page links to `/forgot-password` only while `PASSWORD_RESET_EMAILS` is `on`, because the site cannot read the Supabase email template.
+- `POST /auth/reset-password` asks Supabase to email a link. Every request ends on the same page, and errors that only an address with an account can cause are logged and not shown. Response time is not evened out.
+- The template links to `/auth/reset-password/confirm` with a one-time `token_hash`. **Never use Supabase's `{{ .ConfirmationURL }}` here:** opening it confirms an unconfirmed address and leaves its password alone, so a stranger who had signed up with that address would keep a working password.
+- `POST /auth/reset-password/finish` uses the token, saves the password and signs in, in any browser. Saving signs out other sessions. If the password is refused after the token was used, a random one replaces the old password and the refresh token waits in `moviecal-reset-confirmed` (`/auth/reset-password` only) for the next try; no normal session cookie is set until a password is saved.
+- As with creating an account, neither link is tied to a browser. Someone who sends another person their own unused link could get them to set a password on, and sign in to, the sender's account.
+
 ## iOS client
 
 - The iOS app authenticates via `supabase-swift`'s `Auth` module (email/password), added in `MOV-106`.
