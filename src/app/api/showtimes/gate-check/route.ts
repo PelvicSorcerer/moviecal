@@ -20,9 +20,9 @@ export async function GET(request: NextRequest) {
 
   if (/^(malco|amc)-[a-z0-9-]+$/.test(cinema) && isDate) {
     path = `/v1/cinemas/${cinema}/showtimes?date=${date}&include=movie&limit=50`;
-  } else if (/^\d{3}$/.test(area) && /^\d+$/.test(tmdbId) && isDate) {
+  } else if (/^\d{2,3}$/.test(area) && /^\d+$/.test(tmdbId) && isDate) {
     path = `/v1/showtimes?country=US&zip_code=${area}&tmdb_id=${tmdbId}&date=${date}&limit=50`;
-  } else if (/^\d{3}$/.test(area)) {
+  } else if (/^\d{2,3}$/.test(area)) {
     path = `/v1/cinemas?country=US&zip_code=${area}&limit=50`;
   }
 
