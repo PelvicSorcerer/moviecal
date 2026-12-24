@@ -99,6 +99,35 @@ test('authorized users can open a shared watchlist detail page and only see that
   await expect(page.getByRole('heading', { name: 'The Matrix' })).toHaveCount(0);
 });
 
+test('a shared list can be sorted and filtered, and stays that way after a reload', async ({
+  page,
+  seedAuthenticatedSession,
+}) => {
+  await page.setViewportSize({ width: 382, height: 844 });
+  await seedAuthenticatedSession({
+    sharedWatchlists: [
+      { id: 'e2e-shared-watchlist-1', name: 'Friday movie night', tmdbIds: [603, 27205] },
+    ],
+  });
+  await page.goto('/watchlist/e2e-shared-watchlist-1');
+
+  const titles = page.getByRole('heading', { level: 3 });
+  await page.getByLabel('Sort movies').selectOption('release-latest');
+  await expect(titles).toHaveText(['Inception', 'The Matrix']);
+  await page.getByLabel('Sort movies').selectOption('title');
+  await page.getByLabel('Filter movies').selectOption('released');
+  await expect(page).toHaveURL('/watchlist/e2e-shared-watchlist-1?sort=title&filter=released');
+  await page.reload();
+  await expect(page.getByLabel('Sort movies')).toHaveValue('title');
+  await expect(page.getByLabel('Filter movies')).toHaveValue('released');
+  await expect(titles).toHaveText(['Inception', 'The Matrix']);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth))
+    .toBe(true);
+
+  await page.getByLabel('Filter movies').selectOption('upcoming');
+  await expect(page.getByRole('heading', { name: 'No movies match this filter' })).toBeVisible();
+});
+
 test('removing a movie from one watchlist target does not remove it from another target', async ({
   page,
   seedAuthenticatedSession,

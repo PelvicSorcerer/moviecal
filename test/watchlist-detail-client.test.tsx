@@ -22,6 +22,7 @@ describe('WatchlistDetailClient', () => {
   beforeEach(() => {
     vi.stubGlobal('fetch', vi.fn());
     refresh.mockReset();
+    window.history.replaceState(null, '', '/watchlist/list-1');
   });
 
   afterEach(() => {
@@ -96,6 +97,114 @@ describe('WatchlistDetailClient', () => {
     });
   });
 
+  describe.each([
+    ['personal', buildWatchlistSummary()],
+    ['shared', buildWatchlistSummary({ kind: 'shared', name: 'Friday movie night' })],
+    ['view-only', buildWatchlistSummary({ canEdit: false, kind: 'shared' })],
+  ])('sorting and filtering a %s list', (access, watchlist) => {
+    it('loads URL state, clears an empty filter, and preserves the sort and unrelated URL state', () => {
+      window.history.replaceState(null, '', '/watchlist/list-1?sort=title&filter=upcoming&other=keep#movies');
+      render(
+        <WatchlistDetailClient
+          initialItems={[buildWatchlistItem()]}
+          watchlist={watchlist}
+        />,
+      );
+
+      expect((screen.getByLabelText('Sort movies') as HTMLSelectElement).value).toBe('title');
+      expect(screen.getByText('No movies match this filter')).toBeTruthy();
+      fireEvent.click(screen.getByRole('button', { name: 'Clear filter' }));
+      expect(screen.getByRole('heading', { name: 'The Matrix' })).toBeTruthy();
+      expect(window.location.search).toBe('?sort=title&other=keep');
+      expect(window.location.hash).toBe('#movies');
+      expect(fetch).not.toHaveBeenCalled();
+    });
+
+    it('leaves movies that have left theaters out of soonest first and brings them back', () => {
+      window.history.replaceState(null, '', '/watchlist/list-1?sort=release-soonest');
+      render(
+        <WatchlistDetailClient
+          initialItems={[
+            buildWatchlistItem(),
+            buildWatchlistItem({
+              id: 'upcoming',
+              movie: buildWatchlistMovie(undefined, { title: 'Next Year', releaseDate: '2999-01-01' }),
+            }),
+          ]}
+          watchlist={watchlist}
+        />,
+      );
+
+      expect(screen.getByRole('heading', { name: 'Next Year' })).toBeTruthy();
+      expect(screen.queryByRole('heading', { name: 'The Matrix' })).toBeNull();
+      expect(screen.getByText(/^1 movie is left out/)).toBeTruthy();
+      fireEvent.click(screen.getByRole('button', { name: 'Show latest first' }));
+      expect(screen.getByRole('heading', { name: 'The Matrix' })).toBeTruthy();
+      expect(screen.queryByText(/left out/)).toBeNull();
+      expect(window.location.search).toBe('?sort=release-latest');
+    });
+
+    it('explains soonest first when every movie has left theaters', () => {
+      window.history.replaceState(null, '', '/watchlist/list-1?sort=release-soonest&filter=released');
+      render(
+        <WatchlistDetailClient
+          initialItems={[buildWatchlistItem()]}
+          watchlist={watchlist}
+        />,
+      );
+
+      expect(screen.getByText('These movies have probably left theaters')).toBeTruthy();
+      fireEvent.click(screen.getByRole('button', { name: 'Show latest first' }));
+      expect(screen.getByRole('heading', { name: 'The Matrix' })).toBeTruthy();
+      expect(window.location.search).toBe('?sort=release-latest&filter=released');
+    });
+
+    it.skipIf(access === 'view-only')('keeps URL state after removing the last matching movie', async () => {
+      window.history.replaceState(null, '', '/watchlist/list-1?sort=title&filter=released');
+      vi.mocked(fetch).mockResolvedValue({ ok: true, json: async () => ({ deleted: true }) } as Response);
+      render(
+        <WatchlistDetailClient
+          initialItems={[buildWatchlistItem()]}
+          watchlist={watchlist}
+        />,
+      );
+      fireEvent.click(screen.getByRole('button', { name: 'Remove' }));
+      await waitFor(() => expect(screen.getByText('This watchlist is empty')).toBeTruthy());
+      expect(window.location.search).toBe('?sort=title&filter=released');
+      expect(screen.queryByLabelText('Filter movies')).toBeNull();
+    });
+
+    it('updates controls when browser history changes', () => {
+      render(
+        <WatchlistDetailClient
+          initialItems={[buildWatchlistItem()]}
+          watchlist={watchlist}
+        />,
+      );
+      window.history.replaceState(null, '', '/watchlist/list-1?sort=title&filter=upcoming');
+      fireEvent(window, new PopStateEvent('popstate'));
+      expect(screen.getByText('No movies match this filter')).toBeTruthy();
+      window.history.replaceState(null, '', '/watchlist/list-1?sort=invalid&filter=invalid');
+      fireEvent(window, new PopStateEvent('popstate'));
+      expect((screen.getByLabelText('Sort movies') as HTMLSelectElement).value).toBe('added-newest');
+      expect(screen.getByRole('heading', { name: 'The Matrix' })).toBeTruthy();
+    });
+
+    it('has no sort or filter for watched movies', () => {
+      window.history.replaceState(null, '', '/watchlist/list-1?show=watched&filter=upcoming');
+      render(
+        <WatchlistDetailClient
+          initialItems={[buildWatchlistItem()]}
+          initialWatched={{ [buildWatchlistItem().movie.id]: '2026-12-20T12:00:00+00:00' }}
+          watchlist={watchlist}
+        />,
+      );
+      expect(screen.getByRole('heading', { name: 'The Matrix' })).toBeTruthy();
+      expect(screen.queryByLabelText('Sort movies')).toBeNull();
+      expect(screen.queryByLabelText('Filter movies')).toBeNull();
+    });
+  });
+
   it('removes an item from the targeted watchlist detail page', async () => {
     vi.mocked(fetch).mockResolvedValue({
       ok: true,
@@ -164,6 +273,32 @@ describe('WatchlistDetailClient', () => {
 
     expect(screen.getByRole('heading', { name: 'The Matrix' })).toBeTruthy();
     expect(screen.queryByText('Watchlist item not found.')).toBeNull();
+  });
+
+  it('keeps the item visible and shows an error when delete fails', async () => {
+    vi.mocked(fetch).mockResolvedValue({
+      ok: false,
+      status: 500,
+      json: async () => ({
+        error: 'Supabase request failed.',
+      }),
+    } as Response);
+
+    render(
+      <WatchlistDetailClient
+        initialItems={[buildWatchlistItem()]}
+        watchlist={buildWatchlistSummary()}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Remove' }));
+
+    await waitFor(() => {
+      expect(screen.getByRole('alert').textContent).toBe('We couldn’t remove The Matrix. Try again.');
+    });
+
+    expect(screen.getByRole('heading', { name: 'The Matrix' })).toBeTruthy();
+    expect(screen.queryByText(/Supabase/)).toBeNull();
   });
 
   it('shows a read-only state and hides remove actions for non-editable memberships', () => {

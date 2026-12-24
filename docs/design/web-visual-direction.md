@@ -253,6 +253,12 @@ The Search page (`src/app/search/search-result.tsx`) sets the pattern:
 - With only one list to add to, the button names it and adds in one press
   ("Add to My watchlist"), then becomes **Remove**.
 
+## Lists and their movies
+
+**Every list has the same page.** Personal, shared and view-only lists all use
+`WatchlistDetailClient`, with sorting and filtering from `WatchlistBrowser`.
+Add a new way to look at a list there, not on one kind of list.
+
 ## Shared states
 
 - **Loading:** `PageLoading` (`src/app/page-loading.tsx`) with
