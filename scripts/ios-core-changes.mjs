@@ -4,8 +4,7 @@
 // `lane-ios-core` is meant to be a required check, and GitHub counts a skipped
 // job as passing. So the decision covers the whole pull request, never only its
 // latest push: otherwise a docs-only push on top of a failing iOS change would
-// turn the check green. (scripts/ios-lane-changes.mjs, which decides for the
-// Mac's `lane-ios`, compares push by push.)
+// turn the check green.
 //
 // Any error exits non-zero, and the workflow then runs the lane.
 

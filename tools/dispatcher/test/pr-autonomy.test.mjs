@@ -35,7 +35,7 @@ function observation(overrides = {}) {
       timedOut: false,
       ignoredStale: 0,
       missingRequired: [],
-      checks: ["lane-baseline", "lane-unit", "lane-integration", "lane-browser", "lane-review", "lane-ios", "lane-ios-core"].map((name) => ({ name, sha: "new-sha", outcome: "success" })),
+      checks: ["lane-baseline", "lane-unit", "lane-integration", "lane-browser", "lane-review", "lane-ios-core"].map((name) => ({ name, sha: "new-sha", outcome: "success" })),
       required: [{ name: "lane-unit", sha: "new-sha", outcome: "success" }],
     },
     review: { decision: null, requestedChanges: [], blockingRequiredChecks: [] },
@@ -104,7 +104,7 @@ describe("MOV-273 PR autonomy path policy", () => {
     expect(evaluatePrAutonomy({ issue, observation: observation({ isDraft: false, review: { decision: "CHANGES_REQUESTED", requestedChanges: [], blockingRequiredChecks: [] } }), repo, enabled: true }).reason).toMatch(/blocking review/);
   });
 
-  describe.each(["lane-ios", "lane-ios-core"])("%s", (lane) => {
+  describe.each(["lane-ios-core"])("%s", (lane) => {
     const withLane = (update) => observation({
       checks: { ...observation().checks, checks: observation().checks.checks.flatMap((check) => check.name === lane ? update(check) : [check]) },
     });
