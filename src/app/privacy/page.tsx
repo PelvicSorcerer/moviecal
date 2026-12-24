@@ -180,7 +180,8 @@ export default function PrivacyPage() {
         </p>
         <p>
           Removing moviecal in your Google or Apple account settings does not delete your moviecal
-          account or sign you out of it.
+          account or sign you out of the website. The iPhone app signs you out if you used Apple to sign
+          in to it.
         </p>
       </Section>
 

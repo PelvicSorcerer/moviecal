@@ -1,4 +1,5 @@
 import Auth
+import AuthenticationServices
 import XCTest
 @testable import Moviecal
 
@@ -108,5 +109,66 @@ final class AuthStoreTests: XCTestCase {
         }
 
         XCTAssertEqual(store.state, .signedIn(email: "person@example.com"))
+    }
+
+    // MARK: - Apple credential
+
+    private func signInWithApple(
+        _ credentialState: ASAuthorizationAppleIDProvider.CredentialState?
+    ) async throws {
+        store = AuthStore(authClient: mockClient, appleCredentialState: { _ in credentialState })
+        try await store.adopt(MockSupabaseAuthClient.makeSession(), appleUserID: "apple-user")
+        await waitForState(.signedIn(email: "person@example.com"))
+        XCTAssertEqual(store.appleUserID, "apple-user")
+    }
+
+    func testSignsOutOnThisDeviceOnlyWhenAppleIsNoLongerUsed() async throws {
+        for state in [ASAuthorizationAppleIDProvider.CredentialState.revoked, .notFound] {
+            mockClient = MockSupabaseAuthClient()
+            try await signInWithApple(state)
+
+            await store.checkAppleCredential()
+
+            await waitForState(.signedOut)
+            XCTAssertNil(store.appleUserID)
+            XCTAssertEqual(mockClient.localSignOutCallCount, 1)
+            XCTAssertEqual(mockClient.signOutCallCount, 0)
+        }
+    }
+
+    func testStaysSignedInWhenAppleIsStillUsedOrTheSystemCannotSay() async throws {
+        for state in [ASAuthorizationAppleIDProvider.CredentialState.authorized, .transferred, nil] {
+            mockClient = MockSupabaseAuthClient()
+            try await signInWithApple(state)
+
+            await store.checkAppleCredential()
+
+            XCTAssertEqual(mockClient.localSignOutCallCount, 0)
+        }
+    }
+
+    func testChecksAppleCredentialAtLaunch() async throws {
+        let session = MockSupabaseAuthClient.makeSession()
+        let appleUsers = AppleUserStore(storage: InMemoryAuthStorage())
+        try appleUsers.save(appleUserID: "apple-user", accountID: session.user.id)
+        store = AuthStore(authClient: mockClient, appleUsers: appleUsers, appleCredentialState: { _ in .revoked })
+
+        mockClient.emit(.initialSession, session: session)
+
+        await waitForState(.signedOut)
+        XCTAssertEqual(mockClient.localSignOutCallCount, 1)
+    }
+
+    func testAnotherAccountIgnoresAnEarlierAppleRecord() async throws {
+        let appleUsers = AppleUserStore(storage: InMemoryAuthStorage())
+        try appleUsers.save(appleUserID: "apple-user", accountID: UUID())
+        store = AuthStore(authClient: mockClient, appleUsers: appleUsers, appleCredentialState: { _ in .revoked })
+
+        mockClient.emit(.initialSession, session: MockSupabaseAuthClient.makeSession())
+        await waitForState(.signedIn(email: "person@example.com"))
+        await store.checkAppleCredential()
+
+        XCTAssertNil(store.appleUserID)
+        XCTAssertEqual(mockClient.localSignOutCallCount, 0)
     }
 }

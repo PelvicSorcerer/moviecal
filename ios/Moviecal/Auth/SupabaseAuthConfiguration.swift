@@ -7,7 +7,7 @@ import Foundation
 ///
 /// The anon key is a client-safe publishable credential — never the Supabase
 /// service-role key — and is safe to ship in the app binary.
-public struct SupabaseAuthConfiguration {
+public struct SupabaseAuthConfiguration: Sendable {
     public let projectURL: URL
     public let anonKey: String
 

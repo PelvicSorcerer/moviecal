@@ -58,6 +58,12 @@
 		CAFEF00D0000000000000114 /* CalendarSubscriptionViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = CAFEF00D0000000000000113 /* CalendarSubscriptionViewModel.swift */; };
 		CAFEF00D0000000000000116 /* CalendarSubscriptionViewModelTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = CAFEF00D0000000000000115 /* CalendarSubscriptionViewModelTests.swift */; };
 		CAFEF00D0000000000000401 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = CAFEF00D0000000000000400 /* PrivacyInfo.xcprivacy */; };
+		CAFEF00D0000000000000411 /* AppleCredential.swift in Sources */ = {isa = PBXBuildFile; fileRef = CAFEF00D0000000000000410 /* AppleCredential.swift */; };
+		CAFEF00D0000000000000413 /* AppleUserStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = CAFEF00D0000000000000412 /* AppleUserStore.swift */; };
+		CAFEF00D0000000000000415 /* UnsavedAuthClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = CAFEF00D0000000000000414 /* UnsavedAuthClient.swift */; };
+		CAFEF00D0000000000000417 /* AppleSignInViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = CAFEF00D0000000000000416 /* AppleSignInViewModel.swift */; };
+		CAFEF00D0000000000000419 /* NewAppleAccountView.swift in Sources */ = {isa = PBXBuildFile; fileRef = CAFEF00D0000000000000418 /* NewAppleAccountView.swift */; };
+		CAFEF00D000000000000041B /* AppleSignInViewModelTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = CAFEF00D000000000000041A /* AppleSignInViewModelTests.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -134,6 +140,13 @@
 		CF54F5821818C237F5BA7343 /* SupabaseAuthAPIClientIntegrationTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = SupabaseAuthAPIClientIntegrationTests.swift; sourceTree = "<group>"; };
 		F02A38E218F265D94A9740F2 /* MockSupabaseAuthClient.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = MockSupabaseAuthClient.swift; sourceTree = "<group>"; };
 		CAFEF00D0000000000000400 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
+		CAFEF00D0000000000000410 /* AppleCredential.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppleCredential.swift; sourceTree = "<group>"; };
+		CAFEF00D0000000000000412 /* AppleUserStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppleUserStore.swift; sourceTree = "<group>"; };
+		CAFEF00D0000000000000414 /* UnsavedAuthClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UnsavedAuthClient.swift; sourceTree = "<group>"; };
+		CAFEF00D0000000000000416 /* AppleSignInViewModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppleSignInViewModel.swift; sourceTree = "<group>"; };
+		CAFEF00D0000000000000418 /* NewAppleAccountView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NewAppleAccountView.swift; sourceTree = "<group>"; };
+		CAFEF00D000000000000041A /* AppleSignInViewModelTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppleSignInViewModelTests.swift; sourceTree = "<group>"; };
+		CAFEF00D000000000000041C /* Moviecal.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = Moviecal.entitlements; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -193,6 +206,7 @@
 				CAFEF00D0000000000000021 /* Auth */,
 				CAFEF00D0000000000000027 /* Assets.xcassets */,
 				2A166CCCCB2C47E587B70A76 /* Info.plist */,
+				CAFEF00D000000000000041C /* Moviecal.entitlements */,
 				CAFEF00D0000000000000400 /* PrivacyInfo.xcprivacy */,
 			);
 			path = Moviecal;
@@ -263,6 +277,9 @@
 				93DDE1EFF41364B3803039D1 /* LiveSupabaseAuthClient.swift */,
 				4E8A2C6D941134652C810AA3 /* AuthState.swift */,
 				CCB04380807D452BB0AE49D7 /* AuthStore.swift */,
+				CAFEF00D0000000000000414 /* UnsavedAuthClient.swift */,
+				CAFEF00D0000000000000412 /* AppleUserStore.swift */,
+				CAFEF00D0000000000000410 /* AppleCredential.swift */,
 				0971793DF4898BD6A6D55383 /* SupabaseAuthTokenProvider.swift */,
 				CAFEF00D0000000000000074 /* UITestFakeSupabaseAuthClient.swift */,
 			);
@@ -306,6 +323,8 @@
 			children = (
 				CAFEF00D0000000000000070 /* SignInView.swift */,
 				CAFEF00D0000000000000072 /* SignInViewModel.swift */,
+				CAFEF00D0000000000000418 /* NewAppleAccountView.swift */,
+				CAFEF00D0000000000000416 /* AppleSignInViewModel.swift */,
 			);
 			path = SignIn;
 			sourceTree = "<group>";
@@ -389,6 +408,7 @@
 				C47950CD3118E2D33A213C2E /* SupabaseAuthTokenProviderTests.swift */,
 				CF54F5821818C237F5BA7343 /* SupabaseAuthAPIClientIntegrationTests.swift */,
 				CAFEF00D0000000000000088 /* SignInViewModelTests.swift */,
+				CAFEF00D000000000000041A /* AppleSignInViewModelTests.swift */,
 			);
 			name = Auth;
 			path = Auth;
@@ -551,10 +571,15 @@
 				804C599BA2E66ED804BAF21C /* LiveSupabaseAuthClient.swift in Sources */,
 				3745137F7F58EFCE2946A030 /* AuthState.swift in Sources */,
 				407B34BF4E43BBCCF6B879C0 /* AuthStore.swift in Sources */,
+				CAFEF00D0000000000000415 /* UnsavedAuthClient.swift in Sources */,
+				CAFEF00D0000000000000413 /* AppleUserStore.swift in Sources */,
+				CAFEF00D0000000000000411 /* AppleCredential.swift in Sources */,
 				05162BF8F731FF063EA2EF8F /* SupabaseAuthTokenProvider.swift in Sources */,
 				CAFEF00D0000000000000075 /* UITestFakeSupabaseAuthClient.swift in Sources */,
 				CAFEF00D0000000000000071 /* SignInView.swift in Sources */,
 				CAFEF00D0000000000000073 /* SignInViewModel.swift in Sources */,
+				CAFEF00D0000000000000419 /* NewAppleAccountView.swift in Sources */,
+				CAFEF00D0000000000000417 /* AppleSignInViewModel.swift in Sources */,
 				CAFEF00D0000000000000077 /* MainTabView.swift in Sources */,
 				CAFEF00D0000000000000079 /* SearchView.swift in Sources */,
 				CAFEF00D0000000000000201 /* SearchViewModel.swift in Sources */,
@@ -584,6 +609,7 @@
 				CAFEF00D0000000000000308 /* WatchlistsViewModelTests.swift in Sources */,
 				CAFEF00D0000000000000203 /* SearchViewModelTests.swift in Sources */,
 				CAFEF00D0000000000000089 /* SignInViewModelTests.swift in Sources */,
+				CAFEF00D000000000000041B /* AppleSignInViewModelTests.swift in Sources */,
 				CAFEF00D0000000000000091 /* SnapshotAssertion.swift in Sources */,
 				CAFEF00D0000000000000093 /* AppShellSnapshotTests.swift in Sources */,
 				CAFEF00D0000000000000116 /* CalendarSubscriptionViewModelTests.swift in Sources */,
@@ -745,6 +771,7 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS = YES;
+				CODE_SIGN_ENTITLEMENTS = Moviecal/Moviecal.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_ASSET_PATHS = "";
@@ -770,6 +797,7 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS = YES;
+				CODE_SIGN_ENTITLEMENTS = Moviecal/Moviecal.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_ASSET_PATHS = "";
