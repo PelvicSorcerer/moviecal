@@ -1,18 +1,30 @@
 import type { Metadata } from 'next';
 import { cookies } from 'next/headers';
-import { redirect } from 'next/navigation';
+import { notFound, redirect } from 'next/navigation';
 
-import { readNewAppleAccount } from '../../../../lib/auth/new-apple-account';
+import { readNewAccount } from '../../../../lib/auth/new-social-account';
+import { isSocialProvider, PROVIDER_NAMES } from '../../../../lib/auth/providers';
 import { Button, ButtonLink, Card, PageHeader } from '../../../ui';
 
 export const metadata: Metadata = {
   title: 'New to moviecal?',
-  description: 'Create a moviecal account, or connect Apple to the one you have.',
+  description: 'Create a moviecal account, or connect the one you have.',
 };
 
 /** Asks someone whose Apple account is new to moviecal whether they are too. */
-export default async function NewAppleAccountPage() {
-  const account = readNewAppleAccount(await cookies());
+export default async function NewAccountPage({
+  params,
+}: {
+  params: Promise<{ provider: string }>;
+}) {
+  const { provider } = await params;
+
+  if (!isSocialProvider(provider)) {
+    notFound();
+  }
+
+  const name = PROVIDER_NAMES[provider];
+  const account = readNewAccount(await cookies(), provider);
 
   if (!account) {
     redirect('/sign-in');
@@ -22,10 +34,10 @@ export default async function NewAppleAccountPage() {
     <Card className="mx-auto w-full max-w-md sm:mt-8">
       <PageHeader
         title="Is this your first time here?"
-        description="No moviecal account uses this Apple account yet."
+        description={`No moviecal account uses this ${name} account yet.`}
       />
 
-      <form action="/auth/apple/create" method="post" className="mt-6">
+      <form action={`/auth/${provider}/create`} method="post" className="mt-6">
         <Button type="submit" variant="primary" fullWidth>
           Create my account
         </Button>
@@ -34,10 +46,10 @@ export default async function NewAppleAccountPage() {
       <section className="mt-6 border-t border-line pt-6">
         <h2 className="text-lg font-semibold text-ink">Already have an account?</h2>
         <p className="mt-1 text-sm text-muted">
-          Connect Apple to it, so your lists stay in one place.
+          Connect {name} to it, so your lists stay in one place.
         </p>
         <ButtonLink
-          href={`/sign-in?connect=apple&next=${encodeURIComponent(account.nextPath)}`}
+          href={`/sign-in?connect=${provider}&next=${encodeURIComponent(account.nextPath)}`}
           fullWidth
           className="mt-4"
         >

@@ -1,16 +1,12 @@
 import { NextResponse, type NextRequest } from 'next/server';
 
-import {
-  APPLE_CALLBACK_PATH,
-  setAppleFlowCookie,
-} from '../../../lib/auth/apple';
 import { sanitizeNextPath } from '../../../lib/auth/cookies';
 import {
-  clearNewAppleAccountCookie,
-  discardNewAppleAccount,
-  readNewAppleAccount,
+  clearNewAccountCookie,
+  discardNewAccount,
+  readNewAccount,
   type DiscardResult,
-} from '../../../lib/auth/new-apple-account';
+} from '../../../lib/auth/new-social-account';
 import { createPkceAuthClient } from '../../../lib/auth/pkce';
 import { redirectWithSignInError, seeOther, type SignInError } from '../../../lib/auth/redirects';
 import {
@@ -19,6 +15,7 @@ import {
   setE2EAuthCookie,
 } from '../../../lib/e2e/fixtures';
 import { setAuthCookies } from '../../../lib/auth/session';
+import { callbackPath, setFlowCookie } from '../../../lib/auth/social-flow';
 import { SupabaseEnvironmentError } from '../../../lib/supabase/env';
 import { createServerSupabaseClient } from '../../../lib/supabase/server';
 
@@ -43,18 +40,18 @@ async function signInAndConnectApple(
   const { data: signedIn, error: signInError } = await client.auth.signInWithPassword(credentials);
 
   if (signInError || !signedIn.session) {
-    return redirectWithSignInError(request, 'invalid-credentials', nextPath, { connectApple: true });
+    return redirectWithSignInError(request, 'invalid-credentials', nextPath, { connect: 'apple' });
   }
 
-  const newAccount = readNewAppleAccount(request.cookies);
+  const newAccount = readNewAccount(request.cookies, 'apple');
   const discarded = newAccount
-    ? await discardNewAppleAccount(newAccount, signedIn.session.user.id)
+    ? await discardNewAccount(newAccount, signedIn.session.user.id)
     : 'discarded';
 
   if (discarded !== 'discarded') {
     const response = redirectWithSignInError(request, discardErrors[discarded], nextPath);
 
-    clearNewAppleAccountCookie(response);
+    clearNewAccountCookie(response, 'apple');
 
     return response;
   }
@@ -62,7 +59,7 @@ async function signInAndConnectApple(
   const { data, error } = await client.auth.linkIdentity({
     provider: 'apple',
     options: {
-      redirectTo: new URL(APPLE_CALLBACK_PATH, request.url).toString(),
+      redirectTo: new URL(callbackPath('apple'), request.url).toString(),
       skipBrowserRedirect: true,
     },
   });
@@ -73,15 +70,15 @@ async function signInAndConnectApple(
 
     const response = redirectWithSignInError(request, 'apple-connect-failed', nextPath);
 
-    clearNewAppleAccountCookie(response);
+    clearNewAccountCookie(response, 'apple');
 
     return response;
   }
 
   const response = NextResponse.redirect(data.url, 303);
 
-  clearNewAppleAccountCookie(response);
-  setAppleFlowCookie(response, { verifier, nextPath, connecting: true });
+  clearNewAccountCookie(response, 'apple');
+  setFlowCookie(response, 'apple', { verifier, nextPath, connecting: true });
 
   return response;
 }
@@ -92,9 +89,10 @@ export async function POST(request: NextRequest) {
   const password = formData.get('password');
   const nextPath = sanitizeNextPath(formData.get('next')?.toString());
   const connectApple = formData.get('connect') === 'apple';
+  const connect = connectApple ? 'apple' : null;
 
   if (typeof email !== 'string' || typeof password !== 'string' || !email || !password) {
-    return redirectWithSignInError(request, 'missing-fields', nextPath, { connectApple });
+    return redirectWithSignInError(request, 'missing-fields', nextPath, { connect });
   }
 
   if (isE2ETestModeEnabled()) {

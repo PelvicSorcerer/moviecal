@@ -1,11 +1,16 @@
 import { NextResponse } from 'next/server';
 
+import type { SocialProvider } from './providers';
+
+type SocialSignInProblem =
+  | 'connect-failed'
+  | 'failed'
+  | 'in-use'
+  | 'not-connected'
+  | 'unavailable';
+
 export type SignInError =
-  | 'apple-connect-failed'
-  | 'apple-failed'
-  | 'apple-in-use'
-  | 'apple-not-connected'
-  | 'apple-unavailable'
+  | `${SocialProvider}-${SocialSignInProblem}`
   | 'auth-unavailable'
   | 'confirm-link-expired'
   | 'invalid-credentials'
@@ -22,9 +27,9 @@ export function redirectWithSignInError(
   request: Request,
   error: SignInError,
   nextPath: string,
-  { connectApple = false }: { connectApple?: boolean } = {},
+  { connect: provider }: { connect?: SocialProvider | null } = {},
 ): NextResponse {
-  const connect = connectApple ? '&connect=apple' : '';
+  const connect = provider ? `&connect=${provider}` : '';
 
   return seeOther(request, `/sign-in?error=${error}&next=${encodeURIComponent(nextPath)}${connect}`);
 }

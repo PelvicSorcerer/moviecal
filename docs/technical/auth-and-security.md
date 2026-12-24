@@ -11,10 +11,12 @@
 
 ## Sign in with Apple (website)
 
+The routes live under `src/app/auth/[provider]`, with Apple as the only provider so far; any other name is a 404.
+
 - `POST /auth/apple` sends the browser to Apple through Supabase, and `GET /auth/apple/callback` exchanges the returned code for a session and sets the same HTTP-only cookies as email sign-in.
 - The flow uses PKCE. The one-time verifier and the page to return to sit in the HTTP-only `moviecal-apple-flow` cookie (10 minutes, `/auth/apple` only), so a callback opened in another browser cannot sign anyone in. `next` goes through `sanitizeNextPath` when it is stored and again when it is read.
-- `isAppleSignInAvailable` reads the Supabase project's public auth settings and offers Apple when the Apple provider is on, whether new sign-ups are on or off.
-- **Apple never silently creates a second account.** With new sign-ups on, Supabase creates a user as soon as an unknown Apple account returns. The callback treats a user as new when Apple is its only provider and it owns or belongs to no watchlist (`src/lib/auth/new-apple-account.ts`). A new user is not signed in: its refresh token waits in the HTTP-only `moviecal-apple-new` cookie (30 minutes, `/auth` only) while `/auth/apple/new` asks whether the person already has an account. If that check fails, nobody is signed in.
+- `getAuthOptions` reads the Supabase project's public auth settings and offers Apple when the Apple provider is on, whether new sign-ups are on or off.
+- **Apple never silently creates a second account.** With new sign-ups on, Supabase creates a user as soon as an unknown Apple account returns. The callback treats a user as new when Apple is its only provider and it owns or belongs to no watchlist (`src/lib/auth/new-social-account.ts`). A new user is not signed in: its refresh token waits in the HTTP-only `moviecal-apple-new` cookie (30 minutes, `/auth` only) while `/auth/apple/new` asks whether the person already has an account. If that check fails, nobody is signed in.
   - Creating the account creates its personal watchlist, which marks it as kept.
   - Connecting an existing account first checks that account's password, then deletes the new user with the service role and starts identity linking. A user that owns or belongs to a watchlist, has another provider, or is the account just signed in to is never deleted.
   - Leaving the question unanswered leaves an unused user behind, and the next Apple sign-in asks again.
