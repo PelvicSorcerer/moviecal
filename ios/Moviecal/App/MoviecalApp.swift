@@ -51,14 +51,3 @@ struct MoviecalApp: App {
         }
     }
 }
-
-// MOV-571 probe, reverted in the next commit: `ToolIntent` exists only in the
-// iOS 27.3 SDK, so this compiles only when the check really uses Xcode 27.3.
-import AppIntents
-
-@available(iOS 27.3, *)
-struct Xcode273ProbeIntent: ToolIntent {
-    static let title: LocalizedStringResource = "Xcode 27.3 probe"
-
-    func perform() async throws -> some IntentResult { .result() }
-}
