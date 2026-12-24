@@ -32,6 +32,16 @@ test.describe('show password button', () => {
     await expect(password).toHaveAttribute('autocomplete', 'new-password');
   });
 
+  test('works on the choose-a-password page for a new account', async ({ page }) => {
+    await page.goto('/auth/sign-up/confirm?token_hash=example&next=%2Fwatchlist');
+    const password = page.getByLabel('Password', { exact: true });
+    await password.fill('long enough');
+
+    await page.getByRole('button', { name: 'Show password' }).click();
+    await expect(password).toHaveAttribute('type', 'text');
+    await expect(password).toHaveAttribute('autocomplete', 'new-password');
+  });
+
   test.describe('without JavaScript', () => {
     test.use({ javaScriptEnabled: false });
 
