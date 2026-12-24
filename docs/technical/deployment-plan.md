@@ -16,7 +16,8 @@ Use `.env.example` as the canonical placeholder list. Replace placeholders with 
 | `NEXT_PUBLIC_SUPABASE_ANON_KEY` | required | required (preview-scoped value points at `moviecal-ci-dev`, production-scoped value points at the production project) | browser-safe Supabase anon key |
 | `SUPABASE_SERVICE_ROLE_KEY` | required | required (preview-scoped value points at `moviecal-ci-dev`, production-scoped value points at the production project) | server-only Supabase access for protected data and token/feed operations |
 | `TMDB_API_KEY` | required | required | server-only TMDb search and refresh access |
-| `AMC_API_KEY` | optional | optional | server-only AMC showtimes; the Showtimes button is hidden without it. A new or changed value applies from the next deployment |
+| `AMC_API_KEY` | optional | optional | server-only AMC showtimes; the Showtimes button is hidden without this or `API_CINEMA_KEY`. A new or changed value applies from the next deployment |
+| `API_CINEMA_KEY` | optional | optional | server-only showtimes of theaters other than AMC, from API Cinéma. Preview and production share one weekly limit of 100 requests |
 | `CRON_SECRET` | required | required | protects `/api/cron/refresh-releases` and authorizes Vercel Cron |
 
 Notes:

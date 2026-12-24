@@ -76,6 +76,7 @@ Server-only secrets include:
 - `SUPABASE_SERVICE_ROLE_KEY`
 - `TMDB_API_KEY`
 - `AMC_API_KEY`
+- `API_CINEMA_KEY`
 - `CRON_SECRET`
 
 ## Protecting scheduled jobs

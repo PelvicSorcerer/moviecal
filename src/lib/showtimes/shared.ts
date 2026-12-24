@@ -3,9 +3,18 @@
  * Each source turns its own service's answer into these shapes.
  */
 
-export type ShowtimesSourceId = 'amc';
+export type ShowtimesSourceId = 'amc' | 'api-cinema';
 
-export const SHOWTIMES_SOURCE_NAMES: Record<ShowtimesSourceId, string> = { amc: 'AMC' };
+/** As in "AMC times aren't available right now." */
+export const SHOWTIMES_SOURCE_NAMES: Record<ShowtimesSourceId, string> = {
+  amc: 'AMC',
+  'api-cinema': 'Other theater',
+};
+
+/** Sources whose terms ask for a visible credit wherever their times are shown. */
+export const SHOWTIMES_CREDITS: Partial<Record<ShowtimesSourceId, { name: string; url: string }>> = {
+  'api-cinema': { name: 'API Cinéma', url: 'https://api-cinema.com' },
+};
 
 export interface Showing {
   id: string;
@@ -23,13 +32,20 @@ export interface TheaterShowtimes {
   name: string;
   city: string | null;
   distanceMiles: number | null;
+  /** The theater's own ticket page, for showings without a booking page. */
+  ticketsUrl?: string | null;
   showings: Showing[];
 }
 
 export interface ShowtimesSourceResult {
   source: ShowtimesSourceId;
-  /** "unknown-area" means the source does not know the ZIP code. */
-  status: 'ok' | 'unknown-area' | 'unavailable';
+  /**
+   * "unknown-area" means the source does not know the ZIP code. "limit-reached"
+   * means it answers no more searches until next week.
+   */
+  status: 'ok' | 'unknown-area' | 'limit-reached' | 'unavailable';
+  /** There were too many showings nearby to list them all. */
+  isPartial?: boolean;
   /** Only theaters that show the movie that day. */
   theaters: TheaterShowtimes[];
 }
@@ -39,7 +55,7 @@ export interface ShowtimesResponse {
 }
 
 export interface ShowtimesQuery {
-  movie: { imdbId?: string; releaseDate: string | null; title: string };
+  movie: { imdbId?: string; releaseDate: string | null; title: string; tmdbId: number };
   /** YYYY-MM-DD */
   date: string;
   zip: string;

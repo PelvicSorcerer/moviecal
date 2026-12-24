@@ -1,0 +1,188 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { NextRequest } from 'next/server';
+
+const mocks = vi.hoisted(() => ({ authenticateApiRequest: vi.fn(), getMovieDetails: vi.fn() }));
+
+vi.mock('../src/lib/auth/session', () => ({
+  authenticateApiRequest: mocks.authenticateApiRequest,
+}));
+vi.mock('../src/lib/tmdb/client', async (load) => ({
+  ...await load<object>(),
+  getMovieDetails: mocks.getMovieDetails,
+}));
+
+import { GET } from '../src/app/api/showtimes/route';
+
+const KEY = 'api-cinema-key-for-tests';
+const fetchMock = vi.fn<(url: URL, init: RequestInit) => Promise<Response>>();
+
+const paradiso = {
+  id: 'fdg_1', name: 'Malco Paradiso', city: 'Memphis', timezone: 'America/Chicago',
+  lat: 35.1151, lng: -89.8957, ticketingLink: 'https://go.api-cinema.com/c/fdg_1.abc',
+};
+const collierville = { ...paradiso, id: 'fdg_2', name: 'Malco Collierville', city: 'Collierville', lat: 35.0537, lng: -89.6867 };
+
+const showtime = (id: string, time: string, extra = {}) => ({
+  id, startsAt: `2026-12-26T${time}:00`, format: '2D', is3d: false, bookingLink: null, removedAt: null,
+  cinema: paradiso, ...extra,
+});
+const page = (data: unknown[], total = data.length) => Response.json({ data, meta: { total } });
+
+const get = (zip = '38117') => GET(
+  new NextRequest(`http://localhost/api/showtimes?tmdb_id=1003596&zip=${zip}&date=2026-12-26`),
+);
+
+async function results(zip?: string) {
+  const response = await get(zip);
+  expect(response.status).toBe(200);
+  return (await response.json()).sources;
+}
+
+describe('GET /api/showtimes with API Cinéma', () => {
+  beforeEach(() => {
+    // Noon in Memphis.
+    vi.useFakeTimers({ now: new Date('2026-12-26T18:00:00Z'), toFake: ['Date'] });
+    vi.stubEnv('AMC_API_KEY', '');
+    vi.stubEnv('API_CINEMA_KEY', KEY);
+    vi.stubGlobal('fetch', fetchMock);
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    mocks.authenticateApiRequest.mockResolvedValue({ applyAuthCookies: vi.fn() });
+    mocks.getMovieDetails.mockResolvedValue({ title: 'A Movie', releaseDate: '2026-12-18', rawJson: {} });
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+    fetchMock.mockReset();
+  });
+
+  it('is not used with the placeholder key', async () => {
+    vi.stubEnv('API_CINEMA_KEY', 'your-api-cinema-key');
+    expect((await get()).status).toBe(503);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('gives each nearby theater’s showings, nearest first, in one cached request', async () => {
+    fetchMock.mockResolvedValueOnce(page([
+      showtime('c1', '13:00', { cinema: collierville }),
+      showtime('p2', '19:00', {
+        format: 'IMAX', is3d: true, bookingLink: 'https://go.api-cinema.com/s/st_1.abc',
+      }),
+      showtime('p1', '15:00'),
+    ]));
+
+    expect(await results()).toEqual([{
+      source: 'api-cinema',
+      status: 'ok',
+      isPartial: false,
+      theaters: [
+        {
+          id: 'api-cinema-fdg_1', name: 'Malco Paradiso', city: 'Memphis',
+          distanceMiles: expect.closeTo(0.55, 1),
+          ticketsUrl: 'https://go.api-cinema.com/c/fdg_1.abc',
+          showings: [
+            { id: 'api-cinema-p1', startsAt: '2026-12-26T15:00', format: null, bookingUrl: null, soldOut: false },
+            {
+              id: 'api-cinema-p2', startsAt: '2026-12-26T19:00', format: 'IMAX 3D', soldOut: false,
+              bookingUrl: 'https://go.api-cinema.com/s/st_1.abc',
+            },
+          ],
+        },
+        expect.objectContaining({ name: 'Malco Collierville', distanceMiles: expect.closeTo(13.1, 0) }),
+      ],
+    }]);
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(url.origin + url.pathname).toBe('https://api.api-cinema.com/v1/showtimes');
+    expect(Object.fromEntries(url.searchParams)).toEqual({
+      country: 'US', date: '2026-12-26', limit: '50', offset: '0', tmdb_id: '1003596', zip_code: '38',
+    });
+    expect(url.href).not.toContain(KEY);
+    expect(new Headers(init.headers).get('authorization')).toBe(`Bearer ${KEY}`);
+    expect(init).toMatchObject({ next: { revalidate: 43_200 } });
+  });
+
+  it('leaves out showings nobody can go to and theaters far away', async () => {
+    fetchMock.mockResolvedValueOnce(page([
+      showtime('started', '11:55'),
+      showtime('removed', '19:00', { removedAt: '2026-12-25T00:00:00Z' }),
+      showtime('far', '19:00', { cinema: { ...paradiso, id: 'far', lat: 34.2278, lng: -88.7235 } }),
+      showtime('unplaced', '19:00', { cinema: { ...paradiso, id: 'unplaced', lat: null } }),
+      showtime('good', '12:05'),
+    ]));
+
+    const [{ theaters }] = await results();
+    expect(theaters).toHaveLength(1);
+    expect(theaters[0].showings.map(({ id }: { id: string }) => id)).toEqual(['api-cinema-good']);
+  });
+
+  it('leaves AMC theaters to AMC only when AMC is set up', async () => {
+    const amc = { ...paradiso, id: 'amc', name: 'AMC Memphis 12' };
+    const answer = async (url: URL) => (
+      url.origin === 'https://api.amctheatres.com'
+        ? new Response('{}', { status: 500 })
+        : page([showtime('a', '19:00', { cinema: amc }), showtime('m', '19:00')])
+    );
+    const names = (theaters: { name: string }[]) => theaters.map(({ name }) => name).sort();
+
+    fetchMock.mockImplementation(answer);
+    expect(names((await results())[0].theaters)).toEqual(['AMC Memphis 12', 'Malco Paradiso']);
+
+    vi.stubEnv('AMC_API_KEY', 'amc-key-for-tests');
+    const [amcResult, other] = await results();
+    // AMC failing does not hide the others.
+    expect(amcResult).toMatchObject({ source: 'amc', status: 'unavailable' });
+    expect(names(other.theaters)).toEqual(['Malco Paradiso']);
+  });
+
+  it('reads further pages of a busy day', async () => {
+    fetchMock.mockImplementation(async (url) => page([showtime(url.searchParams.get('offset')!, '19:00')], 120));
+
+    const [{ theaters }] = await results();
+    expect(theaters[0].showings.map(({ id }: { id: string }) => id))
+      .toEqual(['api-cinema-0', 'api-cinema-50', 'api-cinema-100']);
+  });
+
+  it('looks closer by when the area has too many showings', async () => {
+    fetchMock.mockImplementation(async (url) => (
+      url.searchParams.has('zip_code') ? page([showtime('wide', '19:00')], 401) : page([showtime('near', '19:00')])
+    ));
+
+    const [{ isPartial, theaters }] = await results();
+    expect(isPartial).toBe(true);
+    expect(theaters[0].showings[0].id).toBe('api-cinema-near');
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(fetchMock.mock.calls[1][0].searchParams.get('radius_km')).toBe('10');
+    expect(fetchMock.mock.calls[1][0].searchParams.get('near')).toMatch(/^35\.\d+,-89\.\d+$/);
+  });
+
+  it('never links anywhere but API Cinéma’s own redirect', async () => {
+    fetchMock.mockResolvedValueOnce(page([showtime('1', '19:00', {
+      bookingLink: 'javascript:alert(1)',
+      cinema: { ...paradiso, ticketingLink: 'https://go.api-cinema.com.example.org/c/1' },
+    })]));
+
+    const [{ theaters }] = await results();
+    expect(theaters[0].ticketsUrl).toBeNull();
+    expect(theaters[0].showings[0].bookingUrl).toBeNull();
+  });
+
+  it('asks nothing for an unknown ZIP code', async () => {
+    expect(await results('00000')).toEqual([{ source: 'api-cinema', status: 'unknown-area', theaters: [] }]);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['weekly_quota_exceeded', 429, 'limit-reached'],
+    ['rate_limited', 429, 'unavailable'],
+    ['unauthorized', 401, 'unavailable'],
+  ])('answers %s with a %i as %s, without logging the key', async (code, status, expected) => {
+    fetchMock.mockResolvedValueOnce(Response.json({ error: { code } }, { status }));
+
+    expect(await results()).toEqual([{ source: 'api-cinema', status: expected, theaters: [] }]);
+    expect(JSON.stringify(vi.mocked(console.error).mock.calls)).not.toContain(KEY);
+  });
+});
