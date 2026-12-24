@@ -160,7 +160,12 @@ export function WatchlistMovies({
             posterPath={item.movie.posterPath}
             releaseDate={formatReleaseDate(item.movie.releaseDate)}
             overview={item.movie.overview ?? undefined}
-            badges={watchedAt ? <Badge tone="success">Watched</Badge> : undefined}
+            badges={
+              <>
+                <ImdbLink movie={item.movie} />
+                {watchedAt ? <Badge tone="success">Watched</Badge> : null}
+              </>
+            }
             actions={
               // Side by side on phones, to keep long lists short.
               <div className="flex flex-wrap gap-2 sm:flex-col sm:flex-nowrap">
@@ -187,7 +192,6 @@ export function WatchlistMovies({
                     {removing ? 'Removing…' : 'Remove'}
                   </Button>
                 ) : null}
-                <ImdbLink movie={item.movie} />
               </div>
             }
           >
