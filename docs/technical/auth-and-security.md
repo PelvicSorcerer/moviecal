@@ -37,6 +37,7 @@
 - `POST /auth/reset-password` asks Supabase to email a link. Every request ends on the same page, and errors that only an address with an account can cause are logged and not shown. Response time is not evened out.
 - The template links to `/auth/reset-password/confirm` with a one-time `token_hash`. **Never use Supabase's `{{ .ConfirmationURL }}` here:** opening it confirms an unconfirmed address and leaves its password alone, so a stranger who had signed up with that address would keep a working password.
 - `POST /auth/reset-password/finish` uses the token, saves the password and signs in, in any browser. Saving signs out other sessions. If the password is refused after the token was used, a random one replaces the old password and the refresh token waits in `moviecal-reset-confirmed` (`/auth/reset-password` only) for the next try; no normal session cookie is set until a password is saved.
+- As with creating an account, neither link is tied to a browser. Someone who sends another person their own unused link could get them to set a password on, and sign in to, the sender's account.
 
 ## iOS client
 
