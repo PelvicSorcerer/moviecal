@@ -25,7 +25,38 @@ final class AppShellSnapshotTests: XCTestCase {
 
     func testSignInSnapshot() {
         let authStore = AuthStore(authClient: MockSupabaseAuthClient())
-        assertSnapshot(of: SignInView(authStore: authStore), named: "SignIn")
+        let appleSignIn = AppleSignInViewModel(
+            authStore: authStore,
+            unsavedClient: MockUnsavedAuthClient(),
+            makeAPIClient: { _ in self.makeAPIClient() }
+        )
+        let view = SignInView(authStore: authStore, appleSignIn: appleSignIn)
+        assertSnapshot(of: view, named: "SignIn")
+        assertSnapshot(of: view.environment(\.colorScheme, .dark), named: "SignIn-Dark")
+    }
+
+    func testNewAppleAccountSnapshots() {
+        assertSnapshot(
+            of: NavigationStack {
+                NewAppleAccountQuestionView(
+                    isWorking: false,
+                    errorMessage: nil,
+                    onCreate: {},
+                    connectForm: { EmptyView() }
+                )
+            },
+            named: "AppleAccount-Question"
+        )
+        assertSnapshot(
+            of: NavigationStack {
+                ConnectAppleAccountView(
+                    isWorking: false,
+                    errorMessage: "Check your email and password and try again.",
+                    onConnect: { _, _ in }
+                )
+            },
+            named: "AppleAccount-Connect"
+        )
     }
 
     func testSearchIdleSnapshot() {

@@ -22,6 +22,7 @@ final class MockSupabaseAuthClient: SupabaseAuthClientProtocol, @unchecked Senda
 
     private(set) var signInCallCount = 0
     private(set) var signOutCallCount = 0
+    private(set) var localSignOutCallCount = 0
     private(set) var sessionCallCount = 0
 
     init() {
@@ -53,6 +54,15 @@ final class MockSupabaseAuthClient: SupabaseAuthClientProtocol, @unchecked Senda
         if let signOutError {
             throw signOutError
         }
+        emit(.signedOut, session: nil)
+    }
+
+    func adopt(_ session: Session) async throws {
+        emit(.signedIn, session: session)
+    }
+
+    func signOutOnThisDevice() async throws {
+        localSignOutCallCount += 1
         emit(.signedOut, session: nil)
     }
 }

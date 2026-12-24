@@ -11,14 +11,26 @@ import SwiftUI
 private struct AppDependencies {
     let authStore: AuthStore
     let apiClient: APIClient
+    let appleSignIn: AppleSignInViewModel
 
     init() throws {
+        let environment = try APIEnvironment.fromInfoPlist()
         let authClient = try Self.makeAuthClient()
-        let store = AuthStore(authClient: authClient)
+        let store = AuthStore(authClient: authClient, appleUsers: .keychain)
         authStore = store
         apiClient = APIClient(
-            environment: try APIEnvironment.fromInfoPlist(),
+            environment: environment,
             tokenProvider: SupabaseAuthTokenProvider(authClient: authClient)
+        )
+        appleSignIn = AppleSignInViewModel(
+            authStore: store,
+            unsavedClient: LiveUnsavedAuthClient(configuration: try SupabaseAuthConfiguration.fromInfoPlist()),
+            makeAPIClient: { accessToken in
+                APIClient(
+                    environment: environment,
+                    tokenProvider: FixedAuthTokenProvider(accessToken: accessToken)
+                )
+            }
         )
     }
 
@@ -44,7 +56,11 @@ struct MoviecalApp: App {
         WindowGroup {
             switch dependencies {
             case .success(let dependencies):
-                RootView(authStore: dependencies.authStore, apiClient: dependencies.apiClient)
+                RootView(
+                    authStore: dependencies.authStore,
+                    apiClient: dependencies.apiClient,
+                    appleSignIn: dependencies.appleSignIn
+                )
             case .failure(let error):
                 ConfigurationErrorView(error: error)
             }
