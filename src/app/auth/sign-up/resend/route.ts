@@ -22,14 +22,13 @@ export async function POST(request: NextRequest) {
     return seeOther(request, `${CHECK_EMAIL_PATH}?notice=wait`);
   }
 
-  const verifier = isE2ETestModeEnabled() ? pending.verifier : await resendConfirmation(request, pending);
+  if (!isE2ETestModeEnabled()) {
+    await resendConfirmation(request, pending);
+  }
+
   const response = seeOther(request, `${CHECK_EMAIL_PATH}?notice=sent`);
 
-  setPendingSignUpCookie(response, {
-    ...pending,
-    verifier: verifier ?? pending.verifier,
-    sentAt: Date.now(),
-  });
+  setPendingSignUpCookie(response, { ...pending, sentAt: Date.now() });
 
   return response;
 }

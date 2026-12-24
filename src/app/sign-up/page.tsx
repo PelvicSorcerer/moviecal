@@ -4,7 +4,7 @@ import { redirect } from 'next/navigation';
 import { sanitizeNextPath } from '../../lib/auth/cookies';
 import { getAuthOptions } from '../../lib/auth/options';
 import { getSignedInRedirect } from '../../lib/auth/session';
-import { MAX_PASSWORD_BYTES, MIN_PASSWORD_LENGTH, type SignUpError } from '../../lib/auth/sign-up';
+import type { SignUpError } from '../../lib/auth/sign-up';
 import { ContinueWithApple } from '../continue-with-apple';
 import { Alert, Button, Card, PageHeader, TextField, TextLink } from '../ui';
 
@@ -15,11 +15,8 @@ export const metadata: Metadata = {
 
 const errorMessages: Record<SignUpError, string> = {
   'invalid-email': 'That email address doesn’t look right. Check it and try again.',
-  'leaked-password': 'That password has appeared in a data leak on another site. Choose a different one.',
-  'missing-fields': 'Enter both an email address and a password.',
   'too-many-tries': 'There have been too many tries in a short time. Wait a few minutes, then try again.',
   unavailable: 'We couldn’t create your account just now. Please try again in a little while.',
-  'weak-password': `That password is too easy to guess, or too long. Use ${MIN_PASSWORD_LENGTH} to ${MAX_PASSWORD_BYTES} characters, and mix letters, numbers and symbols.`,
 };
 
 function readSearchParam(value: string | string[] | undefined): string | undefined {
@@ -80,20 +77,10 @@ export default async function SignUpPage({
             type="email"
             name="email"
             autoComplete="email"
-            hint="We’ll send a link to this address to confirm it’s yours."
+            hint="We’ll send a link to this address. Open it to choose a password."
             required
           />
-          <TextField
-            label="Password"
-            type="password"
-            name="password"
-            autoComplete="new-password"
-            minLength={MIN_PASSWORD_LENGTH}
-            maxLength={MAX_PASSWORD_BYTES}
-            hint={`At least ${MIN_PASSWORD_LENGTH} characters. Use one you don’t use anywhere else.`}
-            required
-          />
-          <Button type="submit" variant="primary" fullWidth>Create account</Button>
+          <Button type="submit" variant="primary" fullWidth>Continue with email</Button>
         </form>
       ) : null}
     </Card>

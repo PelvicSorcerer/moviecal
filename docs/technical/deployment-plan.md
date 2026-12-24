@@ -60,8 +60,8 @@ The website shows **Create an account** by itself once the Supabase project allo
 
 1. Set up a custom email sender (SMTP). Supabase's built-in one only delivers to the project's own team, and the site cannot detect that, so new people would wait for an email that never comes.
 2. URL Configuration: add `https://moviecal-nine.vercel.app/auth/sign-up/confirm**` to the redirect URLs. The `**` is needed because the link carries the page to return to.
-3. Email provider: keep "Confirm email" **on**. With it off, the site hides email sign-up. Keep the minimum password length at 8 or lower, which is what the page asks for.
-4. Emails: keep `{{ .ConfirmationURL }}` as the link in the "Confirm sign up" template.
+3. Email provider: keep "Confirm email" **on**. With it off, the site hides email sign-up. Keep the minimum password length at 8 or lower, which is what the page asks for. Keep the option that requires the current password to change it (`update_password_require_current_password`) **off**, because someone new has no password they know yet.
+4. Emails: in the "Confirm sign up" template, make the link `{{ .RedirectTo }}&token_hash={{ .TokenHash }}` instead of `{{ .ConfirmationURL }}`. **Do this before turning sign-ups on.** With the old link, nobody can choose a password.
 5. Turn on "Allow new users to sign up".
 
 To close new accounts, turn that setting off. Existing accounts keep working.

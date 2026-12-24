@@ -21,13 +21,7 @@ for (const width of [390, 1280]) {
       expect(await fitsTheScreen()).toBe(true);
 
       await main.getByLabel('Email').fill('someone.with.a.rather.long.address@a-long-domain-name.example.com');
-      await main.getByLabel('Password').fill('short');
-      await main.getByRole('button', { name: 'Create account' }).click();
-      // The browser stops a short password before it is sent.
-      await expect(page).toHaveURL('/sign-up?next=%2Fsettings%2Fcalendar');
-
-      await main.getByLabel('Password').fill('long enough');
-      await main.getByRole('button', { name: 'Create account' }).click();
+      await main.getByRole('button', { name: 'Continue with email' }).click();
 
       await expect(page).toHaveURL('/auth/sign-up/check-email');
       await expect(page).toHaveTitle('Check your email | moviecal');
@@ -38,25 +32,35 @@ for (const width of [390, 1280]) {
       await main.getByRole('button', { name: 'Send it again' }).click();
       await expect(main.getByRole('status')).toContainText('one email a minute');
 
-      await page.goto('/auth/sign-up/confirm?next=%2Fsettings%2Fcalendar&error_code=otp_expired');
+      await page.goto('/auth/sign-up/confirm?next=%2Fsettings%2Fcalendar');
       await expect(main.getByRole('alert')).toContainText('That link no longer works');
 
-      await page.goto('/auth/sign-up/confirm?next=%2Fsettings%2Fcalendar&code=one-time');
+      await page.goto('/auth/sign-up/confirm?next=%2Fsettings%2Fcalendar&token_hash=one-time');
+      await expect(main.getByRole('heading', { level: 1 })).toHaveText('Choose a password');
+      expect(await fitsTheScreen()).toBe(true);
+
+      await main.getByLabel('Password').fill('short');
+      await main.getByRole('button', { name: 'Create my account' }).click();
+      // The browser stops a short password before it is sent.
+      await expect(main.getByRole('heading', { level: 1 })).toHaveText('Choose a password');
+
+      await main.getByLabel('Password').fill('long enough');
+      await main.getByRole('button', { name: 'Create my account' }).click();
       await expect(page).toHaveURL('/settings/calendar');
       await expect(page.getByRole('button', { name: 'Sign out' })).toBeVisible();
     });
   });
 }
 
-test('a link opened in another browser confirms the address and asks to sign in', async ({ page }) => {
-  await page.goto('/auth/sign-up/confirm?next=%2Fsettings%2Fcalendar&code=one-time');
+test('a link that no longer works is explained in another browser', async ({ page }) => {
+  await page.goto('/auth/sign-up/confirm?next=%2Fsettings%2Fcalendar');
 
-  await expect(page).toHaveURL('/sign-in?confirmed=1&next=%2Fsettings%2Fcalendar');
-  await expect(page.getByRole('main').getByRole('status')).toContainText('Your email address is confirmed');
+  await expect(page).toHaveURL('/sign-in?error=confirm-link-expired&next=%2Fsettings%2Fcalendar');
+  await expect(page.getByRole('main').getByRole('alert')).toContainText('already used or is too old');
 });
 
-test('a problem with a sign-up is explained in plain words', async ({ page }) => {
-  await page.goto('/sign-up?error=leaked-password');
+test('a problem with a password is explained in plain words', async ({ page }) => {
+  await page.goto('/auth/sign-up/confirm?token_hash=one-time&error=leaked-password');
 
   await expect(page.getByRole('main').getByRole('alert')).toContainText('has appeared in a data leak');
 });

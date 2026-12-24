@@ -17,17 +17,12 @@ const notices = {
   expired: {
     tone: 'error',
     title: 'That link no longer works',
-    text: 'It was already used, is too old, or was replaced by a newer one. If you already confirmed your address, sign in. Otherwise, send the email again.',
+    text: 'It was already used, is too old, or was replaced by a newer one. If you already chose a password, sign in. Otherwise, send the email again.',
   },
   sent: {
     tone: 'success',
     title: undefined,
-    text: 'If your address still needs confirming, another email is on its way. Only the newest link works.',
-  },
-  unconfirmed: {
-    tone: 'info',
-    title: 'Confirm your email address first',
-    text: 'Open the link in the email we sent you, or send it again.',
+    text: 'If the address is new to moviecal, another email is on its way. Only the newest link works.',
   },
   wait: {
     tone: 'info',
@@ -71,7 +66,7 @@ export default async function CheckEmailPage({
         description={(
           <>
             If <strong className="font-semibold text-ink [overflow-wrap:anywhere]">{pending.email}</strong> is new to
-            moviecal, we’ve sent it a link. Open it to confirm your address.
+            moviecal, we’ve sent it a link. Open it to choose a password and finish.
           </>
         )}
       />

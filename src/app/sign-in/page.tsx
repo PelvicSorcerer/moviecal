@@ -20,7 +20,7 @@ const errorMessages: Record<SignInError, string> = {
   'apple-not-connected': 'Sign in with your email and password once to connect it. After that, Apple signs you in to the same account.',
   'apple-unavailable': 'Signing in with Apple isn’t available right now. Use your email and password instead.',
   'auth-unavailable': 'Sign-in isn’t available right now. Please try again in a little while.',
-  'confirm-link-expired': 'That link was already used or is too old. If you confirmed your address, sign in. Otherwise, create your account again to get a new link.',
+  'confirm-link-expired': 'That link was already used or is too old. If you already chose a password, sign in. Otherwise, create your account again to get a new link.',
   'invalid-credentials': 'That email and password didn’t match. Check them and try again.',
   'missing-fields': 'Enter both your email address and your password.',
   'sign-up-unavailable': 'New accounts aren’t open right now. If you already have one, sign in here.',
@@ -52,7 +52,6 @@ export default async function SignInPage({
   const errorKey = readSearchParam(params.error);
   const error = isSignInError(errorKey) ? errorKey : undefined;
   const { apple: appleAvailable, signUp } = await getAuthOptions();
-  const confirmed = !error && readSearchParam(params.confirmed) === '1';
   const connectingApple = appleAvailable && readSearchParam(params.connect) === 'apple';
 
   return (
@@ -71,12 +70,6 @@ export default async function SignInPage({
           className="mt-6"
         >
           {errorMessages[error]}
-        </Alert>
-      ) : null}
-
-      {confirmed ? (
-        <Alert tone="success" title="Your email address is confirmed" className="mt-6">
-          Sign in to start using moviecal.
         </Alert>
       ) : null}
 

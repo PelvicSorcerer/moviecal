@@ -2,16 +2,16 @@ import { NextRequest } from 'next/server';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { POST as signIn } from '../src/app/auth/sign-in/route';
 import CheckEmailPage from '../src/app/auth/sign-up/check-email/page';
-import { GET as confirm } from '../src/app/auth/sign-up/confirm/route';
+import ConfirmPage from '../src/app/auth/sign-up/confirm/page';
+import { POST as finish } from '../src/app/auth/sign-up/finish/route';
 import { POST as resend } from '../src/app/auth/sign-up/resend/route';
 import { POST as signUp } from '../src/app/auth/sign-up/route';
 import HomePage from '../src/app/page';
 import SignInPage from '../src/app/sign-in/page';
 import SignUpPage from '../src/app/sign-up/page';
 import { ACCESS_TOKEN_COOKIE } from '../src/lib/auth/cookies';
-import { readPendingSignUp, SIGN_UP_COOKIE } from '../src/lib/auth/sign-up';
+import { CONFIRMED_COOKIE, readConfirmedSignUp, readPendingSignUp, SIGN_UP_COOKIE } from '../src/lib/auth/sign-up';
 
 const pageCookies = new Map<string, string>();
 
@@ -24,10 +24,14 @@ vi.mock('next/headers', () => ({
 const USER_ID = '11111111-1111-4111-8111-111111111111';
 const EMAIL = 'new@example.com';
 const NEXT = '/watchlist/invite/abc';
-const SET_PASSWORD = `PUT /auth/v1/admin/users/${USER_ID}`;
+const SET_PASSWORD = 'PUT /auth/v1/user';
+const VERIFY = 'POST /auth/v1/verify';
 const newUser = { id: USER_ID, aud: 'authenticated', email: EMAIL, identities: [{ provider: 'email' }] };
 // What Supabase answers for an address that already has an account.
 const madeUpUser = { ...newUser, id: '99999999-9999-4999-8999-999999999999', identities: [] };
+const session = {
+  access_token: 'new-access', refresh_token: 'new-refresh', token_type: 'bearer', expires_in: 3600, user: newUser,
+};
 const settings = {
   disable_signup: false,
   mailer_autoconfirm: false,
@@ -49,13 +53,8 @@ beforeEach(() => {
     'POST /auth/v1/signup': () => json(newUser),
     'POST /auth/v1/resend': () => json({}),
     [SET_PASSWORD]: () => json(newUser),
-    'POST /auth/v1/token': () => json({
-      access_token: 'new-access',
-      refresh_token: 'new-refresh',
-      token_type: 'bearer',
-      expires_in: 3600,
-      user: newUser,
-    }),
+    [VERIFY]: () => json(session),
+    'POST /auth/v1/token': () => json({ ...session, refresh_token: 'newer-refresh' }),
   };
 
   vi.stubEnv('NEXT_PUBLIC_SUPABASE_URL', 'https://project.example.co');
@@ -89,13 +88,13 @@ afterEach(() => {
 });
 
 function pendingCookie(overrides = {}) {
-  return JSON.stringify({ email: EMAIL, nextPath: NEXT, verifier: '"old"', sentAt: 0, ...overrides });
+  return JSON.stringify({ email: EMAIL, nextPath: NEXT, sentAt: 0, ...overrides });
 }
 
-function request(path: string, cookie = '', fields?: Record<string, string>) {
+function request(path: string, cookie = '', fields?: Record<string, string>, name = SIGN_UP_COOKIE) {
   return new NextRequest(`http://localhost${path}`, {
     method: fields ? 'POST' : 'GET',
-    headers: cookie ? { cookie: `${SIGN_UP_COOKIE}=${encodeURIComponent(cookie)}` } : {},
+    headers: cookie ? { cookie: `${name}=${encodeURIComponent(cookie)}` } : {},
     body: fields ? new URLSearchParams(fields) : undefined,
   });
 }
@@ -103,7 +102,6 @@ function request(path: string, cookie = '', fields?: Record<string, string>) {
 const submit = (fields: Record<string, string> = {}, cookie = '') =>
   signUp(request('/auth/sign-up', cookie, {
     email: EMAIL,
-    password: 'long enough',
     next: NEXT,
     ...fields,
   }));
@@ -111,54 +109,47 @@ const submit = (fields: Record<string, string> = {}, cookie = '') =>
 const locationOf = (response: Response) => response.headers.get('location');
 const pendingIn = (response: Awaited<ReturnType<typeof signUp>>) => readPendingSignUp(response.cookies);
 
-describe('creating an account', () => {
-  it('asks for a confirmation email and does not sign in', async () => {
+describe('asking for an account', () => {
+  it('sends a confirmation email and does not sign in', async () => {
     const response = await submit();
     const [call] = callsTo('POST /auth/v1/signup');
 
     expect(response.status).toBe(303);
     expect(locationOf(response)).toBe('http://localhost/auth/sign-up/check-email');
     expect(response.cookies.get(ACCESS_TOKEN_COOKIE)).toBeUndefined();
-    expect(call.body).toMatchObject({ email: EMAIL, password: 'long enough', code_challenge_method: 's256' });
+    expect(call.body).toMatchObject({ email: EMAIL });
+    // The email template adds the token with "&", so there must be a query.
     expect(call.url.searchParams.get('redirect_to'))
       .toBe('http://localhost/auth/sign-up/confirm?next=%2Fwatchlist%2Finvite%2Fabc');
     expect(response.cookies.get(SIGN_UP_COOKIE)).toMatchObject({
       httpOnly: true, sameSite: 'lax', path: '/auth/sign-up',
     });
-    expect(response.cookies.get(SIGN_UP_COOKIE)?.value).not.toContain('long enough');
-    expect(pendingIn(response)).toMatchObject({ email: EMAIL, nextPath: NEXT, verifier: expect.any(String) });
+    expect(pendingIn(response)).toMatchObject({ email: EMAIL, nextPath: NEXT });
   });
 
-  it('replaces a password that someone else may have chosen for the address', async () => {
-    await submit();
+  it('gives Supabase a different unknown password each time, and touches nothing after the email', async () => {
+    await submit({ password: 'typed by someone' });
+    await submit({ password: 'typed by someone' });
 
-    const [call] = callsTo(SET_PASSWORD);
+    const [first, second] = callsTo('POST /auth/v1/signup').map((call) => call.body.password);
 
-    expect(call.body).toEqual({ password: 'long enough' });
-    expect(call.authorization).toBe('Bearer service-key');
+    expect(first.length).toBeGreaterThan(40);
+    expect(Buffer.byteLength(first)).toBeLessThanOrEqual(72);
+    expect(first).not.toBe(second);
+    // Changing the user would cancel the link that was just sent.
+    expect(calls.filter(({ key }) => !/signup|settings/.test(key))).toEqual([]);
   });
 
-  it('answers the same for an address that has an account, and changes nothing', async () => {
+  it('answers the same for an address that has an account', async () => {
     const forNew = await submit();
 
-    calls = [];
     answers['POST /auth/v1/signup'] = () => json(madeUpUser);
 
     const forExisting = await submit();
 
-    expect(calls.filter(({ key }) => key.includes('/admin/'))).toHaveLength(0);
     expect(forExisting.status).toBe(forNew.status);
     expect(locationOf(forExisting)).toBe(locationOf(forNew));
     expect(Object.keys(pendingIn(forExisting)!)).toEqual(Object.keys(pendingIn(forNew)!));
-    expect(typeof pendingIn(forExisting)!.verifier).toBe('string');
-  });
-
-  it('never changes the password of a confirmed account', async () => {
-    answers['POST /auth/v1/signup'] = () => json({ ...newUser, email_confirmed_at: '2026-01-01T00:00:00Z' });
-
-    await submit();
-
-    expect(callsTo(SET_PASSWORD)).toHaveLength(0);
   });
 
   it.each(['over_email_send_rate_limit', 'unexpected_failure', 'email_address_not_authorized'])(
@@ -166,16 +157,11 @@ describe('creating an account', () => {
     async (code) => {
       answers['POST /auth/v1/signup'] = failure(code, code === 'unexpected_failure' ? 500 : 429);
 
-      const response = await submit({}, pendingCookie());
-
-      expect(locationOf(response)).toBe('http://localhost/auth/sign-up/check-email');
-      expect(pendingIn(response)?.verifier).toBe('"old"');
+      expect(locationOf(await submit())).toBe('http://localhost/auth/sign-up/check-email');
     },
   );
 
   it.each([
-    ['weak-password', failure('weak_password', 422, { weak_password: { reasons: ['characters'] } })],
-    ['leaked-password', failure('weak_password', 422, { weak_password: { reasons: ['pwned'] } })],
     ['invalid-email', failure('email_address_invalid')],
     ['invalid-email', failure('validation_failed')],
     ['too-many-tries', failure('over_request_rate_limit', 429)],
@@ -187,19 +173,8 @@ describe('creating an account', () => {
       .toBe(`http://localhost/sign-up?error=${error}&next=%2Fwatchlist%2Finvite%2Fabc`);
   });
 
-  it('reports a password that could not be stored', async () => {
-    answers[SET_PASSWORD] = failure('unexpected_failure', 500);
-
-    expect(locationOf(await submit())).toContain('/sign-up?error=unavailable');
-  });
-
-  it.each([
-    ['missing-fields', { email: '  ' }],
-    ['missing-fields', { password: '' }],
-    ['weak-password', { password: 'short' }],
-    ['weak-password', { password: 'é'.repeat(40) }],
-  ])('stops at %s without asking Supabase', async (error, fields) => {
-    expect(locationOf(await submit(fields))).toContain(`/sign-up?error=${error}`);
+  it('stops at an empty address without asking Supabase', async () => {
+    expect(locationOf(await submit({ email: '  ' }))).toContain('/sign-up?error=invalid-email');
     expect(callsTo('POST /auth/v1/signup')).toHaveLength(0);
   });
 
@@ -210,13 +185,6 @@ describe('creating an account', () => {
     calls = [];
     answers['GET /auth/v1/settings'] = () => json({ ...settings, disable_signup: true });
     expect(locationOf(await submit())).toContain('/sign-in?error=sign-up-unavailable');
-    expect(callsTo('POST /auth/v1/signup')).toHaveLength(0);
-  });
-
-  it('creates nothing when the server key is missing', async () => {
-    vi.stubEnv('SUPABASE_SERVICE_ROLE_KEY', '');
-
-    expect(locationOf(await submit())).toContain('/sign-up?error=unavailable');
     expect(callsTo('POST /auth/v1/signup')).toHaveLength(0);
   });
 
@@ -235,14 +203,13 @@ describe('creating an account', () => {
 describe('sending the email again', () => {
   const again = (cookie: string) => resend(request('/auth/sign-up/resend', cookie, {}));
 
-  it('sends to the address this browser signed up with, and keeps the new secret', async () => {
+  it('sends to the address this browser signed up with, and starts the wait again', async () => {
     const response = await again(pendingCookie());
     const [call] = callsTo('POST /auth/v1/resend');
 
-    expect(call.body).toMatchObject({ type: 'signup', email: EMAIL, code_challenge: expect.any(String) });
+    expect(call.body).toMatchObject({ type: 'signup', email: EMAIL });
     expect(call.url.searchParams.get('redirect_to')).toContain('/auth/sign-up/confirm?next=');
     expect(locationOf(response)).toContain('check-email?notice=sent');
-    expect(pendingIn(response)?.verifier).not.toBe('"old"');
     expect(pendingIn(response)?.sentAt).toBeGreaterThan(0);
   });
 
@@ -253,13 +220,10 @@ describe('sending the email again', () => {
     expect(calls).toHaveLength(0);
   });
 
-  it('answers the same when nothing was sent, and keeps the old secret', async () => {
+  it('answers the same when nothing was sent', async () => {
     answers['POST /auth/v1/resend'] = failure('over_email_send_rate_limit', 429);
 
-    const response = await again(pendingCookie());
-
-    expect(locationOf(response)).toContain('check-email?notice=sent');
-    expect(pendingIn(response)?.verifier).toBe('"old"');
+    expect(locationOf(await again(pendingCookie()))).toContain('check-email?notice=sent');
   });
 
   it('goes back to the start without a sign-up to continue', async () => {
@@ -268,62 +232,87 @@ describe('sending the email again', () => {
   });
 });
 
-describe('opening the emailed link', () => {
-  const open = (query: string, cookie = pendingCookie()) =>
-    confirm(request(`/auth/sign-up/confirm?next=${encodeURIComponent(NEXT)}${query}`, cookie));
+describe('choosing a password from the emailed link', () => {
+  const PASSWORD = 'long enough';
+  const choose = (fields: Record<string, string> = {}, confirmed = '') =>
+    finish(request('/auth/sign-up/finish', confirmed, {
+      password: PASSWORD, next: NEXT, ...fields,
+    }, CONFIRMED_COOKIE));
+  const withLink = (fields = {}) => choose({ token_hash: 'one-time', ...fields });
+  const confirmedCookie = JSON.stringify({ refreshToken: 'waiting', nextPath: NEXT });
+  const weak = (reason: string) => failure('weak_password', 422, { weak_password: { reasons: [reason] } });
 
-  it('signs in in the same browser', async () => {
-    const response = await open('&code=one-time');
+  it('confirms the address, then sets the password, then signs in', async () => {
+    const response = await withLink();
 
-    expect(callsTo('POST /auth/v1/token')[0].body).toEqual({ auth_code: 'one-time', code_verifier: 'old' });
+    expect(calls.map(({ key }) => key)).toEqual([VERIFY, SET_PASSWORD]);
+    expect(calls[0].body).toMatchObject({ type: 'signup', token_hash: 'one-time' });
+    expect(calls[1]).toMatchObject({ authorization: 'Bearer new-access', body: { password: PASSWORD } });
     expect(locationOf(response)).toBe(`http://localhost${NEXT}`);
     expect(response.cookies.get(ACCESS_TOKEN_COOKIE)?.value).toBe('new-access');
     expect(response.cookies.get(SIGN_UP_COOKIE)).toMatchObject({ value: '', maxAge: 0 });
   });
 
-  it('only confirms in another browser', async () => {
-    const response = await open('&code=one-time', '');
+  it.each(['short', 'é'.repeat(40)])('does not use the link up for %j', async (password) => {
+    const location = locationOf(await withLink({ password }));
 
-    expect(locationOf(response)).toBe('http://localhost/sign-in?confirmed=1&next=%2Fwatchlist%2Finvite%2Fabc');
-    expect(response.cookies.get(ACCESS_TOKEN_COOKIE)).toBeUndefined();
+    expect(location).toContain('error=weak-password');
+    expect(location).toContain('token_hash=one-time');
     expect(calls).toHaveLength(0);
   });
 
-  it('asks to sign in when it is too late to do so automatically', async () => {
-    answers['POST /auth/v1/token'] = failure('flow_state_expired', 422);
+  it.each([
+    ['weak-password', weak('characters')],
+    ['leaked-password', weak('pwned')],
+    ['unavailable', failure('unexpected_failure', 500)],
+  ])('after %s, locks out any earlier password and asks again', async (error, answer) => {
+    answers[SET_PASSWORD] = answer;
 
-    const response = await open('&code=one-time');
+    const response = await withLink();
+    const [, replacement] = callsTo(SET_PASSWORD);
 
-    expect(locationOf(response)).toContain('/sign-in?confirmed=1');
+    expect(replacement.body.password.length).toBeGreaterThan(40);
+    expect(locationOf(response)).toContain(`/auth/sign-up/confirm?next=%2Fwatchlist%2Finvite%2Fabc&error=${error}`);
+    expect(locationOf(response)).not.toContain('token_hash');
     expect(response.cookies.get(ACCESS_TOKEN_COOKIE)).toBeUndefined();
+    expect(response.cookies.get(CONFIRMED_COOKIE)).toMatchObject({ httpOnly: true, path: '/auth/sign-up' });
+    expect(readConfirmedSignUp(response.cookies)).toEqual({ refreshToken: 'new-refresh', nextPath: NEXT });
   });
 
-  it('explains a used or old link', async () => {
-    const query = '&error=access_denied&error_code=otp_expired';
+  it('continues after the link is used up', async () => {
+    const response = await choose({}, confirmedCookie);
 
-    expect(locationOf(await open(query))).toBe('http://localhost/auth/sign-up/check-email?notice=expired');
-    expect(locationOf(await open(query, ''))).toContain('/sign-in?error=confirm-link-expired&next=%2Fwatchlist');
+    expect(calls.map(({ key }) => key)).toEqual(['POST /auth/v1/token', SET_PASSWORD]);
+    expect(calls[0].body).toEqual({ refresh_token: 'waiting' });
+    expect(response.cookies.get(ACCESS_TOKEN_COOKIE)?.value).toBe('new-access');
+    expect(response.cookies.get(CONFIRMED_COOKIE)).toMatchObject({ value: '', maxAge: 0 });
+  });
+
+  it('signs in when an earlier try already stored this password', async () => {
+    answers[SET_PASSWORD] = failure('same_password', 422);
+
+    expect((await withLink()).cookies.get(ACCESS_TOKEN_COOKIE)?.value).toBe('new-access');
+    expect(callsTo(SET_PASSWORD)).toHaveLength(1);
+  });
+
+  it('keeps the link when Supabase cannot be reached', async () => {
+    answers[VERIFY] = () => new Response('down', { status: 503 });
+
+    expect(locationOf(await withLink())).toContain('error=unavailable&token_hash=one-time');
+  });
+
+  it('explains a used or old link, and signs nobody in', async () => {
+    answers[VERIFY] = failure('otp_expired', 403);
+
+    const response = await withLink();
+
+    expect(locationOf(response)).toBe('http://localhost/auth/sign-up/confirm?next=%2Fwatchlist%2Finvite%2Fabc');
+    expect(response.cookies.get(ACCESS_TOKEN_COOKIE)).toBeUndefined();
+    expect(callsTo(SET_PASSWORD)).toHaveLength(0);
   });
 
   it('never leads to another site', async () => {
-    const response = await confirm(
-      request('/auth/sign-up/confirm?next=//evil.example.com&code=one-time', pendingCookie()),
-    );
-
-    expect(locationOf(response)).toBe('http://localhost/watchlist');
-  });
-});
-
-describe('signing in before confirming the address', () => {
-  it.each([{}, { connect: 'apple' }])('offers the email again %j', async (extra) => {
-    answers['POST /auth/v1/token'] = failure('email_not_confirmed');
-
-    const response = await signIn(request('/auth/sign-in', '', {
-      email: EMAIL, password: 'long enough', next: NEXT, ...(extra as Record<string, string>),
-    }));
-
-    expect(locationOf(response)).toContain('/auth/sign-up/check-email?notice=unconfirmed');
-    expect(pendingIn(response as never)).toEqual({ email: EMAIL, nextPath: NEXT, verifier: null, sentAt: 0 });
+    expect(locationOf(await withLink({ next: '//evil.example.com' }))).toBe('http://localhost/watchlist');
   });
 });
 
@@ -356,13 +345,29 @@ describe('the pages', () => {
     expect(html).not.toContain('action="/auth/sign-up"');
   });
 
-  it('shows the address, and nothing secret, on the check-your-email page', async () => {
-    pageCookies.set(SIGN_UP_COOKIE, pendingCookie({ verifier: 'the-secret' }));
+  it('shows the address on the check-your-email page', async () => {
+    pageCookies.set(SIGN_UP_COOKIE, pendingCookie());
 
-    const html = renderToStaticMarkup(await CheckEmailPage(params({ notice: 'toString' })));
+    expect(renderToStaticMarkup(await CheckEmailPage(params({ notice: 'toString' })))).toContain(EMAIL);
+  });
 
-    expect(html).toContain(EMAIL);
-    expect(html).not.toContain('the-secret');
+  it('asks for a password without using the link up, because mail apps open links', async () => {
+    const html = renderToStaticMarkup(await ConfirmPage(params({ next: NEXT, token_hash: 'one-time' })));
+
+    expect(html).toContain('name="token_hash" value="one-time"');
+    expect(html).toContain('action="/auth/sign-up/finish"');
+    expect(calls).toHaveLength(0);
+  });
+
+  it('explains a link without a token', async () => {
+    await expect(ConfirmPage(params({ next: NEXT }))).rejects.toMatchObject({
+      digest: expect.stringContaining('/sign-in?error=confirm-link-expired'),
+    });
+
+    pageCookies.set(SIGN_UP_COOKIE, pendingCookie());
+    await expect(ConfirmPage(params({ next: NEXT }))).rejects.toMatchObject({
+      digest: expect.stringContaining('/auth/sign-up/check-email?notice=expired'),
+    });
   });
 
   it('sends the check-your-email page back to the start without a sign-up', async () => {
