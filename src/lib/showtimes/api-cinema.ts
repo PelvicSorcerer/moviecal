@@ -12,7 +12,9 @@ const REQUEST_TIMEOUT_MS = 12_000;
 
 /** The free plan: 50 showings per request, 100 requests a week, and 10 km around a point. */
 const PAGE_SIZE = 50;
-const MAX_PAGES = 4;
+/** Most movies need one page. A new blockbuster around Memphis took seven. */
+const MAX_AREA_PAGES = 8;
+const MAX_NEAR_PAGES = 4;
 const MAX_NEAR_KM = 10;
 /** Theaters are read again every one to three days, so asking more often gains nothing. */
 const CACHE_SECONDS = 12 * 60 * 60;
@@ -82,26 +84,30 @@ async function requestPage(params: Record<string, string>, page: number): Promis
 async function requestShowings(
   { date, movie, zip }: ShowtimesQuery,
   center: Coordinates,
-): Promise<JsonRecord[]> {
+): Promise<{ showtimes: JsonRecord[]; isPartial: boolean }> {
   const query = { date, tmdb_id: String(movie.tmdbId) };
   let params: Record<string, string> = { ...query, zip_code: zip.slice(0, 2) };
+  let maxPages = MAX_AREA_PAGES;
   let first = await requestPage(params, 0);
 
-  if (first.total > MAX_PAGES * PAGE_SIZE) {
+  const isTooWide = first.total > MAX_AREA_PAGES * PAGE_SIZE;
+
+  if (isTooWide) {
     params = {
       ...query,
       near: `${center.latitude},${center.longitude}`,
       radius_km: String(MAX_NEAR_KM),
     };
+    maxPages = MAX_NEAR_PAGES;
     first = await requestPage(params, 0);
   }
 
-  const pageCount = Math.min(Math.ceil(first.total / PAGE_SIZE), MAX_PAGES);
+  const pageCount = Math.min(Math.ceil(first.total / PAGE_SIZE), maxPages);
   const rest = await Promise.all(
     Array.from({ length: Math.max(pageCount - 1, 0) }, (_, index) => requestPage(params, index + 1)),
   );
 
-  return [first, ...rest].flatMap(({ data }) => data);
+  return { showtimes: [first, ...rest].flatMap(({ data }) => data), isPartial: isTooWide };
 }
 
 function distanceMiles(from: Coordinates, cinema: JsonRecord): number | null {
@@ -203,7 +209,8 @@ export async function findApiCinemaShowtimes(
   if (!center) return { status: 'unknown-area', theaters: [] };
 
   try {
-    return { status: 'ok', theaters: groupByTheater(await requestShowings(query, center), center) };
+    const { isPartial, showtimes } = await requestShowings(query, center);
+    return { status: 'ok', isPartial, theaters: groupByTheater(showtimes, center) };
   } catch (error) {
     if (error instanceof WeeklyLimitError) return { status: 'limit-reached', theaters: [] };
     throw error;

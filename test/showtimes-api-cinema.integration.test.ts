@@ -76,6 +76,7 @@ describe('GET /api/showtimes with API Cinéma', () => {
     expect(await results()).toEqual([{
       source: 'api-cinema',
       status: 'ok',
+      isPartial: false,
       theaters: [
         {
           id: 'api-cinema-fdg_1', name: 'Malco Paradiso', city: 'Memphis',
@@ -147,10 +148,11 @@ describe('GET /api/showtimes with API Cinéma', () => {
 
   it('looks closer by when the area has too many showings', async () => {
     fetchMock.mockImplementation(async (url) => (
-      url.searchParams.has('zip_code') ? page([showtime('wide', '19:00')], 201) : page([showtime('near', '19:00')])
+      url.searchParams.has('zip_code') ? page([showtime('wide', '19:00')], 401) : page([showtime('near', '19:00')])
     ));
 
-    const [{ theaters }] = await results();
+    const [{ isPartial, theaters }] = await results();
+    expect(isPartial).toBe(true);
     expect(theaters[0].showings[0].id).toBe('api-cinema-near');
     expect(fetchMock).toHaveBeenCalledTimes(2);
     expect(fetchMock.mock.calls[1][0].searchParams.get('radius_km')).toBe('10');

@@ -44,6 +44,8 @@ export interface ShowtimesSourceResult {
    * means it answers no more searches until next week.
    */
   status: 'ok' | 'unknown-area' | 'limit-reached' | 'unavailable';
+  /** There were too many showings nearby to list them all. */
+  isPartial?: boolean;
   /** Only theaters that show the movie that day. */
   theaters: TheaterShowtimes[];
 }

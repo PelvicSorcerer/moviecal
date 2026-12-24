@@ -24,7 +24,7 @@ Write a `find` function that returns the shared shapes, add its id and name in `
 
 - Covers most other US theaters, Malco included, with the server-only `API_CINEMA_KEY`. Terms: https://api-cinema.com/en/terms. The free plan is for non-commercial use, allows one account per person, and requires a visible credit with a link.
 - The limit is 100 requests a week, reset on Monday at 00:00 UTC, and 50 showings per request. Every deployment shares it, previews included. Past it, the source answers `limit-reached`.
-- Steps: one `/v1/showtimes` search by TMDb id, day and the first two digits of the ZIP code, up to four pages. If that finds more than 200 showings, it searches 10 km around the ZIP code instead, the widest circle the free plan allows. Theaters more than 30 miles away are left out.
+- Steps: one `/v1/showtimes` search by TMDb id, day and the first two digits of the ZIP code, up to eight pages. Most movies take one request; a new blockbuster around Memphis took seven. If there are more than 400 showings, it searches 10 km around the ZIP code instead, the widest circle the free plan allows, up to four pages, and the screen says that some theaters are missing. Theaters more than 30 miles away are left out.
 - Theaters just across a two-digit ZIP boundary are missed: a search from Memphis (38) does not find West Memphis (72).
 - ZIP code coordinates come from the `us-zips` package, so no other service sees the ZIP code.
 - AMC theaters are left out when `AMC_API_KEY` is set, because AMC's own times are fresher.

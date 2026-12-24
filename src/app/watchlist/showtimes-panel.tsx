@@ -236,6 +236,9 @@ export function ShowtimesPanel({
             ))}
           </ul>
           {missing.length > 0 ? <p>{missing.join(' and ')} times aren’t available right now.</p> : null}
+          {sources.some(({ isPartial }) => isPartial)
+            ? <p>There are too many showings nearby to list them all, so some theaters are missing.</p>
+            : null}
           <p>Times can change. Check with the theater before you go.</p>
           {credits.map(({ name, url }) => (
             <p key={name}>

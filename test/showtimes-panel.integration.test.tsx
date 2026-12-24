@@ -153,11 +153,17 @@ describe('showtimes on a list', () => {
 
   it('says when the weekly limit is reached, and keeps the other times', async () => {
     window.localStorage.setItem('moviecal:showtimes-zip', '66062');
-    respond({ sources: [found.sources[0], { source: 'api-cinema', status: 'limit-reached', theaters: [] }] });
+    respond({
+      sources: [
+        { ...found.sources[0], isPartial: true },
+        { source: 'api-cinema', status: 'limit-reached', theaters: [] },
+      ],
+    });
     renderList();
     press('Showtimes');
 
     expect(await screen.findByText('AMC Test Town 12')).toBeTruthy();
+    expect(screen.getByText(/some theaters are missing/)).toBeTruthy();
     expect(screen.getByText(/start again on Monday/)).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
   });
