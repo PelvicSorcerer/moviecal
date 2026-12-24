@@ -238,7 +238,7 @@ Until step 2 is done, `lane-ios` stays required. The ruleset itself is the autho
 
 A second workflow, `ios-hosted-trial` (job `lane-ios-hosted`), runs the same `xcodebuild build` and `xcodebuild test` on GitHub's hosted `xcode-27` Mac runner, to measure whether the iOS checks can leave the 8 GB runner Mac. It is a trial only:
 
-- It is **not** a required check and does not replace `lane-ios`. A red `lane-ios-hosted` never blocks a merge. Moving the iOS lane to hosted runners, or removing this trial, is a separate decision for the repository owner.
+- It is **not** a required check and does not replace `lane-ios`. A red, unfinished or stuck `lane-ios-hosted` never blocks a merge: see [Simulator tests never block a merge](#simulator-tests-never-block-a-merge). The required check on hosted runners is the simulator-free `lane-ios-core`.
 - It runs on trusted branch pushes that touch `ios/**`, its own workflow file or its service list, and on manual dispatch. A newer push replaces the run for an older one; manual runs never cancel each other, so several can run side by side to measure how steady the job is.
 - It pins `DEVELOPER_DIR` to the Xcode build the Mac uses and creates its own `moviecal-ci` device (iPhone 17, iOS 27.0), so the screenshot references recorded on the Mac are compared like for like.
 - It uses no simulator lease, cleanup step or host telemetry. Those protect the shared Mac; a hosted VM is new for every job.
