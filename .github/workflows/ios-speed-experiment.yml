@@ -20,28 +20,38 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # slim-serial: services off before first boot; build, boot, test
-        # slim-lazy:   services off; xcodebuild boots the simulator itself
-        variant: [slim-serial-1, slim-serial-2, slim-lazy]
+        # plain: the trial's commands with a load recorder
+        # slim:  the same, with ~130 simulator services off before first boot
+        # min:   the same, with only the heaviest services off
+        variant: [plain, slim, min]
     env:
       DEVELOPER_DIR: /Applications/Xcode_27.app/Contents/Developer
+      IOS_DESTINATION: platform=iOS Simulator,name=moviecal-ci,OS=27.0
       VARIANT: ${{ matrix.variant }}
     steps:
       - uses: actions/checkout@v4
-      - name: Measure
-        timeout-minutes: 11
+      - name: Prepare
         run: |
-          set +e -uo pipefail
-          SECONDS=0
-          mark() { echo "MARK ${SECONDS}s $* | load $(sysctl -n vm.loadavg)"; }
-          limit() { perl -e 'alarm shift; exec @ARGV' "$@"; }
+          mkdir out
+          cat > sample.sh <<'SH'
+          while :; do
+            { date -u +"SAMPLE %T $(sysctl -n vm.loadavg) $(sysctl -n vm.swapusage)"
+              ps -axro %cpu,rss,comm | head -7 | sed -E 's#/.*/##'; } >> out/samples.txt
+            sleep 15
+          done
+          SH
+          nohup bash sample.sh > /dev/null 2>&1 &
+          udid=$(xcrun simctl create moviecal-ci com.apple.CoreSimulator.SimDeviceType.iPhone-17 com.apple.CoreSimulator.SimRuntime.iOS-27-0)
+          echo "UDID=$udid" >> "$GITHUB_ENV"
+          [ "$VARIANT" = plain ] && exit 0
           root=$(xcrun simctl list runtimes -j | python3 -c 'import json,sys; print(next(r["runtimeRoot"] for r in json.load(sys.stdin)["runtimes"] if r["identifier"].endswith("iOS-27-0")))')
-          echo "ROOT $root"
           cat > slim.py <<'PY'
           import glob, os, plistlib, re, sys
           root, out = sys.argv[1], sys.argv[2]
           drop = re.compile(r"health|intelligence|chronod|sharingd|searchd|spotlight|assetsd|photo|media(analysis|stream|library)|apsd|suggest|knowledge|siri|assistant|news|tips|calaccess|contacts|cloudd|bird|passd|gamed|gamesaved|itunes|appstore|storekit|ams|triald|duet|parsec|remind|routined|geod|maps|navd|homed|homekit|biome|weather|stocks|podcast|wallet|findmy|icloud|familycircle|screentime|usagetracking|askpermission|donotdisturb|focus|voice|translation|proactive|companiond|peopled|musicd|shazam|imageplayground|sociallayer|liveactivit|corespeech|mlhost|mlruntime|fitcore|activityawards|promotedcontent|adprivacy|financed|merchantd|videosubs|stickers|handwriting|contentlinking|homeevents|feedback|analytics|diagnosticextensions|watch|nano|carplay|mail|message|imagent|identityservices|facetime|telephony|callhistory|safari|webbookmark|bookassets|fitness|sleep|journal|generative|model(catalog|manager)|visual|ad(platforms|services|_)|adid|followup", re.I)
           keep = re.compile(r"springboard|backboard|testmanager|install|runningboard|lsd|containermanager|cfprefs|securityd|trustd|access|keyboard|textinput|font|posterboard|pointerui", re.I)
+          if sys.argv[3] == "min":
+              drop = re.compile(r"chronod|intelligenceplatformd|assetsd|photoanalysisd|mediaanalysisd|sharingd|apsd|newsd|searchd|assistantd|siriknowledged|suggestd|knowledgeconstructiond|biomed|healthd|cloudd|triald|parsecd")
           labels = {}
           for d in ("LaunchDaemons", "LaunchAgents"):
               for p in glob.glob(f"{root}/System/Library/{d}/*.plist"):
@@ -56,29 +66,37 @@ jobs:
           plistlib.dump({l: True for l in off}, open(out, "wb"))
           print("DISABLING", len(off), "of", len(labels))
           PY
-          python3 slim.py "$root" slim.plist > labels.txt; tail -1 labels.txt
-          udid=$(xcrun simctl create moviecal-ci com.apple.CoreSimulator.SimDeviceType.iPhone-17 com.apple.CoreSimulator.SimRuntime.iOS-27-0)
-          dev=~/Library/Developer/CoreSimulator/Devices/$udid
-          mark "device $udid"
-          common=(-project ios/Moviecal.xcodeproj -scheme Moviecal -destination "platform=iOS Simulator,id=$udid")
-          testflags=(-collect-test-diagnostics never -parallel-testing-enabled NO -test-timeouts-enabled YES -default-test-execution-time-allowance 120 -maximum-test-execution-time-allowance 300)
-          boot() { limit 240 xcrun simctl bootstatus "$udid" -b < /dev/null > boot.log 2>&1; mark "boot finished ($?)"; }
-          top_procs() { ps -axo time,%cpu,rss,comm > ps.txt; echo "TOP at ${SECONDS}s, $(grep -c RuntimeRoot ps.txt) simulator processes"; sort -t: -k1,1nr -k2,2nr ps.txt > ps2.txt; head -40 ps2.txt | sed -E 's#/.*RuntimeRoot#..#'; }
-          disabled() { limit 60 xcrun simctl spawn "$udid" launchctl print-disabled system > off.txt 2>&1; echo "OFF count $(grep -cE '=> (disabled|true)' off.txt)"; head -5 off.txt; }
-          for base in /private/var/tmp /private/tmp; do
-            mkdir -p "$base/com.apple.CoreSimulator.SimDevice.$udid"
-            cp slim.plist "$base/com.apple.CoreSimulator.SimDevice.$udid/disabled.plist"
-          done
-          status=0
-          xcodebuild build-for-testing "${common[@]}" < /dev/null > build.log 2>&1 || status=$?
-          mark "build-for-testing finished ($status)"
-          case "$VARIANT" in slim-serial*) boot; disabled ;; esac
-          mark "test start"
-          limit 360 xcodebuild test-without-building "${common[@]}" "${testflags[@]}" < /dev/null > test.log 2>&1 || status=$?
-          mark "tests finished ($status)"
-          grep -E "Test Suite 'All|Executed 1|error:|TEST |Running tests" test.log
-          top_procs
-          disabled
-          find /private/var/tmp /private/tmp -name "disabled*.plist" 2>/dev/null | sed 's/^/PLIST /'
-          [ "$status" -eq 0 ] || tail -40 build.log
+          python3 slim.py "$root" slim.plist "$VARIANT" > out/labels.txt; tail -1 out/labels.txt
+          dir="/private/var/tmp/com.apple.CoreSimulator.SimDevice.$udid"
+          mkdir -p "$dir" && cp slim.plist "$dir/disabled.plist"
+      - name: Build
+        timeout-minutes: 5
+        run: xcodebuild build -project ios/Moviecal.xcodeproj -scheme Moviecal -destination "$IOS_DESTINATION" > out/build.log 2>&1
+      - name: Test
+        timeout-minutes: 8
+        run: |
+          set +e
+          ( for _ in $(seq 1 40); do sleep 10; r=$(xcrun simctl spawn "$UDID" launchctl print-disabled system 2>/dev/null | grep -cE '=> (disabled|true)'); [ -n "$r" ] && [ "$r" != 0 ] && { date -u +"OFF %T $r" >> out/off.txt; break; }; done ) > /dev/null 2>&1 &
+          perl -e 'alarm shift; exec @ARGV' 420 \
+            xcodebuild test -project ios/Moviecal.xcodeproj -scheme Moviecal -destination "$IOS_DESTINATION" \
+            -collect-test-diagnostics never -parallel-testing-enabled NO -test-timeouts-enabled YES \
+            -default-test-execution-time-allowance 120 -maximum-test-execution-time-allowance 300 \
+            2>&1 | perl -MPOSIX -ne 'BEGIN{$|=1} print strftime("%T ",gmtime),$_' > out/test.log
+          status=${PIPESTATUS[0]}
+          grep -E "Test Suite 'All|Executed 1|error:|TEST " out/test.log
           exit "$status"
+      - name: Stop the simulator
+        if: always()
+        timeout-minutes: 2
+        run: |
+          pkill -f sample.sh; pkill -f xcodebuild
+          find /private/var/tmp /private/tmp -name "disabled*.plist" > out/plists.txt 2>/dev/null
+          perl -e 'alarm shift; exec @ARGV' 60 xcrun simctl shutdown all
+          exit 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        timeout-minutes: 3
+        with:
+          name: out-${{ matrix.variant }}
+          path: out/
+          retention-days: 3
