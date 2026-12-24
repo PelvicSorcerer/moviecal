@@ -84,24 +84,51 @@ jobs:
               plistlib.dump({label: True for label in labels}, plist)
           print(f"Turned off {len(labels)} services")
           PY
+      # Everything is compiled before the simulator boots, test bundles
+      # included, because compiling next to a booting simulator overloads the
+      # runner. lane-ios compiles the test bundles in its test step instead.
       - name: lane-ios-hosted (xcodebuild build)
         run: |
           SECONDS=0
           status=0
-          xcodebuild build \
+          xcodebuild build-for-testing \
             -project ios/Moviecal.xcodeproj \
             -scheme Moviecal \
             -destination "$IOS_DESTINATION" || status=$?
           echo "BUILD_SECONDS=$SECONDS" >> "$GITHUB_ENV"
           exit "$status"
+      # A new simulator keeps working for minutes after it reports that it
+      # booted. Tests that start in that window can freeze with the whole VM.
+      - name: Boot the simulator and let it settle
+        timeout-minutes: 10
+        run: |
+          SECONDS=0
+          xcrun simctl boot moviecal-ci
+          xcrun simctl bootstatus moviecal-ci
+          echo "Booted after $SECONDS s"
+          while [ "$SECONDS" -lt 360 ]; do
+            load="$(sysctl -n vm.loadavg | awk '{print int($2)}')"
+            echo "$SECONDS s: load $load"
+            if [ "$load" -lt 30 ]; then break; fi
+            sleep 15
+          done
+          echo "BOOT_SECONDS=$SECONDS" >> "$GITHUB_ENV"
       - name: lane-ios-hosted (xcodebuild test)
         id: test
         # A step timeout, unlike the job's, still leaves a readable log.
         timeout-minutes: 20
         run: |
+          # Shows what the machine was doing if a run ever freezes again.
+          (
+            while sleep 20; do
+              echo "[host] $(date -u +%T) load $(sysctl -n vm.loadavg) $(memory_pressure -Q | tail -1) $(sysctl -n vm.swapusage)"
+              ps -Aceo pcpu,rss,comm -r | sed -n '2,6s/^/[host]   /p'
+            done
+          ) &
+          sampler=$!
           SECONDS=0
           status=0
-          xcodebuild test \
+          xcodebuild test-without-building \
             -project ios/Moviecal.xcodeproj \
             -scheme Moviecal \
             -destination "$IOS_DESTINATION" \
@@ -110,8 +137,8 @@ jobs:
             -test-timeouts-enabled YES \
             -default-test-execution-time-allowance 120 \
             -maximum-test-execution-time-allowance 300 || status=$?
+          kill "$sampler" || true
           echo "TEST_SECONDS=$SECONDS" >> "$GITHUB_ENV"
-          echo "Load averages after the tests: $(sysctl -n vm.loadavg)"
           exit "$status"
       # When the tests fail, the first question is whether the screenshots
       # rendered differently here than on the Mac. Re-render them in record
@@ -153,6 +180,7 @@ jobs:
             echo "|---|---|"
             echo "| Result | $JOB_STATUS |"
             echo "| Build | ${BUILD_SECONDS:-not reached} s |"
+            echo "| Boot and settle | ${BOOT_SECONDS:-not reached} s |"
             echo "| Test | ${TEST_SECONDS:-not reached} s |"
             echo "| Xcode | $(xcodebuild -version | tr '\n' ' ') |"
             echo ""
