@@ -2,10 +2,10 @@ import type { NextResponse } from 'next/server';
 
 import { sanitizeNextPath, type CookieValueReader } from './cookies';
 import { getAuthOptions } from './options';
-import type { SocialProvider } from './providers';
+import { isSocialProvider, type SocialProvider } from './providers';
 
 /**
- * Remembers, in the browser that started a sign-in elsewhere, the one-time secret
+ * Remembers, in the browser that started an Apple or Google sign-in, the secret
  * needed to finish it. A callback opened in any other browser has no such
  * cookie, so it cannot sign anyone in.
  */
@@ -19,11 +19,13 @@ export interface SocialFlow {
   nextPath: string;
   /** True when connecting to an account the person just signed in to. */
   connecting: boolean;
+  /** Signing in proves which account to connect this other provider to. */
+  thenConnect: SocialProvider | null;
 }
 
 /** Whether to offer a provider. It works with new sign-ups on or off. */
 export async function isProviderAvailable(provider: SocialProvider): Promise<boolean> {
-  return (await getAuthOptions())[provider];
+  return (await getAuthOptions()).providers.includes(provider);
 }
 
 function flowCookieOptions(provider: SocialProvider, maxAge: number) {
@@ -73,6 +75,7 @@ export function readFlow(
       verifier: flow.verifier,
       nextPath: sanitizeNextPath(typeof flow.nextPath === 'string' ? flow.nextPath : null),
       connecting: flow.connecting === true,
+      thenConnect: isSocialProvider(flow.thenConnect) ? flow.thenConnect : null,
     };
   } catch {
     return null;

@@ -39,7 +39,7 @@ export default async function ForgotPasswordPage({
     <Card className="mx-auto w-full max-w-md sm:mt-8">
       <PageHeader
         title="Forgot your password?"
-        description="We’ll email you a link to choose a new one. If you joined with Apple, this adds a password to your account."
+        description="We’ll email you a link to choose a new one. If you joined with Apple or Google, this adds a password to your account."
       />
 
       {read('notice') === 'expired' ? (

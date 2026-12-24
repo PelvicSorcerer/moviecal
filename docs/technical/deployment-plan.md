@@ -55,6 +55,19 @@ The client secret is a signed token that Apple limits to six months. Generate it
 
 To turn Apple sign-in off, disable the provider. If the public hostname changes, add its callback URL in step 1 and register the new domain on the Services ID.
 
+## Turning on Sign in with Google
+
+The website shows **Continue with Google** by itself once the Google provider is on in the Supabase project, with no deploy or new environment variable. Previews cannot complete a real Google sign-in.
+
+1. Google Cloud console, in a project for moviecal: set up the Google Auth Platform with an **External** audience, only the `openid`, `email` and `profile` scopes, and publish the app to production. While it is in testing, only listed test users can sign in. On 2026-12-24 **Publish app** stayed greyed out with a home page set on the Branding page and no privacy policy link (MOV-563).
+2. Create an OAuth client of type **Web application** with the redirect URI `https://qcolvrlqdsmitdsrlhsk.supabase.co/auth/v1/callback`.
+3. Production Supabase project, Authentication → URL Configuration: add `https://moviecal-nine.vercel.app/auth/google/callback` to the redirect URLs. "Allow manual linking" must be on, as for Apple.
+4. Google provider: enter the client ID and client secret, leave "Skip nonce checks" off, and enable it last. Never paste the secret into a chat, issue or pull request.
+
+Until Google verifies the app's branding, its page names the Supabase address instead of moviecal. Branding verification needs a home page on a domain we own and a privacy policy.
+
+To turn Google sign-in off, disable the provider. If the public hostname changes, add its callback URL in step 3.
+
 ## Turning on new accounts
 
 The website shows **Create an account** by itself once the Supabase project allows new sign-ups, with no deploy or new environment variable. In the production project's Authentication settings, turn sign-ups on last:

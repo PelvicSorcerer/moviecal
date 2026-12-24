@@ -1,23 +1,24 @@
 import { isE2ETestModeEnabled } from '../e2e/fixtures';
 import { getPublicSupabaseEnv, SupabaseEnvironmentError } from '../supabase/env';
+import { SOCIAL_PROVIDERS, type SocialProvider } from './providers';
 
 const SETTINGS_TIMEOUT_MS = 3000;
 
 export interface AuthOptions {
-  /** Continue with Apple can be offered. */
-  apple: boolean;
+  /** The "Continue with" buttons that can be offered. */
+  providers: SocialProvider[];
   /** Someone new can join, by at least one of the ways below. */
   signUp: boolean;
   /** Someone new can join with an email address and password. */
   emailSignUp: boolean;
 }
 
-const NONE: AuthOptions = { apple: false, signUp: false, emailSignUp: false };
+const NONE: AuthOptions = { providers: [], signUp: false, emailSignUp: false };
 
 interface AuthSettings {
   disable_signup?: unknown;
   mailer_autoconfirm?: unknown;
-  external?: { apple?: unknown; email?: unknown };
+  external?: Partial<Record<SocialProvider | 'email', unknown>>;
 }
 
 /**
@@ -26,7 +27,7 @@ interface AuthSettings {
  */
 export async function getAuthOptions(): Promise<AuthOptions> {
   if (isE2ETestModeEnabled()) {
-    return { apple: true, signUp: true, emailSignUp: true };
+    return { providers: [...SOCIAL_PROVIDERS], signUp: true, emailSignUp: true };
   }
 
   try {
@@ -42,14 +43,14 @@ export async function getAuthOptions(): Promise<AuthOptions> {
     }
 
     const settings = (await response.json()) as AuthSettings | null;
-    const apple = settings?.external?.apple === true;
+    const providers = SOCIAL_PROVIDERS.filter((name) => settings?.external?.[name] === true);
     const open = settings?.disable_signup === false;
     // Without confirmation, anyone could take someone else's address.
     const emailSignUp = open
       && settings?.external?.email === true
       && settings.mailer_autoconfirm === false;
 
-    return { apple, signUp: emailSignUp || (open && apple), emailSignUp };
+    return { providers, signUp: emailSignUp || (open && providers.length > 0), emailSignUp };
   } catch (error) {
     if (!(error instanceof SupabaseEnvironmentError)) {
       console.error('Could not check which ways to sign in are available.', error);
