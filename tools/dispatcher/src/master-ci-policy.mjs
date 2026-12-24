@@ -30,12 +30,13 @@ export const MASTER_BRANCH = "master";
  *
  * `review-verify` is `pull_request`-only and `smoke-*` are scheduled/manual,
  * so none of them can produce a master push run in the first place; listing
- * only the four that can keeps "a new scheduled workflow started failing" out
+ * only the five that can keeps "a new scheduled workflow started failing" out
  * of the incident path by construction rather than by a later filter.
  */
 export const DEFAULT_MASTER_VERIFICATION_WORKFLOWS = Object.freeze([
   "verify",
   "ios-verify",
+  "ios-core-verify",
   "browser-verify",
   "supabase-verify",
 ]);

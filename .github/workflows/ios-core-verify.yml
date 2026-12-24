@@ -1,0 +1,98 @@
+name: ios-core-verify
+
+# MOV-568: the iOS checks that need no simulator, on a GitHub-hosted Mac. It
+# builds the app for iPhone, then runs every MoviecalTests test except the
+# screenshot tests as a Mac Catalyst app, which is the same iOS code running
+# directly on the Mac. The simulator tests stay in `lane-ios-hosted`
+# (ios-hosted-trial.yml), which is not required. See
+# docs/planning/testing-lanes.md §iOS core lane.
+
+on:
+  push:
+    branches: [ master ]
+  # No `paths` filter: a required check that never reports blocks the merge.
+  # The `changes` job decides whether a Mac is needed, and GitHub counts the
+  # skipped lane as passing.
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-core-verify-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/master' }}
+
+jobs:
+  changes:
+    name: iOS core changes
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      should_run: ${{ steps.detect.outputs.should_run }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - id: detect
+        name: Detect iOS changes
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BEFORE: ${{ github.event.before }}
+        run: node scripts/ios-core-changes.mjs >> "$GITHUB_OUTPUT"
+
+  lane-ios-core:
+    name: lane-ios-core
+    needs: changes
+    # Skip only when detection worked and said no. If it failed, run the lane.
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.should_run != 'false') }}
+    runs-on: xcode-27
+    timeout-minutes: 25
+    env:
+      # The Xcode build the Mac runner uses (27.0), not the image default.
+      DEVELOPER_DIR: /Applications/Xcode_27.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@v4
+      - name: Show host and toolchain
+        run: |
+          sw_vers
+          xcodebuild -version
+      - name: lane-ios-core (build for iPhone)
+        timeout-minutes: 10
+        run: |
+          xcodebuild build \
+            -project ios/Moviecal.xcodeproj \
+            -scheme Moviecal \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath "$RUNNER_TEMP/derived-data" \
+            CODE_SIGNING_ALLOWED=NO
+      # The app does not ship for the Mac, so Catalyst is switched on only in
+      # this checkout. xcodebuild ignores the setting on its command line when
+      # it picks a destination, so it has to be in the project file.
+      - name: Allow the tests to run on this Mac
+        run: |
+          perl -pi -e 's/^(\s*)(IPHONEOS_DEPLOYMENT_TARGET = .*;)$/$1$2\n$1SUPPORTS_MACCATALYST = YES;/' \
+            ios/Moviecal.xcodeproj/project.pbxproj
+          grep -q 'SUPPORTS_MACCATALYST = YES;' ios/Moviecal.xcodeproj/project.pbxproj
+      - name: lane-ios-core (tests without a simulator)
+        timeout-minutes: 10
+        run: |
+          set -o pipefail
+          xcodebuild test \
+            -project ios/Moviecal.xcodeproj \
+            -scheme Moviecal \
+            -destination 'platform=macOS,variant=Mac Catalyst' \
+            -derivedDataPath "$RUNNER_TEMP/derived-data" \
+            -only-testing:MoviecalTests \
+            -skip-testing:MoviecalTests/AppShellSnapshotTests \
+            -collect-test-diagnostics never \
+            -parallel-testing-enabled NO \
+            -test-timeouts-enabled YES \
+            -default-test-execution-time-allowance 60 \
+            -maximum-test-execution-time-allowance 120 \
+            CODE_SIGNING_ALLOWED=NO | tee "$RUNNER_TEMP/tests.log"
+          # xcodebuild also succeeds when its filters match no tests at all.
+          if ! grep -Eq 'Executed [1-9][0-9]* tests?, with 0 failures' "$RUNNER_TEMP/tests.log"; then
+            echo "::error title=No iOS tests ran::xcodebuild succeeded without running any test. Check the -only-testing and -skip-testing filters."
+            exit 1
+          fi

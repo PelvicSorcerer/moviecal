@@ -49,6 +49,19 @@ Both providers share the routes under `src/app/auth/[provider]` (the list is in 
 - The app ships only the Supabase anon/publishable key (`MoviecalSupabaseAnonKey` in `Info.plist`), never the service-role key.
 - Per `docs/api/v1-contract.md`, the `v1` API layer never refreshes a bearer token itself. The iOS token provider (`SupabaseAuthTokenProvider`) asks the Supabase auth client for a non-expired session on every `v1` request; if the refresh token itself is no longer valid, it throws so the app surfaces re-authentication instead of retrying silently.
 
+### Sign in with Apple (iOS)
+
+The server half is `MOV-566` and the app half `MOV-565`.
+
+- The app uses Apple's `SignInWithAppleButton` and asks only for the email address. Supabase checks the identity token against the bundle ID and against a random nonce; Apple gets only the nonce's SHA-256 hash.
+- **It never silently creates a second account**, following the website's rule. The new session stays in memory (`UnsavedAuthClient`) while `GET /api/v1/new-account` says whether the account is new. If that check fails, nobody is signed in. If it is new, the app asks.
+  - Creating the account calls `POST /api/v1/new-account`, then saves the session.
+  - Connecting signs in with the existing account's email and password, removes the unused user with `DELETE /api/v1/new-account`, then links Apple to the existing account with the same identity token. Both accounts are proved by their own access token, and the website's rules on which users may be deleted apply.
+  - Someone whose only other sign-in is Google has to connect Apple on the website.
+- With new sign-ups off, an unknown Apple account goes straight to connecting.
+- The app keeps Apple's user identifier in the Keychain, paired with the moviecal account it signed in to. At launch, on returning to the app and when Apple reports a revoked credential, it asks the system whether that identifier is still in use, and if not signs out on that device only.
+- Apple's authorization code is not used or stored, so there is no Apple refresh token to revoke when an account is deleted.
+
 ## Watchlist authorization
 
 - `watchlists`, `watchlist_memberships`, and `watchlist_invite_links` are the watchlist authorization primitives.
