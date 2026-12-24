@@ -11,7 +11,9 @@ import { SupabaseEnvironmentError } from '../../../lib/supabase/env';
 import { createServerSupabaseClient } from '../../../lib/supabase/server';
 
 function buildRedirect(request: Request, path: string): NextResponse {
-  return NextResponse.redirect(new URL(path, request.url));
+  // 303 loads the destination with GET. The default 307 repeats the POST, so
+  // refreshing that page asks the person to submit the form again.
+  return NextResponse.redirect(new URL(path, request.url), 303);
 }
 
 export async function POST(request: Request) {
