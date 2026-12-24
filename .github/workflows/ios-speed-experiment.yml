@@ -12,10 +12,6 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: ios-speed-experiment
-  cancel-in-progress: true
-
 jobs:
   measure:
     name: measure-${{ matrix.variant }}
@@ -24,10 +20,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # probe:        find where launchd keeps the disabled list, list services
-        # slim-serial:  disabled list seeded before first boot; build, boot, test
-        # slim-overlap: the same, booting while building
-        variant: [probe, slim-serial, slim-overlap]
+        # slim-serial: services off before first boot; build, boot, test
+        # slim-lazy:   services off; xcodebuild boots the simulator itself
+        variant: [slim-serial-1, slim-serial-2, slim-lazy]
     env:
       DEVELOPER_DIR: /Applications/Xcode_27.app/Contents/Developer
       VARIANT: ${{ matrix.variant }}
@@ -45,8 +40,8 @@ jobs:
           cat > slim.py <<'PY'
           import glob, os, plistlib, re, sys
           root, out = sys.argv[1], sys.argv[2]
-          drop = re.compile(r"health|intelligence|chronod|sharingd|searchd|spotlight|assetsd|photo|media(analysis|stream|library)|apsd|suggest|knowledge|siri|assistant|news|tips|calaccess|contacts|cloudd|bird|passd|game|itunes|appstore|storekit|ams|triald|duet|parsec|remind|routined|geod|maps|navd|homed|homekit|biome|weather|stocks|podcast|wallet|findmy|icloud|familycircle|screentime|usagetracking|askpermission|donotdisturb|focus|voice|translation|proactive|context|feedback|analytics|diagnosticextensions|watch|nano|carplay|mail|message|imagent|identityservices|facetime|telephony|callhistory|safari|webbookmark|bookassets|fitness|sleep|journal|generative|model(catalog|manager)|visual|poi|ad(platforms|services|_)|adid|followup", re.I)
-          keep = re.compile(r"springboard|backboard|testmanager|install|runningboard|lsd|containermanager|cfprefs|securityd|trustd|access|keyboard|textinput|font|posterboard", re.I)
+          drop = re.compile(r"health|intelligence|chronod|sharingd|searchd|spotlight|assetsd|photo|media(analysis|stream|library)|apsd|suggest|knowledge|siri|assistant|news|tips|calaccess|contacts|cloudd|bird|passd|gamed|gamesaved|itunes|appstore|storekit|ams|triald|duet|parsec|remind|routined|geod|maps|navd|homed|homekit|biome|weather|stocks|podcast|wallet|findmy|icloud|familycircle|screentime|usagetracking|askpermission|donotdisturb|focus|voice|translation|proactive|companiond|peopled|musicd|shazam|imageplayground|sociallayer|liveactivit|corespeech|mlhost|mlruntime|fitcore|activityawards|promotedcontent|adprivacy|financed|merchantd|videosubs|stickers|handwriting|contentlinking|homeevents|feedback|analytics|diagnosticextensions|watch|nano|carplay|mail|message|imagent|identityservices|facetime|telephony|callhistory|safari|webbookmark|bookassets|fitness|sleep|journal|generative|model(catalog|manager)|visual|ad(platforms|services|_)|adid|followup", re.I)
+          keep = re.compile(r"springboard|backboard|testmanager|install|runningboard|lsd|containermanager|cfprefs|securityd|trustd|access|keyboard|textinput|font|posterboard|pointerui", re.I)
           labels = {}
           for d in ("LaunchDaemons", "LaunchAgents"):
               for p in glob.glob(f"{root}/System/Library/{d}/*.plist"):
@@ -70,31 +65,20 @@ jobs:
           boot() { limit 240 xcrun simctl bootstatus "$udid" -b < /dev/null > boot.log 2>&1; mark "boot finished ($?)"; }
           top_procs() { ps -axo time,%cpu,rss,comm > ps.txt; echo "TOP at ${SECONDS}s, $(grep -c RuntimeRoot ps.txt) simulator processes"; sort -t: -k1,1nr -k2,2nr ps.txt > ps2.txt; head -40 ps2.txt | sed -E 's#/.*RuntimeRoot#..#'; }
           disabled() { limit 60 xcrun simctl spawn "$udid" launchctl print-disabled system > off.txt 2>&1; echo "OFF count $(grep -cE '=> (disabled|true)' off.txt)"; head -5 off.txt; }
-          if [ "$VARIANT" = probe ]; then
-            grep LABEL labels.txt
-            limit 60 xcrun simctl boot "$udid"; mark "boot returned ($?)"
-            limit 60 xcrun simctl spawn "$udid" launchctl disable system/com.apple.healthd; mark "disable ($?)"
-            disabled
-            sleep 5
-            find "$dev" -name "*disabled*" | sed 's/^/PLIST /'
-            find "$dev" -path "*xpc.launchd*" | head | sed 's/^/XPC /'
-            exit 0
-          fi
-          ls -la "$dev/data" 2>&1 | head
-          for base in var/db private/var/db; do
-            mkdir -p "$dev/data/$base/com.apple.xpc.launchd"
-            cp slim.plist "$dev/data/$base/com.apple.xpc.launchd/disabled.plist"
+          for base in /private/var/tmp /private/tmp; do
+            mkdir -p "$base/com.apple.CoreSimulator.SimDevice.$udid"
+            cp slim.plist "$base/com.apple.CoreSimulator.SimDevice.$udid/disabled.plist"
           done
           status=0
-          if [ "$VARIANT" = slim-overlap ]; then boot & bootpid=$!; fi
           xcodebuild build-for-testing "${common[@]}" < /dev/null > build.log 2>&1 || status=$?
           mark "build-for-testing finished ($status)"
-          if [ "$VARIANT" = slim-overlap ]; then wait "$bootpid"; else boot; fi
-          disabled
+          case "$VARIANT" in slim-serial*) boot; disabled ;; esac
           mark "test start"
           limit 360 xcodebuild test-without-building "${common[@]}" "${testflags[@]}" < /dev/null > test.log 2>&1 || status=$?
           mark "tests finished ($status)"
           grep -E "Test Suite 'All|Executed 1|error:|TEST |Running tests" test.log
           top_procs
+          disabled
+          find /private/var/tmp /private/tmp -name "disabled*.plist" 2>/dev/null | sed 's/^/PLIST /'
           [ "$status" -eq 0 ] || tail -40 build.log
           exit "$status"
