@@ -15,6 +15,10 @@
 
 **Deferred coverage:** <!-- If any planned automated coverage is not in this PR, link the concrete follow-up issue (for example #NNN). Remove this line if nothing is deferred. -->
 
+## Siri
+
+<!-- For a new iOS app feature: say what Siri can now do with it through App Intents, or why it shouldn't (see AGENTS.md, Siri support). Remove this section for anything else. -->
+
 ## Verification
 
 <!-- Commands run and their results. At minimum: `npm run verify` for code changes. -->
