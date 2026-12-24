@@ -16,7 +16,8 @@ import {
 } from '../ui';
 import { useWatchedMovies } from './use-watched-movies';
 import { useWatchlistView } from './use-watchlist-view';
-import { WatchedEmptyState, WatchedSwitch, WatchlistMovies } from './watchlist-movies';
+import { WatchlistBrowser } from './watchlist-browser';
+import { WatchedSwitch } from './watchlist-movies';
 
 interface RenameWatchlistResponse {
   watchlist?: WatchlistSummary;
@@ -52,7 +53,6 @@ export function WatchlistDetailClient({
 
   const { updateView, view } = useWatchlistView();
   const watched = useWatchedMovies({ initialWatched, items, watchlistId: watchlist.id });
-  const visibleItems = watched.itemsFor(view.show);
 
   function showMovies(show: WatchlistShow) {
     watched.settle();
@@ -241,17 +241,13 @@ export function WatchlistDetailClient({
             <WatchedSwitch counts={watched.counts} show={view.show} onChange={showMovies} />
           }
         >
-          {visibleItems.length === 0 ? (
-            <WatchedEmptyState className="border-t border-line" show={view.show} />
-          ) : (
-            <WatchlistMovies
-              className="px-4 sm:px-6"
-              isRemoving={(item) => removingItemIds[item.id] ?? false}
-              items={visibleItems}
-              onRemove={watchlist.canEdit ? (item) => void removeItem(item) : undefined}
-              watched={watched}
-            />
-          )}
+          <WatchlistBrowser
+            isRemoving={(item) => removingItemIds[item.id] ?? false}
+            onRemove={watchlist.canEdit ? (item) => void removeItem(item) : undefined}
+            onViewChange={updateView}
+            view={view}
+            watched={watched}
+          />
         </Card>
       )}
     </div>
