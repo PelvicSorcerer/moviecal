@@ -41,6 +41,22 @@ detection when acquiring. When Codex does load the hook (for example, in a
 regular checkout), review and trust its definition through `/hooks` before
 relying on it. Use the acquire-first procedure for other tool paths too.
 
+## Xcode version (MOV-571)
+
+The app is built and uploaded with **Xcode 27.3 (build 27C47)**. The Siri APIs that arrived in iOS 27.3, such as `ToolIntent`, exist only in its SDK. The app still installs on iOS 18.0 and later.
+
+- GitHub's checks use it from the `xcode-27` image (`/Applications/Xcode_27.3.app`). The image has no iOS 27.3 simulator, so `lane-ios-hosted` runs its tests on the iOS 27.0 one.
+- TestFlight archives and uploads are made with it too.
+- To move to a newer Xcode, change `DEVELOPER_DIR` in `ios-core-verify.yml` and `ios-hosted-trial.yml` and update this section in the same pull request.
+
+**Installing it on the Mac.** The Mac has only Xcode 27.0 so far. Install 27.3 beside it, keeping 27.0, and only after the repository owner says "go":
+
+1. Check free disk space with `df -h /` and report it before downloading. Xcode needs tens of gigabytes.
+2. Download Xcode 27.3 from [Apple's developer downloads](https://developer.apple.com/download/all/) and move it to `/Applications/Xcode_27.3.app`. It needs macOS Tahoe 26.6 or later.
+3. Select it per command with `DEVELOPER_DIR=/Applications/Xcode_27.3.app/Contents/Developer`, and confirm with `xcodebuild -version`.
+
+Until it is installed, do not upload to TestFlight from the Mac, and a local build fails on code that uses a 27.3 API.
+
 ## Prepare the checkout and API
 
 Run the command from an interactive worktree outside the dispatcher's managed

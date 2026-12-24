@@ -208,16 +208,16 @@ The runner Mac has 8 GB of RAM and one simulator's worth of capacity, shared wit
 
 ### iOS core lane (no simulator)
 
-`ios-core-verify` (job `lane-ios-core`, MOV-568) is the part of the iOS checks that can be trusted to finish. It runs on GitHub's hosted `xcode-27` Mac runner and never starts a simulator:
+`ios-core-verify` (job `lane-ios-core`, MOV-568) is the part of the iOS checks that can be trusted to finish. It runs on GitHub's hosted `xcode-27` Mac runner with Xcode 27.3 ([Xcode version](../operators/ios-manual-testing.md#xcode-version-mov-571)) and never starts a simulator:
 
 - It builds the app for iPhone (`generic/platform=iOS`, unsigned).
-- It runs every test in `MoviecalTests` except `AppShellSnapshotTests` as a Mac Catalyst app: the same iOS code and test files, running directly on the Mac. The job turns Catalyst on in its own checkout only. The app does not ship for the Mac, so do not add `SUPPORTS_MACCATALYST` to the project.
+- It runs every test in `MoviecalTests` except `AppShellSnapshotTests` as a Mac Catalyst app: the same iOS code and test files, running directly on the Mac. The job turns Catalyst on, and sets the matching Mac deployment target, in its own checkout only. The app does not ship for the Mac, so do not add `SUPPORTS_MACCATALYST` to the project.
 - New logic tests are picked up automatically. A test that needs a simulator, such as a new screenshot class, must be added to the job's `-skip-testing` list. Until then it fails here rather than being missed.
 - It reports on every pull request. An Ubuntu job (`scripts/ios-core-changes.mjs`) compares the whole pull request with its base and skips the Mac job when nothing under `ios/`, and neither the workflow nor that script, changed. A skipped job counts as passing. If the detection fails, the Mac job runs.
 
 First sample (2026-12-24, run 51672005300): 5 of 5 runs passed with 83 tests each, in about 3 minutes a job. The tests themselves take about 1.5 seconds; the rest is compiling.
 
-**What it does not cover:** how screens look, the tap-through sign-in test, and behavior that differs between iOS and Mac Catalyst. Those need the simulator tests below.
+**What it does not cover:** how screens look, the tap-through sign-in test, and behavior that differs between iOS and Mac Catalyst. The runner's macOS is older than 27.3, so code gated to iOS 27.3 compiles here but does not run. Screens and the sign-in tap-through need the simulator tests below.
 
 ### Simulator tests never block a merge
 
@@ -231,7 +231,7 @@ A second workflow, `ios-hosted-trial` (job `lane-ios-hosted`), runs the same `xc
 
 - It is **not** a required check. A red, unfinished or stuck `lane-ios-hosted` never blocks a merge: see [Simulator tests never block a merge](#simulator-tests-never-block-a-merge). The required check on hosted runners is the simulator-free `lane-ios-core`.
 - It runs on trusted branch pushes that touch `ios/**`, its own workflow file or its service list, and on manual dispatch. A newer push replaces the run for an older one; manual runs never cancel each other, so several can run side by side to measure how steady the job is.
-- It pins `DEVELOPER_DIR` to the Xcode build the Mac uses and creates its own `moviecal-ci` device (iPhone 17, iOS 27.0), so the screenshot references recorded on the Mac are compared like for like.
+- It pins `DEVELOPER_DIR` to Xcode 27.3 and creates its own `moviecal-ci` device (iPhone 17, iOS 27.0, because the image has no 27.3 simulator), matching the runtime the screenshot references were recorded on.
 - It uses no simulator lease, cleanup step or host telemetry. Those protect the shared Mac; a hosted VM is new for every job.
 - Each run's summary shows build and test seconds. When tests fail, it re-renders the screenshots in record mode and uploads them as the `hosted-runner-screenshots` artifact for comparison. It never commits references.
 - Before the simulator first boots, it turns off the background services listed in `scripts/ios-hosted-disabled-services.txt` (MOV-562). On the `xcode-27` image those services overload the 3-core runner (load 450 to 550), which delays or freezes tests ([runner-images#15553](https://github.com/actions/runner-images/issues/15553)). The list only affects the hosted VM. The file's header names the services that must stay on; with `nano*`, `sleepd` or `donotdisturbd` off, the simulator never finishes booting.
