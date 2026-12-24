@@ -1,24 +1,24 @@
 import type { Metadata } from 'next';
 import { cookies } from 'next/headers';
 
-import { requireAuthenticatedPageSession } from '../../lib/auth/session';
+import { requireAuthenticatedPageSession } from '../../../lib/auth/session';
 import {
   E2E_USER,
   readE2EWatchedMovies,
   readE2EWatchlistItemsForWatchlist,
   readE2EWatchlists,
-} from '../../lib/e2e/fixtures';
-import { createServerSupabaseClient, createServerSupabaseServiceRoleClient } from '../../lib/supabase/server';
-import { createSupabaseWatchlistRepository } from '../../lib/supabase/watchlist';
+} from '../../../lib/e2e/fixtures';
+import { createServerSupabaseClient, createServerSupabaseServiceRoleClient } from '../../../lib/supabase/server';
+import { createSupabaseWatchlistRepository } from '../../../lib/supabase/watchlist';
 import {
   listUserWatchlists,
   listWatchlistOverviewSummaries,
   summarizeWatchlistItems,
   type WatchlistOverviewSummary,
   type WatchlistSummary,
-} from '../../lib/watchlist';
-import { ButtonLink, PageHeader } from '../ui';
-import { WatchlistPageClient } from './watchlist-page-client';
+} from '../../../lib/watchlist';
+import { ButtonLink, PageHeader } from '../../ui';
+import { WatchlistPageClient } from '../watchlist-page-client';
 
 export const metadata: Metadata = {
   title: 'Watchlists',

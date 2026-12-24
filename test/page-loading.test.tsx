@@ -5,6 +5,8 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 import PageLoading from '../src/app/page-loading';
 import SearchLoading from '../src/app/search/loading';
+import CalendarLoading from '../src/app/settings/calendar/loading';
+import WatchlistsLoading from '../src/app/watchlist/(index)/loading';
 
 afterEach(cleanup);
 
@@ -13,6 +15,7 @@ describe('PageLoading', () => {
     ['search', 'Loading search…'],
     ['watchlists', 'Loading watchlists…'],
     ['watchlist', 'Loading watchlist…'],
+    ['calendar', 'Loading calendar…'],
   ] as const)('announces the %s page with a visually hidden status label', (page, label) => {
     render(<PageLoading page={page} />);
 
@@ -40,5 +43,14 @@ describe('PageLoading', () => {
 
     expect(screen.getAllByRole('status')).toHaveLength(1);
     expect(screen.getByRole('status').textContent).toBe('Loading search…');
+  });
+
+  it.each([
+    ['Watchlists', WatchlistsLoading, 'Loading watchlists…'],
+    ['Calendar', CalendarLoading, 'Loading calendar…'],
+  ] as const)('wires the %s route fallback to its own announcement', (_name, Loading, label) => {
+    render(<Loading />);
+
+    expect(screen.getByRole('status').textContent).toBe(label);
   });
 });
