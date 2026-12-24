@@ -1,0 +1,195 @@
+import type { Metadata } from 'next';
+import type { ReactNode } from 'react';
+
+import { PageHeader, TextLink } from '../ui';
+
+export const metadata: Metadata = {
+  title: 'Privacy policy',
+  description: 'What moviecal stores, who else handles it, and how to ask for a copy or deletion.',
+};
+
+// Every statement on this page describes what the code and the production setup
+// do today. If you change what is stored, sent to another company or kept in the
+// browser, change this page and the date in the same pull request.
+const LAST_UPDATED = 'December 24, 2026';
+const CONTACT_EMAIL = 'privacy@pelvicsorcerer.com';
+const GOOGLE_POLICY_URL = 'https://developers.google.com/terms/api-services-user-data-policy';
+
+function Section({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <section className="flex flex-col gap-3">
+      <h2 className="text-lg font-semibold text-ink">{title}</h2>
+      {children}
+    </section>
+  );
+}
+
+function List({ children }: { children: ReactNode }) {
+  return <ul className="flex list-disc flex-col gap-2 pl-5">{children}</ul>;
+}
+
+export default function PrivacyPage() {
+  const contact = <TextLink href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</TextLink>;
+
+  return (
+    <div className="flex max-w-2xl flex-col gap-6 text-base text-ink">
+      <PageHeader title="Privacy policy" description={`Last updated ${LAST_UPDATED}`} />
+
+      <p>
+        moviecal is a small personal project for keeping movie lists and seeing release dates in your
+        calendar. This page says what it keeps about you, who else handles it, and what you can ask for.
+      </p>
+      <p>
+        There are no ads, no analytics and no tracking cookies. We do not sell your information or share
+        it for advertising, and we do not use it to train AI models.
+      </p>
+
+      <Section title="What we keep">
+        <List>
+          <li>Your email address, to sign you in and to send account emails.</li>
+          <li>
+            Your password, if you choose one. It is kept only in a scrambled form that cannot be read
+            back.
+          </li>
+          <li>
+            Your lists, the movies on them, which movies you have marked as watched, and which lists you
+            share or have joined.
+          </li>
+          <li>Your private calendar link, and the invite links for lists you share.</li>
+          <li>Records of when your account was created and when you signed in.</li>
+        </List>
+        <p>
+          If you start creating an account and do not finish, we may still have the email address you
+          typed or, with Google or Apple, the details they sent us. You can ask us to delete them.
+        </p>
+      </Section>
+
+      <Section title="Sign in with Google and Apple">
+        <p>
+          If you sign in with Google, Google gives us your name, your email address, the address of your
+          profile picture and an ID for your Google account. moviecal asks for nothing else. It cannot
+          read your Gmail, calendar, contacts or files.
+        </p>
+        <p>
+          If you sign in with Apple, Apple gives us an ID for your Apple account, your email address (or
+          a private relay address if you choose to hide yours) and, sometimes, your name.
+        </p>
+        <p>
+          We use these details only to create your account and sign you in. We do not show your name or
+          picture anywhere. If you create your account with Google or Apple, the email address they send
+          becomes your moviecal email address: we send account emails to it, and the owner of a shared
+          list you join can see it. Connecting Google or Apple to an account you already have does not
+          change its email address.
+        </p>
+        <p>
+          Our use of information from Google follows the{' '}
+          <TextLink href={GOOGLE_POLICY_URL}>Google API Services User Data Policy</TextLink>, including
+          its Limited Use requirements. It is passed only to the services that run moviecal, listed
+          below, except that the owner of a shared list you join can see your email address.
+        </p>
+      </Section>
+
+      <Section title="Shared lists">
+        <List>
+          <li>Everyone on a shared list can see its name and its movies.</li>
+          <li>The owner of the list can also see each member’s email address. Other members cannot.</li>
+          <li>What you have marked as watched is private to you.</li>
+          <li>
+            Anyone who has an invite link can sign in, see the list’s name and join it, so share it
+            carefully.
+          </li>
+        </List>
+      </Section>
+
+      <Section title="Your calendar link">
+        <p>
+          Your calendar link is private but needs no password. Anyone who has it can read the movies in
+          your calendar: their titles, release dates and descriptions, and the names of the lists they are
+          on. This includes movies on shared lists. The calendar app you add it to, such as Apple Calendar
+          or Google Calendar, receives the same information. If the link gets out, reset it on the{' '}
+          <TextLink href="/settings/calendar">Calendar page</TextLink> and the old one stops working.
+        </p>
+      </Section>
+
+      <Section title="Cookies and your browser">
+        <List>
+          <li>Two cookies keep you signed in. They last up to 30 days from when they are last renewed.</li>
+          <li>
+            A few short-lived cookies, lasting a day at most, carry you through signing in, creating an
+            account or resetting a password.
+          </li>
+          <li>
+            If you look up showtimes, your ZIP code is saved in your browser so you do not have to type it
+            again. We do not save it with your account.
+          </li>
+        </List>
+      </Section>
+
+      <Section title="Other services we use">
+        <List>
+          <li>
+            <strong>Supabase</strong> stores accounts and lists and handles signing in. Our database is in
+            the United States.
+          </li>
+          <li>
+            <strong>Vercel</strong> hosts the website. Like any web host it logs technical details of each
+            visit, such as your IP address, browser and the page address, which can include words you
+            searched for or a ZIP code.
+          </li>
+          <li>
+            <strong>Resend</strong> delivers our account emails, so it handles your email address and
+            those messages.
+          </li>
+          <li>
+            <strong>TMDb</strong> (The Movie Database) provides movie information. We send it your search
+            words and the titles you import, without your name or email. Your browser loads posters
+            straight from TMDb, so it sees your IP address.
+          </li>
+          <li>
+            <strong>API Cinéma</strong> provides showtimes, and <strong>AMC</strong> may provide them for
+            AMC theaters. When you look up showtimes we send the movie, the date and your ZIP code or the
+            area around it, without your name or email.
+          </li>
+          <li>
+            <strong>Apple</strong> and <strong>Google</strong>, if you use them to sign in.
+          </li>
+        </List>
+        <p>
+          Links to IMDb, Letterboxd, theaters and ticket sellers take you to other websites, which have
+          their own privacy policies. We may also disclose information if the law requires it.
+        </p>
+      </Section>
+
+      <Section title="How long we keep it">
+        <p>
+          We keep your account and lists until you ask us to delete your account. A movie or list you
+          remove is deleted from our database right away. The services above may keep copies in their logs
+          or backups for a limited time.
+        </p>
+      </Section>
+
+      <Section title="Getting a copy or deleting your account">
+        <p>
+          There is no delete button in moviecal yet. Email {contact} from your account’s email address to
+          ask for a copy of your information, a correction, or deletion of your account.
+        </p>
+        <p>
+          Deleting your account also deletes the lists you own, including shared ones, for everyone on
+          them. Movies you added to lists other people own stay there, with nothing recording that you
+          added them.
+        </p>
+        <p>
+          Removing moviecal in your Google or Apple account settings does not delete your moviecal
+          account or sign you out of it.
+        </p>
+      </Section>
+
+      <Section title="Changes and questions">
+        <p>
+          If this policy changes, we will update this page and the date at the top. Questions go to{' '}
+          {contact}.
+        </p>
+      </Section>
+    </div>
+  );
+}
