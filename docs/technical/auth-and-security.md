@@ -11,7 +11,7 @@
 
 ## Sign in with Apple (website)
 
-The routes live under `src/app/auth/[provider]`, with Apple as the only provider so far; any other name is refused.
+The routes live under `src/app/auth/[provider]`, with Apple as the only provider so far (`src/lib/auth/providers.ts`); any other name is refused.
 
 - `POST /auth/apple` sends the browser to Apple through Supabase, and `GET /auth/apple/callback` exchanges the returned code for a session and sets the same HTTP-only cookies as email sign-in.
 - The flow uses PKCE. The one-time verifier and the page to return to sit in the HTTP-only `moviecal-apple-flow` cookie (10 minutes, `/auth/apple` only), so a callback opened in another browser cannot sign anyone in. `next` goes through `sanitizeNextPath` when it is stored and again when it is read.
