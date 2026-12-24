@@ -255,9 +255,12 @@ The Search page (`src/app/search/search-result.tsx`) sets the pattern:
 
 ## Lists and their movies
 
-**Every list has the same page.** Personal, shared and view-only lists all use
-`WatchlistDetailClient`, with sorting and filtering from `WatchlistBrowser`.
-Add a new way to look at a list there, not on one kind of list.
+- **Watchlists is an index.** It never shows a list's movies, so it is always
+  clear which list is on screen. A row opens its list and says how many movies
+  are left to watch and which comes out next.
+- **Every list has the same page.** Personal, shared and view-only lists all use
+  `WatchlistDetailClient`, with sorting and filtering from `WatchlistBrowser`.
+  Add a new way to look at a list there, not on one kind of list.
 
 ## Shared states
 

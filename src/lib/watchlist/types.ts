@@ -22,6 +22,14 @@ export type WatchedMovies = Record<number, string>;
 export type WatchlistKind = 'personal' | 'shared';
 export type WatchlistMembershipRole = 'owner' | 'editor';
 
+/** What the Watchlists page says about one list, for the person viewing it. */
+export interface WatchlistOverviewSummary {
+  movieCount: number;
+  /** The next unwatched movie to come out, counting today. */
+  nextRelease: { releaseDate: string; title: string } | null;
+  toWatchCount: number;
+}
+
 export interface WatchlistSummary {
   canEdit: boolean;
   id: string;

@@ -3,8 +3,11 @@ import {
   createE2ESharedWatchlist,
   createE2EWatchlistMember,
   createE2EWatchlistInviteLink,
+  E2E_PERSONAL_WATCHLIST_ID,
 } from '../src/lib/e2e/fixtures';
 import { TEST_TMDB_IDS } from '../src/lib/test-data/catalog';
+
+const PERSONAL_LIST_PATH = `/watchlist/${E2E_PERSONAL_WATCHLIST_ID}`;
 
 test.describe('full-stack watchlist persistence', () => {
   test('seeded state survives add, remove, and reload through the app backend path', async ({
@@ -14,7 +17,7 @@ test.describe('full-stack watchlist persistence', () => {
     stubMovieSearch,
   }) => {
     await seedAuthenticatedSession([TEST_TMDB_IDS.INCEPTION]);
-    await page.goto('/watchlist');
+    await page.goto(PERSONAL_LIST_PATH);
 
     await expect(page.getByRole('heading', { name: 'Inception' })).toBeVisible();
     await expect(
@@ -32,7 +35,7 @@ test.describe('full-stack watchlist persistence', () => {
       (await getPersonalWatchlistViaApi()).items.map((item) => item.movie.tmdbId).sort(),
     ).toEqual([TEST_TMDB_IDS.INCEPTION, TEST_TMDB_IDS.MATRIX].sort());
 
-    await page.goto('/watchlist');
+    await page.goto(PERSONAL_LIST_PATH);
     await page.reload();
 
     await expect(page.getByRole('heading', { name: 'Inception' })).toBeVisible();
@@ -65,7 +68,7 @@ test('seeded watchlist fixtures can be removed deterministically', async ({
   seedAuthenticatedSession,
 }) => {
   await seedAuthenticatedSession([603]);
-  await page.goto('/watchlist');
+  await page.goto(PERSONAL_LIST_PATH);
 
   await expect(page.getByRole('heading', { name: 'The Matrix' })).toBeVisible();
   await page.getByRole('button', { name: 'Remove' }).click();
@@ -73,7 +76,7 @@ test('seeded watchlist fixtures can be removed deterministically', async ({
   await expect(
     page.getByText('Removed The Matrix from My watchlist.'),
   ).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'Your watchlist is empty' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'This watchlist is empty' })).toBeVisible();
 });
 
 test('authorized users can open a shared watchlist detail page and only see that target', async ({
@@ -99,17 +102,25 @@ test('authorized users can open a shared watchlist detail page and only see that
   await expect(page.getByRole('heading', { name: 'The Matrix' })).toHaveCount(0);
 });
 
-test('a shared list can be sorted and filtered, and stays that way after a reload', async ({
+test('a list opened from the index can be sorted and filtered, and stays that way', async ({
   page,
   seedAuthenticatedSession,
 }) => {
   await page.setViewportSize({ width: 382, height: 844 });
   await seedAuthenticatedSession({
+    personalTmdbIds: [603],
     sharedWatchlists: [
       { id: 'e2e-shared-watchlist-1', name: 'Friday movie night', tmdbIds: [603, 27205] },
     ],
   });
-  await page.goto('/watchlist/e2e-shared-watchlist-1');
+  await page.goto('/watchlist');
+
+  await expect(page.getByRole('listitem').filter({ hasText: 'My watchlist' })).toContainText('1 to watch');
+  await expect(page.getByRole('listitem').filter({ hasText: 'Friday' })).toContainText('2 to watch');
+  await expect(page.getByText('The Matrix')).toHaveCount(0);
+  await page.getByRole('link', { name: 'Friday movie night' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Friday movie night' }))
+    .toBeVisible({ timeout: 20_000 });
 
   const titles = page.getByRole('heading', { level: 3 });
   await page.getByLabel('Sort movies').selectOption('release-latest');
@@ -150,7 +161,7 @@ test('removing a movie from one watchlist target does not remove it from another
   ).toBeVisible();
   await expect(page.getByRole('heading', { name: 'This watchlist is empty' })).toBeVisible();
 
-  await page.goto('/watchlist');
+  await page.goto(PERSONAL_LIST_PATH);
   await expect(page.getByRole('heading', { name: 'The Matrix' })).toBeVisible();
 });
 

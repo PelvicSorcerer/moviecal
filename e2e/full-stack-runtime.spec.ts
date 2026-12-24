@@ -35,7 +35,10 @@ test('disposable Supabase runtime proves real auth, calendar rotation, and watch
 
   await expect(page).toHaveURL('/watchlist');
   await expect(page.getByText(email).first()).toBeVisible();
+  await expect(page.getByText('1 to watch')).toBeVisible();
+  await page.getByRole('link', { name: 'My watchlist' }).click();
   await expect(page.getByRole('heading', { name: movieTitle })).toBeVisible();
+  const listPath = new URL(page.url()).pathname;
 
   await page.goto('/settings/calendar');
   await expect(
@@ -65,16 +68,16 @@ test('disposable Supabase runtime proves real auth, calendar rotation, and watch
   expect(rotatedFeedResponse.status()).toBe(200);
   expect(await rotatedFeedResponse.text()).toContain(movieTitle);
 
-  await page.goto('/watchlist');
+  await page.goto(listPath);
   await expect(page.getByRole('heading', { name: movieTitle })).toBeVisible();
 
   await page.getByRole('button', { name: 'Mark as watched' }).click();
   await expect(page.getByText(`Marked ${movieTitle} as watched.`)).toBeVisible();
-  await page.goto('/watchlist?show=watched');
+  await page.goto(`${listPath}?show=watched`);
   await expect(page.getByRole('heading', { name: movieTitle })).toBeVisible();
   await page.getByRole('button', { name: 'Mark as unwatched' }).click();
   await expect(page.getByText(`Moved ${movieTitle} back to To watch.`)).toBeVisible();
-  await page.goto('/watchlist');
+  await page.goto(listPath);
 
   await page
     .getByRole('listitem')
@@ -90,5 +93,5 @@ test('disposable Supabase runtime proves real auth, calendar rotation, and watch
   await page.reload();
 
   await expect(page.getByRole('heading', { name: movieTitle })).toHaveCount(0);
-  await expect(page.getByRole('heading', { name: 'Your watchlist is empty' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'This watchlist is empty' })).toBeVisible();
 });
