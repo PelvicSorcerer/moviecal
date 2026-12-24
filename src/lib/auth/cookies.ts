@@ -61,9 +61,25 @@ export function sessionToAuthTokens(session: Session): AuthTokens {
   };
 }
 
+const DEFAULT_NEXT_PATH = '/watchlist';
+// Only used to resolve a path the way a browser would. Never requested.
+const NEXT_PATH_BASE = 'http://moviecal.invalid';
+
 export function sanitizeNextPath(value: string | null | undefined): string {
-  if (!value || !value.startsWith('/') || value.startsWith('//')) {
-    return '/watchlist';
+  // Browsers read "\" as "/" and drop tabs and newlines, so "/\host" and
+  // "/<tab>/host" both lead to another site.
+  // "//host" is rejected here because a malformed one, such as "//[", would make
+  // the URL parser below throw.
+  if (!value || !value.startsWith('/') || value.startsWith('//') || /[\\\u0000-\u001f\u007f]/.test(value)) {
+    return DEFAULT_NEXT_PATH;
+  }
+
+  // Catches dot segments such as "/..//host" that resolve to a path starting
+  // with "//".
+  const url = new URL(value, NEXT_PATH_BASE);
+
+  if (url.origin !== NEXT_PATH_BASE || url.pathname.startsWith('//')) {
+    return DEFAULT_NEXT_PATH;
   }
 
   return value;
