@@ -14,6 +14,7 @@ export const metadata: Metadata = {
 const errorMessages: Record<SignInError, string> = {
   'apple-connect-failed': 'We couldn’t connect your Apple account. Sign in with your email and password instead.',
   'apple-failed': 'Signing in with Apple didn’t finish. Try again, or use your email and password.',
+  'apple-in-use': 'That Apple account already belongs to another moviecal account. Continue with Apple to open it.',
   'apple-not-connected': 'Sign in with your email and password once to connect it. After that, Apple signs you in to the same account.',
   'apple-unavailable': 'Signing in with Apple isn’t available right now. Use your email and password instead.',
   'auth-unavailable': 'Sign-in isn’t available right now. Please try again in a little while.',
@@ -59,7 +60,12 @@ export default async function SignInPage({
 
   return (
     <Card className="mx-auto w-full max-w-md sm:mt-8">
-      <PageHeader title="Sign in to moviecal" description="See your watchlists and calendar." />
+      <PageHeader
+        title={connectingApple ? 'Connect Apple to your account' : 'Sign in to moviecal'}
+        description={connectingApple
+          ? 'Sign in with your email and password. Apple will then ask you to confirm once more.'
+          : 'See your watchlists and calendar.'}
+      />
 
       {error ? (
         <Alert

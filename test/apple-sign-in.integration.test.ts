@@ -75,8 +75,8 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-function post(path: string, fields: Record<string, string>): Request {
-  return new Request(`http://localhost${path}`, { method: 'POST', body: new URLSearchParams(fields) });
+function post(path: string, fields: Record<string, string>): NextRequest {
+  return new NextRequest(`http://localhost${path}`, { method: 'POST', body: new URLSearchParams(fields) });
 }
 
 function callback(query: string, flowCookie?: string): NextRequest {
@@ -111,8 +111,8 @@ describe('starting Apple sign-in', () => {
     });
   });
 
-  it('refuses when Apple could create a second account', async () => {
-    settings = { external: { apple: true }, disable_signup: false };
+  it('refuses when Apple is off', async () => {
+    settings = { external: { apple: false }, disable_signup: true };
 
     const response = await start();
 
@@ -193,6 +193,20 @@ describe('returning from Apple', () => {
 });
 
 describe('connecting an Apple account', () => {
+  it('explains an Apple account that another moviecal account uses', async () => {
+    const started = await connect();
+    const response = await finishApple(
+      callback(
+        'error=server_error&error_code=identity_already_exists',
+        started.cookies.get(APPLE_FLOW_COOKIE)!.value,
+      ),
+    );
+
+    expect(response.headers.get('location')).toBe(
+      'http://localhost/sign-in?error=apple-in-use&next=%2Fsettings%2Fcalendar',
+    );
+  });
+
   it('signs in, connects Apple to that account, and only then sets the session', async () => {
     const response = await connect();
 

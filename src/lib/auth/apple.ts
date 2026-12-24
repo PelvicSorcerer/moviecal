@@ -28,9 +28,9 @@ export interface AppleFlow {
 }
 
 /**
- * Whether to offer Apple sign-in. New sign-ups must be off as well as Apple
- * being on: otherwise an Apple account whose email doesn't match (for example
- * with Hide My Email) would silently get a second, empty moviecal account.
+ * Whether to offer Apple sign-in. It works with new sign-ups on or off: an
+ * Apple account that matches no moviecal account is asked about in the first
+ * case (see new-apple-account.ts) and refused by Supabase in the second.
  */
 export async function isAppleSignInAvailable(): Promise<boolean> {
   if (isE2ETestModeEnabled()) {
@@ -50,11 +50,10 @@ export async function isAppleSignInAvailable(): Promise<boolean> {
     }
 
     const settings = (await response.json()) as {
-      disable_signup?: unknown;
       external?: { apple?: unknown };
     } | null;
 
-    return settings?.external?.apple === true && settings.disable_signup === true;
+    return settings?.external?.apple === true;
   } catch (error) {
     if (!(error instanceof SupabaseEnvironmentError)) {
       console.error('Could not check whether Apple sign-in is available.', error);

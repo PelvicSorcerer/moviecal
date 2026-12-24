@@ -54,6 +54,40 @@ test.describe('auth and session smoke', () => {
     await expect(page).toHaveURL('/settings/calendar');
   });
 
+  test.describe('with an Apple account that is new to moviecal', () => {
+    test.beforeEach(async ({ baseURL, context, page }) => {
+      await context.addCookies([{
+        name: 'moviecal-apple-new',
+        value: encodeURIComponent(JSON.stringify({
+          refreshToken: 'e2e-refresh-token',
+          nextPath: '/settings/calendar',
+        })),
+        url: `${baseURL}/auth`,
+      }]);
+      await page.goto('/auth/apple/new');
+      await expect(page.getByRole('heading', { level: 1, name: 'Is this your first time here?' }))
+        .toBeVisible();
+    });
+
+    test('someone new creates an account', async ({ page }) => {
+      await page.getByRole('button', { name: 'Create my account' }).click();
+
+      await expect(page).toHaveURL('/settings/calendar');
+    });
+
+    test('someone with an account connects Apple to it', async ({ page }) => {
+      await page.getByRole('link', { name: 'Connect my existing account' }).click();
+
+      await expect(page.getByRole('heading', { level: 1, name: 'Connect Apple to your account' }))
+        .toBeVisible();
+      await page.getByLabel('Email').fill('e2e@example.com');
+      await page.getByLabel('Password').fill('password123');
+      await page.getByRole('button', { name: 'Sign in and connect Apple' }).click();
+
+      await expect(page).toHaveURL('/settings/calendar');
+    });
+  });
+
   test('seeded authenticated sessions can open protected routes directly', async ({
     page,
     seedAuthenticatedSession,

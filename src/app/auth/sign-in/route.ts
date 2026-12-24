@@ -1,4 +1,4 @@
-import { NextResponse } from 'next/server';
+import { NextResponse, type NextRequest } from 'next/server';
 
 import {
   APPLE_CALLBACK_PATH,
@@ -6,7 +6,13 @@ import {
   setAppleFlowCookie,
 } from '../../../lib/auth/apple';
 import { sanitizeNextPath } from '../../../lib/auth/cookies';
-import { redirectWithSignInError, seeOther } from '../../../lib/auth/redirects';
+import {
+  clearNewAppleAccountCookie,
+  discardNewAppleAccount,
+  readNewAppleAccount,
+  type DiscardResult,
+} from '../../../lib/auth/new-apple-account';
+import { redirectWithSignInError, seeOther, type SignInError } from '../../../lib/auth/redirects';
 import {
   findE2EUserByEmail,
   isE2ETestModeEnabled,
@@ -16,13 +22,20 @@ import { setAuthCookies } from '../../../lib/auth/session';
 import { SupabaseEnvironmentError } from '../../../lib/supabase/env';
 import { createServerSupabaseClient } from '../../../lib/supabase/server';
 
+const discardErrors: Record<Exclude<DiscardResult, 'discarded'>, SignInError> = {
+  expired: 'apple-failed',
+  failed: 'auth-unavailable',
+  'in-use': 'apple-in-use',
+};
+
 /**
  * Signs in with email and password, then sends the browser to Apple to connect
  * that Apple account. The session is only handed over once Apple is done, so a
- * failure can be explained on the sign-in page.
+ * failure can be explained on the sign-in page. If this Apple account just made
+ * a new, unused moviecal account, that one is removed first.
  */
 async function signInAndConnectApple(
-  request: Request,
+  request: NextRequest,
   credentials: { email: string; password: string },
   nextPath: string,
 ): Promise<NextResponse> {
@@ -31,6 +44,19 @@ async function signInAndConnectApple(
 
   if (signInError || !signedIn.session) {
     return redirectWithSignInError(request, 'invalid-credentials', nextPath, { connectApple: true });
+  }
+
+  const newAccount = readNewAppleAccount(request.cookies);
+  const discarded = newAccount
+    ? await discardNewAppleAccount(newAccount, signedIn.session.user.id)
+    : 'discarded';
+
+  if (discarded !== 'discarded') {
+    const response = redirectWithSignInError(request, discardErrors[discarded], nextPath);
+
+    clearNewAppleAccountCookie(response);
+
+    return response;
   }
 
   const { data, error } = await client.auth.linkIdentity({
@@ -45,17 +71,22 @@ async function signInAndConnectApple(
   if (error || !data.url || !verifier) {
     console.warn('Could not start connecting an Apple account.', { errorCode: error?.code });
 
-    return redirectWithSignInError(request, 'apple-connect-failed', nextPath);
+    const response = redirectWithSignInError(request, 'apple-connect-failed', nextPath);
+
+    clearNewAppleAccountCookie(response);
+
+    return response;
   }
 
   const response = NextResponse.redirect(data.url, 303);
 
+  clearNewAppleAccountCookie(response);
   setAppleFlowCookie(response, { verifier, nextPath, connecting: true });
 
   return response;
 }
 
-export async function POST(request: Request) {
+export async function POST(request: NextRequest) {
   const formData = await request.formData();
   const email = formData.get('email');
   const password = formData.get('password');

@@ -3,6 +3,7 @@ import { NextResponse } from 'next/server';
 export type SignInError =
   | 'apple-connect-failed'
   | 'apple-failed'
+  | 'apple-in-use'
   | 'apple-not-connected'
   | 'apple-unavailable'
   | 'auth-unavailable'

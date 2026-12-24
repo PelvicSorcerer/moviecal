@@ -7,9 +7,14 @@ import {
   type AppleFlow,
 } from '../../../../lib/auth/apple';
 import { sanitizeNextPath } from '../../../../lib/auth/cookies';
+import {
+  clearNewAppleAccountCookie,
+  isUnclaimedAppleAccount,
+  NEW_APPLE_ACCOUNT_PATH,
+  setNewAppleAccountCookie,
+} from '../../../../lib/auth/new-apple-account';
 import { redirectWithSignInError, seeOther } from '../../../../lib/auth/redirects';
 import { setAuthCookies } from '../../../../lib/auth/session';
-import { SupabaseEnvironmentError } from '../../../../lib/supabase/env';
 
 async function finishAppleSignIn(request: NextRequest, flow: AppleFlow | null) {
   const nextPath = flow?.nextPath ?? sanitizeNextPath(null);
@@ -19,6 +24,10 @@ async function finishAppleSignIn(request: NextRequest, flow: AppleFlow | null) {
   // Supabase refuses to make a new account, so this Apple account matches none.
   if (params.get('error_code') === 'signup_disabled') {
     return redirectWithSignInError(request, 'apple-not-connected', nextPath, { connectApple: true });
+  }
+
+  if (params.get('error_code') === 'identity_already_exists') {
+    return redirectWithSignInError(request, 'apple-in-use', nextPath);
   }
 
   const code = params.get('code');
@@ -43,6 +52,17 @@ async function finishAppleSignIn(request: NextRequest, flow: AppleFlow | null) {
       return redirectWithSignInError(request, failure, nextPath);
     }
 
+    if (await isUnclaimedAppleAccount(data.session.user)) {
+      const response = seeOther(request, NEW_APPLE_ACCOUNT_PATH);
+
+      setNewAppleAccountCookie(response, {
+        refreshToken: data.session.refresh_token,
+        nextPath,
+      });
+
+      return response;
+    }
+
     const response = seeOther(request, nextPath);
 
     setAuthCookies(response, {
@@ -50,14 +70,15 @@ async function finishAppleSignIn(request: NextRequest, flow: AppleFlow | null) {
       refreshToken: data.session.refresh_token,
       expiresIn: data.session.expires_in,
     });
+    clearNewAppleAccountCookie(response);
 
     return response;
   } catch (error) {
-    if (error instanceof SupabaseEnvironmentError) {
-      return redirectWithSignInError(request, 'auth-unavailable', nextPath);
-    }
+    // Includes not being able to tell whether the account is new: signing in
+    // anyway could leave the person with two accounts.
+    console.error('Apple sign-in could not be completed.', error);
 
-    throw error;
+    return redirectWithSignInError(request, 'auth-unavailable', nextPath);
   }
 }
 
