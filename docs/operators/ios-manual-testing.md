@@ -19,7 +19,8 @@ live lease and a leftover booted `moviecal-*` device (for example
 `moviecal-manual`) shuts it down at job start and names it in the log. Its data
 is never deleted, and `iPhone 17` or any other device is never touched. So a
 manual session must hold a live lease (`ios:manual-test`, `ios:sim:adopt`) or CI
-may shut its simulator down; an unknown booted simulator still makes CI wait.
+may shut its simulator down; an unknown booted simulator still makes CI wait. Since MOV-578 `lane-ios`
+starts only by hand, so this happens only when someone starts it.
 
 **Agent procedure:** if you set up the simulator for a user's manual testing,
 run `npm run ios:sim:release` as soon as they say they are finished; an idle
