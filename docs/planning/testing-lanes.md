@@ -20,6 +20,8 @@ For the environment contract behind each lane, including disposable credential r
 | External smoke | `npm run lane:smoke-external` | `smoke-external` → `lane-smoke-external` | Heavy | No — scheduled/manual |
 | Post-deploy smoke | `npm run lane:smoke-post-deploy` | `smoke-post-deploy` → `lane-smoke-post-deploy` | Heavy | No — post-deploy/scheduled |
 | iOS | `xcodebuild build`/`test` in `ios/` (see [iOS lane](#ios-lane)) | `ios-verify` → `lane-ios` | Medium | Required; always reports, runs only for iOS-relevant changes |
+| iOS core | see [iOS core lane](#ios-core-lane-no-simulator) | `ios-core-verify` → `lane-ios-core` | Medium | Replaces `lane-ios` as the required iOS check (see [the switch](#switching-the-required-ios-check)); reports on every pull request, runs only for iOS changes |
+| iOS simulator, hosted | same as iOS | `ios-hosted-trial` → `lane-ios-hosted` | Heavy | No — may fail, hang or be unfinished at merge (MOV-567) |
 
 The default fast pull-request gate is `npm run verify`, which runs the **baseline**, **unit**, and **integration** lanes in sequence. Browser, real-stack, and smoke lanes stay separate so failures are attributable to the lane that owns the behavior.
 
@@ -205,11 +207,40 @@ The runner Mac has 8 GB of RAM and one simulator's worth of capacity, shared wit
 - **Element waits.** `SignInToMainTabsUITests` waits 45 s for its elements. They resolve in about a second on an idle machine; the margin exists so swap pressure cannot produce a false red.
 - **Concurrency.** A new push to a PR branch cancels that branch's in-progress `ios-verify` run so it stops holding the runner. A push to `master` never cancels an in-progress `master` run.
 
+### iOS core lane (no simulator)
+
+`ios-core-verify` (job `lane-ios-core`, MOV-568) is the part of the iOS checks that can be trusted to finish. It runs on GitHub's hosted `xcode-27` Mac runner and never starts a simulator:
+
+- It builds the app for iPhone (`generic/platform=iOS`, unsigned).
+- It runs every test in `MoviecalTests` except `AppShellSnapshotTests` as a Mac Catalyst app: the same iOS code and test files, running directly on the Mac. The job turns Catalyst on in its own checkout only. The app does not ship for the Mac, so do not add `SUPPORTS_MACCATALYST` to the project.
+- New logic tests are picked up automatically. A test that needs a simulator, such as a new screenshot class, must be added to the job's `-skip-testing` list. Until then it fails here rather than being missed.
+- It reports on every pull request. An Ubuntu job (`scripts/ios-core-changes.mjs`) compares the whole pull request with its base and skips the Mac job when nothing under `ios/`, and neither the workflow nor that script, changed. A skipped job counts as passing. If the detection fails, the Mac job runs.
+
+First sample (2026-12-24, run 51672005300): 5 of 5 runs passed with 83 tests each, in about 3 minutes a job. The tests themselves take about 1.5 seconds; the rest is compiling.
+
+**What it does not cover:** how screens look, the tap-through sign-in test, and behavior that differs between iOS and Mac Catalyst. Those need the simulator tests below.
+
+### Simulator tests never block a merge
+
+The 24 screenshot tests and `SignInToMainTabsUITests` need a simulator, which sometimes overloads GitHub's hosted Mac until it freezes. By the repository owner's decision (2026-12-24) they keep running in `lane-ios-hosted`, but **merging never waits for that check**. It may be red, unfinished or stuck when a pull request merges. It is the only check with that exception; every other check run must be green.
+
+The cost is that a broken screen can merge. When `lane-ios-hosted` does finish red on a screenshot or UI test, treat it as a real report and look at it. This is a stopgap, not the goal: **MOV-567** holds the findings so far and the plan for making these tests run reliably on GitHub, after which the owner decides whether they become required again.
+
+### Switching the required iOS check
+
+`lane-ios-core` replaces the Mac's `lane-ios` as the required iOS check, in this order, so that there is always exactly one required iOS check that reports:
+
+1. Merge `ios-core-verify` while `lane-ios` is still required.
+2. The repository owner approves replacing `lane-ios` with `lane-ios-core` in the `master-protection` ruleset, in one update. Open pull requests created before step 1 need a new push or an update from `master` to report the new check.
+3. Only then stop scheduling `lane-ios` on the Mac. Doing this before step 2 would leave every pull request waiting for a required check that never reports.
+
+Until step 2 is done, `lane-ios` stays required. The ruleset itself is the authority on which step is current.
+
 ### Hosted-runner trial (MOV-560)
 
 A second workflow, `ios-hosted-trial` (job `lane-ios-hosted`), runs the same `xcodebuild build` and `xcodebuild test` on GitHub's hosted `xcode-27` Mac runner, to measure whether the iOS checks can leave the 8 GB runner Mac. It is a trial only:
 
-- It is **not** a required check and does not replace `lane-ios`. A red `lane-ios-hosted` never blocks a merge. Moving the iOS lane to hosted runners, or removing this trial, is a separate decision for the repository owner.
+- It is **not** a required check and does not replace `lane-ios`. A red, unfinished or stuck `lane-ios-hosted` never blocks a merge: see [Simulator tests never block a merge](#simulator-tests-never-block-a-merge). The required check on hosted runners is the simulator-free `lane-ios-core`.
 - It runs on trusted branch pushes that touch `ios/**`, its own workflow file or its service list, and on manual dispatch. A newer push replaces the run for an older one; manual runs never cancel each other, so several can run side by side to measure how steady the job is.
 - It pins `DEVELOPER_DIR` to the Xcode build the Mac uses and creates its own `moviecal-ci` device (iPhone 17, iOS 27.0), so the screenshot references recorded on the Mac are compared like for like.
 - It uses no simulator lease, cleanup step or host telemetry. Those protect the shared Mac; a hosted VM is new for every job.
@@ -268,6 +299,7 @@ GitHub Actions workflows and jobs use the `lane-*` prefix so a failing check nam
 - `smoke-external.yml`: `lane-smoke-external`
 - `smoke-post-deploy.yml`: `lane-smoke-post-deploy`
 - `ios-verify.yml`: `lane-ios`
+- `ios-core-verify.yml`: `lane-ios-core`
 - `ios-hosted-trial.yml`: `lane-ios-hosted` (trial, not required)
 
 When a lane fails, fix or investigate within that lane's scope before rerunning unrelated lanes.

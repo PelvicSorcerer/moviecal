@@ -35,7 +35,7 @@ function observation(overrides = {}) {
       timedOut: false,
       ignoredStale: 0,
       missingRequired: [],
-      checks: ["lane-baseline", "lane-unit", "lane-integration", "lane-browser", "lane-review", "lane-ios"].map((name) => ({ name, sha: "new-sha", outcome: "success" })),
+      checks: ["lane-baseline", "lane-unit", "lane-integration", "lane-browser", "lane-review", "lane-ios", "lane-ios-core"].map((name) => ({ name, sha: "new-sha", outcome: "success" })),
       required: [{ name: "lane-unit", sha: "new-sha", outcome: "success" }],
     },
     review: { decision: null, requestedChanges: [], blockingRequiredChecks: [] },
@@ -104,30 +104,31 @@ describe("MOV-273 PR autonomy path policy", () => {
     expect(evaluatePrAutonomy({ issue, observation: observation({ isDraft: false, review: { decision: "CHANGES_REQUESTED", requestedChanges: [], blockingRequiredChecks: [] } }), repo, enabled: true }).reason).toMatch(/blocking review/);
   });
 
-  it("accepts a skipped lane-ios but no other skipped required check", () => {
-    const skippedIos = observation({
-      checks: { ...observation().checks, checks: observation().checks.checks.map((check) => check.name === "lane-ios" ? { ...check, outcome: "skipped" } : check) },
+  describe.each(["lane-ios", "lane-ios-core"])("%s", (lane) => {
+    const withLane = (update) => observation({
+      checks: { ...observation().checks, checks: observation().checks.checks.flatMap((check) => check.name === lane ? update(check) : [check]) },
     });
-    expect(evaluatePrAutonomy({ issue, observation: skippedIos, repo, enabled: true })).toMatchObject({ eligible: true });
 
+    it("may be skipped", () => {
+      const skipped = withLane((check) => [{ ...check, outcome: "skipped" }]);
+      expect(evaluatePrAutonomy({ issue, observation: skipped, repo, enabled: true })).toMatchObject({ eligible: true });
+    });
+
+    it.each(["failure", "pending"])("denies a %s result", (outcome) => {
+      const failed = withLane((check) => [{ ...check, outcome }]);
+      expect(evaluatePrAutonomy({ issue, observation: failed, repo, enabled: true }).reason).toMatch(/did not pass/);
+    });
+
+    it("denies an observation that is missing it", () => {
+      expect(evaluatePrAutonomy({ issue, observation: withLane(() => []), repo, enabled: true }).reason).toMatch(/documented required check is missing/);
+    });
+  });
+
+  it("accepts no other skipped required check", () => {
     const skippedUnit = observation({
       checks: { ...observation().checks, checks: observation().checks.checks.map((check) => check.name === "lane-unit" ? { ...check, outcome: "skipped" } : check) },
     });
     expect(evaluatePrAutonomy({ issue, observation: skippedUnit, repo, enabled: true }).reason).toMatch(/did not pass/);
-  });
-
-  it.each(["failure", "pending"]) ("denies a %s lane-ios result", (outcome) => {
-    const failedIos = observation({
-      checks: { ...observation().checks, checks: observation().checks.checks.map((check) => check.name === "lane-ios" ? { ...check, outcome } : check) },
-    });
-    expect(evaluatePrAutonomy({ issue, observation: failedIos, repo, enabled: true }).reason).toMatch(/did not pass/);
-  });
-
-  it("denies an observation that is missing lane-ios", () => {
-    const missingIos = observation({
-      checks: { ...observation().checks, checks: observation().checks.checks.filter((check) => check.name !== "lane-ios") },
-    });
-    expect(evaluatePrAutonomy({ issue, observation: missingIos, repo, enabled: true }).reason).toMatch(/documented required check is missing/);
   });
 
   it.each([
