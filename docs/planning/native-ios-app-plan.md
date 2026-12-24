@@ -70,6 +70,7 @@ time, so begin them in parallel with backend work:
    verification can take days.
 2. **Reserve the bundle ID / App ID** (done 2026-12-24:
    `com.pelvicsorcerer.moviecal`, team `6KP4VA8F3S`) and create the App Store Connect record
+   (done 2026-12-24: "MovieCal", SKU `moviecal-ios`, Apple ID `6851799437`)
    once enrolled.
 3. A **Mac with Xcode** is required for local builds and to host the self-hosted
    GitHub Actions CI runner (D5).
