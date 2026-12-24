@@ -64,6 +64,7 @@ describe('auth redirect sanitization', () => {
     '/\n/evil.example.com',
     '/\r/evil.example.com',
     '/\u0000/evil.example.com',
+    '/\u007f/evil.example.com',
     '///evil.example.com',
     '/..//evil.example.com',
     '/.//evil.example.com',
@@ -81,6 +82,8 @@ describe('auth redirect sanitization', () => {
     '/watchlists/abc?sort=soonest#top',
     '/search?q=a%5Cb',
     '/invite/token_123-xyz',
+    // Encoded slashes stay part of the path, so this never leaves the site.
+    '/%2F%2Fevil.example.com',
   ])('keeps %j unchanged', (value) => {
     expect(sanitizeNextPath(value)).toBe(value);
   });
