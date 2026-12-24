@@ -51,6 +51,9 @@ test('a watched movie leaves every list of that person, and only theirs', async 
   await switchAuthenticatedUser('owner');
   await page.goto(`/watchlist/${LIST_ID}`);
   await page.getByRole('button', { name: 'Watched (1)' }).click();
+  // The label carries no date: the mark date is not necessarily the viewing date.
+  await expect(matrixRow.getByText('Watched', { exact: true })).toBeVisible();
+  await expect(matrixRow).not.toContainText(/Watched \w{3} \d/);
   await expect(rateLink).toHaveAttribute('href', 'https://letterboxd.com/tmdb/603');
   await page.getByRole('button', { name: 'Mark as unwatched' }).click();
   await expect(page.getByText('Moved The Matrix back to To watch.')).toBeVisible();
