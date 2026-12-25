@@ -96,6 +96,59 @@ final class SiriWatchlistServiceTests: XCTestCase {
         XCTAssertEqual(matches.count, SiriWatchlistService.matchLimit)
     }
 
+    private func movie(_ id: Int, _ title: String, _ date: String?) -> MovieSearchResult {
+        MovieSearchResult(tmdbId: id, title: title, releaseDate: date, posterPath: nil, overview: nil)
+    }
+
+    private func bestMatches(_ title: String, _ year: Int? = nil, in movies: [MovieSearchResult]) -> [Int] {
+        SiriWatchlistService.bestMatches(for: title, year: year, in: movies).map(\.tmdbId)
+    }
+
+    func testTheOnlyExactTitleWins() {
+        let movies = [
+            movie(1, "Dune", "2021-09-15"),
+            movie(2, "Dune: Part Two", "2024-02-27"),
+            movie(3, "Dune: Part Three", nil),
+        ]
+
+        XCTAssertEqual(bestMatches("dune part three", in: movies), [3])
+        XCTAssertEqual(bestMatches("Dune", in: movies), [1])
+    }
+
+    func testSpokenTitlesIgnoreAccentsAndAmpersands() {
+        let movies = [movie(1, "Amélie & Zoé", nil), movie(2, "Amélie", nil)]
+
+        XCTAssertEqual(bestMatches("amelie and zoe", in: movies), [1])
+    }
+
+    func testSameOrPartialTitlesAreAllOffered() {
+        let movies = [
+            movie(1, "Dune", "2021-09-15"),
+            movie(2, "Dune", "1984-12-14"),
+            movie(3, "Dune: Part Two", "2024-02-27"),
+        ]
+
+        XCTAssertEqual(bestMatches("Dune", in: movies), [1, 2, 3])
+        XCTAssertEqual(bestMatches("Dun", in: movies), [1, 2, 3])
+        XCTAssertEqual(bestMatches("!!", in: movies), [1, 2, 3])
+    }
+
+    func testTheYearNarrowsTheMatchesUnlessNothingFits() {
+        let movies = [movie(1, "Dune", "2021-09-15"), movie(2, "Dune", "1984-12-14"), movie(3, "Dune", nil)]
+
+        XCTAssertEqual(bestMatches("Dune", 1984, in: movies), [2])
+        XCTAssertEqual(bestMatches("Dune", 1999, in: movies), [1, 2, 3])
+    }
+
+    func testAMovieByTitleComesFromSearch() async throws {
+        respond(results(["Dune", "Dune: Part Two"]))
+
+        let matches = try await service.movies(titled: "Dune: Part Two", year: nil)
+
+        XCTAssertEqual(matches.map(\.title), ["Dune: Part Two"])
+        XCTAssertEqual(requests.count, 1)
+    }
+
     func testNoMatch() async {
         respond(results([]))
 
@@ -157,6 +210,7 @@ final class SiriWatchlistServiceTests: XCTestCase {
         XCTAssertEqual(entity.id, 603)
         XCTAssertEqual(entity.title, "The Matrix")
         XCTAssertEqual(entity.year, "1999")
+        XCTAssertEqual(entity.titleAndYear, "The Matrix (1999)")
         XCTAssertEqual(entity.posterURL?.absoluteString, "https://image.tmdb.org/t/p/w200/matrix.jpg")
         XCTAssertEqual(entity.overview, "A hacker.")
     }
@@ -169,6 +223,7 @@ final class SiriWatchlistServiceTests: XCTestCase {
 
             XCTAssertNil(entity.releaseDate)
             XCTAssertNil(entity.year)
+            XCTAssertEqual(entity.titleAndYear, "Untitled")
             XCTAssertNil(entity.posterURL)
         }
     }

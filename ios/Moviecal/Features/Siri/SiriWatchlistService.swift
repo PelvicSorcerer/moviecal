@@ -65,6 +65,38 @@ final class SiriWatchlistService {
         return matches
     }
 
+    /// The movies a spoken title could mean: one when it's clear, several when
+    /// the person has to choose.
+    func movies(titled title: String, year: Int?) async throws -> [MovieSearchResult] {
+        Self.bestMatches(for: title, year: year, in: try await movies(matching: title))
+    }
+
+    /// One movie with exactly this title wins over others that only contain it.
+    /// Two with the same title, such as remakes, are never guessed between.
+    nonisolated static func bestMatches(
+        for title: String,
+        year: Int?,
+        in movies: [MovieSearchResult]
+    ) -> [MovieSearchResult] {
+        var candidates = movies
+        if let year {
+            // A year that fits nothing is ignored: it may have been misheard.
+            let fromYear = movies.filter { $0.releaseDate?.hasPrefix("\(year)-") == true }
+            if !fromYear.isEmpty { candidates = fromYear }
+        }
+        let wanted = comparable(title)
+        let exact = candidates.filter { !wanted.isEmpty && comparable($0.title) == wanted }
+        return exact.count == 1 ? exact : candidates
+    }
+
+    /// Speech drops punctuation, accents and capitals, so they don't count.
+    private nonisolated static func comparable(_ title: String) -> String {
+        title
+            .replacingOccurrences(of: "&", with: "and")
+            .folding(options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive], locale: nil)
+            .filter { $0.isLetter || $0.isNumber }
+    }
+
     /// Movies an earlier search returned. The `v1` API has no lookup by TMDb
     /// ID, and Siri and saved shortcuts refer to a movie by ID only.
     func movies(ids: [Int]) -> [MovieSearchResult] {

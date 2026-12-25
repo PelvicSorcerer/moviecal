@@ -35,6 +35,10 @@ struct MovieEntity: AppEntity {
         releaseDate.map { String(Calendar(identifier: .gregorian).component(.year, from: $0)) }
     }
 
+    var titleAndYear: String {
+        year.map { "\(title) (\($0))" } ?? title
+    }
+
     var displayRepresentation: DisplayRepresentation {
         DisplayRepresentation(
             title: "\(title)",
