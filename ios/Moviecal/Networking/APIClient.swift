@@ -69,6 +69,14 @@ public final class APIClient {
         return lists
     }
 
+    /// The counts and coming releases of every list the caller may read, by
+    /// list id.
+    func fetchWatchlistOverviews() async throws -> [String: WatchlistOverview] {
+        let request = try await makeRequest(path: "/api/v1/watchlists/summaries", method: "GET")
+        let body: WatchlistOverviewsResponseBody = try await send(request)
+        return body.summaries
+    }
+
     /// One list and all of its items. A `404` means the list is gone or the
     /// caller lost access; callers should treat it as such.
     public func fetchWatchlistDetail(id: String) async throws -> WatchlistDetail {
@@ -306,6 +314,10 @@ private struct WatchlistListResponseBody: Decodable {
 private struct WatchlistsResponseBody: Decodable {
     let watchlists: [WatchlistSummary]
     let page: WatchlistPage
+}
+
+private struct WatchlistOverviewsResponseBody: Decodable {
+    let summaries: [String: WatchlistOverview]
 }
 
 private struct WatchlistDetailResponseBody: Decodable {
