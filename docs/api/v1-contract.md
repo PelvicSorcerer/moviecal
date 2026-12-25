@@ -208,6 +208,57 @@ Searches TMDb for movies matching the `q` query parameter.
 - `401` if the bearer token is missing, malformed, expired, or invalid — `{ "error": "Unauthorized." }`.
 - `503` if TMDb is not configured — `{ "error": "Movie search is unavailable until TMDb is configured." }`.
 
+### Showtimes
+
+### `GET /api/v1/showtimes`
+
+When a movie plays near a ZIP code on one day. It is the same lookup as the website's `/api/showtimes` and shares its cached answers. See `docs/technical/showtimes.md`.
+
+- Query parameters, all required: `tmdb_id` (positive integer), `zip` (five digits), `date` (`YYYY-MM-DD`). Example: `?tmdb_id=27205&zip=66062&date=2026-12-26`.
+- Request body: none.
+- Response `200`:
+
+  ```json
+  {
+    "radiusMiles": 30,
+    "sources": [
+      {
+        "source": "api-cinema",
+        "name": "Other theater",
+        "credit": { "name": "API Cinéma", "url": "https://api-cinema.com" },
+        "status": "ok",
+        "theaters": [
+          {
+            "id": "api-cinema-1",
+            "name": "Malco Cinema Grill",
+            "city": "Collierville",
+            "distanceMiles": 4.1,
+            "ticketsUrl": "https://go.api-cinema.com/c/example",
+            "showings": [
+              {
+                "id": "api-cinema-2",
+                "startsAt": "2026-12-26T19:00",
+                "format": null,
+                "bookingUrl": null,
+                "soldOut": false
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+  ```
+
+- `radiusMiles` is how far from the ZIP code a theater still counts as nearby.
+- `sources` has one entry for each source the server has set up, `"amc"` or `"api-cinema"`. Show `name` where one source has to be told apart. When `credit` is not `null`, show it wherever that source's times are shown.
+- `status` is `"ok"`, `"unknown-area"` (the source does not know the ZIP code), `"limit-reached"` (no more searches until next week) or `"unavailable"`. One source failing does not fail the request.
+- `isPartial` (optional boolean): there were too many showings nearby to list them all.
+- `nearestFarther` (optional theater): with no nearby theater, the closest one farther away among those the source already had.
+- `startsAt` is the theater's own clock, with no offset; do not convert it. `bookingUrl` is `null` when the showing cannot be booked online; link the theater's `ticketsUrl` when there is one. `format`, `city`, `distanceMiles` and `ticketsUrl` can be `null`, and `ticketsUrl` can be absent.
+- The server answers for any movie and day. The website offers showtimes only for movies released in the last 90 days or due within 30 (`mayBeInTheaters`), and clients should do the same: one of the sources has a small weekly search limit.
+- `400` for a bad movie id, ZIP code or date. `401` for a missing or invalid bearer. `404` if TMDb does not know the movie; other TMDb failures pass through their status. `503` `{ "error": "Showtimes are not set up." }` with no source set up, or `"Showtimes are unavailable right now."` when the lookup fails.
+- The ZIP code and token are never logged.
 
 ## Compatibility notes
 
