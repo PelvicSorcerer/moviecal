@@ -420,6 +420,42 @@ final class AppShellSnapshotTests: XCTestCase {
         assertSnapshot(of: personalList(items), named: "Watchlist-LongList")
     }
 
+    func testWatchlistSortAndFilterSnapshots() {
+        func movie(_ id: String, _ title: String, _ releaseDate: String?) -> WatchlistItem {
+            WatchlistItem(
+                id: id,
+                addedAt: "2026-06-13T05:00:00.000Z",
+                movie: Movie(id: 1, tmdbId: 1, title: title, releaseDate: releaseDate, posterPath: nil, overview: nil)
+            )
+        }
+        let items = [
+            movie("i1", "The Matrix", "1999-03-31"),
+            movie("i2", "Untitled Sequel", nil),
+            movie("i3", "Next Week", "2026-06-27"),
+        ]
+        func list(_ items: [WatchlistItem], _ arrangement: WatchlistArrangement) -> some View {
+            NavigationStack {
+                WatchlistDetailContentView(
+                    state: sampleDetail(sampleLists[0], items: items),
+                    websiteURL: websiteURL,
+                    onRetry: {},
+                    arrangement: arrangement,
+                    today: "2026-06-20"
+                )
+                .navigationTitle("My Watchlist")
+                .navigationBarTitleDisplayMode(.inline)
+            }
+        }
+        let soonest = WatchlistArrangement(sort: .releaseSoonest)
+        assertSnapshot(of: list(items, soonest), named: "Watchlist-SoonestFirst")
+        assertSnapshot(of: list([items[0]], soonest), named: "Watchlist-AllLeftTheaters")
+        assertSnapshot(of: list([items[0]], WatchlistArrangement(filter: .upcoming)), named: "Watchlist-FilterEmpty")
+        assertSnapshot(
+            of: list([items[0]], WatchlistArrangement(filter: .upcoming)).dynamicTypeSize(.accessibility3),
+            named: "Watchlist-FilterEmpty-LargeText"
+        )
+    }
+
     func testWatchlistWatchedSnapshots() {
         var items = personalItems
         items[0].watchedAt = "2026-06-20T00:00:00.000Z"

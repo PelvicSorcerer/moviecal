@@ -195,6 +195,18 @@ final class WatchlistDetailViewModelTests: XCTestCase {
         XCTAssertEqual(shown(viewModel), ["b"])
     }
 
+    func testSortAndFilterAreKeptAcrossViewsAndReloads() async {
+        let (viewModel, _) = await loadedForMarking()
+        let chosen = WatchlistArrangement(sort: .title, filter: .released)
+
+        viewModel.arrange(chosen)
+        viewModel.select(.watched)
+        viewModel.select(.toWatch)
+        await viewModel.load()
+
+        XCTAssertEqual(viewModel.arrangement, chosen)
+    }
+
     func testUndoPutsTheMovieBack() async {
         let (viewModel, requests) = await loadedForMarking()
 
