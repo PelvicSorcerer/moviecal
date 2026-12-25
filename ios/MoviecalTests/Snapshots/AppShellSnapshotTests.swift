@@ -179,7 +179,17 @@ final class AppShellSnapshotTests: XCTestCase {
         let url = URL(string: "https://calendar.example.test/")!
         assertSnapshot(
             of: Form { Section("Calendar Subscription") { CalendarSubscriptionSectionView(state: .loaded(url), onRetry: {}) } },
-            named: "CalendarSubscription-Loaded"
+            named: "CalendarSubscription-Loaded",
+            size: CGSize(width: 390, height: 1100)
+        )
+    }
+
+    func testCalendarSubscriptionLargeTextSnapshot() {
+        let url = URL(string: "https://calendar.example.test/")!
+        assertSnapshot(
+            of: Form { Section("Calendar Subscription") { CalendarSubscriptionSectionView(state: .loaded(url), didCopyLink: true, onRetry: {}) } }
+                .dynamicTypeSize(.accessibility3),
+            named: "CalendarSubscription-LargeText"
         )
     }
 
@@ -195,7 +205,8 @@ final class AppShellSnapshotTests: XCTestCase {
                     )
                 }
             },
-            named: "CalendarSubscription-RotateConfirm"
+            named: "CalendarSubscription-RotateConfirm",
+            size: CGSize(width: 390, height: 1100)
         )
     }
 
@@ -207,7 +218,8 @@ final class AppShellSnapshotTests: XCTestCase {
                     CalendarSubscriptionSectionView(state: .loaded(url), onRetry: {})
                 }
             },
-            named: "CalendarSubscription-Rotated"
+            named: "CalendarSubscription-Rotated",
+            size: CGSize(width: 390, height: 1100)
         )
     }
 
@@ -230,10 +242,36 @@ final class AppShellSnapshotTests: XCTestCase {
         ]
     }
 
-    func testWatchlistsIndexSnapshot() {
+    private var sampleOverviews: [String: WatchlistOverview] {
+        [
+            "p1": WatchlistOverview(
+                movieCount: 3,
+                toWatchCount: 2,
+                upcomingReleases: [.init(releaseDate: "2026-12-31", title: "A Movie With a Rather Long Title")]
+            ),
+            "s1": WatchlistOverview(movieCount: 0, toWatchCount: 0, upcomingReleases: []),
+            "s2": WatchlistOverview(movieCount: 2, toWatchCount: 0, upcomingReleases: []),
+        ]
+    }
+
+    private func index(_ lists: [WatchlistSummary]) -> WatchlistsContentView {
+        WatchlistsContentView(state: .loaded(lists), overviews: sampleOverviews, today: "2026-12-25", onRetry: {})
+    }
+
+    func testWatchlistsIndexWithoutCountsSnapshot() {
         assertSnapshot(
             of: NavigationStack {
                 WatchlistsContentView(state: .loaded(sampleLists), onRetry: {})
+                    .navigationTitle("Watchlist")
+            },
+            named: "Watchlists-WithoutCounts"
+        )
+    }
+
+    func testWatchlistsIndexSnapshot() {
+        assertSnapshot(
+            of: NavigationStack {
+                index(sampleLists)
                     .navigationTitle("Watchlist")
             },
             named: "Watchlists-Index"
@@ -243,7 +281,7 @@ final class AppShellSnapshotTests: XCTestCase {
     func testWatchlistsIndexPersonalOnlySnapshot() {
         assertSnapshot(
             of: NavigationStack {
-                WatchlistsContentView(state: .loaded([sampleLists[0]]), onRetry: {})
+                index([sampleLists[0]])
                     .navigationTitle("Watchlist")
             },
             named: "Watchlists-PersonalOnly"
@@ -264,7 +302,7 @@ final class AppShellSnapshotTests: XCTestCase {
     func testWatchlistsIndexLargeTextDarkSnapshot() {
         assertSnapshot(
             of: NavigationStack {
-                WatchlistsContentView(state: .loaded(sampleLists), onRetry: {})
+                index(sampleLists)
                     .navigationTitle("Watchlist")
             }
             .dynamicTypeSize(.accessibility3)

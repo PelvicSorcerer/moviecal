@@ -88,6 +88,98 @@ final class WatchlistsViewModelTests: XCTestCase {
         XCTAssertEqual(detail.items.map(\.movie.title), ["The Matrix"])
     }
 
+    // MARK: - Counts and next release
+
+    private let noSummaries = #"{ "summaries": {} }"#
+    private let summariesJSON = """
+    { "summaries": {
+        "p1": { "movieCount": 3, "toWatchCount": 2, "upcomingReleases": [{ "releaseDate": "2026-12-31", "title": "Example" }] },
+        "s1": { "movieCount": 0, "toWatchCount": 0, "upcomingReleases": [] }
+    } }
+    """
+
+    private func isSummaries(_ request: URLRequest) -> Bool {
+        request.url?.path == "/api/v1/watchlists/summaries"
+    }
+
+    private var listsBody: String {
+        #"{ "watchlists": [\#(personalJSON), \#(editorJSON)], "page": { "limit": 50, "nextCursor": null } }"#
+    }
+
+    private func overview(movies: Int, toWatch: Int, releases: [(String, String)] = []) -> WatchlistOverview {
+        WatchlistOverview(
+            movieCount: movies,
+            toWatchCount: toWatch,
+            upcomingReleases: releases.map { .init(releaseDate: $0.0, title: $0.1) }
+        )
+    }
+
+    func testFetchWatchlistOverviews() async throws {
+        MockURLProtocol.requestHandler = { request in
+            XCTAssertEqual(request.url?.path, "/api/v1/watchlists/summaries")
+            XCTAssertEqual(request.httpMethod, "GET")
+            XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer test-access-token")
+            return self.respond(request, body: self.summariesJSON)
+        }
+
+        let overviews = try await makeClient().fetchWatchlistOverviews()
+
+        XCTAssertEqual(overviews["p1"], overview(movies: 3, toWatch: 2, releases: [("2026-12-31", "Example")]))
+        XCTAssertEqual(overviews["s1"], overview(movies: 0, toWatch: 0))
+    }
+
+    func testCountWordingMatchesTheWebsite() {
+        XCTAssertEqual(overview(movies: 0, toWatch: 0).countText, "No movies yet")
+        XCTAssertEqual(overview(movies: 2, toWatch: 0).countText, "Everything watched")
+        XCTAssertEqual(overview(movies: 3, toWatch: 1).countText, "1 to watch")
+    }
+
+    func testNextReleaseIsTheFirstOnOrAfterToday() {
+        let list = overview(movies: 3, toWatch: 3, releases: [("2026-12-24", "Yesterday"), ("2026-12-25", "Today"), ("2026-12-31", "Later")])
+
+        XCTAssertEqual(list.nextReleaseText(today: "2026-12-25"), "Next out: Today, Dec 25, 2026")
+        XCTAssertEqual(list.nextReleaseText(today: "2026-12-26"), "Next out: Later, Dec 31, 2026")
+        XCTAssertNil(list.nextReleaseText(today: "2027-01-01"))
+    }
+
+    func testTodayIsThePhonesOwnDate() throws {
+        let date = try XCTUnwrap(ISO8601DateFormatter().date(from: "2026-12-26T02:00:00Z"))
+
+        XCTAssertEqual(WatchlistOverview.day(of: date, in: try XCTUnwrap(TimeZone(identifier: "UTC"))), "2026-12-26")
+        XCTAssertEqual(WatchlistOverview.day(of: date, in: try XCTUnwrap(TimeZone(identifier: "America/New_York"))), "2026-12-25")
+    }
+
+    func testLoadPopulatesOverviews() async {
+        MockURLProtocol.requestHandler = { request in
+            self.respond(request, body: self.isSummaries(request) ? self.summariesJSON : self.listsBody)
+        }
+        let viewModel = WatchlistsViewModel(apiClient: makeClient())
+
+        await viewModel.load()
+
+        XCTAssertEqual(Set(viewModel.overviews.keys), ["p1", "s1"])
+    }
+
+    func testFailedSummariesStillShowTheLists() async {
+        var fails = false
+        MockURLProtocol.requestHandler = { request in
+            guard self.isSummaries(request) else { return self.respond(request, body: self.listsBody) }
+            if fails { return self.respond(request, status: 500, body: #"{ "error": "Server error." }"#) }
+            return self.respond(request, body: self.summariesJSON)
+        }
+        let viewModel = WatchlistsViewModel(apiClient: makeClient())
+        await viewModel.load()
+        fails = true
+
+        await viewModel.load()
+
+        guard case .loaded(let lists) = viewModel.state else {
+            return XCTFail("Expected .loaded, got \(viewModel.state)")
+        }
+        XCTAssertEqual(lists.count, 2)
+        XCTAssertTrue(viewModel.overviews.isEmpty)
+    }
+
     // MARK: - WatchlistsViewModel
 
     func testLoadPopulatesLists() async {
@@ -108,6 +200,7 @@ final class WatchlistsViewModelTests: XCTestCase {
     func testRefreshAfterRevocationDropsList() async {
         var call = 0
         MockURLProtocol.requestHandler = { request in
+            if self.isSummaries(request) { return self.respond(request, body: self.noSummaries) }
             call += 1
             if call == 1 {
                 return self.respond(request, body: #"{ "watchlists": [\#(self.personalJSON), \#(self.editorJSON)], "page": { "limit": 50, "nextCursor": null } }"#)
@@ -127,6 +220,7 @@ final class WatchlistsViewModelTests: XCTestCase {
     func testLoadErrorReplacesPreviouslyLoadedLists() async {
         var call = 0
         MockURLProtocol.requestHandler = { request in
+            if self.isSummaries(request) { return self.respond(request, body: self.noSummaries) }
             call += 1
             if call == 1 {
                 return self.respond(request, body: #"{ "watchlists": [\#(self.editorJSON)], "page": { "limit": 50, "nextCursor": null } }"#)

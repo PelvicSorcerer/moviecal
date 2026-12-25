@@ -8,7 +8,7 @@ import {
 } from '../../../lib/calendar-tokens';
 import { syncE2ECalendarToken } from '../../../lib/e2e/calendar-token-state';
 import { E2E_USER } from '../../../lib/e2e/fixtures';
-import { readRequestOrigin } from '../../../lib/request-origin';
+import { readRequestOrigin, toShareableOrigin } from '../../../lib/request-origin';
 import { createSupabaseCalendarTokenRepository } from '../../../lib/supabase/calendar-tokens';
 import {
   createServerSupabaseClient,
@@ -33,7 +33,7 @@ export default async function CalendarSettings() {
         userId: session.user.id,
       })).token;
   const subscriptionUrl = buildCalendarSubscriptionUrl(
-    readRequestOrigin(await headers()),
+    toShareableOrigin(readRequestOrigin(await headers())),
     token,
   );
 

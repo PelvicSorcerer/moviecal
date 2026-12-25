@@ -11,7 +11,7 @@ import {
 } from '../../../../lib/calendar-tokens';
 import { syncE2ECalendarToken } from '../../../../lib/e2e/calendar-token-state';
 import { E2E_USER, isE2ETestModeEnabled } from '../../../../lib/e2e/fixtures';
-import { readRequestOrigin } from '../../../../lib/request-origin';
+import { readRequestOrigin, toShareableOrigin } from '../../../../lib/request-origin';
 import { createSupabaseCalendarTokenRepository } from '../../../../lib/supabase/calendar-tokens';
 import {
   createServerSupabaseClient,
@@ -75,7 +75,7 @@ export async function GET(request: Request): Promise<NextResponse> {
   }
 
   try {
-    const origin = readRequestOrigin(request.headers);
+    const origin = toShareableOrigin(readRequestOrigin(request.headers));
 
     // Honour the E2E path the same way the settings page does: register the E2E
     // token as active so the `/api/calendar/[token]` feed recognises it, and
@@ -137,7 +137,7 @@ export async function POST(request: Request): Promise<NextResponse> {
   }
 
   try {
-    const origin = readRequestOrigin(request.headers);
+    const origin = toShareableOrigin(readRequestOrigin(request.headers));
 
     // Honour the E2E path the same way `GET` does: rotation is a no-op for the
     // E2E user — return the stable E2E token URL without touching the database.

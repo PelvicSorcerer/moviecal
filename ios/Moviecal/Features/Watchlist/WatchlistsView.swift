@@ -33,6 +33,7 @@ struct WatchlistsIndexScreen: View {
     var body: some View {
         WatchlistsContentView(
             state: viewModel.state,
+            overviews: viewModel.overviews,
             onRetry: { await viewModel.load() }
         )
         .navigationTitle("Watchlist")
@@ -69,6 +70,9 @@ struct WatchlistsIndexScreen: View {
 
 struct WatchlistsContentView: View {
     let state: WatchlistsViewModel.LoadState
+    var overviews: [String: WatchlistOverview] = [:]
+    /// The phone's date, which picks each list's next release.
+    var today = WatchlistOverview.day()
     let onRetry: () async -> Void
 
     var body: some View {
@@ -85,7 +89,7 @@ struct WatchlistsContentView: View {
             case .loaded(let lists):
                 List(lists) { summary in
                     NavigationLink(value: summary) {
-                        WatchlistSummaryRow(summary: summary)
+                        WatchlistSummaryRow(summary: summary, overview: overviews[summary.id], today: today)
                     }
                 }
                 .listStyle(.insetGrouped)
@@ -107,6 +111,8 @@ struct WatchlistsContentView: View {
 
 struct WatchlistSummaryRow: View {
     let summary: WatchlistSummary
+    var overview: WatchlistOverview?
+    var today = WatchlistOverview.day()
 
     var body: some View {
         HStack(spacing: 12) {
@@ -120,6 +126,16 @@ struct WatchlistSummaryRow: View {
                 Text(summary.roleDescription)
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
+                if let overview {
+                    Text(overview.countText)
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                    if let next = overview.nextReleaseText(today: today) {
+                        Text(next)
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                    }
+                }
             }
         }
         .accessibilityElement(children: .combine)

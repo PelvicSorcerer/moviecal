@@ -3,6 +3,7 @@ import { NextResponse } from 'next/server';
 import { apiError, handleDomainError } from '../../../../../../lib/api/response';
 import { withHiddenUnauthorizedAccess } from '../../../../../../lib/api/member-access';
 import { resolveBearerIdentity } from '../../../../../../lib/auth/bearer-identity';
+import { toShareableOrigin } from '../../../../../../lib/request-origin';
 import { createServerSupabaseServiceRoleClient } from '../../../../../../lib/supabase/server';
 import { createSupabaseWatchlistRepository } from '../../../../../../lib/supabase/watchlist';
 import {
@@ -42,7 +43,7 @@ export async function POST(
       actorUserId: identity.user.id,
       operation: () => createSharedWatchlistInviteLink({
         actorUserId: identity.user.id,
-        baseUrl: new URL(request.url).origin,
+        baseUrl: toShareableOrigin(new URL(request.url).origin),
         repository,
         watchlistId,
       }),

@@ -39,6 +39,10 @@ extension Movie {
 
     /// The website's wording: "Mar 31, 1999", or "Release date TBA".
     var formattedReleaseDate: String {
+        Self.formattedReleaseDate(releaseDate)
+    }
+
+    static func formattedReleaseDate(_ releaseDate: String?) -> String {
         let parser = DateFormatter()
         parser.locale = Locale(identifier: "en_US_POSIX")
         parser.timeZone = TimeZone(identifier: "UTC")
