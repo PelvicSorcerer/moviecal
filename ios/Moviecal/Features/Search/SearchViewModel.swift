@@ -14,22 +14,31 @@ final class SearchViewModel {
         case failed(String)
     }
 
-    /// Per-row state for `POST /api/v1/watchlist`, keyed by `tmdbId`. The
-    /// server's insert is idempotent-looking for a duplicate `tmdbId` — it
-    /// returns `201` with the (pre-)existing item either way
-    /// (`addWatchlistItem` in `src/lib/watchlist/items.ts`) — so there is no
-    /// separate "already on watchlist" case here: any `201` maps to
-    /// `.added`, matching the server's own behavior instead of guessing at
-    /// one.
-    enum AddToWatchlistState: Equatable {
-        case idle
-        case adding
-        case added
-        case failed(String)
+    /// The lists a result can be saved to.
+    enum ListsState: Equatable {
+        case loading
+        case loaded([WatchlistSummary])
+        case failed
+    }
+
+    /// One movie on one list.
+    struct Placement: Hashable {
+        let tmdbId: Int
+        let listId: String
     }
 
     private(set) var state: SearchState = .idle
-    private(set) var addToWatchlistStates: [Int: AddToWatchlistState] = [:]
+    private(set) var listsState: ListsState = .loading
+    /// TMDb ID, then list ID, then the ID of the item on that list.
+    private(set) var savedMovies: [Int: [String: String]] = [:]
+    private(set) var saving: Set<Placement> = []
+    /// Why the last change to a movie failed, by TMDb ID.
+    private(set) var changeErrors: [Int: String] = [:]
+
+    /// Counts changes, so a reload that started before one can't undo it.
+    private var revision = 0
+    private var changedAt: [Placement: Int] = [:]
+    private var latestListsLoad = 0
 
     var query: String = "" {
         didSet {
@@ -82,8 +91,12 @@ final class SearchViewModel {
 
     private func performSearch(query: String) async {
         state = .loading
+        changeErrors = [:]
+        // Together, so results appear already saying which lists they are on.
+        async let lists: Void = refreshLists()
         do {
             let results = try await apiClient.searchMovies(query: query)
+            await lists
             guard !Task.isCancelled else { return }
             state = results.isEmpty ? .noResults : .loaded(results)
         } catch {
@@ -106,35 +119,84 @@ final class SearchViewModel {
         return "Unable to search movies. Try again."
     }
 
-    /// Adds `result` to the personal watchlist via `POST /api/v1/watchlist`
-    /// and tracks the outcome per-row in `addToWatchlistStates`. A no-op
-    /// while already `.adding` or once `.added`, so a row that already
-    /// succeeded can't fire a second request.
-    func addToWatchlist(_ result: MovieSearchResult) async {
-        switch addToWatchlistStates[result.tmdbId] {
-        case .adding, .added:
-            return
-        case .idle, .failed, nil:
-            break
-        }
-
-        addToWatchlistStates[result.tmdbId] = .adding
+    /// Reloads the lists and what is on them. A failed reload keeps what was
+    /// already loaded; changing a list the caller has lost reloads again.
+    func refreshLists() async {
+        latestListsLoad += 1
+        let load = latestListsLoad
+        let startRevision = revision
         do {
-            _ = try await apiClient.addWatchlistItem(tmdbId: result.tmdbId)
-            addToWatchlistStates[result.tmdbId] = .added
+            async let lists = apiClient.fetchWatchlists()
+            async let saved = apiClient.fetchSavedMovies()
+            let newLists = try await lists
+            var newSaved = try await saved
+            guard load == latestListsLoad, !Task.isCancelled else { return }
+            for (placement, changed) in changedAt where changed > startRevision {
+                newSaved[placement.tmdbId, default: [:]][placement.listId] =
+                    savedMovies[placement.tmdbId]?[placement.listId]
+            }
+            savedMovies = newSaved
+            listsState = .loaded(newLists.filter(\.canEdit))
         } catch {
-            addToWatchlistStates[result.tmdbId] = .failed(Self.addToWatchlistErrorMessage(for: error))
+            guard load == latestListsLoad, !Task.isCancelled else { return }
+            if case .loaded = listsState { return }
+            listsState = .failed
         }
     }
 
-    private static func addToWatchlistErrorMessage(for error: Error) -> String {
-        if let apiError = error as? APIClientError, case .invalidRequest = apiError {
-            // A real search result always carries a valid tmdbId, so a 400
-            // here means something unexpected rather than a transient/user
-            // fixable failure — but the row still offers the same retry
-            // affordance as any other failure.
-            return "Something went wrong adding this movie."
+    /// Adds the movie to `list` or takes it off, changing no other list.
+    /// Returns what to announce, or `nil` if nothing changed.
+    @discardableResult
+    func setOnList(_ tmdbId: Int, _ list: WatchlistSummary, onList: Bool) async -> String? {
+        let placement = Placement(tmdbId: tmdbId, listId: list.id)
+        guard !saving.contains(placement) else { return nil }
+        saving.insert(placement)
+        defer { saving.remove(placement) }
+        changeErrors[tmdbId] = nil
+
+        let failure = onList
+            ? "Couldn't add to \(list.name). Try again."
+            : "Couldn't remove from \(list.name). Try again."
+        let lostAccess = "\(list.name) is no longer available to you."
+        do {
+            if onList {
+                let item = try await apiClient.addItem(tmdbId: tmdbId, toWatchlist: list.id)
+                record(item.id, at: placement)
+                return "Added to \(list.name)."
+            }
+            guard let itemId = savedMovies[tmdbId]?[list.id] else { return nil }
+            do {
+                try await apiClient.removeItem(itemId, fromWatchlist: list.id)
+            } catch APIClientError.notFound {
+                // Either someone else removed it or the list is gone.
+                record(nil, at: placement)
+                await refreshLists()
+                guard isAvailable(list) else {
+                    changeErrors[tmdbId] = lostAccess
+                    return lostAccess
+                }
+            }
+            record(nil, at: placement)
+            return "Removed from \(list.name)."
+        } catch APIClientError.notFound, APIClientError.accessDenied {
+            await refreshLists()
+            let message = isAvailable(list) ? failure : lostAccess
+            changeErrors[tmdbId] = message
+            return message
+        } catch {
+            changeErrors[tmdbId] = failure
+            return failure
         }
-        return "Couldn't add to watchlist. Try again."
+    }
+
+    private func record(_ itemId: String?, at placement: Placement) {
+        revision += 1
+        changedAt[placement] = revision
+        savedMovies[placement.tmdbId, default: [:]][placement.listId] = itemId
+    }
+
+    private func isAvailable(_ list: WatchlistSummary) -> Bool {
+        guard case .loaded(let lists) = listsState else { return true }
+        return lists.contains { $0.id == list.id }
     }
 }

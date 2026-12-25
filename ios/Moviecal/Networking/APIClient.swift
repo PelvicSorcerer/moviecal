@@ -69,6 +69,14 @@ public final class APIClient {
         return lists
     }
 
+    /// The counts and coming releases of every list the caller may read, by
+    /// list id.
+    func fetchWatchlistOverviews() async throws -> [String: WatchlistOverview] {
+        let request = try await makeRequest(path: "/api/v1/watchlists/summaries", method: "GET")
+        let body: WatchlistOverviewsResponseBody = try await send(request)
+        return body.summaries
+    }
+
     /// One list and all of its items. A `404` means the list is gone or the
     /// caller lost access; callers should treat it as such.
     public func fetchWatchlistDetail(id: String) async throws -> WatchlistDetail {
@@ -92,6 +100,26 @@ public final class APIClient {
             throw APIClientError.decodingFailed(message: "Missing watchlist.")
         }
         return WatchlistDetail(watchlist: summary, items: items)
+    }
+
+    /// Which of the caller's lists each movie is on: TMDb ID, then list ID,
+    /// then the ID of the item on that list.
+    func fetchSavedMovies() async throws -> [Int: [String: String]] {
+        let request = try await makeRequest(path: "/api/v1/movies/saved", method: "GET")
+        let body: SavedMoviesResponseBody = try await send(request)
+        return body.savedMovies.reduce(into: [:]) { saved, entry in
+            guard let tmdbId = Int(entry.key) else { return }
+            saved[tmdbId] = entry.value
+        }
+    }
+
+    /// Adds a movie to a list the caller owns or edits. A movie already on it
+    /// comes back with its existing item, so retrying is safe.
+    func addItem(tmdbId: Int, toWatchlist watchlistId: String) async throws -> WatchlistItem {
+        var request = try await makeRequest(path: "/api/v1/watchlists/\(watchlistId)/items", method: "POST")
+        request.httpBody = try encoder.encode(AddWatchlistItemRequestBody(tmdbId: tmdbId))
+        let body: WatchlistItemResponseBody = try await send(request)
+        return body.item
     }
 
     /// Removes one item from a list the caller owns or edits. A `404` means
@@ -308,6 +336,10 @@ private struct WatchlistsResponseBody: Decodable {
     let page: WatchlistPage
 }
 
+private struct WatchlistOverviewsResponseBody: Decodable {
+    let summaries: [String: WatchlistOverview]
+}
+
 private struct WatchlistDetailResponseBody: Decodable {
     let watchlist: WatchlistSummary
     let items: [WatchlistItem]
@@ -316,6 +348,10 @@ private struct WatchlistDetailResponseBody: Decodable {
 
 private struct WatchlistItemResponseBody: Decodable {
     let item: WatchlistItem
+}
+
+private struct SavedMoviesResponseBody: Decodable {
+    let savedMovies: [String: [String: String]]
 }
 
 private struct MovieSearchResponseBody: Decodable {
