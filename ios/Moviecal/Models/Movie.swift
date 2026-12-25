@@ -50,6 +50,11 @@ extension Movie {
         return parser.string(from: date)
     }
 
+    /// The movie's Letterboxd page, to rate it there.
+    var letterboxdURL: URL {
+        URL(string: "https://letterboxd.com/tmdb/\(tmdbId)")!
+    }
+
     /// Straight to IMDb when its id is known, and otherwise through the
     /// website's public route, which looks the id up (`src/lib/imdb.ts`).
     func imdbURL(websiteURL: URL) -> URL {
