@@ -1,0 +1,175 @@
+import Auth
+import XCTest
+@testable import Moviecal
+
+@MainActor
+final class SiriWatchlistServiceTests: XCTestCase {
+    private var authClient: MockSupabaseAuthClient!
+    private var store: RecentMovieStore!
+    private var service: SiriWatchlistService!
+    private var requests: [URLRequest] = []
+
+    override func setUp() async throws {
+        authClient = MockSupabaseAuthClient()
+        let session = MockSupabaseAuthClient.makeSession()
+        authClient.emit(.signedIn, session: session)
+        authClient.sessionResult = .success(session)
+        requests = []
+        store = RecentMovieStore(
+            fileURL: FileManager.default.temporaryDirectory.appending(path: "\(UUID().uuidString).json")
+        )
+        service = SiriWatchlistService(
+            apiClient: APIClient(
+                environment: APIEnvironment(baseURL: URL(string: "https://api.moviecal.test")!),
+                tokenProvider: SupabaseAuthTokenProvider(authClient: authClient),
+                session: MockURLProtocol.makeSession()
+            ),
+            authClient: authClient,
+            recentMovies: store
+        )
+    }
+
+    override func tearDown() async throws {
+        MockURLProtocol.requestHandler = nil
+        try? FileManager.default.removeItem(at: store.fileURL)
+    }
+
+    private func respond(status: Int = 200, _ body: String) {
+        MockURLProtocol.requestHandler = { request in
+            self.requests.append(request)
+            let response = HTTPURLResponse(
+                url: request.url!, statusCode: status, httpVersion: nil, headerFields: nil
+            )!
+            return (response, Data(body.utf8))
+        }
+    }
+
+    private func results(_ titles: [String]) -> String {
+        let items = titles.enumerated().map { index, title in
+            #"{"tmdbId":\#(index + 1),"title":"\#(title)","releaseDate":"2021-09-15","posterPath":null,"overview":null}"#
+        }
+        return #"{"results":[\#(items.joined(separator: ","))]}"#
+    }
+
+    private func assertThrows(
+        _ expected: SiriError,
+        file: StaticString = #filePath,
+        line: UInt = #line,
+        _ operation: () async throws -> Void
+    ) async {
+        do {
+            try await operation()
+            XCTFail("Expected \(expected)", file: file, line: line)
+        } catch {
+            XCTAssertEqual(error as? SiriError, expected, file: file, line: line)
+        }
+    }
+
+    func testAddReturnsTheTitle() async throws {
+        respond(status: 201, """
+        {"item":{"id":"i1","addedAt":"2026-12-24T00:00:00Z","movie":
+        {"id":1,"tmdbId":438631,"title":"Dune","releaseDate":"2021-09-15","posterPath":null,"overview":null}}}
+        """)
+
+        let title = try await service.addToWatchlist(tmdbId: 438631)
+
+        XCTAssertEqual(title, "Dune")
+        XCTAssertEqual(requests.map(\.httpMethod), ["POST"])
+        XCTAssertEqual(requests.first?.url?.path, "/api/v1/watchlist")
+    }
+
+    func testSeveralMatchesAreAllReturnedAndRemembered() async throws {
+        respond(results(["Dune", "Dune: Part Two"]))
+
+        let matches = try await service.movies(matching: "  Dune ")
+
+        XCTAssertEqual(matches.map(\.title), ["Dune", "Dune: Part Two"])
+        XCTAssertEqual(requests.first?.url?.query, "q=Dune")
+        XCTAssertEqual(service.movies(ids: [2, 1, 99]).map(\.tmdbId), [2, 1])
+    }
+
+    func testMatchesAreLimited() async throws {
+        respond(results((1...15).map { "Movie \($0)" }))
+
+        let matches = try await service.movies(matching: "Movie")
+
+        XCTAssertEqual(matches.count, SiriWatchlistService.matchLimit)
+    }
+
+    func testNoMatch() async {
+        respond(results([]))
+
+        await assertThrows(.noMatch) { _ = try await service.movies(matching: "zzzz") }
+    }
+
+    func testSignedOutSendsNothing() async {
+        authClient.emit(.signedOut, session: nil)
+        respond(results(["Dune"]))
+
+        await assertThrows(.signedOut) { _ = try await service.movies(matching: "Dune") }
+        await assertThrows(.signedOut) { _ = try await service.addToWatchlist(tmdbId: 1) }
+        XCTAssertTrue(requests.isEmpty)
+    }
+
+    func testExpiredSessionSaysToSignIn() async {
+        respond(status: 401, #"{"error":"Unauthorized."}"#)
+
+        await assertThrows(.signedOut) { _ = try await service.addToWatchlist(tmdbId: 1) }
+    }
+
+    func testRefusedRefreshSaysToSignIn() async {
+        authClient.sessionResult = .failure(AuthError.sessionMissing)
+        respond("{}")
+
+        await assertThrows(.signedOut) { _ = try await service.addToWatchlist(tmdbId: 1) }
+        XCTAssertTrue(requests.isEmpty)
+    }
+
+    func testOffline() async {
+        MockURLProtocol.requestHandler = { _ in throw URLError(.notConnectedToInternet) }
+
+        await assertThrows(.offline) { _ = try await service.addToWatchlist(tmdbId: 1) }
+        await assertThrows(.offline) { _ = try await service.movies(matching: "Dune") }
+    }
+
+    func testOfflineWhileRefreshingTheSession() async {
+        authClient.sessionResult = .failure(URLError(.notConnectedToInternet))
+
+        await assertThrows(.offline) { _ = try await service.addToWatchlist(tmdbId: 1) }
+    }
+
+    func testServerError() async {
+        respond(status: 500, #"{"error":"Boom."}"#)
+
+        await assertThrows(.serverTrouble) { _ = try await service.addToWatchlist(tmdbId: 1) }
+        await assertThrows(.serverTrouble) { _ = try await service.movies(matching: "Dune") }
+    }
+
+    func testEntityCarriesTheMovieDetails() {
+        let entity = MovieEntity(MovieSearchResult(
+            tmdbId: 603,
+            title: "The Matrix",
+            releaseDate: "1999-03-31",
+            posterPath: "/matrix.jpg",
+            overview: "A hacker."
+        ))
+
+        XCTAssertEqual(entity.id, 603)
+        XCTAssertEqual(entity.title, "The Matrix")
+        XCTAssertEqual(entity.year, "1999")
+        XCTAssertEqual(entity.posterURL?.absoluteString, "https://image.tmdb.org/t/p/w200/matrix.jpg")
+        XCTAssertEqual(entity.overview, "A hacker.")
+    }
+
+    func testEntityWithoutADateOrPoster() {
+        for missing in [nil, ""] as [String?] {
+            let entity = MovieEntity(MovieSearchResult(
+                tmdbId: 1, title: "Untitled", releaseDate: missing, posterPath: missing, overview: nil
+            ))
+
+            XCTAssertNil(entity.releaseDate)
+            XCTAssertNil(entity.year)
+            XCTAssertNil(entity.posterURL)
+        }
+    }
+}
