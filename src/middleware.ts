@@ -18,29 +18,7 @@ import { SupabaseEnvironmentError } from './lib/supabase/env';
 // must NOT be redirected to sign-in (the page is publicly accessible).
 const PUBLIC_REFRESH_PATHNAMES = new Set(['/search']);
 
-// Invite pages carry a bearer secret in their path. No cache may keep the page
-// or its sign-in redirect, and the browser must not send the URL as a Referer
-// to any asset, link target, or redirect destination.
-const INVITE_PATH_PREFIX = '/watchlist/invite/';
-const INVITE_PAGE_PRIVACY_HEADERS: Readonly<Record<string, string>> = {
-  'Cache-Control': 'private, no-store, max-age=0',
-  'Referrer-Policy': 'no-referrer',
-  'X-Robots-Tag': 'noindex, nofollow',
-};
-
 export async function middleware(request: NextRequest) {
-  const response = await authenticate(request);
-
-  if (request.nextUrl.pathname.startsWith(INVITE_PATH_PREFIX)) {
-    for (const [name, value] of Object.entries(INVITE_PAGE_PRIVACY_HEADERS)) {
-      response.headers.set(name, value);
-    }
-  }
-
-  return response;
-}
-
-async function authenticate(request: NextRequest): Promise<NextResponse> {
   if (hasE2EAuthenticatedSession(request.cookies)) {
     return NextResponse.next();
   }
