@@ -1,5 +1,10 @@
 import type { ServerSupabaseClient } from '../server';
-import { WatchlistDataError, type ResolvedWatchlistInvite, type WatchlistInviteLink } from '../../watchlist';
+import {
+  WatchlistDataError,
+  type AcceptedWatchlistInviteResult,
+  type ResolvedWatchlistInvite,
+  type WatchlistInviteLink,
+} from '../../watchlist';
 import {
   throwSupabaseError,
   watchlistInviteLinkSelect,
@@ -57,6 +62,47 @@ export function createInvitesAggregate(args: {
   userClient: ServerSupabaseClient;
 }) {
   return {
+    async acceptInviteByTokenHash({
+      actorUserId,
+      tokenHash,
+    }: {
+      actorUserId: string;
+      tokenHash: string;
+    }): Promise<AcceptedWatchlistInviteResult | null> {
+      // The RPC joins the user client's JWT subject and refuses the call when
+      // that is not actorUserId.
+      const { data, error } = await args.userClient.rpc('accept_watchlist_invite', {
+        acting_user_id: actorUserId,
+        invite_token_hash: tokenHash,
+      });
+
+      if (error) {
+        // Do not log RPC errors: they can contain the hash passed to the call.
+        throw new WatchlistDataError('Supabase request failed.');
+      }
+
+      if (!Array.isArray(data)) {
+        throw new WatchlistDataError('Supabase returned an invalid invite acceptance.');
+      }
+
+      const [row] = data as unknown[];
+
+      if (row === undefined) {
+        return null;
+      }
+
+      if (typeof (row as { joined?: unknown }).joined !== 'boolean') {
+        throw new WatchlistDataError('Supabase returned an invalid invite acceptance.');
+      }
+
+      const accepted = row as { joined: boolean; watchlist_id: unknown };
+
+      return {
+        joined: accepted.joined,
+        watchlist: assertWatchlistSummary({ ...accepted, id: accepted.watchlist_id }),
+      };
+    },
+
     async rotateInviteLink({
       tokenHash,
       watchlistId,

@@ -23,8 +23,8 @@ export function createWatchlistRepository(
   });
 
   return {
-    async acceptInviteMembership() {
-      return buildWatchlistMember();
+    async acceptInviteByTokenHash() {
+      return null;
     },
     async rotateInviteLink({ tokenHash }) {
       return tokenHash ? buildWatchlistInviteLink() : null;
