@@ -77,10 +77,12 @@ struct VideoMovieEntity {
     var trailers: [URL]
     var releaseDate: Date?
     var duration: Duration?
-    var displayRepresentation: DisplayRepresentation { DisplayRepresentation(title: "\(title)") }
+    var displayRepresentation: DisplayRepresentation { DisplayRepresentation(title: "\(titleAndYear)") }
+    private let titleAndYear: String
 
     init(_ movie: MovieEntity) {
         id = movie.id
+        titleAndYear = movie.titleAndYear
         title = movie.title
         description = movie.overview
         genres = []
@@ -95,7 +97,10 @@ struct VideoMovieEntity {
         @Dependency private var watchlist: SiriWatchlistService
         @MainActor
         func entities(matching string: String) async throws -> [VideoMovieEntity] {
-            try await watchlist.movies(titled: string, year: nil).map { VideoMovieEntity(MovieEntity($0)) }
+            switch try await watchlist.movies(titled: string, year: nil) {
+            case .clear(let movie): [VideoMovieEntity(MovieEntity(movie))]
+            case .unclear(let movies): movies.map { VideoMovieEntity(MovieEntity($0)) }
+            }
         }
 
         @MainActor

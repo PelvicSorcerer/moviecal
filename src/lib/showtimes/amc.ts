@@ -1,6 +1,11 @@
 import { readImdbId } from '../imdb';
 import { normalizeTitle } from '../movie-title';
-import type { Showing, ShowtimesQuery, ShowtimesSourceResult } from './shared';
+import {
+  SHOWTIMES_RADIUS_MILES,
+  type Showing,
+  type ShowtimesQuery,
+  type ShowtimesSourceResult,
+} from './shared';
 
 /**
  * Showtimes from AMC's catalog API (https://developers.amctheatres.com).
@@ -12,7 +17,6 @@ const REQUEST_TIMEOUT_MS = 8_000;
 const PAGE_SIZE = 100;
 const MAX_PAGES = 5;
 
-const RADIUS_MILES = 30;
 const MAX_THEATERS = 5;
 
 const MINUTE = 60;
@@ -110,7 +114,7 @@ async function findArea(zip: string): Promise<{ latitude: string; longitude: str
 
 async function findTheaters(area: { latitude: string; longitude: string }) {
   const payload = await requestAmc('theaters', '/v2/locations', {
-    ...area, radius: RADIUS_MILES, 'page-size': MAX_THEATERS * 2,
+    ...area, radius: SHOWTIMES_RADIUS_MILES, 'page-size': MAX_THEATERS * 2,
   });
 
   return embeddedList(payload).flatMap((location) => {

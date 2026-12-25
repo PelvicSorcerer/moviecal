@@ -16,7 +16,7 @@ During [Apple's preview](https://developer.apple.com/documentation/appintents/si
 1. **Put the work in a plain Swift service** such as `SiriWatchlistService`, tested in `MoviecalTests` without a simulator. The intent only calls it. Errors are `SiriError`, whose wording is fixed.
 2. **For iOS 18, write an ordinary `AppIntent`** and, if it deserves a set phrase, an `AppShortcut`.
 3. **For Siri AI, make it a tool.** Which way depends on the parameters:
-   - *They're plain values, or things Siri can find* (see below): leave the intent as it is and add a gated extension. Never put `@available` on an intent that already works on older iPhones.
+   - *They're plain values, or things Siri can find* (see below): leave the intent as it is and add a gated extension. Never put `@available` on an intent that already works on older iPhones. This form comes from the guidance inside Xcode 27.3; Apple's website shows only `@AppIntent(.tool)`. A test build with an iOS 18 target accepted it.
 
      ```swift
      @available(iOS 27.3, *)
@@ -35,14 +35,17 @@ During [Apple's preview](https://developer.apple.com/documentation/appintents/si
 
 ### What Siri AI can find
 
-For a tool, Siri AI finds things only through Spotlight (`IndexedEntity`) or, for a small set, a query that returns everything (`EnumerableEntityQuery`). **It never calls a text search** (`EntityStringQuery`). So:
+Apple recommends Spotlight (`IndexedEntity`) or, for a small set, a query that returns everything (`EnumerableEntityQuery`). Its website also mentions `DynamicOptionsProvider` for a parameter's choices.
+
+The guidance inside Xcode 27.3 (`siri-app-integration`, tool intents) says that for a tool Siri AI **doesn't call a text search** (`EntityStringQuery`). Apple's website says only that Siri runs "the entity's query". We follow the Xcode guidance, but haven't tested it. So:
 
 - Movies already on a list, and the lists themselves, can be found once they are made available that way.
-- Any other movie can't: TMDb's catalog is too big to index. `AddMovieByTitleIntent` therefore takes the title as text and searches in the app. One movie with exactly that title is added; otherwise Siri asks, showing years.
+- Any other movie can't: TMDb's catalog is too big to index. `AddMovieByTitleIntent` therefore takes the title as text and searches in the app. It adds a movie without asking only when exactly one result has that title, and that year if one was said. Otherwise Siri asks, showing years, even if there is only one result.
+- The title is a required parameter, so Siri always gets one. The cost is that someone signed out may be asked for a title before being told to sign in.
 
 ### Every set phrase needs a matching tool
 
-One tool anywhere in the app makes Siri stop using **all** of the app's set phrases, though they stay in Spotlight, the Shortcuts app and on the Action button. `AddMovieByTitleIntent` covers the three "Add a movie…" phrases, asking for the title if it's missing. The tool is marked as starting at iOS 27.3 in the built app, so older versions should keep the phrases.
+One tool anywhere in the app makes Siri stop using **all** of the app's set phrases, though they stay in Spotlight, the Shortcuts app and on the Action button. `AddMovieByTitleIntent` covers the three "Add a movie…" phrases, asking for the title if it's missing. The tool is marked as starting at iOS 27.3 in the built app, so older versions should keep the phrases. That is not tested.
 
 ## Which route adding a movie uses
 
@@ -50,7 +53,7 @@ One tool anywhere in the app makes Siri stop using **all** of the app's set phra
 | --- | --- | --- |
 | App Store builds | No, during the preview | Yes |
 | Set phrases in Siri | Turned off | Kept |
-| Finds a movie by title | The app searches | Siri calls our text search, which this route accepts |
+| Finds a movie by title | The app searches | Through our text search: the build accepts it for this route, but whether Siri calls it is untested |
 | Builds with an iOS 18 target | Yes | Yes, without the category's playback part and without warnings |
 | Advisor | 4 notes: `MovieEntity` properties have no descriptions, which need an iOS 27.3 target | No findings |
 | Cost | One small intent | Five more types, mostly empty (cast, genres, trailers) |
