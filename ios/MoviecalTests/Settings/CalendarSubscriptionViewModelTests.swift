@@ -66,6 +66,80 @@ final class CalendarSubscriptionViewModelTests: XCTestCase {
         XCTAssertFalse(message.isEmpty)
     }
 
+    func testWebcalURLKeepsEverythingButTheScheme() {
+        XCTAssertEqual(
+            CalendarSubscriptionViewModel.webcalURL(
+                for: URL(string: "https://calendar.example.test:8443/api/calendar/made-up-token")!
+            ),
+            URL(string: "webcal://calendar.example.test:8443/api/calendar/made-up-token")
+        )
+        XCTAssertEqual(
+            CalendarSubscriptionViewModel.webcalURL(for: URL(string: "http://localhost:3100/feed")!),
+            URL(string: "webcal://localhost:3100/feed")
+        )
+        XCTAssertNil(CalendarSubscriptionViewModel.webcalURL(for: URL(string: "file:///feed")!))
+    }
+
+    func testCopyAndOpenUseTheNewLinkAfterAReset() async {
+        var requestCount = 0
+        MockURLProtocol.requestHandler = { request in
+            requestCount += 1
+            let name = requestCount == 1 ? "old" : "new"
+            let json = #"{ "subscriptionUrl": "https://calendar.example.test/\#(name)" }"#
+            let response = HTTPURLResponse(
+                url: request.url!,
+                statusCode: 200,
+                httpVersion: "HTTP/1.1",
+                headerFields: ["Content-Type": "application/json"]
+            )!
+            return (response, json.data(using: .utf8)!)
+        }
+        var copied: [String] = []
+        var opened: [URL] = []
+        let viewModel = CalendarSubscriptionViewModel(
+            apiClient: makeClient(),
+            copyToClipboard: { copied.append($0) }
+        )
+        await viewModel.load()
+        viewModel.copyLink()
+        XCTAssertTrue(viewModel.didCopyLink)
+
+        viewModel.requestRotation()
+        await viewModel.confirmRotation()
+        XCTAssertFalse(viewModel.didCopyLink, "The clipboard holds the old link after a reset")
+
+        viewModel.copyLink()
+        viewModel.openInAppleCalendar { url, completion in
+            opened.append(url)
+            completion(true)
+        }
+
+        XCTAssertEqual(
+            copied,
+            ["https://calendar.example.test/old", "https://calendar.example.test/new"]
+        )
+        XCTAssertEqual(opened, [URL(string: "webcal://calendar.example.test/new")!])
+        XCTAssertFalse(viewModel.appleCalendarFailed)
+    }
+
+    func testRefusedOpenIsReported() async {
+        MockURLProtocol.requestHandler = { request in
+            let response = HTTPURLResponse(
+                url: request.url!,
+                statusCode: 200,
+                httpVersion: "HTTP/1.1",
+                headerFields: ["Content-Type": "application/json"]
+            )!
+            return (response, #"{ "subscriptionUrl": "https://calendar.example.test/" }"#.data(using: .utf8)!)
+        }
+        let viewModel = CalendarSubscriptionViewModel(apiClient: makeClient())
+        await viewModel.load()
+
+        viewModel.openInAppleCalendar { _, completion in completion(false) }
+
+        XCTAssertTrue(viewModel.appleCalendarFailed)
+    }
+
     func testRequestRotationRequiresLoadedState() async {
         let viewModel = CalendarSubscriptionViewModel(apiClient: makeClient())
         XCTAssertEqual(viewModel.state, .idle)
