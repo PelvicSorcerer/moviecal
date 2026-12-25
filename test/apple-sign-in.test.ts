@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { APPLE_FLOW_COOKIE, isAppleSignInAvailable, readAppleFlow } from '../src/lib/auth/apple';
+import { flowCookieName, isProviderAvailable, readFlow } from '../src/lib/auth/social-flow';
 
 const fetchMock = vi.fn();
 
@@ -18,7 +18,7 @@ afterEach(() => {
   fetchMock.mockReset();
 });
 
-describe('isAppleSignInAvailable', () => {
+describe('isProviderAvailable', () => {
   it.each([
     ['Apple on, sign-ups off', { external: { apple: true }, disable_signup: true }, true],
     ['Apple on, sign-ups on', { external: { apple: true }, disable_signup: false }, true],
@@ -28,31 +28,31 @@ describe('isAppleSignInAvailable', () => {
   ])('%s', async (_name, settings, expected) => {
     fetchMock.mockResolvedValue(Response.json(settings));
 
-    expect(await isAppleSignInAvailable()).toBe(expected);
+    expect(await isProviderAvailable('apple')).toBe(expected);
     expect(String(fetchMock.mock.calls[0][0])).toBe('https://project.example.co/auth/v1/settings');
   });
 
   it('is off when the settings cannot be read', async () => {
     fetchMock.mockResolvedValueOnce(new Response('no', { status: 500 }));
-    expect(await isAppleSignInAvailable()).toBe(false);
+    expect(await isProviderAvailable('apple')).toBe(false);
 
     fetchMock.mockRejectedValueOnce(new Error('timeout'));
-    expect(await isAppleSignInAvailable()).toBe(false);
+    expect(await isProviderAvailable('apple')).toBe(false);
   });
 
   it('is off when Supabase is not configured', async () => {
     vi.stubEnv('NEXT_PUBLIC_SUPABASE_URL', '');
 
-    expect(await isAppleSignInAvailable()).toBe(false);
+    expect(await isProviderAvailable('apple')).toBe(false);
     expect(fetchMock).not.toHaveBeenCalled();
   });
 });
 
-describe('readAppleFlow', () => {
+describe('readFlow', () => {
   const read = (value?: string) =>
-    readAppleFlow({
-      get: (name) => (name === APPLE_FLOW_COOKIE && value !== undefined ? { value } : undefined),
-    });
+    readFlow({
+      get: (name) => (name === flowCookieName('apple') && value !== undefined ? { value } : undefined),
+    }, 'apple');
 
   it.each([undefined, '', 'not json', 'null', '{}', '{"verifier":""}', '{"verifier":7}'])(
     'ignores %j',
@@ -66,6 +66,7 @@ describe('readAppleFlow', () => {
       verifier: 'v',
       nextPath: '/watchlist',
       connecting: false,
+      thenConnect: null,
     });
   });
 });

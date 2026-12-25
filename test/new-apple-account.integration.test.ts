@@ -2,14 +2,17 @@ import { NextRequest } from 'next/server';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { GET as finishApple } from '../src/app/auth/apple/callback/route';
-import { POST as createAccount } from '../src/app/auth/apple/create/route';
-import NewAppleAccountPage from '../src/app/auth/apple/new/page';
+import { GET } from '../src/app/auth/[provider]/callback/route';
+import { POST } from '../src/app/auth/[provider]/create/route';
+import NewAccountPage from '../src/app/auth/[provider]/new/page';
 import { POST as signIn } from '../src/app/auth/sign-in/route';
-import { APPLE_FLOW_COOKIE } from '../src/lib/auth/apple';
 import { ACCESS_TOKEN_COOKIE, REFRESH_TOKEN_COOKIE } from '../src/lib/auth/cookies';
-import { NEW_APPLE_ACCOUNT_COOKIE, readNewAppleAccount } from '../src/lib/auth/new-apple-account';
+import { newAccountCookieName, readNewAccount } from '../src/lib/auth/new-social-account';
+import { flowCookieName } from '../src/lib/auth/social-flow';
 
+const APPLE_FLOW_COOKIE = flowCookieName('apple');
+const NEW_APPLE_ACCOUNT_COOKIE = newAccountCookieName('apple');
+const params = { params: Promise.resolve({ provider: 'apple' }) };
 const pageCookies = new Map<string, string>();
 
 vi.mock('next/headers', () => ({
@@ -103,13 +106,14 @@ function request(path: string, cookies: Record<string, string> = {}, fields?: Re
 }
 
 const returnFromApple = () =>
-  finishApple(
+  GET(
     request('/auth/apple/callback?code=one-time', {
       [APPLE_FLOW_COOKIE]: JSON.stringify({ verifier: '"v"', nextPath: '/watchlist/invite/abc' }),
     }),
+    params,
   );
 const create = (cookie = pending) =>
-  createAccount(request('/auth/apple/create', { [NEW_APPLE_ACCOUNT_COOKIE]: cookie }, {}));
+  POST(request('/auth/apple/create', { [NEW_APPLE_ACCOUNT_COOKIE]: cookie }, {}), params);
 const connect = () =>
   signIn(
     request('/auth/sign-in', { [NEW_APPLE_ACCOUNT_COOKIE]: pending }, {
@@ -172,7 +176,7 @@ describe('the question page', () => {
   it('offers both choices and keeps the page to return to', async () => {
     pageCookies.set(NEW_APPLE_ACCOUNT_COOKIE, pending);
 
-    const html = renderToStaticMarkup(await NewAppleAccountPage());
+    const html = renderToStaticMarkup(await NewAccountPage(params));
 
     expect(html).toContain('action="/auth/apple/create"');
     expect(html).toContain('/sign-in?connect=apple&amp;next=%2Fwatchlist%2Finvite%2Fabc');
@@ -180,7 +184,7 @@ describe('the question page', () => {
   });
 
   it('goes to the sign-in page when there is nothing to ask', async () => {
-    await expect(NewAppleAccountPage()).rejects.toMatchObject({
+    await expect(NewAccountPage(params)).rejects.toMatchObject({
       digest: expect.stringContaining('/sign-in'),
     });
   });
@@ -277,17 +281,17 @@ describe('connecting the account someone already has', () => {
   });
 });
 
-describe('readNewAppleAccount', () => {
+describe('readNewAccount', () => {
   it.each(['', 'not json', 'null', '{}', '{"refreshToken":""}', '{"refreshToken":7}'])(
     'ignores %j',
     (value) => {
-      expect(readNewAppleAccount({ get: () => ({ value }) })).toBeNull();
+      expect(readNewAccount({ get: () => ({ value }) }, 'apple')).toBeNull();
     },
   );
 
   it('never returns a path that leads to another site', () => {
     const value = JSON.stringify({ refreshToken: 'r', nextPath: '//evil.example.com' });
 
-    expect(readNewAppleAccount({ get: () => ({ value }) })?.nextPath).toBe('/watchlist');
+    expect(readNewAccount({ get: () => ({ value }) }, 'apple')?.nextPath).toBe('/watchlist');
   });
 });

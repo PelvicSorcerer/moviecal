@@ -116,6 +116,27 @@ public final class APIClient {
         return body.subscriptionUrl
     }
 
+    // MARK: - New account
+
+    /// Whether nobody has chosen to keep the caller's account yet.
+    func isNewAccount() async throws -> Bool {
+        let request = try await makeRequest(path: "/api/v1/new-account", method: "GET")
+        let body: NewAccountResponseBody = try await send(request)
+        return body.isNew
+    }
+
+    func keepNewAccount() async throws {
+        try await sendExpectingNoContent(makeRequest(path: "/api/v1/new-account", method: "POST"))
+    }
+
+    /// Removes the unused account `accessToken` belongs to, so its Apple
+    /// sign-in can be connected to the caller's account.
+    func discardNewAccount(accessToken: String) async throws {
+        var request = try await makeRequest(path: "/api/v1/new-account", method: "DELETE")
+        request.httpBody = try encoder.encode(["newAccountToken": accessToken])
+        try await sendExpectingNoContent(request)
+    }
+
     // MARK: - Request building
 
     private func makeRequest(
@@ -216,6 +237,10 @@ private struct AddWatchlistItemRequestBody: Encodable {
 
 private struct RemoveWatchlistItemRequestBody: Encodable {
     let watchlistItemId: String
+}
+
+private struct NewAccountResponseBody: Decodable {
+    let isNew: Bool
 }
 
 private struct WatchlistListResponseBody: Decodable {

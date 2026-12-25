@@ -70,7 +70,8 @@ every page. Pages do not render their own.
   wordmark and Sign in/out share the first row, the three links wrap to a
   second row, and the email is hidden. The current section has
   `aria-current="page"` and the soft accent fill.
-- **Footer:** one quiet line plus the TMDb attribution. No links.
+- **Footer:** one quiet line, the TMDb attribution and one link, to the privacy
+  policy.
 - **Headings:** because the wordmark is not a heading, **each page renders
   exactly one `h1`, through `PageHeader`.** Sections under it start at `h2`.
 
@@ -92,8 +93,8 @@ export default function Page() {
 ## Components
 
 Everything is exported from `src/app/ui` (`import { Button } from '../ui'`,
-adjusting the relative path). The components have no client-side state, so
-they work in server and client components alike. Every component accepts
+adjusting the relative path). Only `PasswordField` has client-side state; all of
+them can be used from server and client components alike. Every component accepts
 `className` for layout (width, margin, grid placement); do not use it to change
 colors or shape.
 
@@ -178,6 +179,16 @@ parent page above the title. `titleId` sets the `h1` id for `aria-labelledby`.
   wrapper; `inputClassName` / `selectClassName` style the control.
 - An `id` is generated when you do not pass one.
 - Text is 16px on phones so iOS does not zoom the page on focus.
+
+### PasswordField
+
+```tsx
+<PasswordField label="Password" name="password" autoComplete="current-password" required />
+```
+
+Use it for every password box. It takes the same props as `TextField` except
+`type`, and adds a **Show password** button (only once JavaScript runs). Do not
+ask people to type a password twice.
 
 ### Alert
 
@@ -265,6 +276,9 @@ The Search page (`src/app/search/search-result.tsx`) sets the pattern:
 ## Shared states
 
 - **Loading:** `PageLoading` (`src/app/page-loading.tsx`) with
-  `page="search" | "watchlists" | "watchlist"`.
+  `page="search" | "watchlists" | "watchlist" | "calendar"`. A route
+  whose page can call `notFound()` gets no `loading.tsx`, which would turn the
+  404 into a 200; show the pending state on the link instead
+  (`src/app/watchlist/opening-list-indicator.tsx`).
 - **Error:** `src/app/error.tsx`. **Not found:** `src/app/not-found.tsx`. Both
   use `PageHeader` and buttons, and are the pattern for a full-page message.

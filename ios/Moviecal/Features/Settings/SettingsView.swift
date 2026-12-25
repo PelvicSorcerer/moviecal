@@ -20,6 +20,11 @@ struct SettingsView: View {
                 if case .signedIn(let email) = authStore.state, let email {
                     Section {
                         LabeledContent("Email", value: email)
+                        if authStore.appleUserID != nil {
+                            Text("Using Sign in with Apple")
+                                .foregroundStyle(.secondary)
+                                .accessibilityIdentifier("settings.usingApple")
+                        }
                     }
                 }
 

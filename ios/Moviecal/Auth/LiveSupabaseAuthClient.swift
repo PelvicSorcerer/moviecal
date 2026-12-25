@@ -26,8 +26,16 @@ public struct LiveSupabaseAuthClient: SupabaseAuthClientProtocol {
         try await client.signIn(email: email, password: password)
     }
 
+    public func adopt(_ session: Session) async throws {
+        try await client.setSession(accessToken: session.accessToken, refreshToken: session.refreshToken)
+    }
+
     public func signOut() async throws {
         try await client.signOut()
+    }
+
+    public func signOutOnThisDevice() async throws {
+        try await client.signOut(scope: .local)
     }
 }
 
@@ -42,7 +50,7 @@ extension LiveSupabaseAuthClient {
             configuration: AuthClient.Configuration(
                 url: configuration.projectURL.appendingPathComponent("auth/v1"),
                 headers: ["apikey": configuration.anonKey],
-                localStorage: KeychainLocalStorage(service: "com.moviecal.ios.supabase-auth"),
+                localStorage: KeychainLocalStorage(service: "com.pelvicsorcerer.moviecal.supabase-auth"),
                 autoRefreshToken: true
             )
         )

@@ -42,6 +42,34 @@ test.describe('auth and session smoke', () => {
     await expect(page).toHaveURL('/settings/calendar');
   });
 
+  test('continuing with Google returns to the intended page', async ({ page }) => {
+    await page.goto('/sign-in?next=%2Fsettings%2Fcalendar');
+    await page.getByRole('button', { name: 'Continue with Google' }).click();
+
+    await expect(page).toHaveURL('/settings/calendar');
+  });
+
+  test('someone who only uses Apple can connect Google through it', async ({ baseURL, context, page }) => {
+    await context.addCookies([{
+      name: 'moviecal-google-new',
+      value: encodeURIComponent(JSON.stringify({
+        refreshToken: 'e2e-refresh-token',
+        nextPath: '/settings/calendar',
+      })),
+      url: `${baseURL}/auth`,
+    }]);
+    await page.goto('/auth/google/new');
+    await expect(page.getByText('No moviecal account uses this Google account yet.')).toBeVisible();
+    await page.getByRole('link', { name: 'Connect my existing account' }).click();
+
+    await expect(page.getByRole('heading', { level: 1, name: 'Connect Google to your account' }))
+      .toBeVisible();
+    await expect(page.getByRole('button', { name: 'Continue with Google' })).toHaveCount(0);
+    await page.getByRole('button', { name: 'Continue with Apple' }).click();
+
+    await expect(page).toHaveURL('/settings/calendar');
+  });
+
   test('an Apple account that is not connected can be connected by signing in', async ({ page }) => {
     await page.goto('/sign-in?error=apple-not-connected&next=%2Fsettings%2Fcalendar&connect=apple');
 

@@ -50,8 +50,8 @@ for (const width of [375, 1280]) {
             'This product uses the TMDb API but is not endorsed or certified by TMDb.',
             { exact: true },
           )).toBeVisible();
-          // The footer is one quiet line plus the attribution; page links live in the header.
-          await expect(footer.getByRole('link')).toHaveCount(0);
+          // The only footer link is the privacy policy; page links live in the header.
+          await expect(footer.getByRole('link')).toHaveText(['Privacy policy']);
           expect(await page.evaluate(() => (
             document.documentElement.scrollWidth <= document.documentElement.clientWidth
           ))).toBe(true);

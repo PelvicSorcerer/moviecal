@@ -53,7 +53,47 @@ In the production Supabase project's Authentication settings, finish with the pr
 
 The client secret is a signed token that Apple limits to six months. Generate it on your own machine or in the browser-only generator in [Supabase's Apple guide](https://supabase.com/docs/guides/auth/social-login/auth-apple) (use Chrome or Firefox; it does not work in Safari), and never paste the `.p8` file or the secret into a chat, issue or pull request. Set a reminder to replace it: when it expires, Apple sign-in fails and email sign-in keeps working.
 
+The iOS app signs in with an Apple identity token issued to its bundle ID, so the Apple provider's Client IDs must be `com.pelvicsorcerer.moviecal.web,com.pelvicsorcerer.moviecal`. Keep the Services ID first: Supabase uses the first entry for the website. The app needs no client secret.
+
 To turn Apple sign-in off, disable the provider. If the public hostname changes, add its callback URL in step 1 and register the new domain on the Services ID.
+
+## Turning on Sign in with Google
+
+The website shows **Continue with Google** by itself once the Google provider is on in the Supabase project, with no deploy or new environment variable. Previews cannot complete a real Google sign-in.
+
+1. Google Cloud console, in a project for moviecal: set up the Google Auth Platform with an **External** audience, only the `openid`, `email` and `profile` scopes, and publish the app to production. While it is in testing, only listed test users can sign in. On 2026-12-24 **Publish app** stayed greyed out with a home page set on the Branding page and no privacy policy link (MOV-563).
+2. Create an OAuth client of type **Web application** with the redirect URI `https://qcolvrlqdsmitdsrlhsk.supabase.co/auth/v1/callback`.
+3. Production Supabase project, Authentication → URL Configuration: add `https://moviecal-nine.vercel.app/auth/google/callback` to the redirect URLs. "Allow manual linking" must be on, as for Apple.
+4. Google provider: enter the client ID and client secret, leave "Skip nonce checks" off, and enable it last. Never paste the secret into a chat, issue or pull request.
+
+Until Google verifies the app's branding, its page names the Supabase address instead of moviecal. Branding verification needs a home page on a domain we own and a privacy policy.
+
+To turn Google sign-in off, disable the provider. If the public hostname changes, add its callback URL in step 3.
+
+## Turning on new accounts
+
+The website shows **Create an account** by itself once the Supabase project allows new sign-ups, with no deploy or new environment variable. In the production project's Authentication settings, turn sign-ups on last:
+
+1. Set up a custom email sender (SMTP). Supabase's built-in one only delivers to the project's own team, and the site cannot detect that, so new people would wait for an email that never comes.
+2. URL Configuration: add `https://moviecal-nine.vercel.app/auth/sign-up/confirm**` to the redirect URLs. The `**` is needed because the link carries the page to return to.
+3. Email provider: keep "Confirm email" **on**. With it off, the site hides email sign-up. Keep the minimum password length at 8 or lower, which is what the page asks for. Keep the option that requires the current password to change it (`update_password_require_current_password`) **off**, because someone new has no password they know yet.
+4. Emails: in the "Confirm sign up" template, make the link `{{ .RedirectTo }}&token_hash={{ .TokenHash }}` instead of `{{ .ConfirmationURL }}`. **Do this before turning sign-ups on.** With the old link, nobody can choose a password.
+5. Turn on "Allow new users to sign up".
+
+To close new accounts, turn that setting off. Existing accounts keep working.
+
+## Turning on password reset
+
+The website shows **Forgot your password?** only when `PASSWORD_RESET_EMAILS` is `on`, because it cannot read the Supabase email template. In the production project, in this order:
+
+1. Set up a custom email sender (SMTP).
+2. Authentication → URL Configuration: add `https://moviecal-nine.vercel.app/auth/reset-password/confirm**` to the redirect URLs.
+3. Authentication → Emails: in the "Reset password" template, make the link `{{ .RedirectTo }}&token_hash={{ .TokenHash }}` instead of `{{ .ConfirmationURL }}`. Do this **before turning sign-ups on**, whether or not the site's link is showing: anyone can ask Supabase for this email, and the default link confirms an unconfirmed address without changing its password.
+4. In Vercel, set `PASSWORD_RESET_EMAILS` to `on` for Production and redeploy.
+
+People who joined with Apple and hid their email only receive it once the sending domain is registered with Apple's private email relay.
+
+After step 3, "Send password recovery" in the Supabase dashboard produces a link that does not work; use the website's page.
 
 ## Post-deploy smoke checks
 
