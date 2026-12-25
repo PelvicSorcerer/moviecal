@@ -5,6 +5,7 @@ import SwiftUI
 struct MainTabView: View {
     let apiClient: APIClient
     let authStore: AuthStore
+    let siteLinks: SiteLinks
 
     var body: some View {
         TabView {
@@ -18,7 +19,7 @@ struct MainTabView: View {
                     Label("Watchlist", systemImage: "bookmark")
                 }
 
-            SettingsView(apiClient: apiClient, authStore: authStore)
+            SettingsView(apiClient: apiClient, authStore: authStore, links: siteLinks)
                 .tabItem {
                     Label("Settings", systemImage: "gearshape")
                 }

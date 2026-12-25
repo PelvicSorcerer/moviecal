@@ -29,7 +29,18 @@ final class SignInToMainTabsUITests: XCTestCase {
         let passwordField = app.secureTextFields["signIn.password"]
         XCTAssertTrue(passwordField.exists)
         passwordField.tap()
-        passwordField.typeText("correct horse battery staple")
+        passwordField.typeText("correct horse battery")
+
+        // Showing the password keeps what was typed and keeps the keyboard.
+        app.buttons["signIn.showPassword"].tap()
+        let shownPassword = app.textFields["signIn.password"]
+        XCTAssertTrue(shownPassword.waitForExistence(timeout: Self.elementWaitTimeout))
+        XCTAssertEqual(shownPassword.value as? String, "correct horse battery")
+        shownPassword.typeText(" staple")
+        XCTAssertEqual(shownPassword.value as? String, "correct horse battery staple")
+
+        app.buttons["signIn.showPassword"].tap()
+        XCTAssertTrue(passwordField.waitForExistence(timeout: Self.elementWaitTimeout))
 
         app.buttons["signIn.submit"].tap()
 

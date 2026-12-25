@@ -4,13 +4,16 @@ import SwiftUI
 /// and rotate of the calendar subscription link.
 struct SettingsView: View {
     let authStore: AuthStore
+    private let links: SiteLinks
 
+    @State private var openPage: SitePage?
     @State private var calendarViewModel: CalendarSubscriptionViewModel
     @State private var isSigningOut = false
     @State private var errorMessage: String?
 
-    init(apiClient: APIClient, authStore: AuthStore) {
+    init(apiClient: APIClient, authStore: AuthStore, links: SiteLinks) {
         self.authStore = authStore
+        self.links = links
         _calendarViewModel = State(initialValue: CalendarSubscriptionViewModel(apiClient: apiClient))
     }
 
@@ -42,6 +45,11 @@ struct SettingsView: View {
                 }
 
                 Section {
+                    Button("Privacy Policy") { openPage = links.privacy }
+                        .accessibilityIdentifier("settings.privacy")
+                }
+
+                Section {
                     Button("Sign Out", role: .destructive) {
                         Task { await signOut() }
                     }
@@ -57,6 +65,7 @@ struct SettingsView: View {
                 }
             }
             .navigationTitle("Settings")
+            .sitePageSheet($openPage)
             .task { await calendarViewModel.load() }
         }
     }
