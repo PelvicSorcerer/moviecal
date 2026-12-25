@@ -1,4 +1,5 @@
 import AppIntents
+import SwiftUI
 
 /// Adds a movie to the personal watchlist without opening the app. It doesn't
 /// ask to confirm: adding is harmless and easy to undo.
@@ -19,10 +20,10 @@ struct AddMovieToWatchlistIntent: AppIntent {
     @Dependency private var watchlist: SiriWatchlistService
 
     @MainActor
-    func perform() async throws -> some IntentResult & ProvidesDialog {
+    func perform() async throws -> some IntentResult & ProvidesDialog & ShowsSnippetView {
         try watchlist.requireSignedIn()
         guard let movie else { throw $movie.needsValueError("Which movie?") }
-        let title = try await watchlist.addToWatchlist(tmdbId: movie.id)
-        return .result(dialog: "\(title) is on your watchlist.")
+        let title = try await watchlist.addWithPoster(movie)
+        return .result(dialog: "\(title) is on your watchlist.", view: MovieCard(movie))
     }
 }

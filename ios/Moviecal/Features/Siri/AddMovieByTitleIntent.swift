@@ -1,4 +1,5 @@
 import AppIntents
+import SwiftUI
 
 @available(iOS 27.3, *)
 @AppEnum(schema: .video.imageType)
@@ -77,12 +78,12 @@ struct VideoMovieEntity {
     var trailers: [URL]
     var releaseDate: Date?
     var duration: Duration?
-    var displayRepresentation: DisplayRepresentation { DisplayRepresentation(title: "\(titleAndYear)") }
-    private let titleAndYear: String
+    var displayRepresentation: DisplayRepresentation { source.displayRepresentation }
+    fileprivate let source: MovieEntity
 
     init(_ movie: MovieEntity) {
         id = movie.id
-        titleAndYear = movie.titleAndYear
+        source = movie
         title = movie.title
         description = movie.overview
         genres = []
@@ -97,10 +98,11 @@ struct VideoMovieEntity {
         @Dependency private var watchlist: SiriWatchlistService
         @MainActor
         func entities(matching string: String) async throws -> [VideoMovieEntity] {
-            switch try await watchlist.movies(titled: string, year: nil) {
-            case .clear(let movie): [VideoMovieEntity(MovieEntity(movie))]
-            case .unclear(let movies): movies.map { VideoMovieEntity(MovieEntity($0)) }
+            let matches: [MovieSearchResult] = switch try await watchlist.movies(titled: string, year: nil) {
+            case .clear(let movie): [movie]
+            case .unclear(let movies): movies
             }
+            return await watchlist.choices(from: matches).map(VideoMovieEntity.init)
         }
 
         @MainActor
@@ -124,9 +126,18 @@ struct AddToWatchListIntent {
     @Dependency private var watchlist: SiriWatchlistService
 
     @MainActor
-    func perform() async throws -> some IntentResult & ProvidesDialog {
+    func perform() async throws -> some IntentResult & ProvidesDialog & ShowsSnippetView {
         guard case .movie(let movie) = content else { throw SiriError.noMatch }
-        let title = try await watchlist.addToWatchlist(tmdbId: movie.id)
-        return .result(dialog: "\(title) is on your MovieCal watchlist.")
+        let title = try await watchlist.addWithPoster(movie.source)
+        return .result(dialog: "\(title) is on your MovieCal watchlist.", view: MovieCard(movie.source))
+    }
+}
+
+@available(iOS 27.3, *)
+extension VideoMovieEntity: SnippetRepresentableEntity {
+    static var snippet: some EntitySnippetContent<VideoMovieEntity> {
+        CardSnippet(supportedFamilies: [.standard]) { movie, _ in
+            MovieCard(movie.source)
+        }
     }
 }
