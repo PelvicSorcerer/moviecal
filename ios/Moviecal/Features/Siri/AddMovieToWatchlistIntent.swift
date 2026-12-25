@@ -24,6 +24,11 @@ struct AddMovieToWatchlistIntent: AppIntent {
         try watchlist.requireSignedIn()
         guard let movie else { throw $movie.needsValueError("Which movie?") }
         let title = try await watchlist.addWithPoster(movie)
-        return .result(dialog: "\(title) is on your watchlist.", view: MovieCard(movie))
+        return .result(
+            dialog: "\(title) is on your watchlist.",
+            // Siri can draw this in dark mode and show it on white, so the card
+            // brings its own background.
+            view: MovieCard(movie).background(Color(.systemBackground))
+        )
     }
 }

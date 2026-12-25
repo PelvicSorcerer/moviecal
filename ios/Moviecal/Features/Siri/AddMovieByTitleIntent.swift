@@ -1,4 +1,5 @@
 import AppIntents
+import SwiftUI
 
 /// The Siri AI version of `AddMovieToWatchlistIntent`: one sentence, no set
 /// phrase. Siri AI never runs `MovieEntityQuery`'s search for a tool, and TMDb's
@@ -11,7 +12,9 @@ struct AddMovieByTitleIntent {
     static let description = IntentDescription(
         """
         Adds a movie to the person's own MovieCal watchlist, which tracks movies and their \
-        release dates. If no movie clearly fits the title, it asks which one.
+        release dates. If no movie clearly fits the title, it adds nothing and shows the movies \
+        it could be. Then wait for the person to choose. Never choose for them. If they answer in \
+        words, run this again with that movie's exact title and year.
         """,
         searchKeywords: ["film", "save", "track", "watch later", "want to see"]
     )
@@ -31,42 +34,97 @@ struct AddMovieByTitleIntent {
     )
     var year: Int?
 
-    /// Filled only by the answer to "which one?".
-    @Parameter(
-        title: "Chosen Movie",
-        description: "The movie the person picked when MovieCal asked which one. Always leave it empty at first."
-    )
-    var movie: MovieEntity?
-
     static var parameterSummary: some ParameterSummary {
         Summary("Add \(\.$movieTitle) to my watchlist") {
             \.$year
-            \.$movie
         }
     }
 
     @Dependency private var watchlist: SiriWatchlistService
 
     @MainActor
-    func perform() async throws -> some ReturnsValue<MovieEntity> & ProvidesDialog {
-        let movie = try await clearMovie()
-        let title = try await watchlist.addWithPoster(movie)
-        // Siri AI shows the returned movie's card.
-        return .result(value: movie, dialog: "\(title) is on your MovieCal watchlist.")
+    func perform() async throws -> some ProvidesDialog & ShowsSnippetIntent {
+        switch try await watchlist.movies(titled: movieTitle, year: year) {
+        case .clear(let match):
+            let title = try await watchlist.addWithPoster(MovieEntity(match))
+            return .result(
+                dialog: "\(title) is on your MovieCal watchlist.",
+                snippetIntent: ShowMoviesIntent(movieIDs: [match.tmdbId], areChoices: false)
+            )
+        case .unclear(let matches):
+            // Siri draws its own list for `needsDisambiguationError`, without
+            // posters, so the app shows one instead.
+            let choices = await watchlist.choices(from: matches)
+            return .result(
+                dialog: "\(Self.question(for: choices))",
+                snippetIntent: ShowMoviesIntent(movieIDs: choices.map(\.id), areChoices: true)
+            )
+        }
+    }
+
+    /// Names the movies, for someone who hears the question without seeing the list.
+    static func question(for choices: [MovieEntity]) -> String {
+        if choices.count == 1 {
+            return "Do you mean \(choices[0].titleAndYear)? Tap it to add it."
+        }
+        return "Which movie: \(choices.map(\.titleAndYear).formatted(.list(type: .or)))? Tap one to add it."
+    }
+}
+
+/// Draws the movies in Siri's answer. The system runs it again after a tap, so it
+/// reads what has been added each time.
+@available(iOS 27.3, *)
+struct ShowMoviesIntent: SnippetIntent {
+    static let title: LocalizedStringResource = "Show Movies"
+    static let isDiscoverable = false
+
+    @Parameter(title: "Movie IDs") var movieIDs: [Int]
+    @Parameter(title: "Are Choices") var areChoices: Bool
+
+    @Dependency private var watchlist: SiriWatchlistService
+
+    init() {}
+
+    init(movieIDs: [Int], areChoices: Bool) {
+        self.movieIDs = movieIDs
+        self.areChoices = areChoices
     }
 
     @MainActor
-    private func clearMovie() async throws -> MovieEntity {
-        if let movie { return movie }
-        switch try await watchlist.movies(titled: movieTitle, year: year) {
-        case .clear(let match):
-            return MovieEntity(match)
-        case .unclear(let matches):
-            // Ends this run and starts it again with the answer. The titles are in
-            // the question too, in case Siri reads it without showing the list.
-            let choices = await watchlist.choices(from: matches)
-            let titles = choices.map(\.titleAndYear).formatted(.list(type: .or))
-            throw $movie.needsDisambiguationError(among: choices, dialog: "Which movie: \(titles)?")
+    func perform() async throws -> some ShowsSnippetView {
+        .result(view: content(watchlist.movies(ids: movieIDs).map(MovieEntity.init)))
+    }
+
+    @MainActor @ViewBuilder
+    private func content(_ movies: [MovieEntity]) -> some View {
+        if areChoices {
+            MovieChoiceList(movies: movies, outcomes: watchlist.choiceOutcomes)
+        } else {
+            ForEach(movies) { MovieCard($0) }
         }
+    }
+}
+
+/// The tap on a movie in the list.
+@available(iOS 27.3, *)
+struct AddChosenMovieIntent: AppIntent {
+    static let title: LocalizedStringResource = "Add Chosen Movie"
+    static let isDiscoverable = false
+    static let authenticationPolicy: IntentAuthenticationPolicy = .requiresLocalDeviceAuthentication
+
+    @Parameter(title: "Movie ID") var movieID: Int
+
+    @Dependency private var watchlist: SiriWatchlistService
+
+    init() {}
+
+    init(movieID: Int) {
+        self.movieID = movieID
+    }
+
+    @MainActor
+    func perform() async throws -> some IntentResult {
+        await watchlist.addChoice(tmdbId: movieID)
+        return .result()
     }
 }

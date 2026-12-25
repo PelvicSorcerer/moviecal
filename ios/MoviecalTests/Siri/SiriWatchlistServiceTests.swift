@@ -25,7 +25,11 @@ final class SiriWatchlistServiceTests: XCTestCase {
                 session: MockURLProtocol.makeSession()
             ),
             authClient: authClient,
-            recentMovies: store
+            recentMovies: store,
+            posters: MoviePosterStore(
+                directory: FileManager.default.temporaryDirectory.appending(path: UUID().uuidString),
+                fetch: { _ in throw URLError(.notConnectedToInternet) }
+            )
         )
     }
 
@@ -156,6 +160,32 @@ final class SiriWatchlistServiceTests: XCTestCase {
         let choices = await service.choices(from: (1...10).map { movie($0, "Dune \($0)", nil) })
 
         XCTAssertEqual(choices.map(\.id), [1, 2, 3, 4, 5])
+    }
+
+    func testTappingAChoiceAddsItAndANewListStartsOver() async {
+        respond(status: 201, """
+        {"item":{"id":"i1","addedAt":"2026-12-24T00:00:00Z","movie":
+        {"id":1,"tmdbId":2,"title":"Dune","releaseDate":"2021-09-15","posterPath":null,"overview":null}}}
+        """)
+        await service.addChoice(tmdbId: 2)
+        XCTAssertEqual(service.choiceOutcomes, [2: .added])
+        XCTAssertEqual(requests.map(\.httpMethod), ["POST"])
+
+        _ = await service.choices(from: [movie(3, "Halloween", nil)])
+        XCTAssertEqual(service.choiceOutcomes, [:])
+    }
+
+    func testAFailedTapCanBeShownAndTriedAgain() async {
+        MockURLProtocol.requestHandler = { _ in throw URLError(.notConnectedToInternet) }
+        await service.addChoice(tmdbId: 2)
+        XCTAssertEqual(service.choiceOutcomes, [2: .failed(.offline)])
+
+        respond(status: 201, """
+        {"item":{"id":"i1","addedAt":"2026-12-24T00:00:00Z","movie":
+        {"id":1,"tmdbId":2,"title":"Dune","releaseDate":"2021-09-15","posterPath":null,"overview":null}}}
+        """)
+        await service.addChoice(tmdbId: 2)
+        XCTAssertEqual(service.choiceOutcomes, [2: .added])
     }
 
     func testAnsweringWithTheYearIsClear() {

@@ -28,6 +28,7 @@ struct MovieCard: View {
                 Text(title)
                     .font(.headline)
                     .lineLimit(3)
+                    .fixedSize(horizontal: false, vertical: true)
                 if let year {
                     Text(year)
                         .font(.subheadline)
@@ -41,12 +42,50 @@ struct MovieCard: View {
     }
 }
 
-/// Siri AI shows this card for a movie an action returns.
+/// The movies a title could mean, each a button that adds it.
 @available(iOS 27.3, *)
-extension MovieEntity: SnippetRepresentableEntity {
-    static var snippet: some EntitySnippetContent<MovieEntity> {
-        CardSnippet(supportedFamilies: [.standard]) { movie, _ in
-            MovieCard(movie)
+struct MovieChoiceList: View {
+    let movies: [MovieEntity]
+    let outcomes: [Int: MovieChoiceOutcome]
+    var posters: MoviePosterStore = .caches
+
+    var body: some View {
+        VStack(spacing: 0) {
+            ForEach(movies) { movie in
+                switch outcomes[movie.id] {
+                case .added:
+                    row(movie, symbol: "checkmark.circle.fill")
+                        .accessibilityElement(children: .combine)
+                        .accessibilityValue("Added")
+                case .failed(let error):
+                    button(movie)
+                    Text(error.localizedStringResource)
+                        .font(.footnote)
+                        .foregroundStyle(.red)
+                        .padding([.horizontal, .bottom])
+                case nil:
+                    button(movie)
+                }
+            }
         }
+    }
+
+    private func button(_ movie: MovieEntity) -> some View {
+        Button(intent: AddChosenMovieIntent(movieID: movie.id)) {
+            row(movie, symbol: "plus.circle")
+        }
+        .buttonStyle(.plain)
+        .accessibilityHint("Adds it to your watchlist")
+    }
+
+    private func row(_ movie: MovieEntity, symbol: String) -> some View {
+        HStack(spacing: 0) {
+            MovieCard(movie, posters: posters)
+            Image(systemName: symbol)
+                .font(.title2)
+                .padding(.trailing)
+                .accessibilityHidden(true)
+        }
+        .contentShape(.rect)
     }
 }
