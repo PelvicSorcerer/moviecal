@@ -204,6 +204,19 @@ export interface Database {
     };
     Views: Record<string, never>;
     Functions: {
+      accept_watchlist_invite: {
+        Args: {
+          acting_user_id: string;
+          invite_token_hash: string;
+        };
+        Returns: {
+          joined: boolean;
+          kind: string;
+          name: string;
+          owner_user_id: string;
+          watchlist_id: string;
+        }[];
+      };
       rotate_watchlist_invite_link: {
         Args: {
           target_watchlist_id: string;

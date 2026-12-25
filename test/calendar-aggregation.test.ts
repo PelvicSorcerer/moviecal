@@ -135,7 +135,7 @@ describe('calendar watchlist aggregation', () => {
       ownerUserId: 'user-2',
     };
     const repository: WatchlistRepository = {
-      async acceptInviteMembership() {
+      async acceptInviteByTokenHash() {
         throw new Error('not implemented');
       },
       async rotateInviteLink() {
