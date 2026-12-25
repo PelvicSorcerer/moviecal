@@ -1,57 +1,127 @@
 import AppIntents
 
-/// The Siri AI version of `AddMovieToWatchlistIntent`: one sentence, no set
-/// phrase. Siri AI never runs `MovieEntityQuery`'s search for a tool, and TMDb's
-/// catalog can't be put in Spotlight, so it passes the title as plain text and
-/// the app finds the movie. See docs/technical/siri.md.
 @available(iOS 27.3, *)
-@AppIntent(.tool)
-struct AddMovieByTitleIntent {
-    static let title: LocalizedStringResource = "Add Movie by Title"
-    static let description = IntentDescription(
-        """
-        Adds a movie to the person's own MovieCal watchlist, which tracks movies and their \
-        release dates. If several movies fit the title, it asks which one.
-        """,
-        searchKeywords: ["film", "save", "track", "watch later", "want to see"]
-    )
-    static let supportedModes: IntentModes = .background
-    static let authenticationPolicy: IntentAuthenticationPolicy = .requiresLocalDeviceAuthentication
+@AppEnum(schema: .video.imageType)
+enum VideoImageType: String {
+    case standardPoster, widePoster, hero, headshot, logo
 
-    @Parameter(
-        title: "Title",
-        description: "The movie's full title without the year, such as Dune: Part Three.",
-        requestValueDialog: "Which movie?"
-    )
-    var movieTitle: String
+    static let caseDisplayRepresentations: [Self: DisplayRepresentation] = [
+        .standardPoster: "Standard Poster",
+        .widePoster: "Wide Poster",
+        .hero: "Hero",
+        .headshot: "Headshot",
+        .logo: "Logo",
+    ]
+}
 
-    @Parameter(
-        title: "Release Year",
-        description: "The four-digit year the movie came out, such as 1984. Leave empty unless the person says it."
-    )
-    var year: Int?
+@available(iOS 27.3, *)
+@AppEnum(schema: .video.personRole)
+enum VideoPersonRole: String {
+    case actor, director, producer, writer, creator, executiveProducer, other
 
-    static var parameterSummary: some ParameterSummary {
-        Summary("Add \(\.$movieTitle) to my watchlist") {
-            \.$year
-        }
+    static let caseDisplayRepresentations: [Self: DisplayRepresentation] = [
+        .actor: "Actor",
+        .director: "Director",
+        .producer: "Producer",
+        .writer: "Writer",
+        .creator: "Creator",
+        .executiveProducer: "Executive Producer",
+        .other: "Other",
+    ]
+}
+
+@available(iOS 27.3, *)
+@AppEntity(schema: .video.image)
+struct VideoImage {
+    static let defaultQuery = VideoImageQuery()
+    let id: String
+    var url: URL
+    var type: VideoImageType
+    var width: Int?
+    var height: Int?
+    var displayRepresentation: DisplayRepresentation { "Poster" }
+
+    struct VideoImageQuery: EntityQuery {
+        func entities(for identifiers: [String]) async throws -> [VideoImage] { [] }
+    }
+}
+
+@available(iOS 27.3, *)
+@AppEntity(schema: .video.person)
+struct VideoPerson {
+    static let defaultQuery = VideoPersonQuery()
+    let id: String
+    var name: String
+    var roles: [VideoPersonRole]
+    var image: VideoImage?
+    var url: URL?
+    var description: String?
+    var characterNames: [String]
+    var displayRepresentation: DisplayRepresentation { DisplayRepresentation(title: "\(name)") }
+
+    struct VideoPersonQuery: EntityQuery {
+        func entities(for identifiers: [String]) async throws -> [VideoPerson] { [] }
+    }
+}
+
+@available(iOS 27.3, *)
+@AppEntity(schema: .video.movie)
+struct VideoMovieEntity {
+    static let defaultQuery = VideoMovieQuery()
+    let id: Int
+    var title: String
+    var description: String?
+    var genres: [String]
+    var castAndCrew: [VideoPerson]
+    var images: [VideoImage]
+    var trailers: [URL]
+    var releaseDate: Date?
+    var duration: Duration?
+    var displayRepresentation: DisplayRepresentation { DisplayRepresentation(title: "\(title)") }
+
+    init(_ movie: MovieEntity) {
+        id = movie.id
+        title = movie.title
+        description = movie.overview
+        genres = []
+        castAndCrew = []
+        images = []
+        trailers = []
+        releaseDate = movie.releaseDate
+        duration = nil
     }
 
+    struct VideoMovieQuery: EntityStringQuery {
+        @Dependency private var watchlist: SiriWatchlistService
+        @MainActor
+        func entities(matching string: String) async throws -> [VideoMovieEntity] {
+            try await watchlist.movies(titled: string, year: nil).map { VideoMovieEntity(MovieEntity($0)) }
+        }
+
+        @MainActor
+        func entities(for identifiers: [Int]) async throws -> [VideoMovieEntity] {
+            watchlist.movies(ids: identifiers).map { VideoMovieEntity(MovieEntity($0)) }
+        }
+    }
+}
+
+@available(iOS 27.3, *)
+@UnionValue
+enum WatchListContent {
+    case movie(VideoMovieEntity)
+}
+
+@available(iOS 27.3, *)
+@AppIntent(schema: .video.addToWatchList)
+struct AddToWatchListIntent {
+    static let authenticationPolicy: IntentAuthenticationPolicy = .requiresLocalDeviceAuthentication
+    var content: WatchListContent
     @Dependency private var watchlist: SiriWatchlistService
 
     @MainActor
-    func perform() async throws -> some ReturnsValue<MovieEntity> & ProvidesDialog {
-        let matches = try await watchlist.movies(titled: movieTitle, year: year).map(MovieEntity.init)
-        let movie = matches.count == 1 ? matches[0] : try await choose(from: matches)
+    func perform() async throws -> some IntentResult & ProvidesDialog {
+        guard case .movie(let movie) = content else { throw SiriError.noMatch }
         let title = try await watchlist.addToWatchlist(tmdbId: movie.id)
-        return .result(value: movie, dialog: "\(title) is on your MovieCal watchlist.")
-    }
-
-    @MainActor
-    private func choose(from movies: [MovieEntity]) async throws -> MovieEntity {
-        let options = movies.map { IntentChoiceOption(title: "\($0.titleAndYear)") }
-        let choice = try await requestChoice(between: options + [.cancel], dialog: "Which movie?")
-        guard let index = options.firstIndex(of: choice) else { throw SiriError.noMatch }
-        return movies[index]
+        return .result(dialog: "\(title) is on your MovieCal watchlist.")
     }
 }
