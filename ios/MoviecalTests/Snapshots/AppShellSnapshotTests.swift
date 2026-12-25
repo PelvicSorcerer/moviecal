@@ -153,7 +153,17 @@ final class AppShellSnapshotTests: XCTestCase {
         let url = URL(string: "https://calendar.example.test/")!
         assertSnapshot(
             of: Form { Section("Calendar Subscription") { CalendarSubscriptionSectionView(state: .loaded(url), onRetry: {}) } },
-            named: "CalendarSubscription-Loaded"
+            named: "CalendarSubscription-Loaded",
+            size: CGSize(width: 390, height: 1100)
+        )
+    }
+
+    func testCalendarSubscriptionLargeTextSnapshot() {
+        let url = URL(string: "https://calendar.example.test/")!
+        assertSnapshot(
+            of: Form { Section("Calendar Subscription") { CalendarSubscriptionSectionView(state: .loaded(url), didCopyLink: true, onRetry: {}) } }
+                .dynamicTypeSize(.accessibility3),
+            named: "CalendarSubscription-LargeText"
         )
     }
 
@@ -169,7 +179,8 @@ final class AppShellSnapshotTests: XCTestCase {
                     )
                 }
             },
-            named: "CalendarSubscription-RotateConfirm"
+            named: "CalendarSubscription-RotateConfirm",
+            size: CGSize(width: 390, height: 1100)
         )
     }
 
@@ -181,7 +192,8 @@ final class AppShellSnapshotTests: XCTestCase {
                     CalendarSubscriptionSectionView(state: .loaded(url), onRetry: {})
                 }
             },
-            named: "CalendarSubscription-Rotated"
+            named: "CalendarSubscription-Rotated",
+            size: CGSize(width: 390, height: 1100)
         )
     }
 
