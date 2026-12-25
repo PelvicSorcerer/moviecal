@@ -8,6 +8,7 @@ struct RootView: View {
     let authStore: AuthStore
     let apiClient: APIClient
     let appleSignIn: AppleSignInViewModel
+    let siteLinks: SiteLinks
 
     @Environment(\.scenePhase) private var scenePhase
 
@@ -33,9 +34,9 @@ struct RootView: View {
         case .unknown:
             ProgressView()
         case .signedOut:
-            SignInView(authStore: authStore, appleSignIn: appleSignIn)
+            SignInView(authStore: authStore, appleSignIn: appleSignIn, links: siteLinks)
         case .signedIn:
-            MainTabView(apiClient: apiClient, authStore: authStore)
+            MainTabView(apiClient: apiClient, authStore: authStore, siteLinks: siteLinks)
         }
     }
 }

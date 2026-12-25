@@ -30,9 +30,24 @@ final class AppShellSnapshotTests: XCTestCase {
             unsavedClient: MockUnsavedAuthClient(),
             makeAPIClient: { _ in self.makeAPIClient() }
         )
-        let view = SignInView(authStore: authStore, appleSignIn: appleSignIn)
+        let view = SignInView(authStore: authStore, appleSignIn: appleSignIn, links: siteLinks)
         assertSnapshot(of: view, named: "SignIn")
         assertSnapshot(of: view.environment(\.colorScheme, .dark), named: "SignIn-Dark")
+        assertSnapshot(of: view.dynamicTypeSize(.accessibility3), named: "SignIn-LargeText")
+
+        let viewModel = SignInViewModel(authStore: authStore)
+        viewModel.email = "person@example.com"
+        viewModel.password = "example-password"
+        assertSnapshot(
+            of: SignInView(
+                authStore: authStore,
+                appleSignIn: appleSignIn,
+                links: siteLinks,
+                viewModel: viewModel,
+                isPasswordShown: true
+            ),
+            named: "SignIn-PasswordShown"
+        )
     }
 
     func testNewAppleAccountSnapshots() {
@@ -103,6 +118,10 @@ final class AppShellSnapshotTests: XCTestCase {
         )
     }
 
+    private var siteLinks: SiteLinks {
+        SiteLinks(environment: APIEnvironment(baseURL: URL(string: "https://moviecal.test")!))
+    }
+
     private func makeAPIClient() -> APIClient {
         APIClient(
             environment: APIEnvironment(baseURL: URL(string: "https://api.moviecal.test")!),
@@ -120,7 +139,7 @@ final class AppShellSnapshotTests: XCTestCase {
         // Rendering happens synchronously before the view's `.task` runs, so
         // this captures the calendar section's idle/loading appearance
         // regardless of whether a request handler is registered.
-        assertSnapshot(of: SettingsView(apiClient: makeAPIClient(), authStore: authStore), named: "Settings")
+        assertSnapshot(of: SettingsView(apiClient: makeAPIClient(), authStore: authStore, links: siteLinks), named: "Settings")
     }
 
     func testCalendarSubscriptionLoadingSnapshot() {
