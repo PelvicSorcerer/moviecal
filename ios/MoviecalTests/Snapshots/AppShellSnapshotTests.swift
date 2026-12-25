@@ -82,7 +82,11 @@ final class AppShellSnapshotTests: XCTestCase {
         assertSnapshot(of: SearchContentView(state: .noResults, onRetry: {}), named: "Search-NoResults")
     }
 
-    func testSearchWithResultsSnapshot() {
+    private func searchResults(
+        lists: [WatchlistSummary],
+        savedMovies: [Int: [String: String]] = [:],
+        changeErrors: [Int: String] = [:]
+    ) -> SearchContentView {
         let result = MovieSearchResult(
             tmdbId: 603,
             title: "The Matrix",
@@ -90,24 +94,46 @@ final class AppShellSnapshotTests: XCTestCase {
             posterPath: nil,
             overview: "A hacker discovers the truth."
         )
-        assertSnapshot(of: SearchContentView(state: .loaded([result]), onRetry: {}), named: "Search-WithResults")
+        return SearchContentView(
+            state: .loaded([result]),
+            listsState: .loaded(lists),
+            savedMovies: savedMovies,
+            changeErrors: changeErrors,
+            onRetry: {}
+        )
+    }
+
+    private var searchLists: [WatchlistSummary] {
+        [
+            WatchlistSummary(
+                id: "personal", kind: .personal, name: "My Watchlist",
+                ownerUserId: "user-1", role: .owner, canEdit: true
+            ),
+            WatchlistSummary(
+                id: "shared", kind: .shared, name: "Movie Night",
+                ownerUserId: "user-2", role: .editor, canEdit: true
+            )
+        ]
+    }
+
+    func testSearchWithResultsSnapshot() {
+        assertSnapshot(of: searchResults(lists: [searchLists[0]]), named: "Search-WithResults")
     }
 
     func testSearchWithResultsAddedSnapshot() {
-        let result = MovieSearchResult(
-            tmdbId: 603,
-            title: "The Matrix",
-            releaseDate: "1999-03-31",
-            posterPath: nil,
-            overview: "A hacker discovers the truth."
-        )
         assertSnapshot(
-            of: SearchContentView(
-                state: .loaded([result]),
-                addToWatchlistStates: [603: .added],
-                onRetry: {}
-            ),
+            of: searchResults(lists: searchLists, savedMovies: [603: ["personal": "a", "shared": "b"]]),
             named: "Search-WithResults-Added"
+        )
+    }
+
+    func testSearchWithResultsLostListSnapshot() {
+        assertSnapshot(
+            of: searchResults(
+                lists: [searchLists[0]],
+                changeErrors: [603: "Movie Night is no longer available to you."]
+            ),
+            named: "Search-WithResults-LostList"
         )
     }
 
