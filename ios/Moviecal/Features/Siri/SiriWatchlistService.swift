@@ -20,6 +20,13 @@ enum SiriError: Error, Equatable, CustomLocalizedStringResourceConvertible {
     }
 }
 
+/// What a spoken title turned out to mean.
+enum SpokenTitleMatch: Equatable {
+    case clear(MovieSearchResult)
+    /// The person has to choose or confirm, even if there is only one.
+    case unclear([MovieSearchResult])
+}
+
 /// The work behind the watchlist's Siri actions. It shares the app's one auth
 /// client and `APIClient`.
 @MainActor
@@ -65,28 +72,26 @@ final class SiriWatchlistService {
         return matches
     }
 
-    /// The movies a spoken title could mean: one when it's clear, several when
-    /// the person has to choose.
-    func movies(titled title: String, year: Int?) async throws -> [MovieSearchResult] {
-        Self.bestMatches(for: title, year: year, in: try await movies(matching: title))
+    /// The movies a spoken title could mean.
+    func movies(titled title: String, year: Int?) async throws -> SpokenTitleMatch {
+        Self.match(for: title, year: year, in: try await movies(matching: title))
     }
 
-    /// One movie with exactly this title wins over others that only contain it.
-    /// Two with the same title, such as remakes, are never guessed between.
-    nonisolated static func bestMatches(
+    /// Only one movie with exactly this title, from the year asked for if there
+    /// was one, is clear enough to add without asking. Remakes, partial titles
+    /// and a year that fits nothing all go back to the person.
+    nonisolated static func match(
         for title: String,
         year: Int?,
         in movies: [MovieSearchResult]
-    ) -> [MovieSearchResult] {
-        var candidates = movies
-        if let year {
-            // A year that fits nothing is ignored: it may have been misheard.
-            let fromYear = movies.filter { $0.releaseDate?.hasPrefix("\(year)-") == true }
-            if !fromYear.isEmpty { candidates = fromYear }
+    ) -> SpokenTitleMatch {
+        let fromYear = movies.filter { movie in
+            year.map { movie.releaseDate?.hasPrefix("\($0)-") == true } ?? true
         }
         let wanted = comparable(title)
-        let exact = candidates.filter { !wanted.isEmpty && comparable($0.title) == wanted }
-        return exact.count == 1 ? exact : candidates
+        let exact = fromYear.filter { !wanted.isEmpty && comparable($0.title) == wanted }
+        if exact.count == 1 { return .clear(exact[0]) }
+        return .unclear(fromYear.isEmpty ? movies : fromYear)
     }
 
     /// Speech drops punctuation, accents and capitals, so they don't count.
