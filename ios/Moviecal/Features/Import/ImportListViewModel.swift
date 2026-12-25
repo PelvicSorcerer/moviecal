@@ -273,7 +273,7 @@ final class ImportListViewModel {
         // top, so the saved list then reads in the pasted order.
         for tmdbId in ids.reversed() {
             do {
-                if try await apiClient.addItem(tmdbId: tmdbId, toWatchlist: listId) { added += 1 }
+                if try await apiClient.importItem(tmdbId: tmdbId, toWatchlist: listId) { added += 1 }
                 saved.insert(tmdbId)
             } catch {
                 // Stays on the check step, so it can be saved again.

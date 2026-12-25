@@ -192,7 +192,7 @@ public final class APIClient {
 
     /// Adds a movie to one list the caller owns or edits. False means the
     /// movie was already on it.
-    func addItem(tmdbId: Int, toWatchlist watchlistId: String) async throws -> Bool {
+    func importItem(tmdbId: Int, toWatchlist watchlistId: String) async throws -> Bool {
         var request = try await makeRequest(path: "/api/v1/watchlists/\(watchlistId)/items", method: "POST")
         request.httpBody = try encoder.encode(AddWatchlistItemRequestBody(tmdbId: tmdbId))
         let body: AddedItemResponseBody = try await send(request)
