@@ -1,11 +1,12 @@
 import SwiftUI
 
-/// Settings tab: account info, sign-out, and (MOV-291/MOV-295) view, share,
-/// and rotate of the calendar subscription link.
+/// Settings tab: account info, sign-out, and (MOV-291/MOV-295) view, add to a
+/// calendar, share, and reset (MOV-592) of the calendar subscription link.
 struct SettingsView: View {
     let authStore: AuthStore
     private let links: SiteLinks
 
+    @Environment(\.openURL) private var openURL
     @State private var openPage: SitePage?
     @State private var calendarViewModel: CalendarSubscriptionViewModel
     @State private var isSigningOut = false
@@ -37,6 +38,19 @@ struct SettingsView: View {
                         isConfirmingRotation: calendarViewModel.isConfirmingRotation,
                         isRotating: calendarViewModel.isRotating,
                         rotationErrorMessage: calendarViewModel.rotationErrorMessage,
+                        didCopyLink: calendarViewModel.didCopyLink,
+                        appleCalendarFailed: calendarViewModel.appleCalendarFailed,
+                        onCopyLink: {
+                            calendarViewModel.copyLink()
+                            AccessibilityNotification.Announcement(
+                                CalendarSubscriptionSectionView.copiedMessage
+                            ).post()
+                        },
+                        onOpenAppleCalendar: {
+                            calendarViewModel.openInAppleCalendar { url, completion in
+                                openURL(url, completion: completion)
+                            }
+                        },
                         onRetry: { await calendarViewModel.load() },
                         onRequestRotation: { calendarViewModel.requestRotation() },
                         onCancelRotation: { calendarViewModel.cancelRotation() },
@@ -98,10 +112,16 @@ struct CalendarSubscriptionSectionView: View {
     var isConfirmingRotation: Bool = false
     var isRotating: Bool = false
     var rotationErrorMessage: String?
+    var didCopyLink: Bool = false
+    var appleCalendarFailed: Bool = false
+    var onCopyLink: () -> Void = {}
+    var onOpenAppleCalendar: () -> Void = {}
     let onRetry: () async -> Void
     var onRequestRotation: () -> Void = {}
     var onCancelRotation: () -> Void = {}
     var onConfirmRotation: () async -> Void = {}
+
+    static let copiedMessage = "Link copied. Paste it into your calendar app."
 
     var body: some View {
         Group {
@@ -115,18 +135,72 @@ struct CalendarSubscriptionSectionView: View {
                 .accessibilityIdentifier("settings.calendarSubscription.loading")
             case .loaded(let url):
                 LabeledContent("Subscription Link", value: maskedRepresentation(of: url))
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel("Subscription link, hidden")
                     .accessibilityIdentifier("settings.calendarSubscription.link")
+                Text("Keep this link private. Anyone who has it can see your calendar until you reset it.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                Button(action: onCopyLink) {
+                    Label("Copy Link", systemImage: "doc.on.doc")
+                }
+                .disabled(isRotating)
+                .accessibilityIdentifier("settings.calendarSubscription.copy")
+                if didCopyLink {
+                    Text(Self.copiedMessage)
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .accessibilityIdentifier("settings.calendarSubscription.copied")
+                }
                 ShareLink(item: url) {
                     Label("Share Calendar Link", systemImage: "square.and.arrow.up")
                 }
+                .disabled(isRotating)
                 .accessibilityIdentifier("settings.calendarSubscription.share")
+
+                instructions(
+                    "Apple Calendar",
+                    "Open the link and choose Subscribe. On a Mac, you can also copy it into "
+                        + "File → New Calendar Subscription."
+                )
+                Button(action: onOpenAppleCalendar) {
+                    Label("Open in Apple Calendar", systemImage: "calendar.badge.plus")
+                }
+                .disabled(isRotating)
+                .accessibilityIdentifier("settings.calendarSubscription.openApple")
+                if appleCalendarFailed {
+                    Label(
+                        "Could not open Apple Calendar. Copy the link and add it there instead.",
+                        systemImage: "exclamationmark.triangle"
+                    )
+                    .foregroundStyle(.red)
+                    .accessibilityIdentifier("settings.calendarSubscription.openApple.error")
+                }
+                instructions(
+                    "Google Calendar",
+                    "On the web, choose + next to Other calendars, then From URL. Paste your link "
+                        + "and choose Add calendar."
+                )
+                instructions(
+                    "Outlook",
+                    "On the web, open Calendar, then Add calendar, then Subscribe from web. Paste "
+                        + "your link, name the calendar and choose Import."
+                )
+                Text(
+                    "Subscribe to the link rather than importing a downloaded file, so new dates "
+                        + "keep arriving. Your calendar app decides how often it checks."
+                )
+                .font(.footnote)
+                .foregroundStyle(.secondary)
 
                 if isConfirmingRotation {
                     VStack(alignment: .leading, spacing: 8) {
+                        Text("Reset your calendar link?")
+                            .font(.headline)
+
                         Text(
-                            "Rotating creates a new subscription link and immediately "
-                                + "stops the current one from working. Any calendar app "
-                                + "subscribed to it will need to re-subscribe with the new link."
+                            "Calendars using the current link will stop updating. You will need "
+                                + "to add the new link to each of them again."
                         )
                         .font(.footnote)
                         .foregroundStyle(.secondary)
@@ -140,7 +214,7 @@ struct CalendarSubscriptionSectionView: View {
 
                             Spacer()
 
-                            Button("Rotate", role: .destructive) {
+                            Button("Yes, reset it", role: .destructive) {
                                 Task { await onConfirmRotation() }
                             }
                             .disabled(isRotating)
@@ -148,12 +222,12 @@ struct CalendarSubscriptionSectionView: View {
                         }
                         // Buttons in a Form row inherit the automatic style,
                         // which can route one row tap to every sibling button.
-                        // Keep Cancel and Rotate as independent controls.
+                        // Keep Cancel and reset as independent controls.
                         .buttonStyle(.borderless)
                     }
                     .accessibilityIdentifier("settings.calendarSubscription.rotate.confirmation")
                 } else {
-                    Button("Rotate", role: .destructive) {
+                    Button("Reset Link", role: .destructive) {
                         onRequestRotation()
                     }
                     .disabled(isRotating)
@@ -175,6 +249,16 @@ struct CalendarSubscriptionSectionView: View {
                 .accessibilityIdentifier("settings.calendarSubscription.retry")
             }
         }
+    }
+
+    private func instructions(_ title: String, _ steps: String) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(title).font(.headline)
+            Text(steps)
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+        }
+        .accessibilityElement(children: .combine)
     }
 
     private func maskedRepresentation(of url: URL) -> String {
