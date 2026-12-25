@@ -1,7 +1,13 @@
 import zipCoordinates from 'us-zips/object';
 
 import { readAmcApiKey } from './amc';
-import type { Showing, ShowtimesQuery, ShowtimesSourceResult, TheaterShowtimes } from './shared';
+import {
+  SHOWTIMES_RADIUS_MILES,
+  type Showing,
+  type ShowtimesQuery,
+  type ShowtimesSourceResult,
+  type TheaterShowtimes,
+} from './shared';
 
 /** Showtimes of most US theaters, from API Cinéma (https://api-cinema.com/en/docs). */
 const API_BASE_URL = 'https://api.api-cinema.com';
@@ -19,7 +25,6 @@ const MAX_NEAR_KM = 10;
 /** Theaters are read again every one to three days, so asking more often gains nothing. */
 const CACHE_SECONDS = 12 * 60 * 60;
 
-const RADIUS_MILES = 30;
 const EARTH_RADIUS_MILES = 3_959;
 
 interface Coordinates {
@@ -177,8 +182,9 @@ function groupByTheater(showtimes: JsonRecord[], center: Coordinates): TheaterSh
 
     if (
       !id || !name || !showing
-      || distance === null || distance > RADIUS_MILES
-      || (leaveOutAmc && /^AMC\b/i.test(name))
+      || distance === null
+      // AMC is only asked about nearby theaters, so farther ones stay.
+      || (leaveOutAmc && distance <= SHOWTIMES_RADIUS_MILES && /^AMC\b/i.test(name))
       || showing.startsAt <= localNow(asText(cinema.timezone))
     ) continue;
 
@@ -210,7 +216,16 @@ export async function findApiCinemaShowtimes(
 
   try {
     const { isPartial, showtimes } = await requestShowings(query, center);
-    return { status: 'ok', isPartial, theaters: groupByTheater(showtimes, center) };
+    const found = groupByTheater(showtimes, center);
+    const theaters = found.filter((theater) => (theater.distanceMiles ?? 0) <= SHOWTIMES_RADIUS_MILES);
+
+    return {
+      status: 'ok',
+      isPartial,
+      theaters,
+      // A partial search only looked close by, so it cannot say what is nearest farther out.
+      ...(theaters.length === 0 && !isPartial && found.length > 0 ? { nearestFarther: found[0] } : {}),
+    };
   } catch (error) {
     if (error instanceof WeeklyLimitError) return { status: 'limit-reached', theaters: [] };
     throw error;

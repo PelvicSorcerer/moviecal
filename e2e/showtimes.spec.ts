@@ -27,6 +27,17 @@ test('a movie in theaters shows nearby times that link to booking', async ({
   await expect(inception.getByRole('link', { name: 'Get tickets at Malco Test Cinema Grill' }))
     .toHaveAttribute('href', 'https://go.api-cinema.com/c/test');
 
+  // Nothing near this one, so the closest theater farther off is offered.
+  await inception.getByRole('button', { name: 'Change ZIP' }).click();
+  await inception.getByLabel('ZIP code').fill('72712');
+  await inception.getByRole('button', { name: 'Find theaters' }).click();
+  await expect(inception.getByText('No showtimes found within 30 miles of 72712')).toBeVisible();
+  await expect(inception.getByText('70.3 miles away')).toBeVisible();
+  await inception.getByRole('button', { name: 'Change ZIP' }).click();
+  await inception.getByLabel('ZIP code').fill('66062');
+  await inception.getByRole('button', { name: 'Find theaters' }).click();
+  await expect(inception.getByRole('heading', { name: 'AMC Test Town 12' })).toBeVisible();
+
   await page.reload();
   await inception.getByRole('button', { name: 'Showtimes' }).click();
   await expect(inception.getByRole('heading', { name: 'AMC Test Town 12' })).toBeVisible();
