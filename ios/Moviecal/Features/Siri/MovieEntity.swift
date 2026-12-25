@@ -39,16 +39,10 @@ struct MovieEntity: AppEntity {
         year.map { "\(title) (\($0))" } ?? title
     }
 
-    /// One label per movie, never the same twice: Siri hands back only the label
-    /// that was picked.
+    /// The first few titles to choose from, with no repeats.
     static func choiceLabels(for movies: [MovieEntity]) -> [String] {
-        var seen: [String: Int] = [:]
-        return movies.map { movie in
-            let label = movie.titleAndYear
-            seen[label, default: 0] += 1
-            let count = seen[label] ?? 1
-            return count == 1 ? label : "\(label), number \(count)"
-        }
+        var seen: Set<String> = []
+        return Array(movies.map(\.titleAndYear).filter { seen.insert($0).inserted }.prefix(5))
     }
 
     var displayRepresentation: DisplayRepresentation {

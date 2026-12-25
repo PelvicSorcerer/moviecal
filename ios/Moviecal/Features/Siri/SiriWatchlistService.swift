@@ -3,10 +3,12 @@ import Foundation
 
 /// What Siri says when an action can't finish. The wording is fixed, so an
 /// underlying error (which could carry a token or a server message) is never
-/// spoken or shown.
+/// spoken or shown. Movie titles are the one thing filled in.
 enum SiriError: Error, Equatable, CustomLocalizedStringResourceConvertible {
     case signedOut
     case noMatch
+    /// Titles with years, for Siri to ask about.
+    case severalMatches([String])
     case offline
     case serverTrouble
 
@@ -14,6 +16,11 @@ enum SiriError: Error, Equatable, CustomLocalizedStringResourceConvertible {
         switch self {
         case .signedOut: "Open MovieCal and sign in, then try again."
         case .noMatch: "I couldn't find a movie with that title."
+        case .severalMatches(let titles):
+            """
+            MovieCal needs to know which movie: \(titles.formatted(.list(type: .or))). \
+            Ask which one, then try again with its full title and year.
+            """
         case .offline: "MovieCal can't connect. Check your internet connection and try again."
         case .serverTrouble: "MovieCal is having trouble right now. Try again later."
         }

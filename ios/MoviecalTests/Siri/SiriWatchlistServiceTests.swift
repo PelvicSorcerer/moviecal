@@ -152,12 +152,30 @@ final class SiriWatchlistServiceTests: XCTestCase {
         XCTAssertEqual(match("Dune", 1999, in: movies), .unclear(movies))
     }
 
-    func testChoiceLabelsNeverRepeat() {
-        let entities = [
+    func testChoicesAreShortAndNeverRepeat() {
+        let sameYear = [
             movie(1, "Dune", "2021-09-15"), movie(2, "Dune", "2021-01-01"), movie(3, "Dune", nil),
         ].map(MovieEntity.init)
+        let many = (1...10).map { MovieEntity(movie($0, "Dune \($0)", nil)) }
 
-        XCTAssertEqual(MovieEntity.choiceLabels(for: entities), ["Dune (2021)", "Dune (2021), number 2", "Dune"])
+        XCTAssertEqual(MovieEntity.choiceLabels(for: sameYear), ["Dune (2021)", "Dune"])
+        XCTAssertEqual(MovieEntity.choiceLabels(for: many).count, 5)
+    }
+
+    func testSiriIsToldWhichMoviesFit() {
+        let message = String(localized: SiriError.severalMatches(["The Debut (1977)", "The Debut (2000)"])
+            .localizedStringResource)
+
+        XCTAssertTrue(message.contains("The Debut (1977)"), message)
+        XCTAssertTrue(message.contains("The Debut (2000)"), message)
+        XCTAssertTrue(message.contains("full title and year"), message)
+    }
+
+    func testAnsweringWithTheYearIsClear() {
+        let movies = [movie(1, "The Debut", "2000-05-18"), movie(2, "The Debut", "1977-05-18")]
+
+        XCTAssertEqual(match("The Debut", in: movies), .unclear(movies))
+        XCTAssertEqual(match("the debut", 2000, in: movies), .clear(movies[0]))
     }
 
     func testAMovieByTitleComesFromSearch() async throws {
