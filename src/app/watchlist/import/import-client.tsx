@@ -8,6 +8,7 @@ import type { NormalizedMovieSummary } from '../../../lib/tmdb/client';
 import type { WatchlistSummary } from '../../../lib/watchlist';
 import {
   MAX_IMPORT_LINES,
+  MAX_IMPORT_TITLE_LENGTH,
   parseImportList,
   type ImportMatch,
   type ImportQuery,
@@ -16,7 +17,6 @@ import { Alert, Button, ButtonLink, Card, MovieCard, Select } from '../../ui';
 import { MoviePicker } from './movie-picker';
 
 const PARALLEL_MATCHES = 4;
-const MAX_TITLE_LENGTH = 200;
 
 export interface ImportRow extends ImportQuery {
   id: number;
@@ -101,7 +101,7 @@ export function ImportClient({
       let changes: Partial<ImportRow>;
 
       try {
-        const params = new URLSearchParams({ title: row.title.slice(0, MAX_TITLE_LENGTH) });
+        const params = new URLSearchParams({ title: row.title.slice(0, MAX_IMPORT_TITLE_LENGTH) });
         if (row.year !== null) params.set('year', String(row.year));
         const response = await fetch(`/api/watchlist/import/match?${params}`, { cache: 'no-store' });
 
