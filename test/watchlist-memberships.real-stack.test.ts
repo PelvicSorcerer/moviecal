@@ -1,7 +1,8 @@
 /**
  * Real-stack tests for watchlist membership operations not previously covered
- * by lane:real-stack: acceptInviteMembership (pending → accepted update path)
- * and removeMembershipFromWatchlist (delete path).
+ * by lane:real-stack: removeMembershipFromWatchlist (delete path). Invite
+ * acceptance, including the pending → accepted path, is covered by
+ * watchlist-invite-acceptance.real-stack.test.ts.
  *
  * Also validates the watchlist_memberships RLS DELETE and UPDATE policies via
  * the authenticated role, so schema drift that widens or narrows access is
@@ -161,81 +162,6 @@ describe.skipIf(!supabaseReachable || !credentialsPresent)(
 
       return data.id;
     }
-
-    describe('acceptInviteMembership — pending row: sets accepted_at to supplied value', () => {
-      let watchlistId = '';
-
-      beforeAll(async () => {
-        watchlistId = await createSharedWatchlist(randomUUID().slice(0, 8));
-        await insertPendingMembership(watchlistId);
-      });
-
-      afterAll(async () => {
-        if (watchlistId) {
-          await adminClient.from('watchlists').delete().eq('id', watchlistId);
-        }
-      });
-
-      it('sets accepted_at to the caller-supplied value', async () => {
-        const repository = createSupabaseWatchlistRepository({
-          adminClient,
-          userClient: adminClient,
-        });
-        const acceptedAt = new Date().toISOString();
-
-        const result = await repository.acceptInviteMembership({
-          acceptedAt,
-          invitedByUserId: ownerUserId,
-          userId: memberUserId,
-          watchlistId,
-        });
-
-        expect(result.userId).toBe(memberUserId);
-        expect(result.watchlistId).toBe(watchlistId);
-        expect(result.role).toBe('editor');
-        expect(new Date(result.acceptedAt).toISOString()).toBe(
-          new Date(acceptedAt).toISOString()
-        );
-      });
-    });
-
-    describe('acceptInviteMembership — already-accepted row: returns without overwriting accepted_at', () => {
-      let watchlistId = '';
-      let membershipId = '';
-
-      beforeAll(async () => {
-        watchlistId = await createSharedWatchlist(randomUUID().slice(0, 8));
-        membershipId = await insertAcceptedMembership(watchlistId);
-      });
-
-      afterAll(async () => {
-        if (watchlistId) {
-          await adminClient.from('watchlists').delete().eq('id', watchlistId);
-        }
-      });
-
-      it('returns the already-accepted membership without overwriting accepted_at', async () => {
-        const repository = createSupabaseWatchlistRepository({
-          adminClient,
-          userClient: adminClient,
-        });
-
-        const { data: before } = await adminClient
-          .from('watchlist_memberships')
-          .select('accepted_at')
-          .eq('id', membershipId)
-          .single();
-
-        const result = await repository.acceptInviteMembership({
-          acceptedAt: new Date(Date.now() + 60_000).toISOString(),
-          invitedByUserId: ownerUserId,
-          userId: memberUserId,
-          watchlistId,
-        });
-
-        expect(result.acceptedAt).toBe(before?.accepted_at);
-      });
-    });
 
     describe('removeMembershipFromWatchlist — delete via adminClient', () => {
       let watchlistId = '';
