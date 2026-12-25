@@ -9,7 +9,7 @@ import type {
   WatchlistRepository,
   WatchlistSummary,
 } from './types';
-
+import { listWatchedMovies } from './watched';
 
 export interface AuthorizedWatchlistView {
   canEdit: boolean;
@@ -31,9 +31,14 @@ export interface AuthorizedWatchlistsPage {
 }
 
 export interface AuthorizedWatchlistDetailPage {
-  items: WatchlistItem[];
+  items: AuthorizedWatchlistItem[];
   page: PageMetadata;
   watchlist: AuthorizedWatchlistView;
+}
+
+/** A list item with when the caller, and nobody else, watched its movie. */
+export interface AuthorizedWatchlistItem extends WatchlistItem {
+  watchedAt: string | null;
 }
 
 export function resolveWatchlistRole(args: {
@@ -126,8 +131,18 @@ export async function getAuthorizedWatchlistDetail(args: {
     args.page,
   );
 
-  return {
+  const watched = await listWatchedMovies({
     items: page.entries,
+    repository: args.repository,
+    userId: args.actorUserId,
+  });
+
+  return {
+    items: page.entries.map((item) => {
+      const watchedAt = watched[item.movie.id];
+
+      return { ...item, watchedAt: watchedAt ? toUtcIsoString(watchedAt) : null };
+    }),
     page: toPageMetadata(page),
     watchlist: toAuthorizedWatchlistView({
       actorUserId: args.actorUserId,
