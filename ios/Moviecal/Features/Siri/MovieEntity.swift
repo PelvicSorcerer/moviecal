@@ -44,7 +44,6 @@ struct MovieEntity: AppEntity {
             title: "\(title)",
             subtitle: year.map { "\($0)" },
             image: MoviePosterStore.caches.data(for: posterURL).map { DisplayRepresentation.Image(data: $0) }
-                ?? posterURL.map { DisplayRepresentation.Image(url: $0) }
         )
     }
 
@@ -64,7 +63,7 @@ struct MovieEntityQuery: EntityStringQuery {
 
     @MainActor
     func entities(matching string: String) async throws -> [MovieEntity] {
-        try await watchlist.movies(matching: string).map(MovieEntity.init)
+        await watchlist.withPosters(try await watchlist.movies(matching: string))
     }
 
     @MainActor

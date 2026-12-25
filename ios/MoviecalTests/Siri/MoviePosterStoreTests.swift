@@ -71,4 +71,24 @@ final class MoviePosterStoreTests: XCTestCase {
         XCTAssertNotNil(MovieCard(movie, posters: store).poster)
         XCTAssertNotNil(ImageRenderer(content: MovieCard(movie, posters: store)).uiImage)
     }
+
+    /// Apple's limit for a view in Siri is 400 points. This checks the normal text
+    /// size only: a Mac Catalyst run ignores `dynamicTypeSize`.
+    func testTheListOfChoicesIsShortEnoughForSiri() async throws {
+        guard #available(iOS 27.3, macCatalyst 27.3, *) else { throw XCTSkip("Needs iOS 27.3") }
+        let image = image()
+        let store = store { _ in image }
+        let movies = (1...SiriWatchlistService.choiceLimit).map {
+            MovieEntity(MovieSearchResult(
+                tmdbId: $0, title: "Hansel & Gretel's Halloween", releaseDate: "2026-10-01", posterPath: "/p.jpg",
+                overview: nil
+            ))
+        }
+        await store.load(movies.map(\.posterURL))
+        let list = MovieChoiceList(movies: movies, outcomes: [:], posters: store)
+            .frame(width: 340)
+
+        let size = try XCTUnwrap(ImageRenderer(content: list).uiImage).size
+        XCTAssertLessThanOrEqual(size.height, 400)
+    }
 }

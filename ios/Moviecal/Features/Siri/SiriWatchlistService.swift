@@ -27,6 +27,12 @@ enum SpokenTitleMatch: Equatable {
     case unclear([MovieSearchResult])
 }
 
+/// What came of tapping a movie in Siri's list.
+enum MovieChoiceOutcome: Equatable {
+    case added
+    case failed(SiriError)
+}
+
 /// The work behind the watchlist's Siri actions. It shares the app's one auth
 /// client and `APIClient`.
 @MainActor
@@ -34,12 +40,14 @@ final class SiriWatchlistService {
     /// How many matches Siri is asked to choose between.
     static let matchLimit = 10
     /// How many Siri AI is asked to choose between, which it may read aloud.
-    static let choiceLimit = 5
+    static let choiceLimit = 4
 
     private let apiClient: APIClient
     private let authClient: any SupabaseAuthClientProtocol
     private let recentMovies: RecentMovieStore
     private let posters: MoviePosterStore
+    /// For the list on screen, by TMDb ID.
+    private(set) var choiceOutcomes: [Int: MovieChoiceOutcome] = [:]
 
     init(
         apiClient: APIClient,
@@ -115,7 +123,22 @@ final class SiriWatchlistService {
 
     /// The movies to offer when a title isn't clear, with their posters ready.
     func choices(from matches: [MovieSearchResult]) async -> [MovieEntity] {
-        let movies = matches.prefix(Self.choiceLimit).map(MovieEntity.init)
+        choiceOutcomes = [:]
+        return await withPosters(Array(matches.prefix(Self.choiceLimit)))
+    }
+
+    /// Adds a movie tapped in the list and keeps the outcome for redrawing it.
+    func addChoice(tmdbId: Int) async {
+        do {
+            _ = try await addToWatchlist(tmdbId: tmdbId)
+            choiceOutcomes[tmdbId] = .added
+        } catch {
+            choiceOutcomes[tmdbId] = .failed(error as? SiriError ?? .serverTrouble)
+        }
+    }
+
+    func withPosters(_ matches: [MovieSearchResult]) async -> [MovieEntity] {
+        let movies = matches.map(MovieEntity.init)
         await posters.load(movies.map(\.posterURL))
         return movies
     }
