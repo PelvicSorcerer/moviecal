@@ -10,3 +10,10 @@ import Foundation
 public protocol AuthTokenProviding {
     func currentAccessToken() async throws -> String
 }
+
+/// Always the same token, for a session that is not the app's.
+struct FixedAuthTokenProvider: AuthTokenProviding {
+    let accessToken: String
+
+    func currentAccessToken() async throws -> String { accessToken }
+}

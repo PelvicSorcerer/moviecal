@@ -13,6 +13,8 @@ import {
 } from '../test-data/catalog';
 import type { NormalizedMovieDetail, NormalizedMovieSummary } from '../tmdb/client';
 import type {
+  SavedMovies,
+  WatchedMovies,
   WatchlistInviteLink,
   WatchlistItem,
   WatchlistMember,
@@ -23,6 +25,7 @@ export const E2E_AUTH_COOKIE = 'moviecal-e2e-auth';
 export const E2E_USER_COOKIE = 'moviecal-e2e-user';
 export const E2E_WATCHLIST_COOKIE = 'moviecal-e2e-watchlist';
 export const E2E_WATCHLISTS_COOKIE = 'moviecal-e2e-watchlists';
+export const E2E_WATCHED_COOKIE = 'moviecal-e2e-watched';
 export const E2E_SHARED_STATE_COOKIE = 'moviecal-e2e-shared-state';
 export const E2E_CALENDAR_TOKEN_COOKIE = 'moviecal-e2e-calendar-token';
 const E2E_CALENDAR_TOKEN_PREFIX = 'e2e-calendar-token';
@@ -322,6 +325,21 @@ export function readE2EWatchlistItemsForWatchlist(
   return readE2EWatchlistItemsByWatchlist(reader)[watchlistId] ?? [];
 }
 
+export function readE2ESavedMovies(reader: CookieValueReader): SavedMovies {
+  const savedMovies: SavedMovies = {};
+
+  for (const [watchlistId, items] of Object.entries(readE2EWatchlistItemsByWatchlist(reader))) {
+    for (const item of items) {
+      savedMovies[item.movie.tmdbId] = {
+        ...savedMovies[item.movie.tmdbId],
+        [watchlistId]: item.id,
+      };
+    }
+  }
+
+  return savedMovies;
+}
+
 function isWatchlistSummary(value: unknown): value is WatchlistSummary {
   if (typeof value !== 'object' || value === null) {
     return false;
@@ -476,6 +494,50 @@ export function removeE2EWatchlistItemFromTarget(
     itemsByWatchlist: {
       ...itemsByWatchlist,
       [watchlistId]: nextItems,
+    },
+  };
+}
+
+type E2EWatchedByUser = Record<string, WatchedMovies>;
+
+function readE2EWatchedByUser(reader: CookieValueReader): E2EWatchedByUser {
+  const rawValue = isE2ETestModeEnabled() ? reader.get(E2E_WATCHED_COOKIE)?.value : undefined;
+
+  try {
+    return rawValue ? (JSON.parse(rawValue) as E2EWatchedByUser) : {};
+  } catch {
+    return {};
+  }
+}
+
+export function readE2EWatchedMovies(reader: CookieValueReader): WatchedMovies {
+  return readE2EWatchedByUser(reader)[readE2EUser(reader).id] ?? {};
+}
+
+/** Returns null when the item is not on that list. */
+export function setE2EWatchlistItemWatched(
+  reader: CookieValueReader,
+  watchlistId: string,
+  itemId: string,
+  watched: boolean,
+): { watchedAt: string | null; watchedByUser: E2EWatchedByUser } | null {
+  const item = readE2EWatchlistItemsForWatchlist(reader, watchlistId)
+    .find((entry) => entry.id === itemId);
+
+  if (!item) {
+    return null;
+  }
+
+  const { [item.movie.id]: existing, ...others } = readE2EWatchedMovies(reader);
+  const watchedAt = watched ? existing ?? new Date().toISOString() : null;
+
+  return {
+    watchedAt,
+    watchedByUser: {
+      ...readE2EWatchedByUser(reader),
+      [readE2EUser(reader).id]: watchedAt
+        ? { ...others, [item.movie.id]: watchedAt }
+        : others,
     },
   };
 }
@@ -649,6 +711,17 @@ export function setE2EWatchlistCookie(
   );
 }
 
+export function setE2EWatchedCookie(
+  response: CookieWriter,
+  watchedByUser: E2EWatchedByUser,
+): void {
+  response.cookies.set(
+    E2E_WATCHED_COOKIE,
+    JSON.stringify(watchedByUser),
+    createAccessTokenCookieOptions(E2E_COOKIE_MAX_AGE_SECONDS),
+  );
+}
+
 export function setE2EWatchlistsCookie(
   response: CookieWriter,
   watchlists: WatchlistSummary[],
@@ -687,6 +760,7 @@ export function clearE2EStateCookies(response: CookieWriter): void {
   response.cookies.set(E2E_USER_COOKIE, '', createExpiredCookieOptions());
   response.cookies.set(E2E_WATCHLIST_COOKIE, '', createExpiredCookieOptions());
   response.cookies.set(E2E_WATCHLISTS_COOKIE, '', createExpiredCookieOptions());
+  response.cookies.set(E2E_WATCHED_COOKIE, '', createExpiredCookieOptions());
   response.cookies.set(E2E_SHARED_STATE_COOKIE, '', createExpiredCookieOptions());
   response.cookies.set(E2E_CALENDAR_TOKEN_COOKIE, '', createExpiredCookieOptions());
 }

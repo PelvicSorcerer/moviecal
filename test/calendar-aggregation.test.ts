@@ -52,6 +52,7 @@ describe('calendar watchlist aggregation', () => {
         }),
         watchlistId: 'shared-watchlist-1',
         watchlistKind: 'shared',
+        watchlistName: 'Household picks',
       },
       {
         item: buildWatchlistItem({
@@ -64,18 +65,22 @@ describe('calendar watchlist aggregation', () => {
         }),
         watchlistId: 'personal-watchlist-1',
         watchlistKind: 'personal',
+        watchlistName: 'My watchlist',
       },
     ]);
 
     expect(deduped).toEqual([
-      buildWatchlistItem({
-        addedAt: '2026-06-21T00:00:00.000Z',
-        id: 'personal-item',
-        movie: {
-          ...buildWatchlistItem().movie,
-          title: 'Personal Matrix',
-        },
-      }),
+      {
+        ...buildWatchlistItem({
+          addedAt: '2026-06-21T00:00:00.000Z',
+          id: 'personal-item',
+          movie: {
+            ...buildWatchlistItem().movie,
+            title: 'Personal Matrix',
+          },
+        }),
+        watchlistNames: ['Household picks', 'My watchlist'],
+      },
     ]);
   });
 
@@ -91,6 +96,7 @@ describe('calendar watchlist aggregation', () => {
       }),
       watchlistId: 'shared-watchlist-1',
       watchlistKind: 'shared' as const,
+      watchlistName: 'Movie night',
     };
     const later = {
       item: buildWatchlistItem({
@@ -103,10 +109,14 @@ describe('calendar watchlist aggregation', () => {
       }),
       watchlistId: 'shared-watchlist-2',
       watchlistKind: 'shared' as const,
+      watchlistName: 'Movie night',
     };
 
     expect(compareCalendarWatchlistItemCandidates(earlier, later)).toBeLessThan(0);
-    expect(dedupeCalendarWatchlistItems([later, earlier])).toEqual([earlier.item]);
+    expect(dedupeCalendarWatchlistItems([later, earlier])).toEqual([
+      // Two lists with the same name are named once.
+      { ...earlier.item, watchlistNames: ['Movie night'] },
+    ]);
   });
 
   it('aggregates accessible personal and shared watchlists for the token owner', async () => {
@@ -255,7 +265,11 @@ describe('calendar watchlist aggregation', () => {
       userId: 'user-1',
     });
 
-    expect(items).toEqual([
+    expect(items.map((item) => item.watchlistNames)).toEqual([
+      ['My watchlist', 'Household picks'],
+      ['Household picks'],
+    ]);
+    expect(items).toMatchObject([
       buildWatchlistItem({
         addedAt: '2026-06-20T00:00:00.000Z',
         id: 'personal-item',
@@ -384,6 +398,11 @@ describe('calendar aggregation after a shared list is deleted', () => {
       TEST_TMDB_IDS.MATRIX,
     ]);
     expect(after.map((item) => item.id)).toEqual(['retained-matrix']);
+    expect(before[0].watchlistNames).toEqual([
+      'Deleted movie night',
+      'Still shared',
+    ]);
+    expect(after[0].watchlistNames).toEqual(['Still shared']);
   });
 
   it.each([
@@ -416,6 +435,7 @@ describe('calendar aggregation after a shared list is deleted', () => {
       });
 
       expect(items.map((item) => item.id)).toEqual(['retained-matrix']);
+      expect(items[0].watchlistNames).toEqual(['Still shared']);
     },
   );
 

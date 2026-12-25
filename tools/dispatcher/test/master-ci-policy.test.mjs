@@ -87,8 +87,8 @@ describe("master run eligibility (MOV-305)", () => {
     expect(masterRunEligibility(once, { repo: REPO }).eligible).toBe(true);
   });
 
-  it("names the four push-capable verification workflows by default", () => {
-    expect([...DEFAULT_MASTER_VERIFICATION_WORKFLOWS].sort()).toEqual(["browser-verify", "ios-verify", "supabase-verify", "verify"]);
+  it("names the five push-capable verification workflows by default", () => {
+    expect([...DEFAULT_MASTER_VERIFICATION_WORKFLOWS].sort()).toEqual(["browser-verify", "ios-core-verify", "ios-verify", "supabase-verify", "verify"]);
   });
 });
 

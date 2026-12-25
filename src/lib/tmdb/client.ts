@@ -342,6 +342,39 @@ export async function searchMoviesPage(
   return { results, page: responsePage, totalPages, totalResults };
 }
 
+/**
+ * One page of search results with TMDb's vote counts, which list import uses to
+ * tell a well-known film from others that share its title.
+ */
+export async function searchMovieCandidates(
+  query: string,
+  year: number | null = null,
+  fetchImpl: TMDbFetch = fetch,
+  options: TMDbRequestOptions = {},
+): Promise<(NormalizedMovieSummary & { voteCount: number })[]> {
+  const payload = await fetchTMDbJson(
+    '/search/movie',
+    {
+      include_adult: 'false',
+      query: query.trim(),
+      ...(year === null ? {} : { primary_release_year: year }),
+    },
+    fetchImpl,
+    TMDB_SEARCH_CACHE_TTL_MS,
+    options,
+  );
+  const counts = new Map<unknown, unknown>(
+    isJsonRecord(payload) && Array.isArray(payload.results)
+      ? payload.results.filter(isJsonRecord).map((movie) => [movie.id, movie.vote_count])
+      : [],
+  );
+
+  return normalizeSearchResponse(payload).map((movie) => ({
+    ...movie,
+    voteCount: Number(counts.get(movie.tmdbId)) || 0,
+  }));
+}
+
 export async function getMovieDetails(
   tmdbId: number,
   fetchImpl: TMDbFetch = fetch,

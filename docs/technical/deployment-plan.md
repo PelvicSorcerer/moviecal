@@ -6,6 +6,19 @@
 - Preview: Vercel preview deployments (one per pull request), backed by the `moviecal-ci-dev` Supabase project — never production.
 - Production: Vercel hosting and Supabase project.
 
+## Web addresses
+
+Production answers at two addresses:
+
+- `https://moviecal.pelvicsorcerer.com`: the address to give people. It is a DNS-only CNAME in the Cloudflare `pelvicsorcerer.com` zone, pointing at the value shown for the domain in the Vercel project.
+- `https://moviecal-nine.vercel.app`: keep it serving, with no redirect. iOS builds made before MOV-587 call it, existing calendar subscriptions point at it, and the post-deploy smoke test runs against it.
+
+The iOS app's Release build calls the first address (`MOVIECAL_API_BASE_URL`).
+
+The site builds its links from the address of the request, so neither needs an environment variable. Sign-in cookies belong to one address, so signing in on one does not sign you in on the other.
+
+The production Supabase project's **Site URL** is the first address, and its redirect URLs include both. Adding or changing an address means adding the four redirect URLs below for it and updating the home page and privacy links on Google's Branding page. Calendar subscriptions never move by themselves, so an address that has served one must keep working.
+
 ## Environment variables
 
 Use `.env.example` as the canonical placeholder list. Replace placeholders with disposable/dev-only values in `.env.local` for local work, and set the same variable names in the Vercel project for hosted runtime. Do not commit `.env.local`, screenshots of secrets, or copied dashboard values.
@@ -16,6 +29,8 @@ Use `.env.example` as the canonical placeholder list. Replace placeholders with 
 | `NEXT_PUBLIC_SUPABASE_ANON_KEY` | required | required (preview-scoped value points at `moviecal-ci-dev`, production-scoped value points at the production project) | browser-safe Supabase anon key |
 | `SUPABASE_SERVICE_ROLE_KEY` | required | required (preview-scoped value points at `moviecal-ci-dev`, production-scoped value points at the production project) | server-only Supabase access for protected data and token/feed operations |
 | `TMDB_API_KEY` | required | required | server-only TMDb search and refresh access |
+| `AMC_API_KEY` | optional | optional | server-only AMC showtimes; the Showtimes button is hidden without this or `API_CINEMA_KEY`. A new or changed value applies from the next deployment |
+| `API_CINEMA_KEY` | optional | optional | server-only showtimes of theaters other than AMC, from API Cinéma. Preview and production share one weekly limit of 100 requests |
 | `CRON_SECRET` | required | required | protects `/api/cron/refresh-releases` and authorizes Vercel Cron |
 
 Notes:
@@ -39,9 +54,72 @@ Notes:
 11. Keep the fallback `x-cron-secret` header documented only for trusted non-Vercel server-side callers when needed; do not normalize it as a public/manual browser workflow.
 12. Run the post-deploy smoke checks below.
 
+## Turning on Sign in with Apple
+
+The website shows **Continue with Apple** by itself once the Supabase project is set up, with no deploy or new environment variable. Apple's return address is registered only for the production project, so previews cannot complete a real Apple sign-in.
+
+In the production Supabase project's Authentication settings, finish with the provider so the button only appears when the rest is ready:
+
+1. URL Configuration: add `https://moviecal.pelvicsorcerer.com/auth/apple/callback` and `https://moviecal-nine.vercel.app/auth/apple/callback` to the redirect URLs.
+2. Sign-in settings: turn **on** "Allow manual linking". "Allow new users to sign up" can be on or off: when it is on, people new to moviecal can join with Apple; when it is off, only existing accounts can use Apple.
+3. Apple provider: set the client ID to the Services ID `com.pelvicsorcerer.moviecal.web`, set the secret key to a client secret generated from the Apple `.p8` key file, and enable it.
+
+The client secret is a signed token that Apple limits to six months. Generate it on your own machine or in the browser-only generator in [Supabase's Apple guide](https://supabase.com/docs/guides/auth/social-login/auth-apple) (use Chrome or Firefox; it does not work in Safari), and never paste the `.p8` file or the secret into a chat, issue or pull request. Set a reminder to replace it: when it expires, Apple sign-in fails and email sign-in keeps working.
+
+The iOS app signs in with an Apple identity token issued to its bundle ID, so the Apple provider's Client IDs must be `com.pelvicsorcerer.moviecal.web,com.pelvicsorcerer.moviecal`. Keep the Services ID first: Supabase uses the first entry for the website. The app needs no client secret.
+
+To turn Apple sign-in off, disable the provider. If the public hostname changes, add its callback URL in step 1 and register the new domain on the Services ID.
+
+## Turning on Sign in with Google
+
+The website shows **Continue with Google** by itself once the Google provider is on in the Supabase project, with no deploy or new environment variable. The two optional variables below only change the route it takes. Previews cannot complete a real Google sign-in.
+
+1. Google Cloud console, in a project for moviecal: set up the Google Auth Platform with an **External** audience, only the `openid`, `email` and `profile` scopes, and publish the app to production. While it is in testing, only listed test users can sign in. On 2026-12-24 **Publish app** stayed greyed out with a home page set on the Branding page and no privacy policy link (MOV-563).
+2. Create an OAuth client of type **Web application** with the redirect URI `https://qcolvrlqdsmitdsrlhsk.supabase.co/auth/v1/callback`.
+3. Production Supabase project, Authentication → URL Configuration: add `https://moviecal.pelvicsorcerer.com/auth/google/callback` and `https://moviecal-nine.vercel.app/auth/google/callback` to the redirect URLs. "Allow manual linking" must be on, as for Apple.
+4. Google provider: enter the client ID and client secret, leave "Skip nonce checks" off, and enable it last. Never paste the secret into a chat, issue or pull request.
+
+Until Google verifies the app's branding, its page names the domain it returns to instead of moviecal: the Supabase address, or this site after the steps below. Branding verification needs a home page on a domain we own and a privacy policy.
+
+### Naming this site on Google's page
+
+1. Google Cloud, the same web client: **add** `https://<site host>/auth/google/callback` to the authorized redirect URIs, once for **each** host that serves the site (`moviecal.pelvicsorcerer.com` and `moviecal-nine.vercel.app`). A host left out fails with `redirect_uri_mismatch`. Keep the Supabase one, which is the way back.
+2. Still on that client, create a second client secret. Leave the first in place: Supabase uses it.
+3. Vercel Production: set `GOOGLE_CLIENT_ID` (the ID Supabase has) and `GOOGLE_CLIENT_SECRET` (the second secret), then redeploy.
+4. Check with a real sign-in that Google's page names the site.
+
+Removing either variable and redeploying returns Google sign-in to the route through Supabase.
+
+To turn Google sign-in off, disable the provider. If the public hostname changes, add its callback URL in step 3 above and, while these variables are set, on the Google client.
+
+## Turning on new accounts
+
+The website shows **Create an account** by itself once the Supabase project allows new sign-ups, with no deploy or new environment variable. In the production project's Authentication settings, turn sign-ups on last:
+
+1. Set up a custom email sender (SMTP). Supabase's built-in one only delivers to the project's own team, and the site cannot detect that, so new people would wait for an email that never comes.
+2. URL Configuration: add `https://moviecal.pelvicsorcerer.com/auth/sign-up/confirm**` and `https://moviecal-nine.vercel.app/auth/sign-up/confirm**` to the redirect URLs. The `**` is needed because the link carries the page to return to.
+3. Email provider: keep "Confirm email" **on**. With it off, the site hides email sign-up. Keep the minimum password length at 8 or lower, which is what the page asks for. Keep the option that requires the current password to change it (`update_password_require_current_password`) **off**, because someone new has no password they know yet.
+4. Emails: in the "Confirm sign up" template, make the link `{{ .RedirectTo }}&token_hash={{ .TokenHash }}` instead of `{{ .ConfirmationURL }}`. **Do this before turning sign-ups on.** With the old link, nobody can choose a password.
+5. Turn on "Allow new users to sign up".
+
+To close new accounts, turn that setting off. Existing accounts keep working.
+
+## Turning on password reset
+
+The website shows **Forgot your password?** only when `PASSWORD_RESET_EMAILS` is `on`, because it cannot read the Supabase email template. In the production project, in this order:
+
+1. Set up a custom email sender (SMTP).
+2. Authentication → URL Configuration: add `https://moviecal.pelvicsorcerer.com/auth/reset-password/confirm**` and `https://moviecal-nine.vercel.app/auth/reset-password/confirm**` to the redirect URLs.
+3. Authentication → Emails: in the "Reset password" template, make the link `{{ .RedirectTo }}&token_hash={{ .TokenHash }}` instead of `{{ .ConfirmationURL }}`. Do this **before turning sign-ups on**, whether or not the site's link is showing: anyone can ask Supabase for this email, and the default link confirms an unconfirmed address without changing its password.
+4. In Vercel, set `PASSWORD_RESET_EMAILS` to `on` for Production and redeploy.
+
+People who joined with Apple and hid their email only receive it once the sending domain is registered with Apple's private email relay.
+
+After step 3, "Send password recovery" in the Supabase dashboard produces a link that does not work; use the website's page.
+
 ## Post-deploy smoke checks
 
-CI's `smoke-post-deploy` lane runs against `SMOKE_URL=https://moviecal-nine.vercel.app`. This hostname was chosen because Vercel Deployment Protection on this project is scoped `all_except_custom_domains`: every other `*.vercel.app` host on the project 302s to a Vercel login page that an unauthenticated CI runner can't pass, and the project has no custom domain. Two alternatives were rejected: adding a custom domain (protection-exempt, but unnecessary infrastructure just to unblock smoke checks) and issuing a Protection Bypass for Automation token (an extra long-lived secret for no additional coverage over the exempt hostname).
+CI's `smoke-post-deploy` lane runs against `SMOKE_URL=https://moviecal-nine.vercel.app`. This hostname was chosen because Vercel Deployment Protection on this project is scoped `all_except_custom_domains`: every other `*.vercel.app` host on the project 302s to a Vercel login page that an unauthenticated CI runner can't pass, and the project had no custom domain when it was chosen. The custom domain added later (see [Web addresses](#web-addresses)) is also exempt. A Protection Bypass for Automation token was rejected: an extra long-lived secret for no additional coverage over an exempt hostname.
 
 Run these checks against the deployed environment using disposable/dev-only credentials:
 

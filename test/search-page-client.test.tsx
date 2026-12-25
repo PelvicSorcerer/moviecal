@@ -14,6 +14,7 @@ import {
 vi.mock('next/navigation', () => ({
   usePathname: () => '/search',
   useRouter: () => ({
+    refresh: vi.fn(),
     replace: vi.fn(),
   }),
 }));
@@ -240,9 +241,8 @@ describe('SearchPageClient', () => {
       expect(screen.getByText('Search unavailable')).toBeTruthy();
     });
 
-    expect(
-      screen.getByText('Movie search is unavailable until TMDb is configured.'),
-    ).toBeTruthy();
+    expect(screen.getByText('Movie search is unavailable right now.')).toBeTruthy();
+    expect(screen.queryByText(/TMDb/)).toBeNull();
     expect(screen.queryByRole('heading', { name: 'Search results' })).toBeNull();
   });
 
@@ -311,41 +311,151 @@ describe('SearchPageClient', () => {
       ).toBeTruthy();
     });
 
-    expect(
-      screen.getByText('Sign in to save this movie to your private watchlist.'),
-    ).toBeTruthy();
-    expect(screen.queryByRole('button', { name: 'Add to watchlist' })).toBeNull();
+    expect(screen.getByRole('link', { name: 'Sign in to add' }).getAttribute('href')).toBe(
+      '/sign-in?next=%2Fsearch%3Fq%3Dmatrix',
+    );
+    expect(screen.queryByRole('button', { name: /^Add to/ })).toBeNull();
   });
 
-  it('only offers editable watchlists as add targets', async () => {
-    vi.mocked(fetch).mockResolvedValue({
-      ok: true,
-      json: async () => buildTmdbSearchResponse([TEST_TMDB_IDS.MATRIX]),
-    } as Response);
+  describe('choosing lists for a movie', () => {
+    const personal = buildWatchlistSummary();
+    const shared = buildWatchlistSummary({
+      id: 'shared-watchlist-1', kind: 'shared', name: 'Movie Watch List',
+    });
+    const readOnly = buildWatchlistSummary({
+      canEdit: false, id: 'shared-watchlist-readonly', kind: 'shared', name: 'Curated picks',
+    });
+    const added = (id: string) => Response.json({ created: true, item: { id } }, { status: 201 });
 
-    render(
-      <SearchPageClient
-        availableWatchlists={[
-          buildWatchlistSummary(),
-          buildWatchlistSummary({
-            canEdit: false,
-            id: 'shared-watchlist-readonly',
-            kind: 'shared',
-            name: 'Curated picks',
-          }),
-        ]}
-        initialQuery="matrix"
-        isAuthenticated
-      />,
-    );
+    async function renderResults(
+      props: Partial<Parameters<typeof SearchPageClient>[0]> = {},
+      tmdbIds: number[] = [TEST_TMDB_IDS.MATRIX],
+    ) {
+      vi.mocked(fetch).mockResolvedValueOnce(Response.json(buildTmdbSearchResponse(tmdbIds)));
+      render(
+        <SearchPageClient
+          availableWatchlists={[personal, shared]}
+          initialQuery="matrix"
+          isAuthenticated
+          {...props}
+        />,
+      );
+      await screen.findByRole('heading', { name: 'The Matrix' });
+    }
 
-    await waitFor(() => {
-      const saveTo = screen.getByLabelText('Save to') as HTMLSelectElement;
+    const choice = (name: string) => screen.getByRole('checkbox', { name }) as HTMLInputElement;
 
-      expect(saveTo.value).toBe('personal-watchlist-1');
-      expect(screen.getByRole('option', { name: 'My watchlist' })).toBeTruthy();
-      expect(screen.queryByRole('option', { name: 'Curated picks' })).toBeNull();
-      expect(screen.getByText('Read-only watchlists: Curated picks.')).toBeTruthy();
+    it('moves a movie from the wrong list to the right one, showing each list by name', async () => {
+      await renderResults();
+      expect(screen.queryByRole('checkbox')).toBeNull();
+      fireEvent.click(screen.getByRole('button', { name: 'Add to a list' }));
+      expect(choice('My watchlist').checked).toBe(false);
+
+      vi.mocked(fetch).mockResolvedValueOnce(added('item-a'));
+      fireEvent.click(choice('My watchlist'));
+      expect(await screen.findByText('On My watchlist')).toBeTruthy();
+      expect(choice('Movie Watch List').checked).toBe(false);
+
+      vi.mocked(fetch).mockResolvedValueOnce(added('item-b'));
+      fireEvent.click(choice('Movie Watch List'));
+      expect(await screen.findByText('On Movie Watch List')).toBeTruthy();
+      expect(screen.getByText('On My watchlist')).toBeTruthy();
+      expect(fetch).toHaveBeenLastCalledWith('/api/watchlist', expect.objectContaining({
+        body: JSON.stringify({ tmdb_id: TEST_TMDB_IDS.MATRIX, watchlist_id: shared.id }),
+        method: 'POST',
+      }));
+
+      vi.mocked(fetch).mockResolvedValueOnce(Response.json({ deleted: true }));
+      fireEvent.click(choice('My watchlist'));
+      await waitFor(() => expect(screen.queryByText('On My watchlist')).toBeNull());
+      expect(screen.getByText('On Movie Watch List')).toBeTruthy();
+      expect(screen.getByRole('status').textContent).toBe('Removed from My watchlist.');
+      expect(fetch).toHaveBeenLastCalledWith(
+        '/api/watchlist/item-a?watchlist_id=personal-watchlist-1', { method: 'DELETE' },
+      );
+
+      fireEvent.click(screen.getByRole('button', { name: 'Done' }));
+      expect(screen.queryByRole('checkbox')).toBeNull();
+      expect(screen.getByRole('button', { name: 'Change lists' })).toBeTruthy();
+    });
+
+    it('shows lists the movie was already on, and offers only lists the person can change', async () => {
+      await renderResults({
+        availableWatchlists: [personal, shared, readOnly],
+        savedMovies: {
+          [TEST_TMDB_IDS.MATRIX]: { [shared.id]: 'item-b', [readOnly.id]: 'item-c' },
+        },
+      });
+
+      expect(screen.getByText('On Movie Watch List')).toBeTruthy();
+      expect(screen.getByText('On Curated picks')).toBeTruthy();
+      expect(screen.getByText('You can view but not add to: Curated picks.')).toBeTruthy();
+      fireEvent.click(screen.getByRole('button', { name: 'Change lists' }));
+      expect(choice('Movie Watch List').checked).toBe(true);
+      expect(choice('My watchlist').checked).toBe(false);
+      expect(screen.queryByRole('checkbox', { name: 'Curated picks' })).toBeNull();
+    });
+
+    it('opens the choices for one movie at a time', async () => {
+      await renderResults({}, [TEST_TMDB_IDS.MATRIX, TEST_TMDB_IDS.INCEPTION]);
+      const [first, second] = screen.getAllByRole('button', { name: 'Add to a list' });
+      fireEvent.click(first);
+      expect(screen.getByRole('group', { name: 'Lists for The Matrix' })).toBeTruthy();
+      fireEvent.click(second);
+      expect(screen.queryByRole('group', { name: 'Lists for The Matrix' })).toBeNull();
+      expect(screen.getByRole('group', { name: 'Lists for Inception' })).toBeTruthy();
+    });
+
+    it('ignores a second press while the first is still saving', async () => {
+      await renderResults();
+      fireEvent.click(screen.getByRole('button', { name: 'Add to a list' }));
+      let finish: (response: Response) => void = () => {};
+      vi.mocked(fetch).mockReturnValueOnce(new Promise((resolve) => { finish = resolve; }));
+      fireEvent.click(choice('My watchlist'));
+      expect(choice('My watchlist').checked).toBe(true);
+      expect(screen.queryByText('On My watchlist')).toBeNull();
+      fireEvent.click(choice('My watchlist'));
+      expect(fetch).toHaveBeenCalledTimes(2);
+      await act(async () => { finish(added('item-a')); });
+      expect(choice('My watchlist').checked).toBe(true);
+      expect(screen.getByText('On My watchlist')).toBeTruthy();
+    });
+
+    it('puts the tick back and says which list failed', async () => {
+      await renderResults({ savedMovies: { [TEST_TMDB_IDS.MATRIX]: { [shared.id]: 'item-b' } } });
+      fireEvent.click(screen.getByRole('button', { name: 'Change lists' }));
+
+      vi.mocked(fetch).mockResolvedValueOnce(Response.json({ error: 'no' }, { status: 403 }));
+      fireEvent.click(choice('My watchlist'));
+      expect((await screen.findByRole('alert')).textContent)
+        .toBe('Could not add this movie to My watchlist. Try again.');
+      expect(choice('My watchlist').checked).toBe(false);
+
+      vi.mocked(fetch).mockRejectedValueOnce(new Error('offline'));
+      fireEvent.click(choice('Movie Watch List'));
+      expect(await screen.findByText('Could not remove this movie from Movie Watch List. Try again.')).toBeTruthy();
+      expect(choice('Movie Watch List').checked).toBe(true);
+    });
+
+    it('treats a movie someone else already removed as off the list', async () => {
+      await renderResults({ savedMovies: { [TEST_TMDB_IDS.MATRIX]: { [shared.id]: 'item-b' } } });
+      fireEvent.click(screen.getByRole('button', { name: 'Change lists' }));
+      vi.mocked(fetch).mockResolvedValueOnce(Response.json({ error: 'gone' }, { status: 404 }));
+      fireEvent.click(choice('Movie Watch List'));
+      await waitFor(() => expect(screen.queryByText('On Movie Watch List')).toBeNull());
+      expect(screen.queryByRole('alert')).toBeNull();
+    });
+
+    it('adds and removes with one button when there is only one list', async () => {
+      await renderResults({ availableWatchlists: [personal] });
+      vi.mocked(fetch).mockResolvedValueOnce(added('item-a'));
+      fireEvent.click(screen.getByRole('button', { name: 'Add to My watchlist' }));
+      expect(await screen.findByText('On My watchlist')).toBeTruthy();
+
+      vi.mocked(fetch).mockResolvedValueOnce(Response.json({ deleted: true }));
+      fireEvent.click(screen.getByRole('button', { name: 'Remove' }));
+      expect(await screen.findByRole('button', { name: 'Add to My watchlist' })).toBeTruthy();
+      expect(screen.queryByText('On My watchlist')).toBeNull();
     });
   });
 
@@ -372,17 +482,12 @@ describe('SearchPageClient', () => {
 
     await waitFor(() => {
       expect(
-        screen.getByText(
-          'You can view shared watchlists, but none of your current targets allow edits.',
+        screen.getAllByText(
+          'You can only view the watchlists shared with you, so you cannot add movies to them.',
         ),
-      ).toBeTruthy();
-      expect(screen.queryByLabelText('Save to')).toBeNull();
-      expect(screen.queryByRole('button', { name: 'Add to watchlist' })).toBeNull();
-      expect(
-        screen.getByText(
-          'Your current watchlist memberships are read-only, so you cannot add this movie from search.',
-        ),
-      ).toBeTruthy();
+      ).toHaveLength(1);
+      expect(screen.queryByRole('button', { name: /^Add to/ })).toBeNull();
+      expect(screen.queryByRole('link', { name: 'Sign in to add' })).toBeNull();
     });
   });
 
@@ -403,105 +508,17 @@ describe('SearchPageClient', () => {
 
     await waitFor(() => {
       expect(
-        screen.getAllByText('Could not load your watchlists. Search is still available.'),
-      ).toHaveLength(2); // header notice + per-movie card notice
-      expect(screen.queryByLabelText('Save to')).toBeNull();
-      expect(screen.queryByRole('button', { name: 'Add to watchlist' })).toBeNull();
-      expect(
-        screen.queryByText(
-          'You can view shared watchlists, but none of your current targets allow edits.',
+        screen.getAllByText(
+          'We could not load your watchlists, so you cannot add movies right now. You can still search.',
         ),
-      ).toBeNull();
+      ).toHaveLength(1);
+      expect(screen.queryByRole('button', { name: /^Add to/ })).toBeNull();
       expect(
         screen.queryByText(
-          'Your current watchlist memberships are read-only, so you cannot add this movie from search.',
+          'You can only view the watchlists shared with you, so you cannot add movies to them.',
         ),
       ).toBeNull();
     });
-  });
-
-  it('marks a result as added after a successful watchlist mutation', async () => {
-    vi.mocked(fetch)
-      .mockResolvedValueOnce({
-        ok: true,
-        json: async () => buildTmdbSearchResponse([TEST_TMDB_IDS.MATRIX]),
-      } as Response)
-      .mockResolvedValueOnce({
-        ok: true,
-        json: async () => ({
-          created: true,
-          watchlist: buildWatchlistSummary(),
-        }),
-      } as Response);
-
-    render(
-      <SearchPageClient
-        availableWatchlists={[buildWatchlistSummary()]}
-        initialQuery="matrix"
-        isAuthenticated
-      />,
-    );
-
-    await waitFor(() => {
-      expect(screen.getByRole('button', { name: 'Add to watchlist' })).toBeTruthy();
-    });
-
-    fireEvent.click(screen.getByRole('button', { name: 'Add to watchlist' }));
-
-    await waitFor(() => {
-      expect(screen.getByRole('button', { name: 'Added' })).toBeTruthy();
-    });
-
-    expect(screen.getByText('Saved to My watchlist.')).toBeTruthy();
-    expect(fetch).toHaveBeenNthCalledWith(
-      2,
-      '/api/watchlist',
-      {
-        method: 'POST',
-        headers: {
-          'content-type': 'application/json',
-        },
-        body: JSON.stringify({
-          tmdb_id: TEST_TMDB_IDS.MATRIX,
-          watchlist_id: 'personal-watchlist-1',
-        }),
-      },
-    );
-  });
-
-  it('keeps the result visible and shows an error when watchlist add fails', async () => {
-    vi.mocked(fetch)
-      .mockResolvedValueOnce({
-        ok: true,
-        json: async () => buildTmdbSearchResponse([TEST_TMDB_IDS.MATRIX]),
-      } as Response)
-      .mockResolvedValueOnce({
-        ok: false,
-        json: async () => ({
-          error: 'Watchlist access denied.',
-        }),
-      } as Response);
-
-    render(
-      <SearchPageClient
-        availableWatchlists={[buildWatchlistSummary()]}
-        initialQuery="matrix"
-        isAuthenticated
-      />,
-    );
-
-    await waitFor(() => {
-      expect(screen.getByRole('button', { name: 'Add to watchlist' })).toBeTruthy();
-    });
-
-    fireEvent.click(screen.getByRole('button', { name: 'Add to watchlist' }));
-
-    await waitFor(() => {
-      expect(screen.getByText('Could not add this movie right now.')).toBeTruthy();
-    });
-
-    expect(screen.getByRole('heading', { name: 'The Matrix' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Add to watchlist' })).toBeTruthy();
   });
 
   it('updates the search input as the visitor types', () => {

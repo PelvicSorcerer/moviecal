@@ -95,6 +95,42 @@ describe('movie search route integration seam', () => {
     await expect(response.json()).resolves.toEqual({ results: [], page: 1, totalPages: 0, totalResults: 0 });
   });
 
+  it('adds nearly the same title ahead of a poor result', async () => {
+    const [matrix, inception] = buildNormalizedMovieSummaries([
+      TEST_TMDB_IDS.MATRIX, TEST_TMDB_IDS.INCEPTION,
+    ]);
+    mocks.searchMovies.mockImplementation(async (query: string) => {
+      const results = query === 'The Matrixes' ? [inception] : query === 'matrix' ? [matrix] : [];
+      return { results, page: 1, totalPages: 1, totalResults: results.length };
+    });
+    const { GET } = await import('../src/app/api/movies/search/route');
+    const response = await GET(
+      new NextRequest('https://moviecal.test/api/movies/search?q=The+Matrixes'),
+    );
+
+    await expect(response.json()).resolves.toEqual({
+      results: [matrix, inception], page: 1, totalPages: 1, totalResults: 2,
+    });
+  });
+
+  it('keeps the typed results when a looser search fails', async () => {
+    const found = {
+      results: buildNormalizedMovieSummaries([TEST_TMDB_IDS.INCEPTION]),
+      page: 1,
+      totalPages: 1,
+      totalResults: 1,
+    };
+    mocks.searchMovies.mockResolvedValueOnce(found)
+      .mockRejectedValue(new TMDbRequestError('TMDb request failed.'));
+    const { GET } = await import('../src/app/api/movies/search/route');
+    const response = await GET(
+      new NextRequest('https://moviecal.test/api/movies/search?q=The+Matrixes'),
+    );
+
+    expect(response.status).toBe(200);
+    await expect(response.json()).resolves.toEqual(found);
+  });
+
   it.each([1, 2, 500])('passes validated page %s to the provider', async (page) => {
     const payload = { results: [], page, totalPages: 500, totalResults: 5000 };
     mocks.searchMovies.mockResolvedValue(payload);

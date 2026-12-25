@@ -2,10 +2,8 @@
 
 import { useRef, useState } from 'react';
 
+import { Button, buttonClasses, Card } from '../../ui';
 import { rotateCalendarTokenAction } from './actions';
-
-const buttonClassName =
-  'rounded-full bg-sky-700 px-4 py-2 font-medium text-white transition hover:bg-sky-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-700';
 
 export default function CalendarSubscription({
   subscriptionUrl,
@@ -43,66 +41,80 @@ export default function CalendarSubscription({
   }
 
   return (
-    <div className="space-y-6">
-      <div className="space-y-2">
-        <h3 className="font-medium text-slate-950">Private subscription URL</h3>
-        <p>
-          Treat this URL like a password. Anyone with the full link can read
-          your calendar feed until you rotate the token.
-        </p>
+    <div className="flex min-w-0 flex-col gap-6">
+      <Card
+        as="section"
+        title="Your calendar link"
+        description="Keep this link private. Anyone who has it can see your calendar until you reset it."
+      >
         <code
           ref={urlRef}
           tabIndex={-1}
-          aria-label="Private subscription URL"
-          className="block break-all rounded-xl bg-slate-950 px-4 py-3 text-xs text-slate-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-700"
+          aria-label="Your calendar link"
+          className="block break-all rounded-lg border border-line bg-subtle p-3 font-mono text-sm text-ink"
         >
           {subscriptionUrl}
         </code>
-        <button type="button" onClick={copyLink} className={buttonClassName}>
+        <Button variant="primary" fullWidth onClick={copyLink} className="mt-3 sm:w-auto">
           Copy link
-        </button>
-        <p role="status" aria-live="polite" aria-atomic="true" className="min-h-7">
+        </Button>
+        <p role="status" aria-live="polite" aria-atomic="true" className="mt-2 text-sm text-muted empty:mt-0">
           {copyFeedback}
         </p>
-      </div>
+      </Card>
 
-      <section aria-labelledby="subscribe-heading" className="space-y-2">
-        <h3 id="subscribe-heading" className="text-lg font-semibold text-slate-950">
-          How to subscribe
-        </h3>
-        <ol className="list-decimal space-y-2 pl-5">
-          <li>
-            <strong>Apple Calendar:</strong>{' '}
+      <Card as="section" title="Add it to your calendar">
+        <ul className="divide-y divide-line text-sm text-muted">
+          <li className="pb-4">
+            <h3 className="font-semibold text-ink">Apple Calendar</h3>
+            <p className="mt-1">
+              Open the link and choose Subscribe. On a Mac, you can also copy it into File → New
+              Calendar Subscription.
+            </p>
             <a
               href={subscriptionUrl.replace(/^https?:/, 'webcal:')}
-              className="font-medium text-sky-700 underline"
+              className={buttonClasses({ className: 'mt-3 w-full sm:w-auto' })}
             >
               Open in Apple Calendar
-            </a>{' '}
-            and choose Subscribe. Or copy the link into File → New Calendar Subscription on Mac.
+            </a>
           </li>
-          <li>
-            <strong>Google Calendar:</strong> On the web, choose + next to Other calendars → From URL.
-            Paste the copied link and choose Add calendar.
+          <li className="py-4">
+            <h3 className="font-semibold text-ink">Google Calendar</h3>
+            <p className="mt-1">
+              On the web, choose + next to Other calendars, then From URL. Paste your link and
+              choose Add calendar.
+            </p>
           </li>
-          <li>
-            <strong>Outlook:</strong> On the web, open Calendar → Add calendar → Subscribe from web.
-            Paste the copied link, name the calendar, and choose Import.
+          <li className="py-4">
+            <h3 className="font-semibold text-ink">Outlook</h3>
+            <p className="mt-1">
+              On the web, open Calendar, then Add calendar, then Subscribe from web. Paste your
+              link, name the calendar and choose Import.
+            </p>
           </li>
-        </ol>
-        <p>Subscribe rather than importing a downloaded file to receive updates. Your calendar app controls how often it refreshes.</p>
-      </section>
+        </ul>
+        <p className="border-t border-line pt-4 text-sm text-muted">
+          Subscribe to the link rather than importing a downloaded file, so new dates keep
+          arriving. Your calendar app decides how often it checks.
+        </p>
+      </Card>
 
-      <div className="space-y-3 border-t border-slate-200 pt-4">
+      <section aria-labelledby="reset-heading" className="px-4 sm:px-6">
+        <h2 id="reset-heading" className="text-lg font-semibold text-ink">
+          Reset link
+        </h2>
+        <p className="mt-1 text-sm text-muted">
+          Get a new link if someone else has this one. The old link stops working.
+        </p>
         <button
           ref={rotateButtonRef}
           type="button"
           aria-expanded={confirmingRotation}
           aria-controls="rotation-confirmation"
           onClick={() => setConfirmingRotation(true)}
-          className={buttonClassName}
+          className={buttonClasses({ variant: 'quiet', className: '-ml-4 mt-2' })}
         >
-          Rotate subscription URL
+          Reset link
         </button>
         {confirmingRotation && (
           <form
@@ -110,29 +122,32 @@ export default function CalendarSubscription({
             action={rotateCalendarTokenAction}
             aria-labelledby="rotation-heading"
             aria-describedby="rotation-warning"
-            className="space-y-3 rounded-xl border border-amber-300 bg-amber-50 p-4"
+            className="mt-4 rounded-xl border border-danger/30 bg-danger-soft p-4"
           >
-            <h3 id="rotation-heading" className="font-semibold text-slate-950">Rotate this link?</h3>
-            <p id="rotation-warning">
-              Existing subscriptions will stop updating. You will need to subscribe again with the new link.
+            <h3 id="rotation-heading" className="font-semibold text-ink">
+              Reset your calendar link?
+            </h3>
+            <p id="rotation-warning" className="mt-1 text-sm text-ink">
+              Calendars using the current link will stop updating. You will need to add the new
+              link to each of them again.
             </p>
-            <div className="flex flex-wrap gap-3">
-              <button
+            <div className="mt-4 flex flex-wrap gap-3">
+              <Button
                 autoFocus
-                type="button"
                 onClick={() => {
                   setConfirmingRotation(false);
                   rotateButtonRef.current?.focus();
                 }}
-                className="rounded-full border border-slate-400 px-4 py-2 font-medium text-slate-950"
               >
                 Cancel
-              </button>
-              <button type="submit" className={buttonClassName}>Confirm rotation</button>
+              </Button>
+              <Button variant="danger" type="submit">
+                Yes, reset it
+              </Button>
             </div>
           </form>
         )}
-      </div>
+      </section>
     </div>
   );
 }

@@ -3,8 +3,11 @@
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 
+import { Alert, Button, ButtonLink, Card, PageHeader } from '../../../ui';
+
+const JOIN_ERROR_MESSAGE = 'We couldn’t add you to this list. Try again.';
+
 interface AcceptInviteResponse {
-  error?: string;
   joined?: boolean;
   watchlist?: {
     id: string;
@@ -43,10 +46,17 @@ export function WatchlistInvitePageClient({
         },
         body: JSON.stringify({ token }),
       });
+
+      if (response.status === 404) {
+        setErrorMessage('This invite link no longer works. Ask for a new one.');
+        return;
+      }
+
       const payload = (await response.json()) as AcceptInviteResponse;
 
       if (!response.ok || !payload.watchlist) {
-        throw new Error(payload.error ?? 'Could not join this shared watchlist.');
+        setErrorMessage(JOIN_ERROR_MESSAGE);
+        return;
       }
 
       setStatusMessage(
@@ -57,60 +67,46 @@ export function WatchlistInvitePageClient({
 
       router.push(`/watchlist/${payload.watchlist.id}`);
       router.refresh();
-    } catch (error) {
-      setErrorMessage(
-        error instanceof Error
-          ? error.message
-          : 'Could not join this shared watchlist.',
-      );
+    } catch {
+      setErrorMessage(JOIN_ERROR_MESSAGE);
     } finally {
       setIsAccepting(false);
     }
   }
 
-  return (
-    <div className="space-y-6">
-      <div aria-live="polite" className="min-h-6 text-sm text-slate-600">
-        {statusMessage ? (
-          <p className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-emerald-700">
-            {statusMessage}
-          </p>
-        ) : null}
-      </div>
-
-      {errorMessage ? (
-        <div className="rounded-2xl border border-rose-200 bg-rose-50 p-5 text-sm text-rose-700">
-          <p className="font-semibold text-rose-900">Invite acceptance failed</p>
-          <p className="mt-2 leading-6">{errorMessage}</p>
+  if (!canAccept || !watchlistId) {
+    return (
+      <div className="mx-auto flex w-full max-w-md flex-col gap-6">
+        <PageHeader
+          title="This invite isn’t available"
+          description="The link may have expired or been replaced. Ask the person who sent it for a new one."
+        />
+        <div>
+          <ButtonLink href="/watchlist">Go to your watchlists</ButtonLink>
         </div>
-      ) : null}
-
-      <div className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
-        <p className="text-sm font-medium uppercase tracking-[0.2em] text-sky-700">
-          Shared watchlist invite
-        </p>
-        <h2 className="mt-2 text-2xl font-semibold text-slate-950">
-          {watchlistName ?? 'Invite unavailable'}
-        </h2>
-        <p className="mt-3 text-sm leading-6 text-slate-600">
-          {canAccept
-            ? 'Accepting this invite gives your signed-in account access to the shared watchlist inside the app.'
-            : 'This invite cannot be used. It may have expired, been rotated, or never existed.'}
-        </p>
-
-        {canAccept && watchlistId ? (
-          <button
-            type="button"
-            onClick={() => {
-              void acceptInvite();
-            }}
-            disabled={isAccepting}
-            className="mt-6 w-full rounded-xl bg-slate-950 px-4 py-3 text-sm font-semibold text-white transition hover:bg-slate-800 disabled:cursor-not-allowed disabled:bg-slate-400"
-          >
-            {isAccepting ? 'Joining…' : `Join ${watchlistName ?? 'shared watchlist'}`}
-          </button>
-        ) : null}
       </div>
+    );
+  }
+
+  return (
+    <div className="mx-auto flex w-full max-w-md flex-col gap-6">
+      <PageHeader title="You’re invited" description="Join a shared list on moviecal." />
+
+      <div aria-live="polite" className="empty:-mb-6">
+        {statusMessage ? <Alert tone="success" role={undefined}>{statusMessage}</Alert> : null}
+      </div>
+
+      {errorMessage ? <Alert tone="error">{errorMessage}</Alert> : null}
+
+      <Card
+        as="section"
+        title={watchlistName ?? 'Shared list'}
+        description="Join to see the movies on this list and add your own."
+      >
+        <Button variant="primary" fullWidth disabled={isAccepting} onClick={() => void acceptInvite()}>
+          {isAccepting ? 'Joining…' : `Join ${watchlistName ?? 'this list'}`}
+        </Button>
+      </Card>
     </div>
   );
 }

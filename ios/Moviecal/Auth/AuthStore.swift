@@ -1,4 +1,5 @@
 import Auth
+import AuthenticationServices
 import Foundation
 import Observation
 
@@ -11,20 +12,33 @@ import Observation
 @MainActor
 public final class AuthStore {
     public private(set) var state: AuthState = .unknown
+    /// Apple's identifier for the person, when this device signed in to the
+    /// current account with Apple.
+    private(set) var appleUserID: String?
 
     private let authClient: any SupabaseAuthClientProtocol
+    private let appleUsers: AppleUserStore
+    private let appleCredentialState: AppleCredentialStateCheck
     // `Task.cancel()` is safe to call from any thread, and `deinit` on a
     // `@MainActor` class runs nonisolated — this property must be too so
     // `deinit` can cancel the observation loop without hopping actors.
     private nonisolated(unsafe) var observationTask: Task<Void, Never>?
 
-    public init(authClient: any SupabaseAuthClientProtocol) {
+    init(
+        authClient: any SupabaseAuthClientProtocol,
+        appleUsers: AppleUserStore = AppleUserStore(storage: InMemoryAuthStorage()),
+        appleCredentialState: @escaping AppleCredentialStateCheck = systemAppleCredentialState
+    ) {
         self.authClient = authClient
+        self.appleUsers = appleUsers
+        self.appleCredentialState = appleCredentialState
         observationTask = Task { [weak self] in
             guard let self else { return }
-            for await (_, session) in authClient.authStateChanges {
+            for await (event, session) in authClient.authStateChanges {
                 if Task.isCancelled { return }
+                if event == .signedOut { appleUsers.clear() }
                 self.apply(session: session)
+                if event == .initialSession { await self.checkAppleCredential() }
             }
         }
     }
@@ -40,12 +54,36 @@ public final class AuthStore {
         try await authClient.signIn(email: email, password: password)
     }
 
+    /// Makes a session from Sign in with Apple the app's session.
+    func adopt(_ session: Session, appleUserID: String) async throws {
+        try appleUsers.save(appleUserID: appleUserID, accountID: session.user.id)
+        try await authClient.adopt(session)
+    }
+
+    /// Signs out on this device if the person stopped using Apple with this app
+    /// or changed the device's Apple Account. Apple asks apps to check this at
+    /// launch and when it says a credential was revoked.
+    func checkAppleCredential() async {
+        guard let checkedUserID = appleUserID else { return }
+
+        switch await appleCredentialState(checkedUserID) {
+        case .revoked, .notFound:
+            // The person may have signed out or switched accounts meanwhile.
+            guard appleUserID == checkedUserID else { return }
+            // The local session is gone even if telling the server fails.
+            try? await authClient.signOutOnThisDevice()
+        default:
+            break
+        }
+    }
+
     /// Signs out and clears the persisted Keychain session.
     public func signOut() async throws {
         try await authClient.signOut()
     }
 
     private func apply(session: Session?) {
+        appleUserID = session.flatMap { appleUsers.appleUserID(for: $0.user.id) }
         state = session.map { .signedIn(email: $0.user.email) } ?? .signedOut
     }
 }

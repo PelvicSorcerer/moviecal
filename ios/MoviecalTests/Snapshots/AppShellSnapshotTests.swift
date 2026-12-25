@@ -7,16 +7,56 @@ import XCTest
 /// three signed-in tabs' placeholder/content states.
 @MainActor
 final class AppShellSnapshotTests: XCTestCase {
-    private func waitForSignedIn(_ authStore: AuthStore, email: String) async {
-        let deadline = Date().addingTimeInterval(1)
+    /// Resolves in milliseconds on an idle machine. The deadline only bounds a
+    /// hang: on an overloaded CI runner one second was not enough, and the
+    /// signed-out screen was compared with the signed-in reference (MOV-562).
+    private func waitForSignedIn(
+        _ authStore: AuthStore,
+        email: String,
+        file: StaticString = #filePath,
+        line: UInt = #line
+    ) async {
+        let deadline = Date().addingTimeInterval(30)
         while authStore.state != .signedIn(email: email) && Date() < deadline {
             await Task.yield()
         }
+        XCTAssertEqual(authStore.state, .signedIn(email: email), file: file, line: line)
     }
 
     func testSignInSnapshot() {
         let authStore = AuthStore(authClient: MockSupabaseAuthClient())
-        assertSnapshot(of: SignInView(authStore: authStore), named: "SignIn")
+        let appleSignIn = AppleSignInViewModel(
+            authStore: authStore,
+            unsavedClient: MockUnsavedAuthClient(),
+            makeAPIClient: { _ in self.makeAPIClient() }
+        )
+        let view = SignInView(authStore: authStore, appleSignIn: appleSignIn)
+        assertSnapshot(of: view, named: "SignIn")
+        assertSnapshot(of: view.environment(\.colorScheme, .dark), named: "SignIn-Dark")
+    }
+
+    func testNewAppleAccountSnapshots() {
+        assertSnapshot(
+            of: NavigationStack {
+                NewAppleAccountQuestionView(
+                    isWorking: false,
+                    errorMessage: nil,
+                    onCreate: {},
+                    connectForm: { EmptyView() }
+                )
+            },
+            named: "AppleAccount-Question"
+        )
+        assertSnapshot(
+            of: NavigationStack {
+                ConnectAppleAccountView(
+                    isWorking: false,
+                    errorMessage: "Check your email and password and try again.",
+                    onConnect: { _, _ in }
+                )
+            },
+            named: "AppleAccount-Connect"
+        )
     }
 
     func testSearchIdleSnapshot() {

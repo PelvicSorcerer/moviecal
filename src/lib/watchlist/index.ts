@@ -60,14 +60,20 @@ export {
   renameSharedWatchlist,
   resolveWatchlistInvite,
 } from './shared';
+export { listWatchlistOverviewSummaries, summarizeWatchlistItems } from './overview';
+export { listWatchlistsWithSavedMovies } from './saved-movies';
+export { listWatchedMovies, setWatchlistItemWatched } from './watched';
 export type {
   AcceptedWatchlistInviteResult,
   AddWatchlistItemResult,
   AuthorizedWatchlistAccess,
+  CalendarWatchlistItem,
   CalendarWatchlistItemCandidate,
   CreatedWatchlistInviteLinkResult,
   DeletedSharedWatchlistResult,
   ResolvedWatchlistInvite,
+  SavedMovies,
+  WatchedMovies,
   WatchlistAccessResult,
   WatchlistDetail,
   WatchlistInviteLink,
@@ -78,6 +84,7 @@ export type {
   WatchlistMembershipRole,
   WatchlistMovie,
   WatchlistMovieRow,
+  WatchlistOverviewSummary,
   WatchlistRepository,
   WatchlistRow,
   WatchlistSummary,

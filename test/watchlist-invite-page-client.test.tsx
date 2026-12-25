@@ -101,6 +101,7 @@ describe('WatchlistInvitePageClient', () => {
   it('shows an error when invite acceptance fails', async () => {
     vi.mocked(fetch).mockResolvedValue({
       ok: false,
+      status: 404,
       json: async () => ({
         error: 'Invite link is invalid or expired.',
       }),
@@ -120,10 +121,10 @@ describe('WatchlistInvitePageClient', () => {
     );
 
     await waitFor(() => {
-      expect(screen.getByText('Invite acceptance failed')).toBeTruthy();
+      expect(screen.getByText('This invite link no longer works. Ask for a new one.')).toBeTruthy();
     });
 
-    expect(screen.getByText('Invite link is invalid or expired.')).toBeTruthy();
+    expect(screen.queryByText('Invite link is invalid or expired.')).toBeNull();
     expect(push).not.toHaveBeenCalled();
   });
 
@@ -137,12 +138,10 @@ describe('WatchlistInvitePageClient', () => {
       />,
     );
 
-    expect(screen.getByText('Invite unavailable')).toBeTruthy();
     expect(
-      screen.getByText(
-        'This invite cannot be used. It may have expired, been rotated, or never existed.',
-      ),
+      screen.getByRole('heading', { level: 1, name: 'This invite isn’t available' }),
     ).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Go to your watchlists' })).toBeTruthy();
     expect(screen.queryByRole('button', { name: /Join/ })).toBeNull();
   });
 });

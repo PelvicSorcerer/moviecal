@@ -2,6 +2,7 @@ import { WatchlistAccessError, WatchlistNotFoundError } from './errors';
 import { listWatchlistItems } from './items';
 import { listUserWatchlists } from './shared';
 import type {
+  CalendarWatchlistItem,
   CalendarWatchlistItemCandidate,
   WatchlistItem,
   WatchlistRepository,
@@ -32,10 +33,15 @@ export function compareCalendarWatchlistItemCandidates(
 
 export function dedupeCalendarWatchlistItems(
   candidates: CalendarWatchlistItemCandidate[],
-): WatchlistItem[] {
+): CalendarWatchlistItem[] {
   const winnersByTmdbId = new Map<number, CalendarWatchlistItemCandidate>();
+  const namesByTmdbId = new Map<number, Set<string>>();
 
   for (const candidate of candidates) {
+    const names = namesByTmdbId.get(candidate.item.movie.tmdbId) ?? new Set();
+    names.add(candidate.watchlistName);
+    namesByTmdbId.set(candidate.item.movie.tmdbId, names);
+
     const existing = winnersByTmdbId.get(candidate.item.movie.tmdbId);
 
     if (
@@ -46,7 +52,10 @@ export function dedupeCalendarWatchlistItems(
     }
   }
 
-  return [...winnersByTmdbId.values()].map((candidate) => candidate.item);
+  return [...winnersByTmdbId].map(([tmdbId, { item }]) => ({
+    ...item,
+    watchlistNames: [...(namesByTmdbId.get(tmdbId) ?? [])],
+  }));
 }
 
 /**
@@ -85,7 +94,7 @@ async function listContributingItems(args: {
 export async function listCalendarWatchlistItems(args: {
   repository: WatchlistRepository;
   userId: string;
-}): Promise<WatchlistItem[]> {
+}): Promise<CalendarWatchlistItem[]> {
   const watchlists = await listUserWatchlists(args);
   const candidates: CalendarWatchlistItemCandidate[] = [];
 
@@ -105,6 +114,7 @@ export async function listCalendarWatchlistItems(args: {
         item,
         watchlistId: watchlist.id,
         watchlistKind: watchlist.kind,
+        watchlistName: watchlist.name,
       });
     }
   }

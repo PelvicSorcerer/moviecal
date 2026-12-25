@@ -3,18 +3,68 @@
 ## Supabase
 
 - Use Supabase Auth for user sign-in and identity.
-- Email/password is sufficient for MVP; OAuth can be added later if needed.
+- The website signs people in with email/password, Apple or Google (see below). Other providers can be added later if needed.
 - Enforce Row Level Security on user-owned and membership-scoped tables so users can only read and write rows authorized by owned watchlists, accepted memberships, or server-side bearer-token flows.
 - Client-safe Supabase values may be exposed to browser code when prefixed with `NEXT_PUBLIC_`.
 - The Supabase service-role key stays server-side only and must never be committed.
 - The app session should be established server-side with HTTP-only cookies so protected pages and API routes do not rely on client-only auth checks.
 
+## Sign in with Apple and Google (website)
+
+Both providers share the routes under `src/app/auth/[provider]` (the list is in `src/lib/auth/providers.ts`); any other name is refused. `apple` stands for either below.
+
+- `POST /auth/apple` sends the browser to Apple through Supabase, and `GET /auth/apple/callback` exchanges the returned code for a session and sets the same HTTP-only cookies as email sign-in.
+- The flow uses PKCE. The one-time verifier and the page to return to sit in the HTTP-only `moviecal-apple-flow` cookie (10 minutes, `/auth/apple` only), so a callback opened in another browser cannot sign anyone in. `next` goes through `sanitizeNextPath` when it is stored and again when it is read.
+- `getAuthOptions` reads the Supabase project's public auth settings and offers each provider that is on, whether new sign-ups are on or off.
+- **Neither provider silently creates a second account.** With new sign-ups on, Supabase creates a user as soon as an unknown Apple or Google account returns. The callback treats a user as new when Apple and Google are its only providers and it owns or belongs to no watchlist (`src/lib/auth/new-social-account.ts`). A new user is not signed in: its refresh token waits in the HTTP-only `moviecal-apple-new` cookie (30 minutes, `/auth` only) while `/auth/apple/new` asks whether the person already has an account. If that check fails, nobody is signed in.
+  - Creating the account creates its personal watchlist, which marks it as kept.
+  - Connecting an existing account first checks that account's password, or has the person sign in to it with the other provider, then deletes the new user with the service role and starts identity linking. A user that owns or belongs to a watchlist, has an email sign-in, or is the account just signed in to is never deleted.
+  - Leaving the question unanswered leaves an unused user behind, and the next sign-in asks again.
+  - Signing in with the other provider keeps `thenConnect` in that provider's flow cookie. If that account is itself new, nothing is deleted or connected.
+- An Apple or Google account with the same verified email as an existing account is connected to it automatically by Supabase.
+- With new sign-ups off, any other Apple or Google account, including one using Hide My Email, comes back as `signup_disabled`. The sign-in page then asks for one sign-in the person already uses, which starts Supabase's manual identity linking. That needs "Allow manual linking" on in the Supabase project.
+- **Google can return straight to this site** (`src/lib/auth/google.ts`), so that Google's page names this site instead of the Supabase address. It does so only while `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` are both set; otherwise it goes through Supabase as above.
+  - `POST /auth/google` sends the browser to Google with `state`, PKCE and a hashed nonce. All three originals wait in the `moviecal-google-flow` cookie, and the return address is on whichever host was asked.
+  - The callback requires the same `state`, exchanges the code on the server, checks the ID token's nonce and gives the token to Supabase (`signInWithIdToken`), which checks its signature and audience. Leave "Skip nonce checks" off in Supabase.
+  - Connecting Google uses `linkIdentity` with the ID token. It happens at the return, so the flow cookie holds a refresh token of the account being connected to (HTTP-only, `/auth/google`, 10 minutes). The browser gets that account's session only once Google is connected.
+- Apple's client secret lives only in the Supabase project's auth settings. Google's is there too and, for the direct return, in Vercel's server environment as a second secret on the same client. Neither is ever in this repository. See `docs/technical/deployment-plan.md` for the setup.
+
+## Creating an account (website)
+
+- `getAuthOptions` reads the Supabase project's public auth settings. Email sign-up is offered only while new sign-ups are on, the email provider is on **and** addresses must be confirmed. If the settings cannot be read, nothing is offered.
+- `POST /auth/sign-up` takes only an email address, and asks Supabase for an account with a random password nobody knows. The email template links to `/auth/sign-up/confirm` with a one-time `token_hash`. That page asks for a password and uses nothing up, because some mail apps open links. `POST /auth/sign-up/finish` confirms the address with the token, sets the password and signs in, in any browser.
+- **The answer never says whether an address has an account.** Supabase sends nothing to an address that has one and returns a made-up user. Every sign-up ends on the same page. Errors that only an address without a confirmed account can cause, such as the email limit, are logged and not shown. The resend wait is counted in the browser's own cookie for the same reason. Response time is not evened out.
+- **Whoever can read the mailbox sets the password.** Supabase keeps the first password when an unconfirmed address signs up again, so a stranger could register someone's address early and know the password after the owner confirms it. Setting the password with the confirmed session replaces it. If the chosen password is refused, a random one replaces the stranger's straight away. Never change the user between sending the email and the link being used: in Supabase, storing a password cancels the link.
+- The address and page to return to sit in the HTTP-only `moviecal-sign-up` cookie (24 hours, `/auth/sign-up` only). When a password is refused after the link was used up, the refresh token waits in `moviecal-sign-up-confirmed`, with the same limits, for the next try.
+- `next` also travels in the emailed link, so it survives another browser. It goes through `sanitizeNextPath` every time it is read.
+
+## Resetting a forgotten password (website)
+
+- The sign-in page links to `/forgot-password` only while `PASSWORD_RESET_EMAILS` is `on`, because the site cannot read the Supabase email template.
+- `POST /auth/reset-password` asks Supabase to email a link. Every request ends on the same page, and errors that only an address with an account can cause are logged and not shown. Response time is not evened out.
+- The template links to `/auth/reset-password/confirm` with a one-time `token_hash`. **Never use Supabase's `{{ .ConfirmationURL }}` here:** opening it confirms an unconfirmed address and leaves its password alone, so a stranger who had signed up with that address would keep a working password.
+- `POST /auth/reset-password/finish` uses the token, saves the password and signs in, in any browser. Saving signs out other sessions. If the password is refused after the token was used, a random one replaces the old password and the refresh token waits in `moviecal-reset-confirmed` (`/auth/reset-password` only) for the next try; no normal session cookie is set until a password is saved.
+- As with creating an account, neither link is tied to a browser. Someone who sends another person their own unused link could get them to set a password on, and sign in to, the sender's account.
+
 ## iOS client
 
 - The iOS app authenticates via `supabase-swift`'s `Auth` module (email/password), added in `MOV-106`.
-- The Supabase session (access + refresh token) is persisted exclusively via `Auth.KeychainLocalStorage`, namespaced under the `com.moviecal.ios.supabase-auth` Keychain service — never in `UserDefaults`, a file, or logs.
+- The Supabase session (access + refresh token) is persisted exclusively via `Auth.KeychainLocalStorage`, namespaced under the `com.pelvicsorcerer.moviecal.supabase-auth` Keychain service — never in `UserDefaults`, a file, or logs.
 - The app ships only the Supabase anon/publishable key (`MoviecalSupabaseAnonKey` in `Info.plist`), never the service-role key.
 - Per `docs/api/v1-contract.md`, the `v1` API layer never refreshes a bearer token itself. The iOS token provider (`SupabaseAuthTokenProvider`) asks the Supabase auth client for a non-expired session on every `v1` request; if the refresh token itself is no longer valid, it throws so the app surfaces re-authentication instead of retrying silently.
+
+### Sign in with Apple (iOS)
+
+The server half is `MOV-566` and the app half `MOV-565`.
+
+- The app uses Apple's `SignInWithAppleButton` and asks only for the email address. Supabase checks the identity token against the bundle ID and against a random nonce; Apple gets only the nonce's SHA-256 hash.
+- **It never silently creates a second account**, following the website's rule. The new session stays in memory (`UnsavedAuthClient`) while `GET /api/v1/new-account` says whether the account is new. If that check fails, nobody is signed in. If it is new, the app asks.
+  - Creating the account calls `POST /api/v1/new-account`, then saves the session.
+  - Connecting signs in with the existing account's email and password, removes the unused user with `DELETE /api/v1/new-account`, then links Apple to the existing account with the same identity token. Both accounts are proved by their own access token, and the website's rules on which users may be deleted apply.
+  - Someone whose only other sign-in is Google has to connect Apple on the website.
+- With new sign-ups off, an unknown Apple account goes straight to connecting.
+- The app keeps Apple's user identifier in the Keychain, paired with the moviecal account it signed in to. At launch, on returning to the app and when Apple reports a revoked credential, it asks the system whether that identifier is still in use, and if not signs out on that device only.
+- Apple's authorization code is not used or stored, so there is no Apple refresh token to revoke when an account is deleted.
 
 ## Watchlist authorization
 
@@ -53,6 +103,8 @@ Server-only secrets include:
 
 - `SUPABASE_SERVICE_ROLE_KEY`
 - `TMDB_API_KEY`
+- `AMC_API_KEY`
+- `API_CINEMA_KEY`
 - `CRON_SECRET`
 
 ## Protecting scheduled jobs

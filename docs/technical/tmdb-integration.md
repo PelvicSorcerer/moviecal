@@ -7,6 +7,11 @@ API usage
 - Responses contain normalized `results`, `page`, `totalPages` (capped at TMDb's 500-page limit), and `totalResults`. Missing or invalid TMDb totals fall back to the page's result count. The web UI shows the total match count, falling back to the loaded count if a response omits the total and never showing fewer than the loaded count. It explicitly loads subsequent pages, de-duplicates movies by TMDb ID, and preserves loaded results for retry after a paging failure. Legacy responses without paging metadata remain single-page results.
 - `searchMoviesPage` exposes paging metadata; `searchMovies` preserves the array-only contract used by `/api/v1/movies/search`.
 
+Near-miss titles
+- TMDb needs every typed word to be in the title (any order) and accepts an unfinished word only at the end. `src/lib/movie-title.ts` builds looser searches around that: one without small words and with the last ending trimmed, then up to three that each put one shortened word last.
+- `GET /api/movies/search` uses them on page 1 when the typed text finds at most one page and no film with that title. Added films count in `totalResults`. A failed looser search leaves the typed results as they are.
+- `GET /api/watchlist/import/match` and `GET /api/v1/movies/match` use them when no result is clearly meant (both through `src/lib/watchlist/import-match.ts`). `/api/v1/movies/search` does not use them.
+
 Caching and rate limits
 - Cache search results and movie details in the local movies table (raw_json + release_date) to limit TMDb calls.
 - Refresh cached release_date with the refresh job (Vercel Cron) rather than on every calendar request.

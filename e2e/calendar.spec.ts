@@ -9,7 +9,7 @@ test('authenticated users can view and rotate a deterministic calendar subscript
   await page.goto('/settings/calendar');
 
   await expect(
-    page.getByRole('heading', { name: 'Calendar settings' }),
+    page.getByRole('heading', { level: 1, name: 'Calendar', exact: true }),
   ).toBeVisible();
 
   const subscriptionUrl = page.locator('code');
@@ -21,8 +21,8 @@ test('authenticated users can view and rotate a deterministic calendar subscript
 
   expect(initialStatus).toBe(200);
 
-  await page.getByRole('button', { name: 'Rotate subscription URL' }).click();
-  await page.getByRole('button', { name: 'Confirm rotation' }).click();
+  await page.getByRole('button', { name: 'Reset link' }).click();
+  await page.getByRole('button', { name: 'Yes, reset it' }).click();
   await expect(page).toHaveURL('/settings/calendar');
   await expect(subscriptionUrl).not.toHaveText(initialUrl ?? '');
 
@@ -69,15 +69,15 @@ test('cancelling rotation leaves the subscription URL unchanged', async ({
   const subscriptionUrl = page.locator('code');
   const initialUrl = (await subscriptionUrl.textContent())?.trim();
 
-  await page.getByRole('button', { name: 'Rotate subscription URL' }).click();
+  await page.getByRole('button', { name: 'Reset link' }).click();
   await expect(
-    page.getByText('Existing subscriptions will stop updating'),
+    page.getByText('Calendars using the current link will stop updating'),
   ).toBeVisible();
   // Keyboard activation: the Next dev overlay can cover the Cancel button in CI.
   await page.getByRole('button', { name: 'Cancel' }).press('Enter');
 
   await expect(
-    page.getByRole('button', { name: 'Confirm rotation' }),
+    page.getByRole('button', { name: 'Yes, reset it' }),
   ).toHaveCount(0);
   await expect(subscriptionUrl).toHaveText(initialUrl ?? '');
 });
@@ -94,19 +94,17 @@ test('rotation can be confirmed by keyboard alone at a narrow viewport', async (
   const initialUrl = (await subscriptionUrl.textContent())?.trim();
 
   const rotateButton = page.getByRole('button', {
-    name: 'Rotate subscription URL',
+    name: 'Reset link',
   });
   await rotateButton.focus();
   await page.keyboard.press('Enter');
 
-  // The subscription UI itself must fit the 375px viewport.
-  // Scoped to the calendar section: the app shell's Sign out button already
-  // overflows at 375px independently of this page.
+  // The link, buttons and confirm step must fit the 375px viewport.
   const overflowing = await page.evaluate(() => {
-    const section = document.querySelector('code')?.closest('section');
+    const main = document.querySelector('main');
 
     return ['code', 'button', 'form'].flatMap((selector) =>
-      [...(section?.querySelectorAll(selector) ?? [])]
+      [...(main?.querySelectorAll(selector) ?? [])]
         .map((el) => ({
           selector,
           text: el.textContent?.trim().slice(0, 30),
@@ -127,7 +125,7 @@ test('rotation can be confirmed by keyboard alone at a narrow viewport', async (
   await page.keyboard.press('Enter');
   await page.keyboard.press('Tab');
   await expect(
-    page.getByRole('button', { name: 'Confirm rotation' }),
+    page.getByRole('button', { name: 'Yes, reset it' }),
   ).toBeFocused();
   await page.keyboard.press('Enter');
 

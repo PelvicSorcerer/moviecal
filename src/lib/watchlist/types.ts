@@ -3,6 +3,8 @@ import type { NormalizedMovieDetail } from '../tmdb/client';
 
 export interface WatchlistMovie {
   id: number;
+  /** Left out when the stored details have no IMDb id. */
+  imdbId?: string;
   overview: string | null;
   posterPath: string | null;
   releaseDate: string | null;
@@ -16,8 +18,23 @@ export interface WatchlistItem {
   movie: WatchlistMovie;
 }
 
+/** When the signed-in person watched each movie, keyed by movie id. */
+export type WatchedMovies = Record<number, string>;
+
 export type WatchlistKind = 'personal' | 'shared';
 export type WatchlistMembershipRole = 'owner' | 'editor';
+
+/** What the Watchlists page says about one list, for the person viewing it. */
+export interface WatchlistOverviewSummary {
+  movieCount: number;
+  /**
+   * The soonest unwatched movies still to come out, one per release date,
+   * soonest first. It reaches back a day, so that the viewer's own date can
+   * pick which one is next.
+   */
+  upcomingReleases: Array<{ releaseDate: string; title: string }>;
+  toWatchCount: number;
+}
 
 export interface WatchlistSummary {
   canEdit: boolean;
@@ -105,6 +122,9 @@ export interface DeletedSharedWatchlistResult {
   watchlist: WatchlistSummary;
 }
 
+/** For each movie (by TMDb id), the lists it is on and its item id there. */
+export type SavedMovies = Record<number, Record<string, string>>;
+
 export interface WatchlistRepository {
   findMovieByTmdbId(tmdbId: number): Promise<WatchlistMovieRow | null>;
   createWatchlist(args: {
@@ -143,6 +163,8 @@ export interface WatchlistRepository {
     watchlistId: string,
     movieId: number,
   ): Promise<WatchlistRow | null>;
+  /** The movie behind one list item, or null when the item is not on that list. */
+  findMovieIdForItem(watchlistId: string, itemId: string): Promise<number | null>;
   findMembershipByIdForWatchlist(
     watchlistId: string,
     membershipId: string,
@@ -166,6 +188,10 @@ export interface WatchlistRepository {
     movieId: number,
   ): Promise<{ errorCode: string | null; row: WatchlistRow | null }>;
   listItemsForWatchlist(watchlistId: string): Promise<WatchlistRow[]>;
+  /** The ids of the movies on one list, without the movies' details. */
+  listSavedMovies(
+    watchlistId: string,
+  ): Promise<Array<{ itemId: string; tmdbId: number }>>;
   listMemberEmailsByUserId(
     userIds: string[],
   ): Promise<Record<string, string | null>>;
@@ -174,7 +200,15 @@ export interface WatchlistRepository {
     options?: { includePending?: boolean },
   ): Promise<WatchlistMember[]>;
   listTrackedMovies(): Promise<WatchlistMovieRow[]>;
+  /**
+   * The user's own watched marks among `movieIds`. Marks are private: like
+   * `markMovieWatched` and `unmarkMovieWatched`, implementations must act as the
+   * signed-in user, never with a service-role client.
+   */
+  listWatchedMovies(userId: string, movieIds: number[]): Promise<WatchedMovies>;
   listWatchlistsForUser(userId: string): Promise<WatchlistSummary[]>;
+  /** Marks a movie as watched and returns when. An existing mark keeps its date. */
+  markMovieWatched(userId: string, movieId: number): Promise<string>;
   removeMembershipFromWatchlist(
     watchlistId: string,
     membershipId: string,
@@ -191,6 +225,8 @@ export interface WatchlistRepository {
     name: string;
     watchlistId: string;
   }): Promise<WatchlistSummary | null>;
+  /** Clears the user's mark. Does nothing when there is none. */
+  unmarkMovieWatched(userId: string, movieId: number): Promise<void>;
   upsertMovie(detail: NormalizedMovieDetail): Promise<{ id: number }>;
 }
 
@@ -205,8 +241,14 @@ export interface WatchlistDetail {
   watchlist: WatchlistSummary;
 }
 
+/** One movie in the calendar feed, with the names of the lists it is on. */
+export interface CalendarWatchlistItem extends WatchlistItem {
+  watchlistNames: string[];
+}
+
 export type CalendarWatchlistItemCandidate = {
   item: WatchlistItem;
   watchlistId: string;
   watchlistKind: WatchlistKind;
+  watchlistName: string;
 };

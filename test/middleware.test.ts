@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { NextRequest } from 'next/server';
+import { unstable_doesMiddlewareMatch } from 'next/experimental/testing/server';
 
 import { ACCESS_TOKEN_COOKIE, REFRESH_TOKEN_COOKIE } from '../src/lib/auth/cookies';
 import { SupabaseEnvironmentError } from '../src/lib/supabase/env';
@@ -36,7 +37,7 @@ vi.mock('../src/lib/e2e/fixtures', async () => {
 
 // Static import — all tests share the same module instances so instanceof checks
 // against SupabaseEnvironmentError work correctly without vi.resetModules().
-import { middleware } from '../src/middleware';
+import { config, middleware } from '../src/middleware';
 
 function isPassThrough(response: { status: number }): boolean {
   return response.status !== 301
@@ -167,5 +168,20 @@ describe('middleware public-route pass-through', () => {
       expect(location).toContain('/sign-in');
       expect(location).toContain('error=auth-unavailable');
     });
+  });
+});
+
+describe('middleware matcher', () => {
+  const runsOn = (path: string) => unstable_doesMiddlewareMatch({
+    config,
+    url: `https://moviecal.test${path}`,
+  });
+
+  it('leaves the privacy policy public', () => {
+    expect(runsOn('/privacy')).toBe(false);
+  });
+
+  it('still guards the watchlists', () => {
+    expect(runsOn('/watchlist')).toBe(true);
   });
 });

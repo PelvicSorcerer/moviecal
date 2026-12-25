@@ -25,7 +25,7 @@ Subscription settings
 
 Event content
 - SUMMARY: movie title (include year optional)
-- DESCRIPTION: optional TMDb URL and overview snippet
+- DESCRIPTION: an `On: <list names>` line, the TMDb URL, and the overview when there is one. The first line names every contributing watchlist the movie is on, personal list first, and repeats a shared name only once.
 - DTSTART;VALUE=DATE: YYYYMMDD (all-day event)
 - DTSTAMP: use the watchlist item's stable added-at timestamp, not the request time; event UIDs and release dates are unchanged.
 - Successful feeds include a strong quoted SHA-256 ETag of the UTF-8 body and `Cache-Control: private, max-age=0, must-revalidate`. `If-None-Match` supports lists, weak comparison, and `*`; a match returns a bodyless 304 with the same ETag and cache policy. Token validation still runs first, and invalid/unknown tokens retain the uniform 404 without an ETag.
@@ -53,6 +53,7 @@ Watchlist aggregation (MVP)
   1. personal-watchlist items win over shared-watchlist items
   2. otherwise keep the earliest `added_at`
   3. otherwise keep the lexicographically smallest watchlist item id
+- The event names every contributing list that holds the movie, not only the canonical item's list. Lists outside the token owner's accessible set are never named.
 - Event UIDs remain `SHA256(user_id + ":" + tmdb_id) + "@moviecal"` so duplicate source items do not create duplicate calendar events.
 - If membership or ownership changes remove a watchlist from the accessible set, its movies stop contributing to the feed on the next request.
 

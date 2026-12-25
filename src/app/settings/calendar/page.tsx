@@ -14,6 +14,7 @@ import {
   createServerSupabaseClient,
   createServerSupabaseServiceRoleClient,
 } from '../../../lib/supabase/server';
+import { PageHeader } from '../../ui';
 import CalendarSubscription from './subscription';
 
 export const metadata: Metadata = {
@@ -37,23 +38,12 @@ export default async function CalendarSettings() {
   );
 
   return (
-    <section className="min-w-0 space-y-4">
-      <div>
-        <p className="text-sm font-medium uppercase tracking-[0.2em] text-sky-700">
-          Calendar subscription
-        </p>
-        <h2 className="mt-2 text-3xl font-semibold text-slate-950">Calendar settings</h2>
-      </div>
-      <div className="space-y-4 rounded-2xl border border-slate-200 bg-white p-6 text-sm leading-7 text-slate-600 shadow-sm">
-        <p>
-          Signed in as{' '}
-          <span className="font-medium text-slate-950">
-            {session.user.email ?? 'unknown user'}
-          </span>
-          .
-        </p>
-        <CalendarSubscription key={subscriptionUrl} subscriptionUrl={subscriptionUrl} />
-      </div>
-    </section>
+    <div className="flex min-w-0 flex-col gap-6">
+      <PageHeader
+        title="Calendar"
+        description="See release dates for the movies on your lists in your own calendar app."
+      />
+      <CalendarSubscription key={subscriptionUrl} subscriptionUrl={subscriptionUrl} />
+    </div>
   );
 }

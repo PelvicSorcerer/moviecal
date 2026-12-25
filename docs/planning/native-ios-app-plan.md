@@ -10,8 +10,8 @@ for shipping a native iOS app to the App Store.
   implementation queue; Linear issues, projects, and native blocking relations
   own live scope and status. See `AGENTS.md` and
   `docs/governance/linear-information-architecture.md`.
-- Decision D6 (first TestFlight scope) was amended by MOV-368 and is the
-  current scope. Sections marked "(historical)" record the original Phase 0
+- Decision D6 (first TestFlight scope) was amended by MOV-368 and again on
+  2026-12-24 (MOV-564); the D6 row states the current scope. Sections marked "(historical)" record the original Phase 0
   plan and are not current scope.
 - The governance proposals and original next actions later in this document
   record the Phase 0 plan. Current execution rules are in
@@ -59,7 +59,7 @@ is a second (later third) presentation surface over one shared contract.
 | D3 | Calendar integration | **Hybrid, sequenced: subscribed `.ics` feed in App Store v1; EventKit as a fast follow** | Subscribed feed is the most resilient path (survives app deletion, iOS-managed refresh, auto-reflects cron release-date changes, no event-writing code) and reuses 100% of existing feed work. EventKit adds features (per-event alerts, custom calendar, offline, immediate updates) but is less resilient on its own. Hybrid maximizes both; sequencing keeps the first submission small. |
 | D4 | App authentication | **Email/password now (existing Supabase auth); Sign in with Apple before App Store launch** | Reuses existing Supabase email/password immediately. The client obtains the Supabase JWT via `supabase-swift` and passes it as the `v1` bearer token — no new backend auth endpoint. SIWA is added before launch to satisfy App Review expectations and first-party feel. |
 | D5 | iOS build/test CI | **Self-hosted GitHub Actions runner on the user's Mac** for the iOS verification lane | Runs iOS build + XCTest + XCUITest as a native GitHub Actions workflow, so iOS results appear as normal PR status checks alongside the Linux lanes and are covered by the existing `check:branch-ci` drift mechanism — one unified CI and governance model, which resolves the "integrate GitHub Actions and Xcode Cloud" goal in Actions' favor. Trade-offs: the Mac must be online to service the queue, and self-hosted runners require hardening against untrusted fork-PR code (see security note). Release signing / TestFlight upload is a separate Phase 5 concern (fastlane or Xcode Cloud), independent of this CI choice. |
-| D6 | First TestFlight build scope | **Personal-watchlist parity plus native Shared Watchlists** (search, add/remove, calendar subscribe for the personal list, and the native shared-watchlist experience). The first TestFlight build requires completed iOS Shared Watchlists and the Core & API capability it depends on; it does **not** require completion of Web Shared Watchlists. | **Amended (MOV-368):** the original decision made shared watchlists a fast follow after the first build. Shared Watchlists is now required before the first TestFlight build so beta testers exercise the collaboration experience the release exists to validate. Web collaboration is a separate finite project and does not gate the beta. Shared-list endpoints extend the additive `/api/v1` contract. Linear encodes this as the finite `First iOS TestFlight beta` initiative (iOS Companion App, Shared Watchlists Core & API, iOS Shared Watchlists). |
+| D6 | First TestFlight build scope | **Current scope (Adam, 2026-12-24, MOV-564):** the app as it stands goes to TestFlight for internal testing only. Shared Watchlists no longer gates that first upload. The MOV-368 scope below is superseded for internal testing. <br><br>**Previous (MOV-368):** **Personal-watchlist parity plus native Shared Watchlists** (search, add/remove, calendar subscribe for the personal list, and the native shared-watchlist experience). The first TestFlight build requires completed iOS Shared Watchlists and the Core & API capability it depends on; it does **not** require completion of Web Shared Watchlists. | **Amended (MOV-368):** the original decision made shared watchlists a fast follow after the first build. Shared Watchlists is now required before the first TestFlight build so beta testers exercise the collaboration experience the release exists to validate. Web collaboration is a separate finite project and does not gate the beta. Shared-list endpoints extend the additive `/api/v1` contract. Linear encodes this as the finite `First iOS TestFlight beta` initiative (iOS Companion App, Shared Watchlists Core & API, iOS Shared Watchlists). |
 
 ## Human-only prerequisites (start now — they have lead time)
 
@@ -68,7 +68,9 @@ time, so begin them in parallel with backend work:
 
 1. **Apple Developer Program enrollment** ($99/yr) — enrollment + identity
    verification can take days.
-2. **Reserve the bundle ID / App ID** and create the App Store Connect record
+2. **Reserve the bundle ID / App ID** (done 2026-12-24:
+   `com.pelvicsorcerer.moviecal`, team `6KP4VA8F3S`) and create the App Store Connect record
+   (done 2026-12-24: "MovieCal", SKU `moviecal-ios`, Apple ID `6851799437`)
    once enrolled.
 3. A **Mac with Xcode** is required for local builds and to host the self-hosted
    GitHub Actions CI runner (D5).

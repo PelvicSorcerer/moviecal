@@ -65,6 +65,8 @@ Local verification commands:
   - `NEXT_PUBLIC_SUPABASE_ANON_KEY`
   - `SUPABASE_SERVICE_ROLE_KEY`
   - `TMDB_API_KEY`
+  - `AMC_API_KEY` (optional: AMC showtimes stay hidden without it)
+  - `API_CINEMA_KEY` (optional: showtimes of other theaters stay hidden without it)
   - `CRON_SECRET`
 - No separate app base-URL environment variable is required today; calendar subscription URLs are derived from request headers in the deployed environment.
 - Keep real values in hosting-provider secret stores and Supabase/Vercel dashboards, not in the repository.
