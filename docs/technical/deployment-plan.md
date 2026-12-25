@@ -70,7 +70,7 @@ Until Google verifies the app's branding, its page names the domain it returns t
 
 ### Naming this site on Google's page
 
-1. Google Cloud, the same web client: **add** `https://<site host>/auth/google/callback` to the authorized redirect URIs. Keep the Supabase one, which is the way back.
+1. Google Cloud, the same web client: **add** `https://<site host>/auth/google/callback` to the authorized redirect URIs, once for **each** host that serves the site (`moviecal.pelvicsorcerer.com` and `moviecal-nine.vercel.app`). A host left out fails with `redirect_uri_mismatch`. Keep the Supabase one, which is the way back.
 2. Still on that client, create a second client secret. Leave the first in place: Supabase uses it.
 3. Vercel Production: set `GOOGLE_CLIENT_ID` (the ID Supabase has) and `GOOGLE_CLIENT_SECRET` (the second secret), then redeploy.
 4. Check with a real sign-in that Google's page names the site.
