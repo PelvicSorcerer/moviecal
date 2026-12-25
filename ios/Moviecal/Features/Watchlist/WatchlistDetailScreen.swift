@@ -26,7 +26,18 @@ struct WatchlistDetailScreen: View {
             state: viewModel.state,
             websiteURL: apiClient.websiteURL,
             onRetry: { await viewModel.load() },
-            onRemove: { item in await viewModel.remove(item: item) }
+            onRemove: { item in await viewModel.remove(item: item) },
+            show: viewModel.show,
+            recentChanges: viewModel.recentChanges,
+            savingIds: viewModel.savingIds,
+            onShow: { viewModel.select($0) },
+            onSetWatched: { item, watched in
+                // The pressed button is gone, so say what happened.
+                AccessibilityNotification.Announcement(
+                    watched ? "Marked \(item.movie.title) as watched" : "Moved \(item.movie.title) to To watch"
+                ).post()
+                await viewModel.setWatched(watched, item: item)
+            }
         )
         .navigationTitle(displayName)
         .navigationBarTitleDisplayMode(.inline)
@@ -63,6 +74,15 @@ struct WatchlistDetailScreen: View {
             actions: { Button("OK", role: .cancel) {} },
             message: { Text(viewModel.removalErrorMessage ?? "") }
         )
+        .alert(
+            "Couldn't Update Movie",
+            isPresented: Binding(
+                get: { viewModel.watchedErrorMessage != nil },
+                set: { if !$0 { viewModel.dismissWatchedError() } }
+            ),
+            actions: { Button("OK", role: .cancel) {} },
+            message: { Text(viewModel.watchedErrorMessage ?? "") }
+        )
         .task(id: scenePhase) {
             if scenePhase == .active {
                 await viewModel.load()
@@ -93,6 +113,11 @@ struct WatchlistDetailContentView: View {
     let websiteURL: URL
     let onRetry: () async -> Void
     var onRemove: (WatchlistItem) async -> Void = { _ in }
+    var show = WatchlistShow.toWatch
+    var recentChanges: [String: WatchedChange] = [:]
+    var savingIds: Set<String> = []
+    var onShow: (WatchlistShow) -> Void = { _ in }
+    var onSetWatched: (WatchlistItem, Bool) async -> Void = { _, _ in }
 
     var body: some View {
         Group {
@@ -120,18 +145,7 @@ struct WatchlistDetailContentView: View {
                     }
                 }
             case .loaded(let detail):
-                List {
-                    Section {
-                        ForEach(detail.items) { item in
-                            row(item, canEdit: detail.watchlist.canEdit)
-                        }
-                    } header: {
-                        if detail.watchlist.kind == .shared {
-                            Text(detail.watchlist.roleDescription)
-                        }
-                    }
-                }
-                .listStyle(.plain)
+                list(detail)
             case .failed(let message):
                 ContentUnavailableView {
                     Label("Couldn't Load Watchlist", systemImage: "exclamationmark.triangle")
@@ -147,9 +161,69 @@ struct WatchlistDetailContentView: View {
         .refreshable { await onRetry() }
     }
 
+    /// The switch between the two views, over the rows of the one selected.
+    private func list(_ detail: WatchlistDetail) -> some View {
+        let items = detail.items.shown(show, recent: recentChanges)
+        return List {
+            Section {
+                Picker("Movies to show", selection: Binding(get: { show }, set: onShow)) {
+                    ForEach(WatchlistShow.allCases, id: \.self) { value in
+                        Text("\(value.label) (\(detail.items.count(of: value)))").tag(value)
+                    }
+                }
+                .pickerStyle(.segmented)
+                .listRowSeparator(.hidden)
+                ForEach(items) { item in
+                    row(item, canEdit: detail.watchlist.canEdit)
+                }
+            } header: {
+                if detail.watchlist.kind == .shared {
+                    Text(detail.watchlist.roleDescription)
+                }
+            }
+        }
+        .listStyle(.plain)
+        .overlay {
+            if items.isEmpty {
+                ContentUnavailableView(
+                    show == .watched ? "Nothing Watched Yet" : "You've Watched Everything Here",
+                    systemImage: show == .watched ? "eye" : "checkmark.circle",
+                    description: Text(
+                        show == .watched
+                            ? "Mark a movie as watched and it moves here."
+                            : "Every movie on this list is under Watched."
+                    )
+                )
+                // Leaves the switch above tappable and the list scrollable.
+                .allowsHitTesting(false)
+            }
+        }
+    }
+
     @ViewBuilder
     private func row(_ item: WatchlistItem, canEdit: Bool) -> some View {
-        let row = WatchlistMovieRow(movie: item.movie, websiteURL: websiteURL)
+        if let change = recentChanges[item.id] {
+            WatchedConfirmationRow(
+                movie: item.movie,
+                watched: change.watched,
+                isSaving: savingIds.contains(item.id),
+                onUndo: { Task { await onSetWatched(item, false) } }
+            )
+        } else {
+            movieRow(item, canEdit: canEdit)
+        }
+    }
+
+    @ViewBuilder
+    private func movieRow(_ item: WatchlistItem, canEdit: Bool) -> some View {
+        // Any list the person can see can be marked, since marks are their own.
+        let row = WatchlistMovieRow(
+            movie: item.movie,
+            websiteURL: websiteURL,
+            isWatched: item.watchedAt != nil,
+            isSaving: savingIds.contains(item.id),
+            onSetWatched: { watched in Task { await onSetWatched(item, watched) } }
+        )
         if canEdit {
             // VoiceOver offers the swipe action as a custom action on the row.
             row
