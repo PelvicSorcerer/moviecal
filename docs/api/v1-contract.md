@@ -88,12 +88,39 @@ Neither endpoint accepts a body.
 
 - `WatchlistView`: `{ id: string, kind: "personal" | "shared", name: string, ownerUserId: string, role: "owner" | "editor", canEdit: boolean }`.
 - `Page`: `{ limit: number, nextCursor: string | null }`.
-- Item and movie shapes match the personal API above. List/item IDs are stable database IDs; movie `id` is the database integer and `tmdbId` is TMDb identity. Shared read `addedAt` is UTC ISO-8601 with `Z`; release dates remain `YYYY-MM-DD` or `null`. The singular personal API preserves its existing stored timestamp spelling.
+- Item and movie shapes match the personal API above. List/item IDs are stable database IDs; movie `id` is the database integer and `tmdbId` is TMDb identity. Shared read `addedAt` is UTC ISO-8601 with `Z`; release dates remain `YYYY-MM-DD` or `null`. The singular personal API preserves its existing stored timestamp spelling. A movie also carries `imdbId` (for example `"tt0133093"`) when its stored details have one; the field is absent otherwise, on every endpoint that returns items.
 - Optional `limit` defaults to 50 (absent/blank) and accepts integers 1–100. Optional `cursor` is an opaque canonical base64url encoding of the last returned row ID. Send `nextCursor` unchanged for the next page; `null` ends pagination.
 - Lists are ordered personal first, then ascending list ID. Items are newest `addedAt` first, then ascending item ID for ties. Pagination applies to the currently authorized collection, not a frozen snapshot: concurrent additions may require restarting; deleted/revoked cursor rows produce `400` with `{ "error": "Invalid pagination cursor." }`.
 - Owner and accepted editor see shared lists; pending invitees and outsiders do not. Detail returns identical `404` `{ "error": "Watchlist not found." }` for forbidden and nonexistent lists. Invalid bearer returns `401` before repository construction. Pagination errors return `400`; unexpected errors return `500`, always using the common error shape.
 
 **Authorization boundary:** Both transports call the same actor-scoped `listUserWatchlists` / `getWatchlistDetail` domain rules. List summaries use caller-scoped RLS queries (ownership or accepted membership). Detail validates access through `getWatchlistAccess` before reading items with the server-only service-role client. That path relies on domain authorization, not RLS. Service-role construction occurs only after bearer validation; no cookie fallback, token refresh, or token logging is introduced. Direct authenticated database clients remain RLS-enforced. The service-role key never reaches clients.
+
+### List counts and saved movies
+
+Bearer-only reads of what the website works out on the server. They are separate from `GET /api/v1/watchlists`, so the list index still loads when one of them fails. Both cover every list the caller can open (the personal list, and shared lists as owner or accepted editor), are not paginated, and accept no body or parameters.
+
+`GET /api/v1/watchlists/summaries` returns:
+
+```json
+{
+  "summaries": {
+    "<watchlistId>": {
+      "movieCount": 3,
+      "toWatchCount": 2,
+      "upcomingReleases": [{ "releaseDate": "2026-12-31", "title": "Example" }]
+    }
+  }
+}
+```
+
+- Every accessible list has an entry, including empty ones (`0`, `0`, `[]`).
+- `toWatchCount` leaves out movies the caller has marked watched. Another member's marks never count.
+- `upcomingReleases` holds up to three unwatched release dates in ascending order, one title per date, starting from the day before today's UTC date. The client shows the first entry whose `releaseDate` is on or after its own local date, if any.
+- `summaries` is a fixed path segment, never read as a `{watchlistId}`.
+
+`GET /api/v1/movies/saved` returns `{ savedMovies: { [tmdbId]: { [watchlistId]: itemId } } }`. A movie on no accessible list is absent, and a caller with no movies gets `{ "savedMovies": {} }`. `itemId` is the ID that `DELETE /api/v1/watchlists/{watchlistId}/items/{itemId}` takes.
+
+Both: `401` for a missing or invalid bearer, before any list is read; unexpected errors return `500`.
 
 ### Target-scoped item add and remove
 
@@ -111,6 +138,19 @@ Bearer-only, for any list the caller may edit (personal, or shared as owner or a
 - `404` `{ "error": "Watchlist item not found." }` if the item is not on that list. A retry of a successful remove therefore returns `404`; clients should treat that as "already removed".
 
 Both: `401` for a missing/invalid bearer. A pending invitee, outsider, or user who lost access gets the same `404` `{ "error": "Watchlist not found." }` as for an unknown list, and nothing is changed. The singular personal `/api/v1/watchlist` and `/api/v1/movies/search` paths are unchanged.
+
+### Watched marks
+
+A watched mark is private to one person. It belongs to the movie, so it shows on every list of theirs that has that movie.
+
+In `GET /api/v1/watchlists/{id}`, every item also carries `watchedAt`: when the caller watched the movie, as UTC ISO-8601 with `Z`, or `null`. Another member's marks never appear. Other responses that return items do not carry the field.
+
+`PUT /api/v1/watchlists/{watchlistId}/items/{itemId}/watched` marks the item's movie as watched. `DELETE` on the same path clears the mark. Neither takes a body.
+
+- `200` `{ "id": itemId, "watchedAt": string | null }`. `id` is the item ID; `watchedAt` is `null` after `DELETE`.
+- Marking twice keeps the first time. Unmarking twice succeeds, so both are safe to retry.
+- Any access to the list is enough; edit access is not needed.
+- `401` for a missing or invalid bearer. A pending invitee or outsider gets the same `404` `{ "error": "Watchlist not found." }` as for an unknown list. An item that is not on that list is `404` `{ "error": "Watchlist item not found." }`.
 
 ### `DELETE /api/v1/watchlists/{id}`
 
@@ -150,6 +190,18 @@ Bearer-only, owner-only (MOV-344). Calls the same shared-domain operations as th
 - `DELETE /api/v1/watchlists/{id}/invite` (owner only) revokes the live link, leaving no replacement. Response `200`: `{ "revoked": true }`. Idempotent: calling it again when there is nothing live still returns `200` `{ "revoked": true }`.
 - An accepted editor attempting either operation gets `403` and nothing changes. Outsiders and pending invitees get the same `404` `Watchlist not found.` as an unknown list. Invalid bearer returns `401` before repository construction, for both endpoints.
 - There is no bearer accept endpoint in `v1` yet; a recipient accepts the link through the existing cookie-session `/api/watchlist/invite/accept` flow regardless of which transport generated the URL.
+
+### New account from Sign in with Apple
+
+Supabase makes a user as soon as an unknown Apple account signs in. Before saving that session, the app checks `/api/v1/new-account` and asks the person whether they already have an account. See `docs/technical/auth-and-security.md`.
+
+- `GET` returns `200` `{ "isNew": boolean }`: whether nobody has chosen to keep the caller's account. It is new when Apple and Google are its only sign-ins and it owns or belongs to no watchlist.
+- `POST` (no body) keeps the caller's account by creating its personal watchlist, and returns `204`. Safe to repeat.
+- `DELETE` with body `{ "newAccountToken": string }` removes the unused account that token belongs to, and returns `204`. The bearer is the account the person is keeping.
+  - `400` if `newAccountToken` is missing.
+  - `409` `{ "error": "That account is in use." }` if it is not new, or is the caller's own. Nothing is removed.
+  - `410` `{ "error": "The new account sign-in has expired." }` if the token is no longer valid.
+- All: `401` for a missing or invalid bearer, `500` if the check or change fails.
 
 ### Calendar
 
@@ -214,6 +266,94 @@ Searches TMDb for movies matching the `q` query parameter.
 - `401` if the bearer token is missing, malformed, expired, or invalid — `{ "error": "Unauthorized." }`.
 - `503` if TMDb is not configured — `{ "error": "Movie search is unavailable until TMDb is configured." }`.
 
+### Showtimes
+
+### `GET /api/v1/showtimes`
+
+When a movie plays near a ZIP code on one day. It is the same lookup as the website's `/api/showtimes` and shares its cached answers. See `docs/technical/showtimes.md`.
+
+- Query parameters, all required: `tmdb_id` (positive integer), `zip` (five digits), `date` (`YYYY-MM-DD`). Example: `?tmdb_id=27205&zip=66062&date=2026-12-26`.
+- Request body: none.
+- Response `200`:
+
+  ```json
+  {
+    "radiusMiles": 30,
+    "sources": [
+      {
+        "source": "api-cinema",
+        "name": "Other theater",
+        "credit": { "name": "API Cinéma", "url": "https://api-cinema.com" },
+        "status": "ok",
+        "theaters": [
+          {
+            "id": "api-cinema-1",
+            "name": "Malco Cinema Grill",
+            "city": "Collierville",
+            "distanceMiles": 4.1,
+            "ticketsUrl": "https://go.api-cinema.com/c/example",
+            "showings": [
+              {
+                "id": "api-cinema-2",
+                "startsAt": "2026-12-26T19:00",
+                "format": null,
+                "bookingUrl": null,
+                "soldOut": false
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+  ```
+
+- `radiusMiles` is how far from the ZIP code a theater still counts as nearby.
+- `sources` has one entry for each source the server has set up, `"amc"` or `"api-cinema"`. Show `name` where one source has to be told apart. When `credit` is not `null`, show it wherever that source's times are shown.
+- `status` is `"ok"`, `"unknown-area"` (the source does not know the ZIP code), `"limit-reached"` (no more searches until next week) or `"unavailable"`. One source failing does not fail the request.
+- `isPartial` (optional boolean): there were too many showings nearby to list them all.
+- `nearestFarther` (optional theater): with no nearby theater, the closest one farther away among those the source already had.
+- `startsAt` is the theater's own clock, with no offset; do not convert it. `bookingUrl` is `null` when the showing cannot be booked online; link the theater's `ticketsUrl` when there is one. `format`, `city`, `distanceMiles` and `ticketsUrl` can be `null`, and `ticketsUrl` can be absent.
+- The server answers for any movie and day. The website offers showtimes only for movies released in the last 90 days or due within 30 (`mayBeInTheaters`), and clients should do the same: one of the sources has a small weekly search limit.
+- `400` for a bad movie id, ZIP code or date. `401` for a missing or invalid bearer. `404` if TMDb does not know the movie; other TMDb failures pass through their status. `503` `{ "error": "Showtimes are not set up." }` with no source set up, or `"Showtimes are unavailable right now."` when the lookup fails.
+- The ZIP code and token are never logged.
+
+### Import matching
+
+Matches one line of a pasted movie list, the way the website's **Import a list** page does. It writes nothing. Bearer-authenticated, like movie search.
+
+### `GET /api/v1/movies/match`
+
+- Query parameter: `line` (required): one line of the list, as typed. Send it unchanged; the server reads it, ignoring a bullet, checkbox or list number, and anything after a bracketed year (such as a rating). Percent-encode it fully: an unencoded `+` arrives as a space and an unencoded `&` cuts the line short.
+- Request body: none.
+- Response `200`:
+
+  ```json
+  {
+    "query": { "line": "1. Heat (1995) ★★★★", "title": "Heat", "year": 1995 },
+    "candidates": [
+      {
+        "tmdbId": 949,
+        "title": "Heat",
+        "releaseDate": "1995-12-15",
+        "posterPath": "/heat.jpg",
+        "overview": "A crew of thieves and a detective."
+      }
+    ],
+    "confidentId": 949
+  }
+  ```
+
+  - `candidates` holds up to five suggestions, best first.
+  - `confidentId` is the `tmdbId` of the suggestion that is clearly meant, or `null` when the person should check.
+  - `query` is `null`, with no candidates, when the line holds no title (for example `- ★★★★`).
+  - `year` is the year set apart in the line, or `null`. A bare trailing number (`Alien 1979`) stays in `title`, though matching may still read it as a year.
+- `400` if `line` is missing, blank or longer than 500 characters — `{ "error": "A line of up to 500 characters is required." }`.
+- `401` if the bearer token is missing, malformed, expired, or invalid — `{ "error": "Unauthorized." }`.
+- `502` if TMDb fails to answer the search; try the line again.
+- `503` if TMDb is not configured — `{ "error": "Movie search is unavailable until TMDb is configured." }` — or if TMDb is limiting requests — `{ "error": "TMDb is temporarily unavailable." }`; try the line again later.
+
+**Limits the app applies.** The website takes at most 200 lines in one import and skips lines that hold no title; the app enforces the same limit. To save, send each chosen movie to `POST /api/v1/watchlists/{id}/items`, whose `created` says whether it was new. The website saves the last line first, so the list reads in the pasted order.
 
 ## Compatibility notes
 

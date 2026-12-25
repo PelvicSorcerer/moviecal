@@ -2,7 +2,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   HardCapError, LANE_DEVICES, LeaseStore, LeaseUnavailableError, MANUAL_HARD_CAP_MS, MANUAL_LEASE_MS,
@@ -10,7 +10,11 @@ import {
   commandExtend, commandRelease, commandRun, commandSetup, commandStatus, commandWatch, createEnvironment, createLease,
   detectLane, emptyRecord, enqueueWaiter, isHeadWaiter, laneDevice, leaseLiveness, leasePath, parseArguments,
   pruneWaiters, renewLease, resolveSetupPlan, unmanagedState, waiterPosition, withMutex,
+  EARLY_PROGRESS_EXIT_CODE, EARLY_PROGRESS_LIMIT_MS, OUTPUT_IDLE_EXIT_CODE, OUTPUT_IDLE_LIMIT_MS, RELEASE_SHUTDOWN_TIMEOUT_MS, createIdleWatch, createProgressWatch, selectStaleLaneDevices,
+  SERVICE_UNRESPONSIVE_EXIT_CODE, SHUTDOWN_VERIFY_TIMEOUT_MS, ServiceUnresponsiveError, captureSimulatorDiagnostics, cpuSplit,
+  describeNotLive, pollUntilShutdown, runCli,
 } from "../scripts/ios-sim-lease.mjs";
+import { appendMarker, readMarkers } from "../tools/host-telemetry/src/markers.mjs";
 
 const START = Date.parse("2026-09-23T10:00:00.000Z");
 const RUNTIME = "com.apple.CoreSimulator.SimRuntime.iOS-26-0";
@@ -57,7 +61,13 @@ function fakeRunner(state, processTable) {
     if (subcommand === "list" && rest[0] === "runtimes") return ok(JSON.stringify({ runtimes: state.runtimes }));
     if (subcommand === "list" && rest[0] === "devices") {
       const grouped = {};
-      for (const entry of state.devices) (grouped[entry.runtime] ??= []).push({ ...entry });
+      for (const entry of state.devices) {
+        if (entry.pendingReads !== undefined && (entry.pendingReads -= 1) <= 0) {
+          entry.state = "Shutdown";
+          delete entry.pendingReads;
+        }
+        (grouped[entry.runtime] ??= []).push({ ...entry });
+      }
       return ok(JSON.stringify({ devices: grouped }));
     }
     if (subcommand === "create") {
@@ -73,6 +83,12 @@ function fakeRunner(state, processTable) {
     }
     if (subcommand === "shutdown") {
       if (target.state !== "Booted") return fail("Unable to shutdown device in current state: Shutdown");
+      // A wedged service: exits 0 but the device stays Booted (forever, or until N more state reads).
+      if (state.wedged === true) return ok();
+      if (typeof state.wedged === "number") {
+        target.pendingReads = state.wedged;
+        return ok();
+      }
       target.state = "Shutdown";
       return ok();
     }
@@ -98,6 +114,7 @@ function harness({ env = {}, devices = [], xcodebuild = [], pid = process.pid, w
   const warnings = [];
   const notifications = [];
   let nowMs = world ? world.at() : START;
+  const markerDir = world?.markerDir ?? temporaryDirectory();
 
   const environment = createEnvironment({
     env: { MOVIECAL_IOS_SIM_STATE_DIR: directory, MOVIECAL_IOS_SIM_WATCHER: "0", ...env },
@@ -119,10 +136,16 @@ function harness({ env = {}, devices = [], xcodebuild = [], pid = process.pid, w
     processStartTime: (target) => table.get(target) ?? null,
     isProcessAlive: (holder) => table.has(holder.pid) && (!holder.startedAt || table.get(holder.pid) === holder.startedAt),
     spawnWatcher: () => null,
+    // MOV-495: markers go through the real writer and reader, in-process and into a throwaway directory.
+    marker: (event, fields) => appendMarker({ source: "sim-lease", event, ...fields }, { dir: markerDir, now: () => nowMs }),
+    runAsync: (command, args, options) => Promise.resolve(environment.run(command, args, options)),
+    loadavg: () => [570.1, 400.25, 120.5],
+    cpus: () => [{ times: { user: 700, nice: 0, sys: 200, idle: 100, irq: 0 } }],
   });
 
   return {
-    environment, state, table, directory, logs, warnings, notifications,
+    environment, state, table, directory, logs, warnings, notifications, markerDir,
+    markers: () => readMarkers({ dir: markerDir, sinceMs: START - 1000, untilMs: START + 86_400_000 }),
     output: () => logs.join("\n"),
     booted: () => state.devices.filter((entry) => entry.state === "Booted").map((entry) => entry.name),
     advance: (ms) => {
@@ -552,5 +575,517 @@ describe("ios:sim:release, extend, status, adopt, and the watcher", () => {
     expect(Date.parse(stored.heartbeatAt)).toBeGreaterThan(Date.parse(lease.heartbeatAt));
     // A dead holder's lease is left in place for the next acquirer to take over.
     expect(stored.id).toBe(lease.id);
+  });
+});
+
+describe("start-of-job cleanup (MOV-493)", () => {
+  it("selects only booted moviecal-* lane devices that the lease does not own", () => {
+    const booted = laneDevices("Booted", "Booted", "Booted", "Booted");
+    const selected = selectStaleLaneDevices(booted, [`udid-${LANE_DEVICES.ci}`]);
+    expect(selected.map((entry) => entry.name)).toEqual([LANE_DEVICES.worker, LANE_DEVICES.manual]);
+    expect(selectStaleLaneDevices([device("Someone's iPad", "Booted")])).toEqual([]);
+  });
+
+  it("shuts a stale moviecal-manual down in a CI job and names it in the log", () => {
+    const session = harness({ env: { GITHUB_ACTIONS: "true" }, devices: laneDevices("Shutdown", "Shutdown", "Shutdown", "Booted") });
+    commandAcquire({}, session.environment);
+
+    expect(session.booted()).toEqual([LANE_DEVICES.ci]);
+    expect(session.output()).toMatch(/Start-of-job cleanup: shutting down leftover simulator moviecal-manual/u);
+  });
+
+  it("still waits on a booted simulator it does not know about", () => {
+    const session = harness({ env: { GITHUB_ACTIONS: "true" }, devices: laneDevices("Booted") });
+    expect(() => commandAcquire({ waitMs: 0 }, session.environment)).toThrow(LeaseUnavailableError);
+    expect(session.booted()).toEqual([SHARED_DEVICE_NAME]);
+  });
+
+  it("does not auto-shut a stale lane device down outside the CI lane", () => {
+    const session = harness({ devices: laneDevices("Shutdown", "Shutdown", "Booted") });
+    expect(() => commandAcquire({ waitMs: 0 }, session.environment)).toThrow(LeaseUnavailableError);
+    expect(session.booted()).toEqual([LANE_DEVICES.worker]);
+  });
+});
+
+describe("early-progress watch (MOV-493)", () => {
+  it("expires only after the limit with no suite start, using the injected clock", () => {
+    const watch = createProgressWatch({ startedAtMs: 1000 });
+    expect(watch.expired(1000 + EARLY_PROGRESS_LIMIT_MS - 1)).toBe(false);
+    expect(watch.expired(1000 + EARLY_PROGRESS_LIMIT_MS)).toBe(true);
+  });
+
+  it("never expires once a suite start is seen, even split across chunks", () => {
+    const watch = createProgressWatch({ startedAtMs: 0 });
+    watch.onOutput("Build succeeded\nTest Suite 'All te");
+    expect(watch.seen).toBe(false);
+    watch.onOutput("sts' started at 2026-11-02 10:00:00.000\n");
+    expect(watch.seen).toBe(true);
+    expect(watch.expired(10 * EARLY_PROGRESS_LIMIT_MS)).toBe(false);
+  });
+
+  it("fails a silent run at the limit with exit 76, diagnostics, and a released lease", async () => {
+    const session = harness({ env: { MOVIECAL_IOS_SIM_PROGRESS_POLL_MS: "20" }, devices: laneDevices() });
+    const t0 = Date.now();
+    session.environment.now = () => START + (Date.now() - t0) * 1000;
+    const exitCode = await commandRun(
+      { commandArgs: [process.execPath, "-e", "setTimeout(() => {}, 30000)"], progressWithinMs: 1000 },
+      session.environment,
+    );
+
+    expect(exitCode).toBe(EARLY_PROGRESS_EXIT_CODE);
+    expect(session.warnings.join("\n")).toMatch(/SIMULATOR_TESTS_NOT_STARTED: no test suite started within 1s/u);
+    expect(session.warnings.join("\n")).toMatch(/--- simctl list/u);
+    expect(session.environment.store.load().lease).toBeNull();
+    expect(session.booted()).toEqual([]);
+  });
+
+  it("does not fail a run that starts its suites in time", async () => {
+    const session = harness({ env: { MOVIECAL_IOS_SIM_PROGRESS_POLL_MS: "20" }, devices: laneDevices() });
+    const script = "console.log(\"Test Suite 'All tests' started at now\"); setTimeout(() => {}, 300)";
+    const exitCode = await commandRun({ commandArgs: [process.execPath, "-e", script], progressWithinMs: 1 }, session.environment);
+
+    expect(exitCode).toBe(0);
+    expect(session.warnings.join("\n")).not.toMatch(/SIMULATOR_TESTS_NOT_STARTED/u);
+  });
+
+  it("parses --early-progress and --progress-within", () => {
+    expect(parseArguments(["run", "--early-progress", "--", "x"])).toMatchObject({ earlyProgress: true, commandArgs: ["x"] });
+    expect(parseArguments(["run", "--progress-within", "2", "--", "x"]).progressWithinMs).toBe(120_000);
+  });
+});
+
+describe("output idle watchdog (MOV-500)", () => {
+  const scaled = (session) => {
+    const t0 = Date.now();
+    session.environment.now = () => START + (Date.now() - t0) * 1000;
+  };
+
+  it("expires only after the limit and output resets the timer", () => {
+    const watch = createIdleWatch({ startedAtMs: 0 });
+    expect(watch.expired(OUTPUT_IDLE_LIMIT_MS - 1)).toBe(false);
+    expect(watch.expired(OUTPUT_IDLE_LIMIT_MS)).toBe(true);
+    watch.onOutput("x\n", 5000);
+    expect(watch.expired(OUTPUT_IDLE_LIMIT_MS + 4999)).toBe(false);
+    expect(watch.expired(OUTPUT_IDLE_LIMIT_MS + 5000)).toBe(true);
+  });
+
+  it("tracks the last suite or test line across chunk boundaries", () => {
+    const watch = createIdleWatch({ startedAtMs: 0 });
+    watch.onOutput("noise\nTest Case '-[A testOne]' sta", 1);
+    expect(watch.lastLine).toBeNull();
+    watch.onOutput("rted.\nmore noise\n", 2);
+    expect(watch.lastLine).toBe("Test Case '-[A testOne]' started.");
+    expect(watch.lastOutputAtMs).toBe(2);
+  });
+
+  it("is distinct from the early-progress exit code", () => {
+    expect(OUTPUT_IDLE_EXIT_CODE).toBe(78);
+    expect(OUTPUT_IDLE_EXIT_CODE).not.toBe(EARLY_PROGRESS_EXIT_CODE);
+  });
+
+  it("parses --idle-within", () => {
+    expect(parseArguments(["run", "--idle-within", "1", "--", "x"]).idleWithinMs).toBe(60_000);
+  });
+
+  it("fails a run that prints then goes silent with exit 78, diagnostics, and a released lease", async () => {
+    const session = harness({ env: { MOVIECAL_IOS_SIM_PROGRESS_POLL_MS: "20", GITHUB_ACTIONS: "true" }, devices: laneDevices() });
+    scaled(session);
+    const script = "console.log(\"Test Suite 'All tests' started at now\"); setTimeout(() => {}, 30000)";
+    const exitCode = await commandRun({ commandArgs: [process.execPath, "-e", script], earlyProgress: true, idleWithinMs: 150_000 }, session.environment);
+
+    const text = session.warnings.join("\n");
+    expect(exitCode).toBe(OUTPUT_IDLE_EXIT_CODE);
+    expect(text).toMatch(/SIMULATOR_TEST_OUTPUT_STALLED: no output for 2m 30s\. Last output at .*Test Suite 'All tests' started at now/u);
+    expect(text).toMatch(/::error title=SIMULATOR_TEST_OUTPUT_STALLED::/u);
+    expect(text).toMatch(/--- simctl list/u);
+    expect(text).not.toMatch(/SIMULATOR_TESTS_NOT_STARTED/u);
+    expect(session.environment.store.load().lease).toBeNull();
+    expect(session.booted()).toEqual([]);
+  });
+
+  it("fails a stderr-only run that goes silent, and a never-printing run reports no output", async () => {
+    const session = harness({ env: { MOVIECAL_IOS_SIM_PROGRESS_POLL_MS: "20" }, devices: laneDevices() });
+    scaled(session);
+    const exitCode = await commandRun(
+      { commandArgs: [process.execPath, "-e", "console.error('warn'); setTimeout(() => {}, 30000)"], idleWithinMs: 150_000 },
+      session.environment,
+    );
+    expect(exitCode).toBe(OUTPUT_IDLE_EXIT_CODE);
+    expect(session.warnings.join("\n")).toMatch(/last suite\/test line: none seen/u);
+
+    const silent = harness({ env: { MOVIECAL_IOS_SIM_PROGRESS_POLL_MS: "20" }, devices: laneDevices() });
+    scaled(silent);
+    const code = await commandRun({ commandArgs: [process.execPath, "-e", "setTimeout(() => {}, 30000)"], idleWithinMs: 150_000 }, silent.environment);
+    expect(code).toBe(OUTPUT_IDLE_EXIT_CODE);
+    expect(silent.warnings.join("\n")).toMatch(/never \(no output/u);
+  });
+
+  it("never fails a run that keeps printing slowly, and keeps its exit status", async () => {
+    const session = harness({ env: { MOVIECAL_IOS_SIM_PROGRESS_POLL_MS: "20" }, devices: laneDevices() });
+    scaled(session);
+    const script = "let n = 0; const t = setInterval(() => { console.error('tick'); if (++n === 8) { clearInterval(t); process.exit(3); } }, 20)";
+    const exitCode = await commandRun({ commandArgs: [process.execPath, "-e", script], idleWithinMs: 150_000 }, session.environment);
+
+    expect(exitCode).toBe(3);
+    expect(session.warnings.join("\n")).not.toMatch(/SIMULATOR_TEST_OUTPUT_STALLED/u);
+  });
+
+  it("uses a limit with real margin over the measured healthy 6.5-minute unit-to-UI gap", () => {
+    expect(OUTPUT_IDLE_LIMIT_MS).toBeGreaterThanOrEqual(2 * 6.5 * 60_000);
+  });
+
+  it("with only --early-progress, does not fail a healthy 6.5-minute silent gap (default limits, scaled clock)", async () => {
+    const session = harness({ env: { MOVIECAL_IOS_SIM_PROGRESS_POLL_MS: "20" }, devices: laneDevices() });
+    scaled(session);
+    // 390 real ms == 6.5 virtual minutes at the 1000x test clock.
+    const script = "console.log(\"Test Suite 'All tests' started at now\"); setTimeout(() => { console.log('UI runner'); }, 390)";
+    const exitCode = await commandRun({ commandArgs: [process.execPath, "-e", script], earlyProgress: true }, session.environment);
+    expect(exitCode).toBe(0);
+    expect(session.warnings.join("\n")).not.toMatch(/SIMULATOR_TEST_OUTPUT_STALLED|SIMULATOR_TESTS_NOT_STARTED/u);
+  });
+
+  it("with only --early-progress, the default 15-minute idle limit fails a silent run end to end", async () => {
+    const session = harness({ env: { MOVIECAL_IOS_SIM_PROGRESS_POLL_MS: "20" }, devices: laneDevices() });
+    scaled(session);
+    const script = "console.log(\"Test Suite 'All tests' started at now\"); setTimeout(() => {}, 30000)";
+    const exitCode = await commandRun({ commandArgs: [process.execPath, "-e", script], earlyProgress: true }, session.environment);
+    expect(exitCode).toBe(OUTPUT_IDLE_EXIT_CODE);
+    expect(session.warnings.join("\n")).toMatch(/no output for 15m/u);
+  });
+
+  it("with only --early-progress, the default 8-minute no-suite limit fires end to end (no --progress-within override)", async () => {
+    const session = harness({ env: { MOVIECAL_IOS_SIM_PROGRESS_POLL_MS: "20" }, devices: laneDevices() });
+    scaled(session);
+    const exitCode = await commandRun(
+      { commandArgs: [process.execPath, "-e", "setTimeout(() => {}, 30000)"], earlyProgress: true },
+      session.environment,
+    );
+    expect(exitCode).toBe(EARLY_PROGRESS_EXIT_CODE);
+    expect(session.warnings.join("\n")).toMatch(/no test suite started within 8m/u);
+    expect(session.environment.store.load().lease).toBeNull();
+  });
+
+  it("lets the early no-suite check fire first for a silent start", async () => {
+    const session = harness({ env: { MOVIECAL_IOS_SIM_PROGRESS_POLL_MS: "20" }, devices: laneDevices() });
+    scaled(session);
+    const exitCode = await commandRun(
+      { commandArgs: [process.execPath, "-e", "setTimeout(() => {}, 30000)"], progressWithinMs: 1000 },
+      session.environment,
+    );
+    expect(exitCode).toBe(EARLY_PROGRESS_EXIT_CODE);
+  });
+});
+
+describe("bounded lease release (MOV-493)", () => {
+  it("passes the bounded timeout to the shutdown and logs how long it took", () => {
+    const session = harness({ devices: laneDevices() });
+    commandAcquire({}, session.environment);
+    const timeouts = [];
+    const inner = session.environment.run;
+    session.environment.run = (command, args, options) => {
+      if (args?.[1] === "shutdown") timeouts.push(options?.timeout);
+      return inner(command, args, options);
+    };
+    commandRelease({}, session.environment);
+
+    expect(timeouts).toEqual([RELEASE_SHUTDOWN_TIMEOUT_MS]);
+    expect(session.output()).toMatch(/shut moviecal-manual down in \d+s/u);
+  });
+
+  it("warns instead of hanging or throwing when the shutdown gives up", () => {
+    const session = harness({ devices: laneDevices() });
+    commandAcquire({}, session.environment);
+    const inner = session.environment.run;
+    session.environment.run = (command, args, options) =>
+      args?.[1] === "shutdown" ? { status: 1, stdout: "", stderr: "timed out" } : inner(command, args, options);
+
+    expect(() => commandRelease({}, session.environment)).not.toThrow();
+    expect(session.environment.store.load().lease).toBeNull();
+    expect(session.warnings.join("\n")).toMatch(/did not finish within 1m 00s/u);
+  });
+});
+
+describe("shutdown verification (MOV-497)", () => {
+  function clock() {
+    let at = 0;
+    return { now: () => at, sleep: (ms) => { at += ms; } };
+  }
+
+  it("polls the state with a fake clock: first read, after N reads, never", () => {
+    const first = clock();
+    expect(pollUntilShutdown({ read: () => "Shutdown", ...first })).toMatchObject({ shutdown: true, reads: 1, elapsedMs: 0 });
+
+    const later = clock();
+    let reads = 0;
+    expect(pollUntilShutdown({ read: () => (++reads >= 4 ? "Shutdown" : "Booted"), ...later })).toMatchObject({
+      shutdown: true, reads: 4, elapsedMs: 3000,
+    });
+
+    const never = clock();
+    const result = pollUntilShutdown({ read: () => "Booted", ...never });
+    expect(result).toMatchObject({ shutdown: false, state: "Booted", elapsedMs: SHUTDOWN_VERIFY_TIMEOUT_MS });
+    expect(pollUntilShutdown({ read: () => null, ...clock() }).shutdown).toBe(false);
+  });
+
+  it("computes the CPU split and explains a non-live lease", () => {
+    const sample = [{ times: { user: 60, nice: 0, sys: 30, idle: 10, irq: 0 } }];
+    expect(cpuSplit(sample)).toEqual({ user: 60, system: 30, idle: 10 });
+    expect(cpuSplit(sample, sample)).toBeNull();
+    expect(describeNotLive({ lane: "ci", holder: { pid: 42 } }, "holder-gone")).toMatch(/pid 42\) has exited.*ios:sim:run/u);
+    expect(describeNotLive({ lane: "manual" }, "expired")).toBe("not live — expired");
+  });
+
+  it("reports status of a lease whose acquiring process exited without a bare 'expired'", () => {
+    const ci = harness({ env: { GITHUB_ACTIONS: "true" }, devices: laneDevices(), pid: 91_001 });
+    commandAcquire({}, ci.environment);
+    ci.table.delete(91_001);
+    commandStatus({}, ci.environment);
+    expect(ci.output()).toMatch(/not live — holder-gone: the process that acquired it \(pid 91001\) has exited/u);
+  });
+
+  it("start-of-job cleanup fails fast when a stale device stays Booted, and releases the lease", () => {
+    const session = harness({ env: { GITHUB_ACTIONS: "true" }, devices: laneDevices("Shutdown", "Shutdown", "Shutdown", "Booted") });
+    session.state.wedged = true;
+    let error;
+    try {
+      commandAcquire({}, session.environment);
+    } catch (caught) {
+      error = caught;
+    }
+
+    expect(error).toBeInstanceOf(ServiceUnresponsiveError);
+    expect(error.exitCode).toBe(SERVICE_UNRESPONSIVE_EXIT_CODE);
+    expect(error.message).toMatch(/^SIMULATOR_SERVICE_UNRESPONSIVE: .*moviecal-manual/u);
+    expect(session.warnings.join("\n")).toMatch(/SIMULATOR_STILL_BOOTED_AFTER_SHUTDOWN: moviecal-manual .* after 2 shutdown attempts/u);
+    expect(session.warnings.join("\n")).toMatch(/load average 570\.10/u);
+    expect(session.environment.store.load().lease).toBeNull();
+    expect(session.booted()).toEqual([LANE_DEVICES.manual]);
+  });
+
+  it("fails fast when the job's own moviecal-ci is Booted and will not shut down, without bootstatus", () => {
+    const session = harness({ env: { GITHUB_ACTIONS: "true" }, devices: laneDevices("Shutdown", "Booted") });
+    session.state.wedged = true;
+    const subcommands = [];
+    const inner = session.environment.run;
+    session.environment.run = (command, args, options) => {
+      subcommands.push(args?.[1]);
+      return inner(command, args, options);
+    };
+
+    expect(() => commandAcquire({}, session.environment)).toThrow(/SIMULATOR_SERVICE_UNRESPONSIVE/u);
+    expect(subcommands).not.toContain("bootstatus");
+    expect(subcommands.filter((name) => name === "shutdown")).toHaveLength(2);
+    expect(session.environment.store.load().lease).toBeNull();
+  });
+
+  it("maps the failure to exit code 77 through the CLI", async () => {
+    const session = harness({ env: { GITHUB_ACTIONS: "true" }, devices: laneDevices("Shutdown", "Booted") });
+    session.state.wedged = true;
+    expect(await runCli(["acquire"], session.environment)).toBe(SERVICE_UNRESPONSIVE_EXIT_CODE);
+  });
+
+  it("accepts a shutdown that takes effect after a delay, with no warning", () => {
+    const session = harness({ env: { GITHUB_ACTIONS: "true" }, devices: laneDevices("Shutdown", "Shutdown", "Shutdown", "Booted") });
+    session.state.wedged = 3;
+    commandAcquire({}, session.environment);
+
+    expect(session.warnings).toEqual([]);
+    expect(session.booted()).toEqual([LANE_DEVICES.ci]);
+  });
+
+  it("a normal shutdown costs one shutdown and one state read, no delay", () => {
+    const session = harness({ env: { GITHUB_ACTIONS: "true" }, devices: laneDevices("Shutdown", "Shutdown", "Shutdown", "Booted") });
+    const calls = [];
+    const inner = session.environment.run;
+    session.environment.run = (command, args, options) => {
+      calls.push(args?.slice(1, 3).join(" "));
+      return inner(command, args, options);
+    };
+    const before = session.at();
+    commandAcquire({}, session.environment);
+
+    expect(calls.filter((call) => call.startsWith("shutdown"))).toHaveLength(1);
+    expect(calls.filter((call) => call === "list devices")).toHaveLength(2); // acquire's inventory + one state read
+    expect(session.at()).toBe(before);
+  });
+
+  it("release never claims success while the device is still Booted, and still clears the lease", () => {
+    const session = harness({ devices: laneDevices() });
+    commandAcquire({}, session.environment);
+    session.state.wedged = true;
+    commandRelease({}, session.environment);
+
+    expect(session.output()).not.toMatch(/shut .* down in/u);
+    expect(session.warnings.join("\n")).toMatch(/SIMULATOR_STILL_BOOTED_AFTER_SHUTDOWN: moviecal-manual .* after 2 shutdown attempts/u);
+    expect(session.warnings.join("\n")).toMatch(/still Booted after 2 shutdown attempts/u);
+    expect(session.environment.store.load().lease).toBeNull();
+  });
+
+  it("release still logs success when a wedge clears after a delay", () => {
+    const session = harness({ devices: laneDevices() });
+    commandAcquire({}, session.environment);
+    session.state.wedged = 4;
+    commandRelease({}, session.environment);
+
+    expect(session.output()).toMatch(/shut moviecal-manual down in/u);
+    expect(session.warnings).toEqual([]);
+  });
+
+  it("a job's own booted device that goes silent is failed, diagnosed, and reported as not shut down on release", async () => {
+    const session = harness({ env: { GITHUB_ACTIONS: "true", MOVIECAL_IOS_SIM_PROGRESS_POLL_MS: "20" }, devices: laneDevices() });
+    session.state.wedged = true;
+    const t0 = Date.now();
+    session.environment.now = () => START + (Date.now() - t0) * 1000;
+    const exitCode = await commandRun(
+      { commandArgs: [process.execPath, "-e", "setTimeout(() => {}, 30000)"], progressWithinMs: 1000 },
+      session.environment,
+    );
+
+    expect(exitCode).toBe(EARLY_PROGRESS_EXIT_CODE);
+    const warnings = session.warnings.join("\n");
+    expect(warnings).toMatch(/--- system load ---\nload average 570\.10/u);
+    expect(warnings).toMatch(/SIMULATOR_STILL_BOOTED_AFTER_SHUTDOWN: moviecal-ci/u);
+    expect(session.output()).not.toMatch(/shut moviecal-ci down in/u);
+    expect(session.environment.store.load().lease).toBeNull();
+  });
+
+  it("diagnostics run in parallel, stay under the total cap, and survive a hung command", async () => {
+    const session = harness({ devices: laneDevices() });
+    session.environment.diagnosticsCapMs = 50;
+    session.environment.stuckDevices = new Set(["udid-moviecal-ci"]);
+    let sampled = 0;
+    session.environment.cpus = () => [{ times: { user: 700 * ++sampled, nice: 0, sys: 200 * sampled, idle: 100 * sampled, irq: 0 } }];
+    session.environment.runAsync = (command, args) =>
+      args?.[0] === "show" ? new Promise(() => {}) : Promise.resolve({ status: 0, stdout: `ok ${command}`, stderr: "" });
+
+    const startedAt = Date.now();
+    await captureSimulatorDiagnostics(session.environment, { device: { name: "moviecal-ci", udid: "udid-moviecal-ci" } });
+
+    expect(Date.now() - startedAt).toBeLessThan(2000);
+    const warnings = session.warnings.join("\n");
+    expect(warnings).toMatch(/--- simctl list \(exit 0\) ---\nok xcrun/u);
+    expect(warnings).toMatch(/recent CoreSimulator log lines: still running at the 0s diagnostics cap; abandoned/u);
+    expect(warnings).toMatch(/CPU 70% user, 20% system, 10% idle/u);
+    expect(warnings).toMatch(/CoreSimulatorService is the likely culprit/u);
+  });
+});
+
+describe("telemetry markers (MOV-495)", () => {
+  const names = (session) => session.markers().map((marker) => marker.event);
+
+  it("writes the full run sequence and leaves the command's output and exit status alone", async () => {
+    const session = harness({ env: { GITHUB_ACTIONS: "true", GITHUB_RUN_ID: "777" }, devices: laneDevices() });
+    const inner = session.environment.run;
+    session.environment.run = (command, args, options) => {
+      if (args?.[1] === "bootstatus") session.advance(90_000);
+      return inner(command, args, options);
+    };
+    const script =
+      "console.log('Build settings from command line'); console.log(\"Test Suite 'All tests' started at now\"); " +
+      "console.log(\"Test Case 'A.b' passed\"); process.exit(3)";
+    const written = [];
+    const spy = vi.spyOn(process.stdout, "write").mockImplementation((chunk) => (written.push(String(chunk)), true));
+    let exitCode;
+    try {
+      exitCode = await commandRun({ commandArgs: [process.execPath, "-e", script] }, session.environment);
+    } finally {
+      spy.mockRestore();
+    }
+
+    expect(exitCode).toBe(3);
+    expect(written.join("")).toBe("Build settings from command line\nTest Suite 'All tests' started at now\nTest Case 'A.b' passed\n");
+    const markers = session.markers();
+    expect(markers.map((marker) => marker.event)).toEqual([
+      "acquired", "device-boot-started", "device-booted", "command-started", "first-test-started", "command-exited", "released",
+    ]);
+    expect(markers.every((marker) => marker.source === "sim-lease" && marker.lane === "ci" && marker.runId === "777")).toBe(true);
+    expect(markers[0]).toMatchObject({ device: LANE_DEVICES.ci, waitMs: 0, reused: false });
+    expect(markers[2].bootMs).toBe(90_000);
+    expect(markers[3]).toMatchObject({ command: path.basename(process.execPath) });
+    expect(markers[4].afterCommandMs).toBeGreaterThanOrEqual(0);
+    expect(markers[5]).toMatchObject({ exitCode: 3, stalled: null, firstTestSeen: true });
+    expect(markers[6]).toMatchObject({ device: LANE_DEVICES.ci, keepBooted: false });
+    expect(typeof markers[6].releaseMs).toBe("number");
+  });
+
+  it("records no first-test-started when the command prints no test line", async () => {
+    const session = harness({ devices: laneDevices() });
+    expect(await commandRun({ commandArgs: [process.execPath, "-e", "process.exit(0)"] }, session.environment)).toBe(0);
+    expect(names(session)).not.toContain("first-test-started");
+    expect(session.markers().find((marker) => marker.event === "command-exited")).toMatchObject({ exitCode: 0, firstTestSeen: false });
+  });
+
+  it("detects the first test line even when it is split across output chunks", async () => {
+    const session = harness({ devices: laneDevices() });
+    const script = "process.stdout.write('Test Su'); setTimeout(() => process.stdout.write(\"ite 'X' started at now\\n\"), 50)";
+    const spy = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
+    try {
+      await commandRun({ commandArgs: [process.execPath, "-e", script] }, session.environment);
+    } finally {
+      spy.mockRestore();
+    }
+    expect(names(session)).toContain("first-test-started");
+  });
+
+  it("throttles renewed markers to one per five minutes", () => {
+    const session = harness({ devices: laneDevices() });
+    commandAcquire({}, session.environment);
+    for (let minute = 0; minute < 11; minute += 1) {
+      session.advance(60_000);
+      commandExtend({}, session.environment);
+    }
+    const renewals = session.markers().filter((marker) => marker.event === "renewed");
+    expect(renewals).toHaveLength(3);
+    expect(Date.parse(renewals[1].t) - Date.parse(renewals[0].t)).toBe(5 * 60_000);
+  });
+
+  it("writes adopted for a manual adoption", () => {
+    const session = harness({ devices: [device(SHARED_DEVICE_NAME, "Booted"), ...laneDevices().slice(1)] });
+    commandAdopt({}, session.environment);
+    expect(session.markers()).toEqual([
+      expect.objectContaining({ event: "adopted", lane: "manual", device: SHARED_DEVICE_NAME, runId: null }),
+    ]);
+  });
+
+  it("writes shutdown-incomplete for each phase and service-unresponsive when acquire fails fast", () => {
+    const cleanup = harness({ env: { GITHUB_ACTIONS: "true" }, devices: laneDevices("Shutdown", "Shutdown", "Shutdown", "Booted") });
+    cleanup.state.wedged = true;
+    expect(() => commandAcquire({}, cleanup.environment)).toThrow(ServiceUnresponsiveError);
+    const markers = cleanup.markers();
+    expect(markers.map((marker) => marker.event)).toEqual(["acquired", "shutdown-incomplete", "service-unresponsive", "released"]);
+    expect(markers[1]).toMatchObject({
+      device: LANE_DEVICES.manual, udid: `udid-${LANE_DEVICES.manual}`, lane: "ci", attempts: 2, phase: "cleanup",
+    });
+    expect(markers[1].elapsedMs).toBeGreaterThan(0);
+    expect(markers[2]).toMatchObject({ devices: LANE_DEVICES.manual, lane: "ci" });
+
+    const release = harness({ devices: laneDevices() });
+    commandAcquire({}, release.environment);
+    release.state.wedged = true;
+    commandRelease({}, release.environment);
+    expect(release.markers().find((marker) => marker.event === "shutdown-incomplete")).toMatchObject({ phase: "release", lane: "manual" });
+  });
+
+  it("writes neither shutdown event for a normal or merely delayed shutdown", () => {
+    const normal = harness({ env: { GITHUB_ACTIONS: "true" }, devices: laneDevices("Shutdown", "Shutdown", "Shutdown", "Booted") });
+    commandAcquire({}, normal.environment);
+    commandRelease({}, normal.environment);
+    const delayed = harness({ devices: laneDevices() });
+    commandAcquire({}, delayed.environment);
+    delayed.state.wedged = 3;
+    commandRelease({}, delayed.environment);
+    for (const session of [normal, delayed]) {
+      expect(names(session)).not.toContain("shutdown-incomplete");
+      expect(names(session)).not.toContain("service-unresponsive");
+    }
+  });
+
+  it("never lets a throwing marker writer affect a lease operation", async () => {
+    const session = harness({ devices: laneDevices() });
+    session.environment.marker = () => {
+      throw new Error("disk on fire");
+    };
+    expect(await commandRun({ commandArgs: [process.execPath, "-e", "process.exit(5)"] }, session.environment)).toBe(5);
+    expect(session.environment.store.load().lease).toBeNull();
   });
 });

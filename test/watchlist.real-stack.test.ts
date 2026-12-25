@@ -21,7 +21,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import type { Database } from '../src/lib/supabase/database';
 import { createSupabaseWatchlistRepository } from '../src/lib/supabase/watchlist';
-import { listUserWatchlists } from '../src/lib/watchlist';
+import { listUserWatchlists, listWatchlistsWithSavedMovies } from '../src/lib/watchlist';
 
 const SUPABASE_URL = process.env.NEXT_PUBLIC_SUPABASE_URL ?? 'http://127.0.0.1:54321';
 const SUPABASE_ANON_KEY = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ?? '';
@@ -131,6 +131,30 @@ describe.skipIf(!supabaseReachable || !credentialsPresent)(
       expect(personal).toBeDefined();
       expect(personal?.canEdit).toBe(true);
       expect(personal?.ownerUserId).toBe(testUserId);
+
+      // The Search page also reads which movies are on each list.
+      const tmdbId = 1_500_000_000 + Math.floor(Math.random() * 100_000_000);
+      const movie = await repository.upsertMovie({
+        overview: null,
+        posterPath: null,
+        rawJson: {},
+        releaseDate: null,
+        title: 'Real-stack saved movie',
+        tmdbId,
+      });
+
+      try {
+        const { row } = await repository.insertItemForWatchlist(personal!.id, movie.id);
+        const { savedMovies } = await listWatchlistsWithSavedMovies({
+          repository,
+          userId: testUserId,
+        });
+
+        expect(savedMovies).toEqual({ [tmdbId]: { [personal!.id]: row!.id } });
+      } finally {
+        await adminClient.from('watchlist_items').delete().eq('movie_id', movie.id);
+        await adminClient.from('movies').delete().eq('id', movie.id);
+      }
     });
   },
 );

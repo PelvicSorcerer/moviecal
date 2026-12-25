@@ -44,6 +44,70 @@ public final class APIClient {
         try await sendExpectingNoContent(request)
     }
 
+    // MARK: - Personal and shared lists
+
+    private static let maxListPages = 20
+
+    /// Every list the caller may read, following `nextCursor` to the end.
+    public func fetchWatchlists() async throws -> [WatchlistSummary] {
+        var lists: [WatchlistSummary] = []
+        var cursor: String?
+        for _ in 0..<Self.maxListPages {
+            let request = try await makeRequest(
+                path: "/api/v1/watchlists",
+                method: "GET",
+                queryItems: cursor.map { [URLQueryItem(name: "cursor", value: $0)] }
+            )
+            let body: WatchlistsResponseBody = try await send(request)
+            lists.append(contentsOf: body.watchlists)
+            guard let next = body.page.nextCursor else { return lists }
+            cursor = next
+        }
+        return lists
+    }
+
+    /// One list and all of its items. A `404` means the list is gone or the
+    /// caller lost access; callers should treat it as such.
+    public func fetchWatchlistDetail(id: String) async throws -> WatchlistDetail {
+        var summary: WatchlistSummary?
+        var items: [WatchlistItem] = []
+        var cursor: String?
+        for _ in 0..<Self.maxListPages {
+            let request = try await makeRequest(
+                path: "/api/v1/watchlists/\(id)",
+                method: "GET",
+                queryItems: cursor.map { [URLQueryItem(name: "cursor", value: $0)] }
+            )
+            let body: WatchlistDetailResponseBody = try await send(request)
+            summary = body.watchlist
+            items.append(contentsOf: body.items)
+            guard let next = body.page.nextCursor else { break }
+            cursor = next
+        }
+        guard let summary else {
+            throw APIClientError.decodingFailed(message: "Missing watchlist.")
+        }
+        return WatchlistDetail(watchlist: summary, items: items)
+    }
+
+    /// Creates a shared list owned by the caller. Not idempotent, so callers
+    /// must not blindly retry after an unknown outcome; reload the lists first.
+    public func createSharedWatchlist(name: String) async throws -> WatchlistSummary {
+        var request = try await makeRequest(path: "/api/v1/watchlists", method: "POST")
+        request.httpBody = try encoder.encode(WatchlistNameRequestBody(name: name))
+        let body: WatchlistSummaryResponseBody = try await send(request)
+        return body.watchlist
+    }
+
+    /// Renames a shared list (owner or accepted editor). Idempotent. A `404`
+    /// means the list is gone or the caller lost access.
+    public func renameSharedWatchlist(id: String, name: String) async throws -> WatchlistSummary {
+        var request = try await makeRequest(path: "/api/v1/watchlists/\(id)", method: "PATCH")
+        request.httpBody = try encoder.encode(WatchlistNameRequestBody(name: name))
+        let body: WatchlistSummaryResponseBody = try await send(request)
+        return body.watchlist
+    }
+
     // MARK: - Movie search
 
     public func searchMovies(query: String) async throws -> [MovieSearchResult] {
@@ -68,6 +132,27 @@ public final class APIClient {
         let request = try await makeRequest(path: "/api/v1/calendar-token", method: "POST")
         let body: CalendarSubscriptionResponse = try await send(request)
         return body.subscriptionUrl
+    }
+
+    // MARK: - New account
+
+    /// Whether nobody has chosen to keep the caller's account yet.
+    func isNewAccount() async throws -> Bool {
+        let request = try await makeRequest(path: "/api/v1/new-account", method: "GET")
+        let body: NewAccountResponseBody = try await send(request)
+        return body.isNew
+    }
+
+    func keepNewAccount() async throws {
+        try await sendExpectingNoContent(makeRequest(path: "/api/v1/new-account", method: "POST"))
+    }
+
+    /// Removes the unused account `accessToken` belongs to, so its Apple
+    /// sign-in can be connected to the caller's account.
+    func discardNewAccount(accessToken: String) async throws {
+        var request = try await makeRequest(path: "/api/v1/new-account", method: "DELETE")
+        request.httpBody = try encoder.encode(["newAccountToken": accessToken])
+        try await sendExpectingNoContent(request)
     }
 
     // MARK: - Request building
@@ -96,7 +181,7 @@ public final class APIClient {
         let token = try await tokenProvider.currentAccessToken()
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
 
-        if method == "POST" || method == "DELETE" {
+        if method == "POST" || method == "DELETE" || method == "PATCH" {
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         }
 
@@ -172,8 +257,31 @@ private struct RemoveWatchlistItemRequestBody: Encodable {
     let watchlistItemId: String
 }
 
+private struct WatchlistNameRequestBody: Encodable {
+    let name: String
+}
+
+private struct WatchlistSummaryResponseBody: Decodable {
+    let watchlist: WatchlistSummary
+}
+
+private struct NewAccountResponseBody: Decodable {
+    let isNew: Bool
+}
+
 private struct WatchlistListResponseBody: Decodable {
     let items: [WatchlistItem]
+}
+
+private struct WatchlistsResponseBody: Decodable {
+    let watchlists: [WatchlistSummary]
+    let page: WatchlistPage
+}
+
+private struct WatchlistDetailResponseBody: Decodable {
+    let watchlist: WatchlistSummary
+    let items: [WatchlistItem]
+    let page: WatchlistPage
 }
 
 private struct WatchlistItemResponseBody: Decodable {

@@ -1,25 +1,51 @@
 import type { Metadata } from 'next';
-import Link from 'next/link';
 import { redirect } from 'next/navigation';
 
+import { sanitizeNextPath } from '../../lib/auth/cookies';
+import { getAuthOptions } from '../../lib/auth/options';
+import { isPasswordResetOn } from '../../lib/auth/password-reset';
+import { isSocialProvider, PROVIDER_NAMES, type SocialProvider } from '../../lib/auth/providers';
+import type { SignInError } from '../../lib/auth/redirects';
 import { getSignedInRedirect } from '../../lib/auth/session';
+import { ContinueWith } from '../continue-with';
+import { Alert, Button, Card, PageHeader, PasswordField, TextField, TextLink } from '../ui';
 
 export const metadata: Metadata = {
   title: 'Sign in',
   description: 'Sign in to access your private movie watchlist and calendar settings.',
 };
 
-const errorMessages: Record<string, string> = {
-  'auth-unavailable':
-    'Authentication is unavailable until Supabase credentials are configured for this environment.',
-  'invalid-credentials': 'The email or password was not accepted. Try again with a valid test account.',
-  'missing-fields': 'Enter both an email address and a password.',
+function socialMessages<P extends SocialProvider>(provider: P) {
+  const name = PROVIDER_NAMES[provider];
+
+  return {
+    [`${provider}-connect-failed`]: `We couldn’t connect your ${name} account. Sign in the way you usually do instead.`,
+    [`${provider}-failed`]: `Signing in with ${name} didn’t finish. Try again, or sign in another way.`,
+    [`${provider}-in-use`]: `That ${name} account already belongs to another moviecal account. Continue with ${name} to open it.`,
+    [`${provider}-no-account`]: `No moviecal account uses that ${name} account. Sign in the way you usually do.`,
+    [`${provider}-not-connected`]: `Sign in the way you usually do once to connect it. After that, ${name} signs you in to the same account.`,
+    [`${provider}-unavailable`]: `Signing in with ${name} isn’t available right now. Sign in another way instead.`,
+  } as Record<Extract<SignInError, `${P}-${string}`>, string>;
+}
+
+const errorMessages: Record<SignInError, string> = {
+  ...socialMessages('apple'),
+  ...socialMessages('google'),
+  'auth-unavailable': 'Sign-in isn’t available right now. Please try again in a little while.',
+  'confirm-link-expired': 'That link was already used or is too old. If you already chose a password, sign in. Otherwise, create your account again to get a new link.',
+  'invalid-credentials': 'That email and password didn’t match. Check them and try again.',
+  'missing-fields': 'Enter both your email address and your password.',
+  'sign-up-unavailable': 'New accounts aren’t open right now. If you already have one, sign in here.',
 };
 
 function readSearchParam(
   value: string | string[] | undefined,
 ): string | undefined {
   return Array.isArray(value) ? value[0] : value;
+}
+
+function isSignInError(value: string | undefined): value is SignInError {
+  return value !== undefined && Object.keys(errorMessages).includes(value);
 }
 
 export default async function SignInPage({
@@ -36,71 +62,64 @@ export default async function SignInPage({
   }
 
   const errorKey = readSearchParam(params.error);
-  const errorMessage = errorKey ? errorMessages[errorKey] : undefined;
+  const error = isSignInError(errorKey) ? errorKey : undefined;
+  const { providers, signUp } = await getAuthOptions();
+  const requested = readSearchParam(params.connect);
+  const connecting = isSocialProvider(requested) && providers.includes(requested) ? requested : undefined;
+  const connectingName = connecting && PROVIDER_NAMES[connecting];
+  const notConnected = error === 'apple-not-connected' || error === 'google-not-connected';
 
   return (
-    <section className="mx-auto max-w-md rounded-2xl border border-slate-200 bg-white p-8 shadow-sm">
-      <div className="space-y-3">
-        <p className="text-sm font-medium uppercase tracking-[0.2em] text-sky-700">
-          Authentication
-        </p>
-        <h2 className="text-3xl font-semibold text-slate-950">Sign in to moviecal</h2>
-        <p className="text-sm leading-6 text-slate-600">
-          Use a disposable or dev-only Supabase email/password account to access
-          your private watchlist and calendar settings.
-        </p>
-      </div>
+    <Card className="mx-auto w-full max-w-md sm:mt-8">
+      <PageHeader
+        title={connecting ? `Connect ${connectingName} to your account` : 'Sign in to moviecal'}
+        description={connecting
+          ? `Sign in the way you usually do. ${connectingName} may then ask you to confirm once more.`
+          : 'See your watchlists and calendar.'}
+      />
 
-      {errorMessage ? (
-        <div className="mt-6 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">
-          {errorMessage}
-        </div>
+      {error ? (
+        <Alert
+          tone={notConnected ? 'info' : 'error'}
+          title={notConnected ? `This ${error.startsWith('apple') ? 'Apple' : 'Google'} account isn’t connected yet` : undefined}
+          className="mt-6"
+        >
+          {errorMessages[error]}
+        </Alert>
       ) : null}
 
-      <form action="/auth/sign-in" method="post" className="mt-6 space-y-4">
+      <form action="/auth/sign-in" method="post" className="mt-6 flex flex-col gap-4">
         <input type="hidden" name="next" value={nextPath ?? '/watchlist'} />
-
-        <label className="block space-y-2">
-          <span className="text-sm font-medium text-slate-700">Email</span>
-          <input
-            className="w-full rounded-xl border border-slate-300 px-4 py-3 text-sm text-slate-900 outline-none transition focus:border-sky-500"
-            type="email"
-            name="email"
-            autoComplete="email"
-            required
-          />
-        </label>
-
-        <label className="block space-y-2">
-          <span className="text-sm font-medium text-slate-700">Password</span>
-          <input
-            className="w-full rounded-xl border border-slate-300 px-4 py-3 text-sm text-slate-900 outline-none transition focus:border-sky-500"
-            type="password"
-            name="password"
-            autoComplete="current-password"
-            required
-          />
-        </label>
-
-        <button
-          type="submit"
-          className="w-full rounded-xl bg-sky-700 px-4 py-3 text-sm font-semibold text-white transition hover:bg-sky-800"
-        >
-          Sign in
-        </button>
+        {connecting ? <input type="hidden" name="connect" value={connecting} /> : null}
+        <TextField label="Email" type="email" name="email" autoComplete="email" required />
+        <PasswordField label="Password" name="password" autoComplete="current-password" required />
+        {isPasswordResetOn() ? (
+          <p className="text-sm">
+            <TextLink href={`/forgot-password?next=${encodeURIComponent(sanitizeNextPath(nextPath))}`}>
+              Forgot your password?
+            </TextLink>
+          </p>
+        ) : null}
+        <Button type="submit" variant="primary" fullWidth>
+          {connecting ? `Sign in and connect ${connectingName}` : 'Sign in'}
+        </Button>
       </form>
 
-      <p className="mt-6 text-sm text-slate-500">
-        Don&apos;t have test credentials yet? Configure Supabase in your local
-        environment first, then create a disposable account in the Supabase auth
-        dashboard.
-      </p>
+      <ContinueWith
+        providers={providers.filter((provider) => provider !== connecting)}
+        nextPath={nextPath ?? '/watchlist'}
+        connect={connecting}
+        className="mt-6 border-t border-line pt-6"
+      />
 
-      <div className="mt-6 text-sm">
-        <Link href="/" className="text-sky-700 hover:text-sky-800">
-          Return to the home page
-        </Link>
-      </div>
-    </section>
+      {signUp && !connecting ? (
+        <p className="mt-6 text-sm text-muted">
+          New to moviecal?{' '}
+          <TextLink href={`/sign-up?next=${encodeURIComponent(sanitizeNextPath(nextPath))}`}>
+            Create an account
+          </TextLink>
+        </p>
+      ) : null}
+    </Card>
   );
 }

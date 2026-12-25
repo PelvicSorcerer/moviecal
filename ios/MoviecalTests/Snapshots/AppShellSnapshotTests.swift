@@ -7,16 +7,56 @@ import XCTest
 /// three signed-in tabs' placeholder/content states.
 @MainActor
 final class AppShellSnapshotTests: XCTestCase {
-    private func waitForSignedIn(_ authStore: AuthStore, email: String) async {
-        let deadline = Date().addingTimeInterval(1)
+    /// Resolves in milliseconds on an idle machine. The deadline only bounds a
+    /// hang: on an overloaded CI runner one second was not enough, and the
+    /// signed-out screen was compared with the signed-in reference (MOV-562).
+    private func waitForSignedIn(
+        _ authStore: AuthStore,
+        email: String,
+        file: StaticString = #filePath,
+        line: UInt = #line
+    ) async {
+        let deadline = Date().addingTimeInterval(30)
         while authStore.state != .signedIn(email: email) && Date() < deadline {
             await Task.yield()
         }
+        XCTAssertEqual(authStore.state, .signedIn(email: email), file: file, line: line)
     }
 
     func testSignInSnapshot() {
         let authStore = AuthStore(authClient: MockSupabaseAuthClient())
-        assertSnapshot(of: SignInView(authStore: authStore), named: "SignIn")
+        let appleSignIn = AppleSignInViewModel(
+            authStore: authStore,
+            unsavedClient: MockUnsavedAuthClient(),
+            makeAPIClient: { _ in self.makeAPIClient() }
+        )
+        let view = SignInView(authStore: authStore, appleSignIn: appleSignIn)
+        assertSnapshot(of: view, named: "SignIn")
+        assertSnapshot(of: view.environment(\.colorScheme, .dark), named: "SignIn-Dark")
+    }
+
+    func testNewAppleAccountSnapshots() {
+        assertSnapshot(
+            of: NavigationStack {
+                NewAppleAccountQuestionView(
+                    isWorking: false,
+                    errorMessage: nil,
+                    onCreate: {},
+                    connectForm: { EmptyView() }
+                )
+            },
+            named: "AppleAccount-Question"
+        )
+        assertSnapshot(
+            of: NavigationStack {
+                ConnectAppleAccountView(
+                    isWorking: false,
+                    errorMessage: "Check your email and password and try again.",
+                    onConnect: { _, _ in }
+                )
+            },
+            named: "AppleAccount-Connect"
+        )
     }
 
     func testSearchIdleSnapshot() {
@@ -134,6 +174,112 @@ final class AppShellSnapshotTests: XCTestCase {
                 }
             },
             named: "CalendarSubscription-Error"
+        )
+    }
+
+    private var sampleLists: [WatchlistSummary] {
+        [
+            WatchlistSummary(id: "p1", kind: .personal, name: "Watchlist", ownerUserId: "u1", role: .owner, canEdit: true),
+            WatchlistSummary(id: "s1", kind: .shared, name: "Movie Night", ownerUserId: "u1", role: .owner, canEdit: true),
+            WatchlistSummary(id: "s2", kind: .shared, name: "Family Picks", ownerUserId: "u2", role: .editor, canEdit: true),
+        ]
+    }
+
+    func testWatchlistsIndexSnapshot() {
+        assertSnapshot(
+            of: NavigationStack {
+                WatchlistsContentView(state: .loaded(sampleLists), onRetry: {})
+                    .navigationTitle("Watchlist")
+            },
+            named: "Watchlists-Index"
+        )
+    }
+
+    func testWatchlistsIndexPersonalOnlySnapshot() {
+        assertSnapshot(
+            of: NavigationStack {
+                WatchlistsContentView(state: .loaded([sampleLists[0]]), onRetry: {})
+                    .navigationTitle("Watchlist")
+            },
+            named: "Watchlists-PersonalOnly"
+        )
+    }
+
+    func testWatchlistsIndexEmptySnapshot() {
+        assertSnapshot(of: WatchlistsContentView(state: .loaded([]), onRetry: {}), named: "Watchlists-Empty")
+    }
+
+    func testWatchlistsIndexErrorSnapshot() {
+        assertSnapshot(
+            of: WatchlistsContentView(state: .failed("Unable to load your watchlists. Pull to refresh to try again."), onRetry: {}),
+            named: "Watchlists-Error"
+        )
+    }
+
+    func testWatchlistsIndexLargeTextDarkSnapshot() {
+        assertSnapshot(
+            of: NavigationStack {
+                WatchlistsContentView(state: .loaded(sampleLists), onRetry: {})
+                    .navigationTitle("Watchlist")
+            }
+            .dynamicTypeSize(.accessibility3)
+            .preferredColorScheme(.dark),
+            named: "Watchlists-LargeText-Dark"
+        )
+    }
+
+    private func sampleDetail(_ summary: WatchlistSummary, items: [WatchlistItem]) -> WatchlistDetailViewModel.LoadState {
+        .loaded(WatchlistDetail(watchlist: summary, items: items))
+    }
+
+    private var sampleItem: WatchlistItem {
+        WatchlistItem(
+            id: "i1",
+            addedAt: "2026-06-13T05:00:00.000Z",
+            movie: Movie(id: 42, tmdbId: 603, title: "The Matrix", releaseDate: "1999-03-31", posterPath: nil, overview: nil)
+        )
+    }
+
+    func testSharedDetailOwnerSnapshot() {
+        assertSnapshot(
+            of: NavigationStack {
+                WatchlistDetailContentView(state: sampleDetail(sampleLists[1], items: [sampleItem]), onRetry: {})
+                    .navigationTitle("Movie Night")
+                    .navigationBarTitleDisplayMode(.inline)
+            },
+            named: "WatchlistDetail-Owner"
+        )
+    }
+
+    func testSharedDetailEditorSnapshot() {
+        assertSnapshot(
+            of: NavigationStack {
+                WatchlistDetailContentView(state: sampleDetail(sampleLists[2], items: [sampleItem]), onRetry: {})
+                    .navigationTitle("Family Picks")
+                    .navigationBarTitleDisplayMode(.inline)
+            },
+            named: "WatchlistDetail-Editor"
+        )
+    }
+
+    func testSharedDetailEmptySnapshot() {
+        assertSnapshot(
+            of: WatchlistDetailContentView(state: sampleDetail(sampleLists[2], items: []), onRetry: {}),
+            named: "WatchlistDetail-Empty"
+        )
+    }
+
+    func testSharedDetailErrorSnapshot() {
+        assertSnapshot(
+            of: WatchlistDetailContentView(state: .failed("Unable to load this watchlist. Pull to refresh to try again."), onRetry: {}),
+            named: "WatchlistDetail-Error"
+        )
+    }
+
+    func testSharedDetailUnavailableSnapshot() {
+        assertSnapshot(
+            of: WatchlistDetailContentView(state: .unavailable, onRetry: {}),
+            named: "WatchlistDetail-Unavailable"
         )
     }
 

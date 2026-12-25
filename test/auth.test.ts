@@ -57,6 +57,41 @@ describe('auth cookie helpers', () => {
 });
 
 describe('auth redirect sanitization', () => {
+  it.each([
+    '/\\evil.example.com',
+    '\\\\evil.example.com',
+    '/\t/evil.example.com',
+    '/\n/evil.example.com',
+    '/\r/evil.example.com',
+    '/\u0000/evil.example.com',
+    '/\u007f/evil.example.com',
+    '///evil.example.com',
+    '//[',
+    '//%',
+    '// ',
+    '//moviecal.invalid/x',
+    '/..//evil.example.com',
+    '/.//evil.example.com',
+    '/a/..//evil.example.com',
+    '/%2e%2e//evil.example.com',
+    ' //evil.example.com',
+    'https://evil.example.com',
+    'javascript:alert(1)',
+  ])('falls back for %j', (value) => {
+    expect(sanitizeNextPath(value)).toBe('/watchlist');
+  });
+
+  it.each([
+    '/',
+    '/watchlists/abc?sort=soonest#top',
+    '/search?q=a%5Cb',
+    '/invite/token_123-xyz',
+    // Encoded slashes stay part of the path, so this never leaves the site.
+    '/%2F%2Fevil.example.com',
+  ])('keeps %j unchanged', (value) => {
+    expect(sanitizeNextPath(value)).toBe(value);
+  });
+
   it('keeps relative in-app paths', () => {
     expect(sanitizeNextPath('/settings/calendar')).toBe('/settings/calendar');
   });

@@ -57,6 +57,24 @@ export interface Database {
         };
         Relationships: [];
       };
+      watched_movies: {
+        Row: {
+          movie_id: number;
+          user_id: string;
+          watched_at: string;
+        };
+        Insert: {
+          movie_id: number;
+          user_id: string;
+          watched_at?: string;
+        };
+        Update: {
+          movie_id?: number;
+          user_id?: string;
+          watched_at?: string;
+        };
+        Relationships: [];
+      };
       watchlist_invite_links: {
         Row: {
           created_at: string;

@@ -79,6 +79,33 @@ function recentCommentBodies(node) {
   return (node.comments?.nodes || []).map((comment) => comment.body).reverse();
 }
 
+/**
+ * Extra selection the per-issue planning rules need (MOV-514): who created the
+ * issue, its parent, and whether it has 2+ children (`first: 2` is enough to
+ * decide that, which keeps the query well under Linear's complexity limit --
+ * see MOV-435). Appended only to the queries that evaluate those rules, and
+ * only when the planning rules are not `off`.
+ */
+const ISSUE_PLANNING_FIELDS = `
+  creator { id name displayName }
+  parent { id }
+  children(first: 2) { nodes { id } }
+`;
+
+function withPlanningFields(node, normalized) {
+  const related = [
+    ...(node.relations?.nodes || []).filter((r) => r.type === "related" && r.relatedIssue).map((r) => r.relatedIssue.id),
+    ...(node.inverseRelations?.nodes || []).filter((r) => r.type === "related" && r.issue).map((r) => r.issue.id),
+  ];
+  return {
+    ...normalized,
+    createdBy: node.creator || null,
+    parentId: node.parent ? node.parent.id : null,
+    childCount: (node.children?.nodes || []).length,
+    relatedIssueIds: [...new Set(related)],
+  };
+}
+
 function withIssueSpecFields(node, normalized) {
   const project = node.project || null;
   return {
@@ -240,7 +267,7 @@ export class LinearClient {
    * reason). Same normalization as issuesInState, plus `stateName` and
    * `recentComments` (oldest-to-newest).
    */
-  async issuesForPromotion({ teamKey, stateNames }) {
+  async issuesForPromotion({ teamKey, stateNames, includePlanningFields = false }) {
     const query = `
       query($teamKey: String!, $stateNames: [String!]!) {
         issues(filter: {
@@ -250,6 +277,7 @@ export class LinearClient {
           nodes {
             ${ISSUE_FIELDS}
             ${ISSUE_SPEC_FIELDS}
+            ${includePlanningFields ? ISSUE_PLANNING_FIELDS : ""}
             state { name }
             comments(first: 20) { nodes { body } }
           }
@@ -258,7 +286,7 @@ export class LinearClient {
     `;
     const data = await this.request(query, { teamKey, stateNames });
     return data.issues.nodes.map((node) => ({
-      ...withIssueSpecFields(node, normalizeIssue(node)),
+      ...(includePlanningFields ? withPlanningFields(node, withIssueSpecFields(node, normalizeIssue(node))) : withIssueSpecFields(node, normalizeIssue(node))),
       stateName: node.state ? node.state.name : null,
       recentComments: recentCommentBodies(node),
     }));
@@ -276,7 +304,7 @@ export class LinearClient {
    * promoter reads two states, while this reads every open state in the team
    * and will routinely exceed a single page.
    */
-  async issuesForSpecAudit({ teamKey, stateNames }) {
+  async issuesForSpecAudit({ teamKey, stateNames, includePlanningFields = false }) {
     const query = `
       query($teamKey: String!, $stateNames: [String!]!, $after: String) {
         issues(filter: {
@@ -287,6 +315,7 @@ export class LinearClient {
           nodes {
             ${ISSUE_FIELDS}
             ${ISSUE_SPEC_FIELDS}
+            ${includePlanningFields ? ISSUE_PLANNING_FIELDS : ""}
             state { name type }
             comments(first: 20) { nodes { body } }
           }
@@ -301,7 +330,7 @@ export class LinearClient {
       const issues = data.issues || {};
       out.push(
         ...(issues.nodes || []).map((node) => ({
-          ...withIssueSpecFields(node, normalizeIssue(node)),
+          ...(includePlanningFields ? withPlanningFields(node, withIssueSpecFields(node, normalizeIssue(node))) : withIssueSpecFields(node, normalizeIssue(node))),
           stateName: node.state ? node.state.name : null,
           stateType: node.state ? node.state.type : null,
           recentComments: recentCommentBodies(node),
@@ -399,6 +428,91 @@ export class LinearClient {
     return out;
   }
 
+  /**
+   * Read-only: every project that is not completed or canceled, with its
+   * description, status, and milestones, for the planning audit (MOV-514).
+   * Paginated; fetches no issues (see `projectIssuesForPlanningAudit`).
+   */
+  async projectsForPlanningAudit() {
+    const query = `
+      query($after: String) {
+        projects(first: 50, after: $after) {
+          pageInfo { hasNextPage endCursor }
+          nodes {
+            id name state description content
+            projectMilestones { nodes { id name description } }
+          }
+        }
+      }
+    `;
+    const out = [];
+    let after = null;
+    // eslint-disable-next-line no-constant-condition
+    while (true) {
+      const data = await this.request(query, { after });
+      const projects = data.projects || {};
+      out.push(
+        ...(projects.nodes || []).map((node) => ({
+          id: node.id,
+          name: node.name,
+          status: String(node.state || "").toLowerCase(),
+          description: [node.description, node.content].filter(Boolean).join("\n"),
+          milestones: (node.projectMilestones?.nodes || []).map((m) => ({ name: m.name, description: m.description || "" })),
+        })),
+      );
+      if (!projects.pageInfo?.hasNextPage || !projects.pageInfo.endCursor) break;
+      after = projects.pageInfo.endCursor;
+    }
+    return out.filter((p) => p.status !== "completed" && p.status !== "canceled" && p.status !== "cancelled");
+  }
+
+  /**
+   * Read-only: the issues of one project with just the dates, state, parent,
+   * and linked-PR attachments the planning audit needs (MOV-514).
+   */
+  async projectIssuesForPlanningAudit(projectId) {
+    const query = `
+      query($projectId: String!, $after: String) {
+        project(id: $projectId) {
+          issues(first: 100, after: $after) {
+            pageInfo { hasNextPage endCursor }
+            nodes {
+              identifier description createdAt completedAt
+              state { type }
+              parent { id }
+              attachments { nodes { url sourceType } }
+            }
+          }
+        }
+      }
+    `;
+    const out = [];
+    let after = null;
+    // eslint-disable-next-line no-constant-condition
+    while (true) {
+      const data = await this.request(query, { projectId, after });
+      const issues = data.project?.issues || {};
+      out.push(
+        ...(issues.nodes || []).map((node) => ({
+          identifier: node.identifier,
+          description: node.description || "",
+          createdAt: node.createdAt || null,
+          completedAt: node.completedAt || null,
+          stateType: node.state ? node.state.type : null,
+          parentId: node.parent ? node.parent.id : null,
+          linkedPrCount: new Set(
+            (node.attachments?.nodes || [])
+              .filter((a) => /github/i.test(a.sourceType || "") && /\/pull\/\d+/.test(a.url || ""))
+              .map((a) => a.url),
+          ).size,
+        })),
+      );
+      if (!issues.pageInfo?.hasNextPage || !issues.pageInfo.endCursor) break;
+      after = issues.pageInfo.endCursor;
+    }
+    return out;
+  }
+
   async addComment(issueId, body) {
     const mutation = `
       mutation($issueId: String!, $body: String!) {
@@ -407,6 +521,83 @@ export class LinearClient {
     `;
     const data = await this.request(mutation, { issueId, body });
     return data.commentCreate.success;
+  }
+
+  /**
+   * Edit an existing comment's body in place (MOV-503). An edit does not
+   * notify anyone, which is why the single CI status comment per PR is edited
+   * rather than re-posted; callers must never put a mention in an edited body.
+   */
+  async commentUpdate(commentId, body) {
+    const mutation = `
+      mutation($commentId: String!, $body: String!) {
+        commentUpdate(id: $commentId, input: { body: $body }) { success }
+      }
+    `;
+    const data = await this.request(mutation, { commentId, body });
+    return data.commentUpdate.success;
+  }
+
+  /**
+   * Newest-first comments with ids, so a caller can find and edit its own
+   * earlier comment (MOV-503). Pages until `untilContains` is found.
+   */
+  async issueCommentRecords(issueId, { untilContains } = {}) {
+    const query = `
+      query($issueId: String!, $after: String) {
+        issue(id: $issueId) {
+          comments(first: 20, after: $after) {
+            nodes { id body createdAt }
+            pageInfo { hasNextPage endCursor }
+          }
+        }
+      }
+    `;
+    const records = [];
+    let after = null;
+    do {
+      const data = await this.request(query, { issueId, after });
+      const comments = data.issue?.comments;
+      const page = (comments?.nodes || []).map((c) => ({ id: c.id, body: c.body, createdAt: c.createdAt }));
+      records.push(...page);
+      if (!untilContains || page.some((c) => c.body.includes(untilContains)) || !comments?.pageInfo?.hasNextPage) break;
+      if (!comments.pageInfo.endCursor || comments.pageInfo.endCursor === after) throw new Error("Linear comments pagination did not advance");
+      after = comments.pageInfo.endCursor;
+    } while (true);
+    return records;
+  }
+
+  /**
+   * Issues in `stateNames` with their newest comments (author, id, time) for
+   * the stall watchdog (MOV-503). Comments come back oldest-to-newest.
+   */
+  async issuesForStallWatch({ teamKey, stateNames }) {
+    const query = `
+      query($teamKey: String!, $stateNames: [String!]!) {
+        issues(filter: {
+          team: { key: { eq: $teamKey } }
+          state: { name: { in: $stateNames } }
+        }) {
+          nodes {
+            ${ISSUE_FIELDS}
+            state { name }
+            comments(first: 10) { nodes { id body createdAt user { id } botActor { id } } }
+          }
+        }
+      }
+    `;
+    const data = await this.request(query, { teamKey, stateNames });
+    return data.issues.nodes.map((node) => ({
+      ...normalizeIssue(node),
+      stateName: node.state ? node.state.name : null,
+      comments: [...(node.comments?.nodes || [])].reverse().map((c) => ({
+        id: c.id,
+        body: c.body || "",
+        createdAt: c.createdAt,
+        authorId: c.user?.id || null,
+        isBot: Boolean(c.botActor),
+      })),
+    }));
   }
 
   /**
@@ -491,6 +682,60 @@ export class LinearClient {
       success: Boolean(data.issueUpdate && data.issueUpdate.success),
       assigneeId: (data.issueUpdate && data.issueUpdate.issue && data.issueUpdate.issue.assignee && data.issueUpdate.issue.assignee.id) || null,
     };
+  }
+
+  /**
+   * Delegate one issue to an actor (the dispatcher app user), reading the
+   * resulting delegate back in the same mutation (MOV-508). Same trust model
+   * as `assignIssue`: callers compare `delegateId`, never `success` alone.
+   */
+  async delegateIssue(issueId, delegateId) {
+    const mutation = `
+      mutation($issueId: String!, $delegateId: String!) {
+        issueUpdate(id: $issueId, input: { delegateId: $delegateId }) {
+          success
+          issue { delegate { id } }
+        }
+      }
+    `;
+    const data = await this.request(mutation, { issueId, delegateId });
+    return {
+      success: Boolean(data.issueUpdate && data.issueUpdate.success),
+      delegateId: (data.issueUpdate && data.issueUpdate.issue && data.issueUpdate.issue.delegate && data.issueUpdate.issue.delegate.id) || null,
+    };
+  }
+
+  /**
+   * Resolve a Linear app actor (e.g. the dispatcher app user) by its exact
+   * name, returning its UUID (MOV-508). `LINEAR_APP_ACTOR_ID` on the Mac holds
+   * the app *name*, and `delegateId` needs the actor UUID, so the promoter looks
+   * it up. Only active app users whose name or display name equals `name`
+   * (case-insensitive) count. Returns `{ id }` for exactly one match,
+   * `{ id: null, reason }` for none or several. A request error throws and the
+   * caller fails closed. `app`/`active` and the `or` filter are unverified
+   * against the live workspace, which only ever blocks a delegation.
+   */
+  async appActorByName(name) {
+    const wanted = String(name || "").trim();
+    if (!wanted) return { id: null, reason: "no actor name given" };
+    const query = `
+      query($name: String!) {
+        users(filter: { or: [{ name: { eqIgnoreCase: $name } }, { displayName: { eqIgnoreCase: $name } }] }) {
+          nodes { id name displayName active app }
+        }
+      }
+    `;
+    const data = await this.request(query, { name: wanted });
+    const lower = wanted.toLowerCase();
+    const matches = (data.users?.nodes || []).filter(
+      (n) =>
+        n.app &&
+        n.active !== false &&
+        [n.name, n.displayName].filter(Boolean).some((c) => c.toLowerCase() === lower),
+    );
+    if (matches.length === 0) return { id: null, reason: `no active app user named "${wanted}"` };
+    if (matches.length > 1) return { id: null, reason: `${matches.length} app users named "${wanted}"` };
+    return { id: matches[0].id };
   }
 
   /**

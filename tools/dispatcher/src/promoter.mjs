@@ -25,8 +25,15 @@
 // reason instead of promoting unowned.
 
 import { isCoordinationIssue } from "./execution-routing.mjs";
-import { evaluateIssueSpec, formatIssueSpecMissing, DEFAULT_ISSUE_SPEC_MODE } from "./issue-spec.mjs";
+import {
+  evaluateIssueSpec,
+  evaluatePlanningRules,
+  formatIssueSpecMissing,
+  DEFAULT_ISSUE_SPEC_MODE,
+  DEFAULT_PLANNING_RULES_MODE,
+} from "./issue-spec.mjs";
 import { needsOwnerAssignment } from "./owner-assignment.mjs";
+import { needsDelegateAssignment } from "./delegate-assignment.mjs";
 
 const ACCEPTANCE_HEADING_RE = /^#{1,6}[ \t]*acceptance criteria\b/im;
 const TESTING_HEADING_RE = /^#{1,6}[ \t]*testing expectations\b/im;
@@ -79,10 +86,31 @@ export function lastPreflightFailureReason(recentComments = []) {
  *   promotes exactly as before and returns the violations for the caller to
  *   log; `enforce` refuses to promote an incomplete issue and names every
  *   missing item in the reason.
- * @returns {{ promote: boolean, reason: string, specViolations: string[] }}
+ * @param {"off"|"report"|"enforce"} [ctx.planningRulesMode] - MOV-514: the
+ *   per-issue planning rules, on their own switch. `off` skips them; `report`
+ *   (the default) only returns them as `planningViolations`; `enforce` refuses
+ *   to promote a violating issue.
+ * @param {{id?: string|null, name?: string}} [ctx.dispatcher] - the
+ *   dispatcher's own Linear identity, for the follow-up provenance rule
+ * @returns {{ promote: boolean, reason: string, specViolations: string[], planningViolations: string[] }}
  */
 export function evaluatePromotion(issue, ctx) {
-  const { isBlockerSatisfied, issueSpecMode = DEFAULT_ISSUE_SPEC_MODE } = ctx;
+  const { planningRulesMode = DEFAULT_PLANNING_RULES_MODE, dispatcher } = ctx;
+  const planning = planningRulesMode === "off" ? { missing: [] } : evaluatePlanningRules(issue, { dispatcher });
+  const planningViolations = planning.missing.map((item) => item.message);
+  const verdict = evaluatePromotionCore(issue, { ...ctx, planningViolations });
+  // Present only when there is something to report, so the shape every
+  // pre-MOV-514 caller sees is unchanged.
+  return planningViolations.length > 0 ? { ...verdict, planningViolations } : verdict;
+}
+
+function evaluatePromotionCore(issue, ctx) {
+  const {
+    isBlockerSatisfied,
+    issueSpecMode = DEFAULT_ISSUE_SPEC_MODE,
+    planningRulesMode = DEFAULT_PLANNING_RULES_MODE,
+    planningViolations,
+  } = ctx;
   const labels = issue.labels || [];
 
   // MOV-303: evaluated for every issue this pass sees, whatever the mode and
@@ -126,6 +154,16 @@ export function evaluatePromotion(issue, ctx) {
     return {
       promote: false,
       reason: `incomplete issue spec (MOV-303): ${formatIssueSpecMissing(spec.missing)}`,
+      specViolations,
+    };
+  }
+
+  // MOV-514: the planning rules, on their own switch so merging them can never
+  // block promotion of existing issues; only `enforce` withholds.
+  if (planningRulesMode === "enforce" && planningViolations.length > 0) {
+    return {
+      promote: false,
+      reason: `planning rule violation (MOV-514): ${planningViolations.join("; ")}`,
       specViolations,
     };
   }
@@ -184,19 +222,24 @@ export function evaluatePromotion(issue, ctx) {
  *   promotable and that has no assignee yet — never for one that is
  *   ineligible for an unrelated reason, and never for one that already has
  *   an owner.
+ * @param {{ensureDelegate: Function}} [ctx.delegateAssignment] - MOV-508; see
+ *   `delegate-assignment.mjs`. Omitted, no delegate is ever written. When
+ *   supplied it runs after the owner step and before the transition, only for
+ *   a promotable single-route `execution:mac` issue with no delegate.
  */
 export async function promoteEligible(issues, ctx) {
-  const { linearClient, readyForAgentStateId, isBlockerSatisfied, dryRun = false, issueSpecMode, ownerAssignment } = ctx;
+  const { linearClient, readyForAgentStateId, isBlockerSatisfied, dryRun = false, issueSpecMode, planningRulesMode, dispatcher, ownerAssignment, delegateAssignment } = ctx;
   const results = [];
   for (const issue of issues) {
     if (issue.stateName === "Ready for Agent") continue;
-    const verdict = evaluatePromotion(issue, { isBlockerSatisfied, issueSpecMode });
+    const verdict = evaluatePromotion(issue, { isBlockerSatisfied, issueSpecMode, planningRulesMode, dispatcher });
     if (!verdict.promote) {
       results.push({
         issue: issue.identifier,
         promoted: false,
         reason: verdict.reason,
         specViolations: verdict.specViolations || [],
+        ...(verdict.planningViolations?.length ? { planningViolations: verdict.planningViolations } : {}),
       });
       continue;
     }
@@ -215,6 +258,26 @@ export async function promoteEligible(issues, ctx) {
           promoted: false,
           reason: `owner assignment: ${ownerOutcome.reason}`,
           specViolations: verdict.specViolations || [],
+          ...(verdict.planningViolations?.length ? { planningViolations: verdict.planningViolations } : {}),
+        });
+        continue;
+      }
+    }
+
+    // MOV-508: set the dispatcher delegate after the owner step (Linear
+    // refuses to delegate an unowned issue) and before the transition. A
+    // failure holds the issue out of Ready for Agent; the caller logs the
+    // reason on the console, nothing is posted to Linear, next poll retries.
+    let delegateOutcome = null;
+    if (delegateAssignment && needsDelegateAssignment(issue)) {
+      delegateOutcome = await delegateAssignment.ensureDelegate(issue, { dryRun });
+      if (!delegateOutcome.ok) {
+        results.push({
+          issue: issue.identifier,
+          promoted: false,
+          reason: `delegate assignment: ${delegateOutcome.reason}`,
+          specViolations: verdict.specViolations || [],
+          ...(verdict.planningViolations?.length ? { planningViolations: verdict.planningViolations } : {}),
         });
         continue;
       }
@@ -229,6 +292,7 @@ export async function promoteEligible(issues, ctx) {
       promoted: true,
       reason: verdict.reason,
       specViolations: verdict.specViolations || [],
+      ...(verdict.planningViolations?.length ? { planningViolations: verdict.planningViolations } : {}),
       // Present only when an assignment was actually attempted this pass —
       // omitted (not merely false) when `ownerAssignment` was never supplied
       // or the issue already had an owner, so every caller that predates
@@ -238,6 +302,12 @@ export async function promoteEligible(issues, ctx) {
             ownerAssigned: Boolean(ownerOutcome.assigned),
             ownerPlanned: Boolean(ownerOutcome.wouldAssign),
             ownerName: ownerOutcome.member ? ownerOutcome.member.name : null,
+          }
+        : {}),
+      ...(delegateOutcome
+        ? {
+            delegateAssigned: Boolean(delegateOutcome.delegated),
+            delegatePlanned: Boolean(delegateOutcome.wouldDelegate),
           }
         : {}),
     });

@@ -176,18 +176,9 @@ Because routing and delegation are ordinary Linear fields a human can change at 
 
 **Delegation is a prerequisite, not a formality.** An issue that is specced, promoted, and correctly labeled `execution:mac` still will not run until it is delegated to `moviecal-dispatcher` in Linear. `dispatcher doctor` prints the identity being matched, and `dispatcher dry-run` prints each queued issue's delegate and eligibility, so an empty run is diagnosable rather than mysterious. The identity is matched against the app's workspace name and, when set, `LINEAR_APP_ACTOR_ID` from `~/.config/moviecal/linear-app.env` (MOV-122); either identifier qualifies. Setting that variable to the actor's real UUID (it currently holds the app *name*) tightens the match.
 
-**Bounded automatic handoff (MOV-220).** The enabled **Moviecal local
-handoff** Linear Loop watches only `Moviecal` issues entering `Ready for
-Agent`. It rechecks the full local boundary and, for a complete unblocked
-non-human-only, non-coordination issue carrying exactly `execution:mac`, may
-set only `delegate = moviecal-dispatcher`. It cannot start a Coding Session or
-worker, cannot choose `execution:cloud`, and cannot make other issue changes.
-An already-matching delegate is a no-op. Disable that Loop to return to manual
-delegation; the polling dispatcher and every gate in this section are
-unchanged. Configuration and live stop/replay/offline evidence are recorded in
-`docs/governance/mov-220-loop-to-mac-handoff-validation.md`.
+**Automatic handoff is the promoter's job (MOV-508); the MOV-220 Loop is retired.** The promoter sets `delegate = moviecal-dispatcher` itself, after the MOV-359 owner step and before the `Ready for Agent` write, for an otherwise-promotable issue that carries exactly one route label, `execution:mac`, and has no delegate (§Dispatcher delegate before handoff, below). The **Moviecal local handoff** Linear Loop (MOV-220) is retired: its only delegation action in Linear starts an agent session, which its instructions forbid, so on 2026-11-04 it never tried to delegate and moved five freshly promoted iOS issues to `Needs Human Decision` with a fallback comment. **Disable the Loop in Linear by hand** (a human step; no code changes it) so it cannot race the promoter. The polling dispatcher and every gate in this section are unchanged: it still requires `execution:mac` plus the delegate before starting any worker. **Rollback / manual delegation:** delegating an issue by hand in Linear still works and is never overwritten by the promoter. Historical Loop evidence is in `docs/governance/mov-220-loop-to-mac-handoff-validation.md`.
 
-Linear itself refuses this Loop's delegation on an unowned issue: "moviecal-dispatcher works on behalf of a person. Assign a workspace member to the issue first, then delegate." Before MOV-359, nothing in the local flow ever set an assignee, so a fully specced issue promoted without one reached this rejection and the Loop moved it to `Needs Human Decision`. §Automated promotion's configured-human-owner step (below) is what closes that gap: the promoter fills a missing assignee immediately before the `Ready for Agent` transition this Loop reacts to, so the delegation it attempts here always finds an owner already in place.
+Linear refuses delegation on an unowned issue: "moviecal-dispatcher works on behalf of a person. Assign a workspace member to the issue first, then delegate." §Automated promotion's configured-human-owner step (below) closes that gap, and the delegate step runs only after it.
 
 ## Automated promotion
 
@@ -222,11 +213,11 @@ After propagation, `dispatcher run` executes the promoter over every issue in `B
 
 For a `Blocked` issue there is one extra condition: its most recent `**Dispatcher preflight failed:**` comment must name an unresolved-relation reason (now resolved). An issue blocked for any other reason — a missing secret, a worktree collision, a human's decision — is left alone.
 
-On promotion the promoter first fills a missing assignee (below), then comments `Auto-promoted to Ready for Agent — …` (which, via the app-actor identity from MOV-122, notifies the repo owner). It is idempotent: a promoted issue is no longer in `Backlog`/`Blocked`, so a second pass does nothing, and an issue that already has an assignee is never reassigned or recommented.
+On promotion the promoter first fills a missing assignee (below), then comments `Auto-promoted to Ready for Agent — …` (a routine status record, not an ask — see §Owner notifications (MOV-502)). It is idempotent: a promoted issue is no longer in `Backlog`/`Blocked`, so a second pass does nothing, and an issue that already has an assignee is never reassigned or recommented.
 
 ### Configured human owner before handoff (MOV-359)
 
-The handoff Loop (§Dispatch trigger, MOV-220) cannot delegate an issue Linear considers unowned. Rather than require a human or authoring agent to set an assignee by hand on every issue, the promoter fills exactly one gap: an otherwise-promotable issue (every clause above except this one) that has **no assignee at all** is assigned the single operator-configured human owner, immediately before the `Ready for Agent` write — never after, since a state transition with no assignee behind it would still race the Loop's own rejection.
+Linear cannot delegate an issue it considers unowned (§Dispatch trigger), and the promoter now delegates (MOV-508). Rather than require a human or authoring agent to set an assignee by hand on every issue, the promoter fills exactly one gap: an otherwise-promotable issue (every clause above except this one) that has **no assignee at all** is assigned the single operator-configured human owner, immediately before the `Ready for Agent` write — never after, since a delegate write on an unowned issue would be rejected.
 
 - **Configuration.** `MOVIECAL_DEFAULT_OWNER_EMAIL`, resolved by `resolveDefaultOwnerEmail()`. Unset by default — the initial operator value is Adam Moore's workspace email, set only in this Mac's own environment, never committed to the repo. Unset or blank reads as "no owner configured", not as a hardcoded fallback person.
 - **Validation.** The configured email must resolve to a workspace member who is active, human (not an app/bot actor), and has access to the `Moviecal` team. Any of those failing — including the lookup itself failing — is treated identically to a missing assignee write: the issue is held out of `Ready for Agent`.
@@ -237,6 +228,29 @@ The handoff Loop (§Dispatch trigger, MOV-220) cannot delegate an issue Linear c
 - **Never inferred.** The owner is always the one configured email — never the issue's creator, never an app/bot workspace user, and never applied to an issue the promoter would not otherwise promote (unready, `human-only`, coordination, or still blocked).
 
 See `tools/dispatcher/src/owner-assignment.mjs` for the pure eligibility/validation logic and `promoter.mjs`'s `promoteEligible` for how it is sequenced against the `Ready for Agent` write.
+
+### Owner notifications (MOV-502)
+
+The owner must stay the assignee (Linear refuses delegation on an unowned issue). **Linear auto-subscribes assignees and they cannot be unsubscribed by the dispatcher:** `issueUnsubscribe` called by the app actor returns `success: true` and changes nothing (confirmed in a live test, MOV-502). The dispatcher therefore does not try to quiet the owner's inbox. The contract is: **the dispatcher @mentions the owner exactly when it needs them, and the owner filters their own inbox and notification settings.** **Fallback if that changes:** nothing in the dispatcher depends on the unsubscribe, so if Linear later makes `issueUnsubscribe` work for app actors, the only effect is that the owner's inbox gets quieter by itself; re-adding an unsubscribe step would be a separate issue, decided by the owner. If the owner ever sees mentions missing, the dispatcher logs `escalating without an @mention (<reason>)` for each escalation it could not mention, and the **Needs me** view still lists the issue. The owner's inbox still receives routine dispatcher comments on issues they are assigned to; a mention (first comment line `Needs you: …`) is the only signal that an issue needs action.
+
+- **Owner-side setup.** Treat the Linear inbox as unfiltered. Use the **Needs me** view (`docs/governance/linear-information-architecture.md` §Custom views) to find asks, and an inbox filter or Linear notification settings to cut noise. Revisit a second, non-assignee Linear account only if the noise stays a problem.
+- **One escalation path.** Every move to `Needs Human Decision` / `Needs Input` goes through `escalateToOwner` (directly, or via `LifecyclePublisher.publish` when given a needs-state id). It posts one comment (so a failure leaves a loud ask, never a silent needs-state) and then moves the state; the comment's first line is `Needs you: <ask>`, then the @mention, the evidence (each site's existing reason text), and what each human action does next. Escalations with an explicit key (the review-CI observer's) are idempotent across polls via `~/.config/moviecal/owner-notification-state.json`. A static test fails if a module outside the helper calls `moveToState` with a needs-state, and nothing else builds a mention, so **a mention always means "needs you"**.
+- **Mention syntax.** The comment body carries the assignee's Linear profile URL (`https://linear.app/<workspace>/profiles/<username>`, workspace taken from the issue URL), which Linear renders as a mention. With no assignee, a bot/app assignee (the dispatcher's own actor id), or no resolvable username, the helper still moves state and comments without a mention and logs why.
+- **Review-CI observer.** A terminal (non-provisional) `escalate` decision on a review PR moves the issue to `Needs Human Decision` through the helper, once per observation key. Provisional, `ignore` and `propose-*` decisions keep posting only the quiet status comment. The observer gains no repair or dispatch authority.
+- **One CI status comment per PR (MOV-503).** The observer keeps a single status comment per issue, PR and head SHA (its first line `**CI observation (read-only)** — PR #N, SHA ...` identifies it) and edits it in place with Linear's `commentUpdate` whenever the snapshot changes, instead of posting a comment per snapshot. The edited body always carries the current `Observation key`, so an unchanged snapshot (including after a dispatcher restart) makes no API write. A new head SHA starts a new comment. Edits never contain a mention; a terminal `escalate` still posts its own `Needs you:` comment once.
+
+#### Stall watchdog (MOV-503)
+
+A poll-cycle pass (`src/stall-watchdog.mjs`) escalates dispatcher-delegated issues that sit in `Agent Working` or `In Review` without progress, through the same `escalateToOwner` helper. **Progress** means any change to: the workflow state; a dispatcher-authored comment (its own `Needs you:` asks and the edited CI status comment do not count); a live worker in the active-attempt registry (a live worker resets the clock on every pass, so it is never flagged however long it runs); and, for `In Review`, the PR head SHA or any required check conclusion. The last-change fingerprint and its time persist in `~/.config/moviecal/stall-watchdog-state.json`, so a restart does not restart the clock; the first sighting of an idle issue dates the silence from its last dispatcher comment.
+
+| Case | Threshold | Ask | State change |
+| --- | --- | --- | --- |
+| `Agent Working`, no live worker | 2 h | `Needs you: no worker has run for Nh` (last dispatcher event, requeue/resume options) | moves to `Needs Human Decision` |
+| `In Review`, every required check green | 12 h | `Needs you: PR #N is green and waiting for review or merge` | none (mention only) |
+| `In Review`, otherwise | 12 h | `Needs you: PR #N has had no CI or commit change for Nh` (failing or pending checks listed) | moves to `Needs Human Decision` |
+
+Each stall episode is escalated once (key: issue, state, fingerprint, episode start); any qualifying change ends the episode, and a later stall can escalate again. Env overrides (milliseconds; zero, negative or non-numeric values fall back to the default): `MOVIECAL_STALL_AGENT_WORKING_MS` (default 7200000), `MOVIECAL_STALL_IN_REVIEW_MS` (default 43200000), and `MOVIECAL_STALL_WATCHDOG_INTERVAL_MS` (how often the pass runs, default 600000, persisted in `stall-watchdog-schedule.json`). `Backlog`, `Ready for Agent` and the needs states are not watched.
+- **One-time operator step.** In Linear → Settings → Notifications, enable **Mobile** and **Desktop** for **Mentions**; optionally turn the other categories off for those channels. Linear's mobile app then pushes each ask.
 
 ### Issue completeness (MOV-303/MOV-307/MOV-308)
 
@@ -261,6 +275,21 @@ Preflight runs before every dispatch, no matter how the issue entered `Ready for
 - **Locking.** A mutating standalone `dispatcher audit-issues` takes the dispatcher's singleton lock (exit 2 if the daemon already holds it), exactly as `priorities` and `reconcile-parents` do. `--dry-run` never contends for it, so previewing the audit against a running daemon is always safe.
 - **Cadence.** A successful audit persists its completion time in `~/.config/moviecal/issue-spec-audit-state.json`. Missing or corrupt schedule state triggers one audit; a failed pass is retried next cycle. A manual, non-dry-run audit resets the same clock.
 
+### Planning rules (MOV-514)
+
+The rules and their rationale are in `docs/governance/linear-information-architecture.md` §Planning rules and its "Machine checks" subsection. This is the operator side.
+
+**Mode.** `MOVIECAL_PLANNING_RULES_MODE` = `off` | `report` | `enforce`, resolved by `resolvePlanningRulesMode()` and printed by `dispatcher doctor`. Default **`report`**; an unrecognized value reads as `report`. It is independent of `MOVIECAL_ISSUE_SPEC_MODE`, so the completeness contract can be in `enforce` while these stay in `report`. `off` disables both new passes (the per-issue rules and the project audit); if `MOVIECAL_ISSUE_SPEC_MODE` is also `off`, `audit-issues` skips reading Linear entirely.
+
+**What each mode does.**
+
+- *Per-issue rules* (parent sections, follow-up provenance): in `report` they are logged by `dispatcher promote` and added to the audit pass's issue comment (one comment per changed missing set, same fingerprint de-duplication). In `enforce` the promoter additionally refuses to promote a violating issue. Dispatch preflight is unchanged.
+- *Project audit* (bucket hygiene, exit stated): read-only and report-only in every mode. `dispatcher audit-issues` prints one `planning audit [rule] subject: message` line per finding, and saves a summary under `~/.config/moviecal/planning-audit-state.json` that `dispatcher health` (`npm run dispatcher:health`) prints as `planningRules.lastAudit`. It reads projects and their issues and never writes to Linear. It runs with the in-loop audit, at most once per `MOVIECAL_ISSUE_SPEC_AUDIT_INTERVAL_MS`. `--dry-run` prints findings without saving the summary.
+
+**Raising it to `enforce`** is the owner's step. Read a `report` run first, fix or exempt what it names, then set `MOVIECAL_PLANNING_RULES_MODE=enforce` in the dispatcher's environment on the Mac and restart the daemon (a restart needs the owner's go). To roll back, set it to `report` or `off` and restart.
+
+**Identity and query size.** The provenance rule matches the issue creator against `resolveDispatcherDelegate()`. The per-issue rules add `creator`, `parent` and `children(first: 2)` to the promote and audit reads only when the mode is not `off` (MOV-435 complexity limit).
+
 **Pending:** `AGENTS.md`'s "Planning-object changes" bullet still needs a one-line pointer to the contract for anyone filing an issue. `AGENTS.md` is a worker-protected path (§Security model), so a dispatched worker cannot write it — that line is an owner edit.
 
 **Execution routing.** `execution:{cloud,mac,none}` is a mutually-exclusive
@@ -284,6 +313,18 @@ until a route is applied — visible in `dispatcher dry-run`, and escalated to
 `moviecal-dispatcher`.
 
 `blocks` relations plus the preflight gates below do all **sequencing**; the promoter only judges **readiness**. There is no per-issue human promotion step. To hold a specced issue out of the automated flow, move it to `Spec Ready` — the promoter never touches that state.
+
+
+### Dispatcher delegate before handoff (MOV-508)
+
+Immediately after the owner step and before the `Ready for Agent` write, the promoter sets `delegate = moviecal-dispatcher` on an issue it is about to promote when the issue has **exactly one** route label, `execution:mac` (valid per `resolveExecutionRoute`), and **no delegate**.
+
+- **Never overwritten.** Any existing delegate, the dispatcher's or anyone else's, is left alone: no write, no comment, on any later pass.
+- **Never on other issues.** Unready, `human-only`, coordination, `execution:cloud`, `execution:none`, multi-route, and still-blocked issues never reach this step.
+- **Identity.** Linear's `delegateId` needs the actor UUID. If `LINEAR_APP_ACTOR_ID` in `~/.config/moviecal/linear-app.env` is a UUID it is used as is. If it is the app *name* (as on the Mac today) or unset, the promoter looks up exactly one active app user with that name (falling back to `moviecal-dispatcher`) via `LinearClient.appActorByName`, caches the UUID for the rest of the pass, and uses it. No env edit is needed. A failed, empty, or ambiguous lookup holds the issue with a console reason that says to set `LINEAR_APP_ACTOR_ID` to the actor UUID. Dry run also performs the (read-only) lookup.
+- **Write + readback.** `LinearClient.delegateIssue` reads the delegate back in the same mutation; a bare `success: true` is not trusted.
+- **Failure.** A failed write or readback holds the issue out of `Ready for Agent` with a per-pass console reason (`delegate assignment: …`) and no Linear comment; the next poll retries.
+- **Dry run.** `dispatcher promote --dry-run` prints `would delegate to moviecal-dispatcher` and writes nothing.
 
 ## Preflight gates
 
@@ -384,6 +425,122 @@ The worker receives the lease id as `MOVIECAL_IOS_SIM_LEASE_ID` and must use
 only the `moviecal-worker` device; `npm run ios:sim:run` renews it rather than
 queueing behind its own dispatcher. The id is recorded on the worktree registry
 entry (`iosSimLeaseId`) so startup recovery releases it explicitly.
+
+### lane-ios start-of-job cleanup and early-progress check (MOV-493)
+
+`.github/workflows/ios-verify.yml` runs xcodebuild under `npm run ios:sim:run`
+(`scripts/ios-sim-lease.mjs`). Three behaviors guard against a stalled simulator
+burning the whole 35-minute step budget:
+
+- **Start-of-job cleanup.** In the `ci` lane, when no live lease exists, any
+  booted `moviecal-ci`/`moviecal-worker`/`moviecal-manual` device (the repo's
+  own lane devices, `selectStaleLaneDevices`) is shut down before `moviecal-ci`
+  is booted, and the log line `Start-of-job cleanup: shutting down leftover
+  simulator <name>` names it. Device data is never deleted. Other booted devices
+  or a running `xcodebuild` still make the job wait as before (`unmanaged`).
+- **Early-progress check.** The test step passes `--early-progress`. If
+  xcodebuild prints no `Test Suite '…' started at` line within
+  `EARLY_PROGRESS_LIMIT_MS` (8 minutes, measured from the simulator booting;
+  `scripts/lib/ios-sim-lease-core.mjs`), the run prints
+  `SIMULATOR_TESTS_NOT_STARTED`, captures diagnostics (lease device state,
+  `simctl list`, the last 60 CoreSimulator log lines), stops xcodebuild
+  (SIGTERM, SIGKILL after 10s), releases the lease, and exits 76; the workflow
+  turns that into an error annotation. 8 minutes is several times the healthy
+  boot-to-first-suite gap, and the failed runs on 2026-10-30/11-01 sat silent
+  for ~20 minutes. `--progress-within <minutes>` overrides the limit for manual
+  verification. Runs that start suites normally are unaffected.
+- **Idle watchdog (MOV-500).** Under `--early-progress` (or `--progress-within`,
+  or `--idle-within` alone) the wrapper also forwards the command's stderr
+  unchanged and tracks the time of the last output line on either stream. If
+  nothing is printed for `OUTPUT_IDLE_LIMIT_MS` (15 minutes, measured from the
+  command starting and then from the latest output) the run prints
+  `SIMULATOR_TEST_OUTPUT_STALLED` with the idle limit, the time of the last
+  output and the last `Test Suite`/`Test Case` line seen, plus a GitHub
+  `::error` annotation when `GITHUB_ACTIONS` is set. It then captures the same
+  diagnostics as the early check (device state, `simctl list`, recent
+  CoreSimulator log lines, load average and CPU split), stops xcodebuild
+  (SIGTERM, SIGKILL after 10s), releases the lease with the bounded release and
+  exits **78**. This is a stalled simulator, not a test failure: the right
+  response is to re-run the job. The 8-minute no-suite-started check still runs
+  first for a silent start (exit 76); a run that keeps printing, however
+  slowly, is never failed. `--idle-within <minutes>` overrides the limit for
+  manual verification, e.g. `npm run ios:sim:run -- --early-progress
+  --idle-within 1 node -e "console.log(\"Test Suite 'All tests' started at
+  now\"); setTimeout(()=>{}, 600000)"`. Exit codes: 75 lease unavailable, 76
+  tests not started, 77 service unresponsive, 78 output stalled.
+  - *Why 15 minutes.* Healthy xcodebuild output is continuous apart from one
+    known quiet stretch: the gap between the unit bundle finishing and the UI
+    test runner starting. On the healthy, passing #949 run (41524774118) that
+    gap was **6.5 minutes**. In the wedged lane-ios run 41499145743
+    (2026-11-02) the same stretch was ~28.5 minutes and the step used 32.5 of
+    its 35 minutes. 15 minutes is ~2.3x the healthy gap (a 10-minute limit left
+    only 3.5 minutes of margin, and a false positive costs a full re-run) and
+    still fails the wedged run about 15 minutes before the step timeout. These
+    are two data points, not a distribution; revisit the limit against
+    `~/Library/Logs/moviecal-telemetry/` as more passing runs are sampled.
+  - *The second "All tests" suite is not a duplicate.* It is the
+    `MoviecalUITests` bundle. In that run the unit bundle `MoviecalTests`
+    passed at 18:21:39Z (85 tests, 19.4s); the silence was the gap before the UI
+    test runner started (18:50:07Z "MoviecalUITests-Runner ... Running
+    tests..."). `SignInToMainTabsUITests testSignInTransitionsToMainTabs` ran
+    18:50:21Z to 18:50:52Z, TEST SUCCEEDED 18:50:53Z, lease released
+    18:50:57Z. A slightly slower Mac would have hit the 35-minute kill (exit
+    143) with no early signal.
+- **Bounded release.** Release shuts the simulator down with a
+  `RELEASE_SHUTDOWN_TIMEOUT_MS` (60s) timeout, logs how long it took, and on a
+  timeout warns instead of failing; the lease record is already cleared and the
+  next job's cleanup shuts a leftover device down. The workflow's release step
+  also has a 5-minute `timeout-minutes`.
+
+### Wedged simulator service (MOV-497)
+
+`xcrun simctl shutdown <udid>` can exit 0 while the device stays `Booted` when
+CoreSimulatorService is wedged (observed 2026-11-02: load about 570 on 8 cores,
+5.7 GB swap, `ps`/`simctl list` taking 90-120 s). The lease script therefore
+never trusts the exit code alone:
+
+- **Verify after shutdown.** After every `simctl shutdown` (start-of-job
+  cleanup, release, acquire) it re-reads that one device's state with
+  `simctl list devices -j <udid>` and polls for up to
+  `SHUTDOWN_VERIFY_TIMEOUT_MS` (15 s, every `SHUTDOWN_VERIFY_POLL_MS` = 1 s).
+  A healthy shutdown reports `Shutdown` on the first read, so a normal job pays
+  one extra state read and no delay. If the device is still `Booted` it retries
+  the shutdown once, then logs `SIMULATOR_STILL_BOOTED_AFTER_SHUTDOWN` naming
+  the device, the elapsed time and the attempts.
+- **Release.** Release still clears the lease record; if the device is still
+  Booted it logs a warning instead of the "shut ... down in Ns" success line.
+- **Acquire fails fast.** In the `ci` lane a booted `moviecal-ci` with no live
+  lease is leftover and is shut down like the other lane devices. If any device
+  it shuts down at job start stays Booted, acquire releases the lease and exits
+  **77** with `SIMULATOR_SERVICE_UNRESPONSIVE` (an unrecognized non-zero exit,
+  so the workflow step simply fails) instead of waiting on `bootstatus`.
+  `simctl bootstatus -b` is capped at `BOOTSTATUS_TIMEOUT_MS` (10 minutes: the
+  pre-existing bound, the slowest legitimate cold boot, leaving most of the
+  35-minute step budget). Exit codes: 75 lease unavailable, 76 tests not
+  started, 77 service unresponsive.
+- **Diagnostics.** On an early-progress failure the diagnostics run their three
+  commands in parallel, each with its own hard timeout (20/30/45 s), under one
+  `DIAGNOSTICS_TOTAL_CAP_MS` (60 s) cap; a hung command is reported as
+  abandoned and does not block the others. They also print the load average, the
+  user/system/idle CPU split (sampled over the capture, from `os.cpus()`), and,
+  when a shutdown did not take, a hint naming CoreSimulatorService.
+- **`ios:sim:status`.** For a `ci`/`worker` lease whose acquiring process has
+  exited, status says so (`not live — holder-gone: the process that acquired it
+  (pid N) has exited`) rather than a bare reason: such a lease is kept alive only
+  while `ios:sim:run` or `ios:sim:watch` is running.
+
+**Manual recovery (a human step; the script never runs it).** When
+`SIMULATOR_SERVICE_UNRESPONSIVE` or `SIMULATOR_STILL_BOOTED_AFTER_SHUTDOWN`
+appears on the Mac, with no CI job running:
+
+```sh
+killall -9 com.apple.CoreSimulator.CoreSimulatorService; sleep 5; xcrun simctl shutdown all
+```
+
+Then re-run the job. To exercise these paths without wedging the real Mac, point
+`MOVIECAL_IOS_SIM_XCRUN` at a fake `xcrun` whose `simctl shutdown` exits 0 but
+whose `simctl list devices -j` keeps reporting `Booted` (the unit tests in
+`test/ios-sim-lease.test.mjs` do the same with an injected runner).
 
 ## Retained-worktree recovery
 
@@ -699,7 +856,7 @@ coverage.
 
 ## Security model
 
-**What's actually GitHub-enforced today (ruleset updated for MOV-302):** direct pushes to `master` are rejected at the git protocol level (`GH013`); force-push and branch deletion are blocked; merging requires going through a PR that satisfies `lane-baseline`, `lane-unit`, `lane-integration`, `lane-browser`, `lane-review`, and `lane-ios` (a skipped `lane-ios` satisfies the check for changes outside the iOS path set); `bypass_actors: []` means even the repo owner can't override this via GitHub's admin-merge option. None of that depends on a worker reading a file — it's the `master-protection` ruleset (see `docs/technical/`), and GitHub itself rejects the attempt regardless of who or what makes it. An agent never runs `gh pr merge --admin`; it enables GitHub auto-merge and lets the ruleset gate the actual merge.
+**What's actually GitHub-enforced today (ruleset updated for MOV-302):** direct pushes to `master` are rejected at the git protocol level (`GH013`); force-push and branch deletion are blocked; merging requires going through a PR that satisfies `lane-baseline`, `lane-unit`, `lane-integration`, `lane-browser`, `lane-review`, and `lane-ios-core` (a skipped `lane-ios-core` satisfies the check for changes outside iOS); `bypass_actors: []` means even the repo owner can't override this via GitHub's admin-merge option. None of that depends on a worker reading a file — it's the `master-protection` ruleset (see `docs/technical/`), and GitHub itself rejects the attempt regardless of who or what makes it. An agent never runs `gh pr merge --admin`; it enables GitHub auto-merge and lets the ruleset gate the actual merge.
 
 **What is *not* yet GitHub-enforced, and is honest to name as a gap:** `master-protection`'s `pull_request` rule sets `required_approving_review_count: 0` (see `docs/planning/decision-log.md` Stage 9/9b) — every PR today is authored under the repo owner's own GitHub credentials, and GitHub blocks a PR author from approving their own PR, so requiring a review today would deadlock the queue rather than add scrutiny. This is deliberately **not** being fixed by adding a formal review-approval step: GitHub's own Copilot code review never posts an "Approve", specifically so it can't satisfy `required_approving_review_count` — a same-family bot approving its own sibling's PR would just be a rubber stamp under a different identity, not real independent scrutiny, and would need a second GitHub credential to provision and secure for no real gain. Instead, `MOV-116` adds an automated independent review pass as a **required status check** (`lane-review`, see below), the pattern proven at scale by Devin Review and CodeRabbit: fully unattended, no approval semantics, no second identity. `required_approving_review_count` stays `0` permanently under this design — there is no approval step to require.
 
@@ -793,7 +950,7 @@ Deduplication has no separate persistence of its own: on every poll, `reportObse
 
 `npm run dispatcher:master-ci` (`dispatcher master-ci --dry-run`) is the sole standalone surface. It deliberately forces a read-only preview even when the live switch is off, printing what current facts would classify, route, or reconcile without writing the incident ledger, creating/changing a Linear issue, taking the dispatcher lock, mutating GitHub, starting a worker, or changing a worktree. There is no standalone live observer command: live observation remains part of the lock-held dispatcher lifecycle only.
 
-The observer considers only configured verification workflows' completed `push` runs on this repository's `master` (default: `verify`, `ios-verify`, `browser-verify`, and `supabase-verify`). Its evidence is the immutable run ID/attempt/tested SHA, run URL, failed lanes, source PR/Linear attribution when GitHub can prove it, and bounded current-master lineage; that evidence is retained in the durable ledger and rendered into every remediation item. A verified, attributable code/test failure may create one fully specified, `risk:high` remediation issue for the existing Backlog → promote → delegate → draft-PR path. Infrastructure, sensitive, ambiguous, stale-lineage, or over-budget failures instead stop at `Needs Human Decision`. Neither path can commit to, merge into, revert, force-push, or blindly rerun `master`.
+The observer considers only configured verification workflows' completed `push` runs on this repository's `master` (default: `verify`, `ios-verify`, `ios-core-verify`, `browser-verify`, and `supabase-verify`). Its evidence is the immutable run ID/attempt/tested SHA, run URL, failed lanes, source PR/Linear attribution when GitHub can prove it, and bounded current-master lineage; that evidence is retained in the durable ledger and rendered into every remediation item. A verified, attributable code/test failure may create one fully specified, `risk:high` remediation issue for the existing Backlog → promote → delegate → draft-PR path. Infrastructure, sensitive, ambiguous, stale-lineage, or over-budget failures instead stop at `Needs Human Decision`. Neither path can commit to, merge into, revert, force-push, or blindly rerun `master`.
 
 For the first supervised use, run the preview and check the named run, SHA, classification, source attribution, and proposed outcome; enable the switch for one dispatcher poll; then inspect the exact Linear item/comment and `master-incidents.json`. Handoff is complete only after a remediation PR merges and the originally failed named lane succeeds on a newer `master` SHA: only then does the reconciliation pass retain that proof, comment on the remediation, and move it to `Done`. A passing rerun of the original failed SHA cannot close it. To disable safely, unset `MOVIECAL_MASTER_CI_OBSERVER` and restart or allow the next poll to read it; no half-finished observer write is possible, and any already-filed remediation item remains ordinary human-owned backlog work until resolved.
 
@@ -844,7 +1001,7 @@ The advisory treatment covers only *what the model says about the diff*. If the 
 
 `lane-review` never posts a GitHub review/approval — only a plain PR comment for visibility, stamped with the PR head SHA so a stale comment from an earlier push is not read as the current verdict.
 
-**Acknowledging a legitimate sensitive-path change (MOV-134).** A sensitive-path hit is a `block` by default, and with `bypass_actors: []` that means the PR cannot merge at all — so a real change to one of those paths needs an explicit, auditable sign-off. The repo owner records it by adding the **`sensitive-path-ack` label** to the PR **and** a **`lane-review-ack: <reason>`** line to the PR body. With both present, `lane-review` downgrades the sensitive-path finding from `block` to `warn` (still printed, still in the summary comment). One without the other still blocks, and the message names what is missing. This mirrors MOV-121's workflow-edit authorization (label + marker, fail closed) and is deliberately narrow: **secret-detection and diff-size blocks are never downgradeable this way**, and the acknowledgement is per-PR, visible in the PR's own metadata.
+**Acknowledging a legitimate sensitive-path change (MOV-134).** A sensitive-path hit is a `block` by default, and with `bypass_actors: []` that means the PR cannot merge at all — so a real change to one of those paths needs an explicit, auditable sign-off. The repo owner records it by adding the **`sensitive-path-ack` label** to the PR **and** a **`lane-review-ack: <reason>`** line to the PR body. With both present, `lane-review` downgrades the sensitive-path finding from `block` to `warn` (still printed, still in the summary comment). One without the other still blocks, and the message names what is missing. This mirrors MOV-121's workflow-edit authorization (label + marker, fail closed) and is deliberately narrow: **secret-detection and diff-size blocks are never downgradeable this way**, and the acknowledgement is per-PR, visible in the PR's own metadata. `lane-review` runs when the PR's commits change, not when a label or the PR body is edited, so add the label and the `lane-review-ack:` line first, and only then push a new commit, which makes the check re-evaluate the acknowledgement. A commit pushed before the label and body are in place re-runs the check against the old body and still blocks.
 
 **Overriding a false-positive AI-review block (MOV-150).** A substantive AI-review `block` is advisory — it fails the check, but the repo owner can downgrade it to a `warn` by adding the **`lane-review-ai-ack` label** to the PR **and** a **`lane-review-ai-ack: <reason>`** line to the PR body. Same fail-closed shape as the sensitive-path ack: one without the other still blocks and the message names what is missing; the reason is recorded in the summary comment. This is a distinct label and marker from `sensitive-path-ack` / `lane-review-ack:` — an ack of one kind does not satisfy the other. It applies **only** to the model's judgement about the diff: an AI pass that was configured but failed to run or returned garbage is a non-downgradeable `block`, and heuristic blocks are unaffected. Because `on: pull_request` does not re-trigger on a label or body edit alone, push a commit (or re-run the workflow) after adding the ack.
 
@@ -950,6 +1107,122 @@ Template: `tools/dispatcher/launchd/com.moviecal.dispatcher.plist`. The filled-i
 The plist's own `StandardOutPath`/`StandardErrorPath` (`~/Library/Logs/moviecal-dispatcher/dispatcher.std{out,err}.log`) capture only the dispatcher process's own top-level output — per-worker logs are still under `~/Library/Logs/moviecal-dispatcher/<LINEAR-ID>-<slug>/` as described above. `KeepAlive.SuccessfulExit: false` restarts the process on a crash or nonzero exit but not on a clean exit; `ThrottleInterval: 30` caps restart frequency if it's crash-looping.
 
 **PATH.** launchd runs jobs with a minimal `PATH` (`/usr/bin:/bin:/usr/sbin:/sbin`), not the interactive shell's `PATH`. `ProgramArguments` invokes node via an absolute path so the daemon process itself starts, but every child process the dispatcher or its workers spawn — `gh`, `npm`, `codex` (`/usr/local/bin`), `claude` (`~/.local/bin`) — fails with `ENOENT` unless the plist sets `PATH` explicitly. The template's `EnvironmentVariables` dict does this (`__HOME__/.local/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin`); keep it when filling in the installed copy. `dispatcher doctor` passing from an interactive shell does **not** prove the daemon's environment is correct — an interactive shell has a fuller `PATH` than launchd gives the job, so `doctor`'s `gh`/`claude`/`codex` checks can pass there while the running service still fails on the same lookups. After any `launchctl load`, confirm the service itself is working (check `dispatcher.stderr.log` and a run-log directory for a completed poll cycle), not just that `doctor` is clean in your terminal.
+
+## Host telemetry sampler (MOV-494)
+
+`tools/host-telemetry/` records Mac load (memory pressure, swap, load average, thermal state, free disk, top processes and a per-group rollup) so stalled CI and simulator runs can be explained afterwards. It is a separate user-level LaunchAgent (`com.moviecal.telemetry`), outside any worker sandbox and independent of the dispatcher daemon. Node ESM, no dependencies, no admin rights. Part 1 of MOV-492; run markers (part 2) and the report (part 3) build on it.
+
+**A human installs this, never a worker.** The Mac's permission check blocks agents installing persistence. Template: `tools/host-telemetry/launchd/com.moviecal.telemetry.plist` (RunAtLoad, KeepAlive, Nice 10). It starts at **login**, not boot, because it is a user LaunchAgent.
+
+**Install** (Adam, in Terminal, from a checkout containing the merged code; use the dispatcher daemon worktree after `git pull`):
+
+```
+REPO=~/code/worktrees/moviecal/dispatcher-daemon
+mkdir -p ~/Library/Logs/moviecal-telemetry
+sed -e "s#__NODE_PATH__#$(command -v node)#g" -e "s#__REPO_PATH__#$REPO#g" -e "s#__HOME__#$HOME#g" \
+  "$REPO/tools/host-telemetry/launchd/com.moviecal.telemetry.plist" > ~/Library/LaunchAgents/com.moviecal.telemetry.plist
+launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.moviecal.telemetry.plist
+```
+
+Check first with `node tools/host-telemetry/bin/sampler.mjs --once`, which prints the admin reminder and one full sample. Status: `launchctl list | grep com.moviecal.telemetry`. After `git pull` in the daemon worktree, `launchctl kickstart -k gui/$(id -u)/com.moviecal.telemetry`.
+
+**Remove:**
+
+```
+launchctl bootout gui/$(id -u)/com.moviecal.telemetry
+rm ~/Library/LaunchAgents/com.moviecal.telemetry.plist
+```
+
+**Remove the stopgap Python monitor first** so two samplers do not run on an 8 GB Mac:
+
+```
+launchctl bootout gui/$(id -u)/com.moviecal.monitor
+rm ~/Library/LaunchAgents/com.moviecal.monitor.plist
+rm -rf ~/code/moviecal-monitor
+```
+
+**Cadence.** One sample every 5 s when idle, every 1.5 s when busy. Busy means a job-start marker is open (ignoring markers older than 6 hours) or a `Runner.Worker`, `xcodebuild`, `xctest` or simulator process is running. Every external command (`ps`, `vm_stat`, `sysctl`, `pmset -g therm`, `df`) has a 3 s hard timeout; a hung command is skipped and noted in the sample's `notes`. There is still exactly one `ps` call per sample (MOV-498). Each command has its own cadence so the sampler stays under 1% of one core including child processes: `ps` every 5 s idle (1.5 s while busy), `vm_stat`, `sysctl` pressure and `sysctl` swap every 15 s, `pmset` and `df` every 60 s; slower fields carry their last value between refreshes. At most one call per command is in flight, a sample waits at most 400 ms for fresh results, and a command that fails or times out is not retried for 15 s. A wedged machine therefore never delays or multiplies the sampler's work, and every sample is written from `os.loadavg()`, `os.cpus()` and whatever commands have answered; a field with no usable answer is `null` with a `notes` entry (`timed out`, `no result yet`, `result too old` or `failed`). This holds when every command hangs, not only `ps` (second wedge, 2026-11-02).
+
+**Measuring sampler overhead (the under-1% criterion).** Run on the Mac with no job running, with the launchd sampler unloaded so two samplers do not overlap: `/usr/bin/time -l node tools/host-telemetry/bin/sampler.mjs`, leave it for at least 10 minutes (600 s), then Ctrl-C (SIGINT stops it cleanly). `time -l` reports the user and system CPU of the sampler *and* every child it spawned and reaped (`ps`, `vm_stat`, `sysctl`, `pmset`, `df`), so `(user + sys) / elapsed` is the figure to compare with 1% of one core, that is under 6 s of CPU per 600 s. Polling `ps` for the daemon alone misses the children, which is why the earlier figure was 0.42% for the daemon but 1 to 2% in total. Expected spawn rate is about 0.4 child processes per second idle, down from 1.2 before MOV-498. Do not hang `ps` on the real Mac to test the fallback; the fake-runner tests cover it.
+
+**`ps` fallback.** When `ps` times out or fails, the ps-derived fields (`runnable`, `simProcs`, `xpcproxySim`, `topCpu`, `topRss`, `groups`) are `null` (not empty), `notes` names `ps`, and load, swap, pressure, free memory, thermal, disk and the `cpu` split are still recorded; sampling continues. No alternative process count is attempted.
+
+**`loadNoJob`.** `true` when `load[0]` is above 2x cores, no `Runner.Worker` process is running and no job marker is open; `false` otherwise; `null` when `ps` failed and a marker does not already settle it. It deliberately ignores the `busy` flag's process heuristic, because a stale booted simulator (any process under `CoreSimulator/Devices/`) counts as busy and would hide it. Sustained for 1 minute it adds the deep-snapshot reason `high load with no job running`, under the usual rate limit and no-overlap gate.
+
+**Wedged CoreSimulatorService signature** (seen 2026-11-02): high `load` (hundreds on 8 cores) with `loadNoJob: true`, `runnable` in the hundreds, `cpu.sys` above `cpu.user` with little idle, `simProcs` around 100 and `xpcproxySim` in the teens, swap high while `pressure` stays 1, and `ps` notes timing out. Stale booted simulator plus no `Runner.Worker` means no job is running; the sampler never kills or restarts anything. Never `thermlog`, never `du` on CoreSimulator, never long `log show` ranges in the sample loop.
+
+**Files** (all under `~/Library/Logs/moviecal-telemetry/`, dates are UTC; set `MOVIECAL_TELEMETRY_DIR` to override):
+
+* `samples-YYYY-MM-DD.jsonl`: one JSON line per sample after a header line: `t`, `pressure` (1 normal, 2 warn, 4 critical), `freeMb`, `compressorMb`, `swapUsedMb`, `load` (1/5/15 min), `cores`, `thermal.speedLimit`, `diskFreeGb`, `runnable` (processes in `ps` state R), `simProcs` (processes under `CoreSimulator` or `launchd_sim`, excluding `xpcproxy_sim`), `xpcproxySim` (`xpcproxy_sim` processes, counted separately), `cpu` (`user`, `sys`, `idle` percent from `os.cpus()` deltas since the previous sample, in-process with no spawn; `null` on the first sample), `loadNoJob` (see below), `topCpu` and `topRss` (15 each: `pid`, `cpu`, `rssMb`, `command`), `groups` (`runner`, `xcode`, `simulator`, `workers` = claude/codex, `node` = node/vitest, `other`; each `count`, `cpu`, `rssMb`), `busy`, `notes`. Commands are executable paths only, truncated to 100 characters, with flags and token-like words dropped.
+* `markers-YYYY-MM-DD.jsonl`: written and read only through `tools/host-telemetry/src/markers.mjs`. Line schema: `{ "t": ISO UTC ms, "source": "runner" | "sim-lease" | "dispatcher" | "sampler", "event": string, ...fields }`. An event named `<name>-start` opens a span and `<name>-end` closes it, paired on `(source, name, id)` where `id` is an optional string field; unmatched starts keep the sampler in busy mode for up to 6 hours. The sampler's own events (`started`, `snapshot`) never open spans.
+* `snapshots/snapshot-<time>.txt`: deep snapshots with process tree, `sample` of the top 3 CPU processes (15 s timeout each; skipped, with the second `ps`, when the snapshot's `ps` timed out), `vm_stat`, the last 2 minutes of memory-status and jetsam log lines, and the last 2 minutes of `com.apple.CoreSimulator` log lines (10 s timeout). Triggered by: memory pressure warn sustained for at least 1 minute with swap growth (a single warn reading never triggers, the Mac idles at warn), any critical reading, thermal speed limit under 100, free disk under 10 GB, load above 2x cores for 1 minute, or `loadNoJob` for 1 minute. At most one per 5 minutes, never overlapping, at most 20 files kept (oldest pruned).
+* Retention, at startup and daily: files from a previous UTC day are gzipped, files older than 14 days are deleted.
+
+**Admin-level collection is not enabled.** `powermetrics` and `spindump` need root. Every log and snapshot file starts with a header carrying this reminder and the sampler prints it on startup: *Admin-level collection (powermetrics, spindump) is NOT enabled. If load problems persist after reviewing this data, ask Adam to consider enabling it.* Enabling it means a human-run privileged job (for example a root LaunchDaemon running `powermetrics --samplers cpu_power,thermal -i 5000` into the same directory); it is deliberately out of scope for the sampler.
+
+### Run markers (MOV-495)
+
+Markers tie the sampler's load data to the work running at the time. Everything is written through `tools/host-telemetry/src/emit.mjs`, which hands the line to a short-lived detached process (`bin/write-marker.mjs`), so an unwritable or stalled telemetry directory can never fail, block or slow CI, the lease script or the dispatcher. A failed write is reported once on stderr and then ignored. Set `MOVIECAL_TELEMETRY_DIR` to redirect them.
+
+**Reading the marker file.** `~/Library/Logs/moviecal-telemetry/markers-YYYY-MM-DD.jsonl` (UTC date; older days are gzipped). The first line is a header; every other line is one JSON object with `t` (ISO UTC, taken when the event happened), `source` and `event`. Read it with `readMarkers({ dir, sinceMs, untilMs })` from `markers.mjs`, or by eye: `grep sim-lease ~/Library/Logs/moviecal-telemetry/markers-$(date -u +%F).jsonl`. Join markers to a CI run with `runId` (hooks and `sim-lease` events inside a CI job), to a dispatcher run with `issue`, and to load samples by `t`. The dispatcher daemon's console log (`~/Library/Logs/moviecal-dispatcher/dispatcher.std{out,err}.log`) now starts every line with an ISO UTC timestamp, in the same clock as `t`.
+
+**Event catalogue.** None of these names end in `-start` or `-end`, so none opens a span or keeps the sampler in busy mode; busy mode keeps coming from the process check.
+
+| source | event | fields |
+| --- | --- | --- |
+| `runner` | `job-started`, `job-completed` | `runId`, `runAttempt`, `job`, `workflow`, `sha`, `ref`, `repository`, `runner` (each `null` if unavailable); `job-completed` adds `result`; `fromDiag` lists fields recovered from the `_diag` log |
+| `runner` | `job-result` | Written by a detached reader the `job-completed` hook starts, 10 to 30 s later: `runId`, `runAttempt`, `job`, `workflow`, `sha`, `repository`, `runner`, `result` (`Succeeded`, `Failed`, `Canceled`, or `null` if no log showed one), `resultSource` (`runner-log`, `worker-log` or `null`), `attempts`, `waitedMs`. Join it to `job-completed` on `runId` |
+| `sim-lease` | `acquired` | `lane`, `lease`, `runId`, `device`, `waitMs` (time spent waiting for the lease), `reused` (re-entered an already held lease), `purpose` |
+| `sim-lease` | `device-boot-started`, `device-booted` | `lane`, `lease`, `runId`, `device`, `udid`; `device-booted` adds `bootMs` (the `bootstatus -b` duration) |
+| `sim-lease` | `renewed` | `lane`, `lease`, `runId`, `expiresAt`; at most one per lease per process per 5 minutes |
+| `sim-lease` | `released` | `lane`, `lease`, `runId`, `device`, `releaseMs` (whole release, including the shutdown), `keepBooted` |
+| `sim-lease` | `adopted` | `lane`, `lease`, `runId`, `device`, `udid` |
+| `sim-lease` | `command-started` | `lane`, `lease`, `runId`, `command` (executable name only, never arguments) |
+| `sim-lease` | `first-test-started` | `lane`, `lease`, `runId`, `afterCommandMs` (time to the first `Test Suite '` or `Test Case '` line in the command's output). Not written for a run in an interactive terminal, where the output is not piped through the wrapper, or for a command that never prints one |
+| `sim-lease` | `command-exited` | `lane`, `lease`, `runId`, `exitCode` (as returned by `ios:sim:run`), `signal`, `error`, `stalled` (`early-progress`, `output-idle` or `null`), `durationMs`, `firstTestSeen` |
+| `sim-lease` | `shutdown-incomplete` | `lane`, `runId`, `device`, `udid`, `attempts`, `elapsedMs`, `phase`: `cleanup` (start-of-job leftover), `acquire` (another booted device) or `release`. Written only when a device is still Booted after the verified shutdown (MOV-497); a normal or merely delayed shutdown writes nothing |
+| `sim-lease` | `service-unresponsive` | `lane`, `lease`, `runId`, `devices`, `udids`. Written when acquire fails fast because of the above |
+| `dispatcher` | `worker-spawned` | `issue`, `adapter` (`claude` or `codex`), `attempt` (`initial`, `budget-continuation` or `operator-resume:<id>`) |
+| `dispatcher` | `worker-exited` | as above plus `exitCode`, `classification` (`ok`, `failed`, `aborted` when the dispatcher itself ended the worker, `spawn-error`) and `durationMs`. This is the exit status only; the run loop's richer failure classification is not duplicated here |
+| `dispatcher` | `sim-lease-acquired`, `sim-lease-deferred`, `sim-lease-released` | iOS issues only: `issue`, `lease`, `device` (`reason`, truncated, on `deferred`). The lease script also writes its own `sim-lease` events (`lane: "worker"`) for the same lease |
+
+**Runner hook setup (Adam, one time; a worker cannot do this).** The runner calls a script at the start and end of every job. The two launchers in `tools/host-telemetry/hooks/` run the `.mjs` hooks with a node found on `PATH`, `/opt/homebrew/bin` or `/usr/local/bin` (override with `MOVIECAL_NODE`). They always exit 0 and wait at most 2 seconds, so they cannot fail a job.
+
+```
+RUNNER=~/actions-runner            # the runner's install directory
+REPO=~/code/worktrees/moviecal/dispatcher-daemon
+cat >> "$RUNNER/.env" <<EOF
+ACTIONS_RUNNER_HOOK_JOB_STARTED=$REPO/tools/host-telemetry/hooks/job-started.sh
+ACTIONS_RUNNER_HOOK_JOB_COMPLETED=$REPO/tools/host-telemetry/hooks/job-completed.sh
+EOF
+cd "$RUNNER" && ./svc.sh stop && ./svc.sh start     # restart the runner service
+```
+
+Then run one job and check `grep runner ~/Library/Logs/moviecal-telemetry/markers-$(date -u +%F).jsonl`. To remove the hooks, delete the two lines and restart the service.
+
+**Which fields hooks provide.** The hooks read `GITHUB_RUN_ID`, `GITHUB_RUN_ATTEMPT`, `GITHUB_JOB`, `GITHUB_WORKFLOW`, `GITHUB_SHA`, `GITHUB_REF`, `GITHUB_REPOSITORY` and `RUNNER_NAME` from their environment, and `GITHUB_JOB_STATUS`/`JOB_STATUS` for the result. The runner runs the completed hook before it knows the result and sets no `GITHUB_JOB_STATUS` for hooks (confirmed on the Mac: hook at 01:27:45, `Worker_*.log` result at 01:27:46, `Runner_*.log` "completed with result" at 01:27:48), so the `job-completed` marker's `result` is normally `null`. The real result is the separate `job-result` marker: the hook starts a detached reader (`bin/resolve-job-result.mjs`) and exits at once. The reader waits about 10 s, then reads the newest `<runner root>/_diag/Runner_*.log` (secondary: `Worker_*.log`; directory found from `RUNNER_TEMP`, or `MOVIECAL_RUNNER_DIAG_DIR`), retries every 2 s for at most 30 s in total, and takes the last `Job ... completed with result: ...` line stamped no earlier than the hook (so an earlier job's line is never used). It always writes one marker, with `result: null` if nothing was found, and never blocks or fails the hook or the job. A `null` in the other fields means the hook environment did not have that field; `runId` is still recovered from the Worker log with `fromDiag`.
+
+### Telemetry report and CI job summary (MOV-496)
+
+`tools/host-telemetry/bin/report.mjs` turns the samples, markers and snapshots (plain or gzipped) into an answer. It only reads files (it never runs commands or spawns processes, and treats everything it reads as data) and needs no admin rights.
+
+```
+node tools/host-telemetry/bin/report.mjs --run <GitHub run id>      # one CI run, from its job-started marker to job-completed
+node tools/host-telemetry/bin/report.mjs --since 2h                 # also 30m, 1d, 90s
+node tools/host-telemetry/bin/report.mjs --from <iso> --to <iso>
+```
+
+Options: `--dir` (telemetry folder, default `MOVIECAL_TELEMETRY_DIR` or `~/Library/Logs/moviecal-telemetry`), `--reports-dir` (repeatable; default `/Library/Logs/DiagnosticReports` and `~/Library/Logs/DiagnosticReports`), `--diag-dir` (runner `_diag`, default from `MOVIECAL_RUNNER_DIAG_DIR`/`RUNNER_TEMP`), `--summary` (see below). `--run` looks back 14 days. A run with no markers, or a missing folder, exits 1 with one line.
+
+**Sections, in order.** *Result* (the `job-result` marker, else the `job-completed` result, else the runner `_diag` log). *Pre-job baseline*. *Timeline*: job start and end, lease acquire and wait, simulator boot, first test start, command exit, release, dispatcher worker spawn and exit, snapshots, each with `+offset` from window start and durations. *Window statistics*: peak and average memory pressure, swap change, load, thermal speed limit, free disk. *CPU-seconds and peak RSS by group* (runner, xcodebuild, simulator, dispatcher workers, node/vitest, other; CPU-seconds integrate each sample's %CPU over the interval to the next one; samples whose `ps` failed are counted and excluded). *Overlaps* of CI jobs, simulator leases and dispatcher workers. *Deep snapshots and crash/Jetsam reports* created in the window. *Sampling gaps*. *Simulator wedge indicators* (only when present). The admin reminder is always the last line.
+
+**Reading the baseline.** It covers the 10 minutes of 5 s samples before the job-start marker and lists what was already running at start: other CI jobs, a held simulator lease, dispatcher workers, and leftover simulator or xcodebuild processes by name (from the last sample's top lists; counts are given when they were not in the top 15) plus devices a marker shows booted and never released. `STARTED UNDER PRESSURE` appears only for a **sustained** warn (at least 1 minute) **with swap growth**, or any critical reading. A single warn reading never flags it because the Mac idles at warn. When a leftover booted simulator is present and peak load or `runnable` is above 2x the core count, the baseline adds a `Likely cause: leftover booted simulator (...)` line naming it; with `runnable` null it says `runnable unavailable` and relies on load.
+
+**Reading the gap flags.** `GAP <from> to <to> (<duration>)` marks any interval between samples longer than 3x the expected cadence (4.5 s after a busy sample, 15 s after an idle one), plus a window start or end with no samples near it. Gaps are marked, never hidden or interpolated: CPU-seconds skip over them, and a stopped or wedged sampler shows up here.
+
+**Wedged-simulator lines (2026-11-02 signature).** One line per `shutdown-incomplete` or `service-unresponsive` marker in the window, naming the device, phase (`cleanup`, `acquire`, `release`) and elapsed time. One line per interval where `loadNoJob` was true (a sample with `loadNoJob: null` and high load keeps an interval open), with peak load as a multiple of the cores, peak `runnable` and peak `simProcs`. If those are null because `ps` timed out the line says `runnable and simProcs unavailable (ps timed out)` and gives the CPU user/sys/idle split at the load peak instead. None of these lines is printed when the window has no such markers or intervals.
+
+**CI job summary.** The last step of `lane-ios` in `ios-verify.yml` (`Host telemetry summary`, `if: always()`, `continue-on-error`, 2 minute timeout, always exits 0) runs `report.mjs --summary --run $GITHUB_RUN_ID --status <job status>` and appends short Markdown to `$GITHUB_STEP_SUMMARY`: result, duration, peak pressure, swap change and peak load, top 3 groups by CPU-seconds and by peak RSS, the baseline flag, leftover processes and devices, snapshots and crash reports, sampling gaps, the wedge lines above (shortened), and the admin reminder. The job is still running when the step executes, so the result is the job status so far and the duration runs to now. If the telemetry folder or the runner hooks (markers) are missing, or the script fails, it writes one line (`Telemetry summary unavailable: ...`) that still carries the admin reminder. It does not change any other step.
 
 ## Standing health check
 

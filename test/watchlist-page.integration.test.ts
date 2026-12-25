@@ -16,6 +16,8 @@ const mocks = vi.hoisted(() => ({
   createSupabaseWatchlistRepository: vi.fn(),
 }));
 
+vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
+
 vi.mock('../src/lib/auth/session', () => ({
   requireAuthenticatedPageSession: mocks.requireAuthenticatedPageSession,
 }));
@@ -68,92 +70,54 @@ describe('watchlist page integration seam', () => {
     vi.resetModules();
   });
 
-  it('renders populated personal and shared watchlist overview states', async () => {
-    mocks.createSupabaseWatchlistRepository.mockReturnValue(createPageRepository());
+  async function renderPage(overrides?: Parameters<typeof createPageRepository>[0]) {
+    mocks.createSupabaseWatchlistRepository.mockReturnValue(createPageRepository(overrides));
+    const { default: WatchlistPage } = await import('../src/app/watchlist/(index)/page');
 
-    const { default: WatchlistPage } = await import('../src/app/watchlist/page');
-    const markup = renderToStaticMarkup(await WatchlistPage());
+    return renderToStaticMarkup(await WatchlistPage());
+  }
 
-    expect(markup).toContain('Your personal and shared watchlists');
-    expect(markup).toContain('The Matrix');
-    expect(markup).toContain('Friday movie night');
-    expect(markup).toContain('Remove');
-  });
+  it('lists every list with its counts, and no movies', async () => {
+    const markup = await renderPage();
 
-  it('renders the empty personal watchlist state through the real domain path', async () => {
-    mocks.createSupabaseWatchlistRepository.mockReturnValue(
-      createPageRepository({
-        async listItemsForWatchlist() {
-          return [];
-        },
-      }),
-    );
-
-    const { default: WatchlistPage } = await import('../src/app/watchlist/page');
-    const markup = renderToStaticMarkup(await WatchlistPage());
-
-    expect(markup).toContain('Your watchlist is empty');
-    expect(markup).toContain('Save movies from the search page');
-    expect(markup).toContain('Friday movie night');
-  });
-
-  it('keeps personal watchlist management visible when only the overview query fails', async () => {
-    mocks.createSupabaseWatchlistRepository.mockReturnValue(
-      createPageRepository({
-        async listWatchlistsForUser() {
-          throw new Error('Could not load your watchlists right now.');
-        },
-      }),
-    );
-
-    const { default: WatchlistPage } = await import('../src/app/watchlist/page');
-    const markup = renderToStaticMarkup(await WatchlistPage());
-
-    expect(markup).toContain('Watchlist overview unavailable');
-    expect(markup).toContain('Could not load your watchlists right now.');
-    expect(markup).toContain('The Matrix');
-    expect(markup).toContain('Personal watchlist');
-  });
-
-  it('keeps the watchlist overview visible when only personal items fail to load', async () => {
-    mocks.createSupabaseWatchlistRepository.mockReturnValue(
-      createPageRepository({
-        async listItemsForWatchlist(watchlistId) {
-          if (watchlistId === TEST_WATCHLIST_IDS.PERSONAL) {
-            throw new Error('Could not load your personal watchlist right now.');
-          }
-
-          return [];
-        },
-      }),
-    );
-
-    const { default: WatchlistPage } = await import('../src/app/watchlist/page');
-    const markup = renderToStaticMarkup(await WatchlistPage());
-
-    expect(markup).toContain('Personal watchlist unavailable');
-    expect(markup).toContain('Could not load your personal watchlist right now.');
-    expect(markup).toContain('Friday movie night');
-    expect(markup).toContain('Watchlists you can access');
+    expect(markup.match(/<h1/g)).toHaveLength(1);
+    expect(markup).toMatch(/<h1[^>]*>Watchlists<\/h1>/);
+    expect(markup).toContain(`href="/watchlist/${TEST_WATCHLIST_IDS.PERSONAL}"`);
+    expect(markup).toContain('1 to watch');
+    expect(markup).toContain(`href="/watchlist/${TEST_WATCHLIST_IDS.SHARED}"`);
+    expect(markup).toContain('No movies yet');
     expect(markup).not.toContain('The Matrix');
+    expect(markup).not.toContain('dev@example.com');
+    expect(mocks.createServerSupabaseClient).toHaveBeenCalledWith('access-token');
   });
 
-  it('shows both error banners without crashing when ensurePersonalWatchlist fails', async () => {
-    mocks.createSupabaseWatchlistRepository.mockReturnValue(
-      createPageRepository({
-        async ensurePersonalWatchlist() {
+  it.each(['listItemsForWatchlist', 'listWatchedMovies'] as const)(
+    'keeps the lists usable without counts when %s fails',
+    async (method) => {
+      const markup = await renderPage({
+        async [method]() {
           throw new WatchlistDataError('Supabase request failed.');
         },
-      }),
-    );
+      });
 
-    const { default: WatchlistPage } = await import('../src/app/watchlist/page');
-    const markup = renderToStaticMarkup(await WatchlistPage());
+      expect(markup).toContain('My watchlist');
+      expect(markup).toContain('Friday movie night');
+      expect(markup).not.toMatch(/to watch|No movies yet|couldn’t|Supabase/);
+    },
+  );
 
-    // ensurePersonalWatchlist is called by both listUserWatchlists and
-    // listPersonalWatchlistItems, so both error banners are shown.
-    expect(markup).toContain('Watchlist overview unavailable');
-    expect(markup).toContain('Personal watchlist unavailable');
-    expect(markup).not.toContain('The Matrix');
-  });
+  it.each(['listWatchlistsForUser', 'ensurePersonalWatchlist'] as const)(
+    'shows a plain error when %s fails',
+    async (method) => {
+      const markup = await renderPage({
+        async [method]() {
+          throw new WatchlistDataError('Supabase request failed.');
+        },
+      });
+
+      expect(markup).toContain('We couldn’t load your lists');
+      expect(markup).toContain('Refresh the page to try again.');
+      expect(markup).not.toContain('Supabase');
+    },
+  );
 });

@@ -1,0 +1,67 @@
+import { readImdbId } from '../imdb';
+import { getMovieDetails, TMDbRequestError } from '../tmdb/client';
+import { isCalendarDate, isZipCode, type ShowtimesResponse } from './shared';
+import { areShowtimesConfigured, findShowtimes } from './sources';
+
+/** What the website's route and the app's route both do. Neither logs the ZIP code. */
+
+export interface ShowtimesRequest {
+  tmdbId: number;
+  /** YYYY-MM-DD */
+  date: string;
+  zip: string;
+}
+
+export interface ShowtimesFailure {
+  error: string;
+  status: number;
+}
+
+/** Checks `?tmdb_id=&zip=&date=`. */
+export function readShowtimesRequest(params: URLSearchParams): ShowtimesRequest | ShowtimesFailure {
+  const rawTmdbId = params.get('tmdb_id') ?? '';
+  const tmdbId = Number(rawTmdbId);
+  const zip = params.get('zip') ?? '';
+  const date = params.get('date') ?? '';
+
+  if (!/^\d+$/.test(rawTmdbId) || !Number.isSafeInteger(tmdbId) || tmdbId <= 0) {
+    return { error: 'A valid movie id is required.', status: 400 };
+  }
+
+  if (!isZipCode(zip)) {
+    return { error: 'A five-digit ZIP code is required.', status: 400 };
+  }
+
+  if (!isCalendarDate(date)) {
+    return { error: 'A valid date is required.', status: 400 };
+  }
+
+  return { tmdbId, zip, date };
+}
+
+export async function lookUpShowtimes(
+  { date, tmdbId, zip }: ShowtimesRequest,
+): Promise<ShowtimesResponse | ShowtimesFailure> {
+  if (!areShowtimesConfigured()) {
+    return { error: 'Showtimes are not set up.', status: 503 };
+  }
+
+  try {
+    const detail = await getMovieDetails(tmdbId);
+
+    return await findShowtimes({
+      movie: {
+        imdbId: readImdbId((detail.rawJson as { imdb_id?: unknown }).imdb_id),
+        releaseDate: detail.releaseDate,
+        title: detail.title,
+        tmdbId,
+      },
+      date,
+      zip,
+    });
+  } catch (error) {
+    return error instanceof TMDbRequestError
+      ? { error: error.message, status: error.status }
+      : { error: 'Showtimes are unavailable right now.', status: 503 };
+  }
+}

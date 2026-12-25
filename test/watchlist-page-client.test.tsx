@@ -4,73 +4,22 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 
 import { WatchlistPageClient } from '../src/app/watchlist/watchlist-page-client';
-import {
-  buildWatchlistItem,
-  buildWatchlistSummary,
-} from './support';
+import { buildWatchlistSummary } from './support';
+
+const personal = buildWatchlistSummary();
+const shared = buildWatchlistSummary({
+  id: 'shared-watchlist-1',
+  kind: 'shared',
+  name: 'Friday movie night',
+});
+
+const refresh = vi.fn();
+
+vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh }) }));
 
 describe('WatchlistPageClient', () => {
   beforeEach(() => {
     vi.stubGlobal('fetch', vi.fn());
-    window.history.replaceState(null, '', '/watchlist');
-  });
-
-  it('loads URL state, clears an empty filter, and preserves the sort and unrelated URL state', () => {
-    window.history.replaceState(null, '', '/watchlist?sort=title&filter=upcoming&other=keep#movies');
-    render(
-      <WatchlistPageClient
-        initialItems={[buildWatchlistItem()]}
-        initialWatchlists={[buildWatchlistSummary()]}
-        overviewErrorMessage={null}
-        personalItemsErrorMessage={null}
-        personalWatchlistId="personal-watchlist-1"
-      />,
-    );
-
-    expect((screen.getByLabelText('Sort movies') as HTMLSelectElement).value).toBe('title');
-    expect(screen.getByText('No movies match this filter')).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Clear filter' }));
-    expect(screen.getByRole('heading', { name: 'The Matrix' })).toBeTruthy();
-    expect(window.location.search).toBe('?sort=title&other=keep');
-    expect(window.location.hash).toBe('#movies');
-    expect(fetch).not.toHaveBeenCalled();
-  });
-
-  it('keeps URL state after removing the last matching movie', async () => {
-    window.history.replaceState(null, '', '/watchlist?sort=title&filter=released');
-    vi.mocked(fetch).mockResolvedValue({ ok: true, json: async () => ({ deleted: true }) } as Response);
-    render(
-      <WatchlistPageClient
-        initialItems={[buildWatchlistItem()]}
-        initialWatchlists={[buildWatchlistSummary()]}
-        overviewErrorMessage={null}
-        personalItemsErrorMessage={null}
-        personalWatchlistId="personal-watchlist-1"
-      />,
-    );
-    fireEvent.click(screen.getByRole('button', { name: 'Remove' }));
-    await waitFor(() => expect(screen.getByText('Your watchlist is empty')).toBeTruthy());
-    expect(window.location.search).toBe('?sort=title&filter=released');
-    expect((screen.getByLabelText('Filter movies') as HTMLSelectElement).value).toBe('released');
-  });
-
-  it('updates controls when browser history changes', () => {
-    render(
-      <WatchlistPageClient
-        initialItems={[buildWatchlistItem()]}
-        initialWatchlists={[buildWatchlistSummary()]}
-        overviewErrorMessage={null}
-        personalItemsErrorMessage={null}
-        personalWatchlistId="personal-watchlist-1"
-      />,
-    );
-    window.history.replaceState(null, '', '/watchlist?sort=title&filter=upcoming');
-    fireEvent(window, new PopStateEvent('popstate'));
-    expect(screen.getByText('No movies match this filter')).toBeTruthy();
-    window.history.replaceState(null, '', '/watchlist?sort=invalid&filter=invalid');
-    fireEvent(window, new PopStateEvent('popstate'));
-    expect((screen.getByLabelText('Sort movies') as HTMLSelectElement).value).toBe('added-newest');
-    expect(screen.getByRole('heading', { name: 'The Matrix' })).toBeTruthy();
   });
 
   afterEach(() => {
@@ -78,107 +27,142 @@ describe('WatchlistPageClient', () => {
     vi.clearAllMocks();
   });
 
-  it('renders an empty state when there are no watchlist items', () => {
+  it('links every list to its own page and says what is on it', () => {
     render(
       <WatchlistPageClient
-        initialItems={[]}
-        initialWatchlists={[buildWatchlistSummary()]}
-        overviewErrorMessage={null}
-        personalItemsErrorMessage={null}
-        personalWatchlistId="personal-watchlist-1"
+        initialSummaries={{
+          [personal.id]: {
+            movieCount: 4,
+            toWatchCount: 3,
+            upcomingReleases: [
+              { releaseDate: '2020-01-01', title: 'Already Out' },
+              { releaseDate: '2099-03-05', title: 'Next Year' },
+            ],
+          },
+          [shared.id]: { movieCount: 2, toWatchCount: 0, upcomingReleases: [] },
+        }}
+        initialWatchlists={[personal, shared]}
+        loadFailed={false}
       />,
     );
 
-    expect(screen.getByText('Your watchlist is empty')).toBeTruthy();
-    expect(screen.getByText('Watchlists you can access')).toBeTruthy();
-    expect(screen.getByRole('link', { name: 'Search movies' }).getAttribute('href')).toBe('/search');
-    expect(screen.queryByText('No watchlists yet')).toBeNull();
-    expect(fetch).not.toHaveBeenCalled();
+    const [personalRow, sharedRow] = screen.getAllByRole('listitem');
+
+    expect(screen.getByRole('link', { name: 'My watchlist' }).getAttribute('href'))
+      .toBe(`/watchlist/${personal.id}`);
+    expect(personalRow.textContent).toContain('Private');
+    expect(personalRow.textContent).toContain('3 to watch');
+    expect(personalRow.textContent).toContain('Next out: Next Year, Mar 5, 2099');
+    expect(screen.getByRole('link', { name: 'Friday movie night' }).getAttribute('href'))
+      .toBe(`/watchlist/${shared.id}`);
+    expect(sharedRow.textContent).toContain('Shared');
+    expect(sharedRow.textContent).toContain('Everything watched');
+    expect(sharedRow.textContent).not.toContain('Next out');
+    expect(screen.getAllByRole('heading').map((heading) => heading.textContent))
+      .toEqual(['Your lists']);
   });
 
-  it('keeps populated watchlists without empty-state actions', () => {
+  it('picks the next movie by the date where the viewer is, not by UTC', () => {
+    vi.stubEnv('TZ', 'America/Chicago');
+    // 8 pm on March 5 in Chicago, already March 6 in UTC.
+    vi.useFakeTimers({ now: new Date('2027-03-06T02:00:00Z') });
+
+    try {
+      render(
+        <WatchlistPageClient
+          initialSummaries={{
+            [personal.id]: {
+              movieCount: 2,
+              toWatchCount: 2,
+              upcomingReleases: [
+                { releaseDate: '2027-03-05', title: 'Out Today' },
+                { releaseDate: '2027-03-06', title: 'Out Tomorrow' },
+              ],
+            },
+          }}
+          initialWatchlists={[personal]}
+          loadFailed={false}
+        />,
+      );
+
+      expect(screen.getByRole('listitem').textContent).toContain('Next out: Out Today, Mar 5, 2027');
+    } finally {
+      vi.useRealTimers();
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it('still opens the lists when their counts are missing', () => {
     render(
       <WatchlistPageClient
-        initialItems={[buildWatchlistItem()]}
-        initialWatchlists={[buildWatchlistSummary()]}
-        overviewErrorMessage={null}
-        personalItemsErrorMessage={null}
-        personalWatchlistId="personal-watchlist-1"
+        initialSummaries={{}}
+        initialWatchlists={[personal]}
+        loadFailed={false}
       />,
     );
 
-    expect(screen.getByRole('heading', { name: 'The Matrix' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Remove' })).toBeTruthy();
-    expect(screen.queryByText('Your watchlist is empty')).toBeNull();
-    expect(screen.queryByText('No watchlists yet')).toBeNull();
-    expect(screen.queryByRole('link', { name: 'Search movies' })).toBeNull();
+    expect(screen.getByRole('link', { name: 'My watchlist' })).toBeTruthy();
+    expect(screen.queryByText(/to watch|No movies yet|Everything watched/)).toBeNull();
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 
-  it('removes an item from the UI after a successful delete request', async () => {
-    vi.mocked(fetch).mockResolvedValue({
-      ok: true,
-      json: async () => ({
-        deleted: true,
-        id: 'watchlist-item-1',
-      }),
-    } as Response);
+  it('says so when the lists cannot be loaded', () => {
+    render(<WatchlistPageClient initialSummaries={{}} initialWatchlists={[]} loadFailed />);
 
-    render(
-      <WatchlistPageClient
-        initialItems={[buildWatchlistItem()]}
-        initialWatchlists={[buildWatchlistSummary()]}
-        overviewErrorMessage={null}
-        personalItemsErrorMessage={null}
-        personalWatchlistId="personal-watchlist-1"
-      />,
-    );
-
-    fireEvent.click(screen.getByRole('button', { name: 'Remove' }));
-
-    await waitFor(() => {
-      expect(screen.queryByText('The Matrix')).toBeNull();
-    });
-
-    expect(fetch).toHaveBeenCalledWith(
-      '/api/watchlist/watchlist-item-1?watchlist_id=personal-watchlist-1',
-      {
-        method: 'DELETE',
-      },
-    );
-    expect(
-      screen.getByText('Removed The Matrix from My watchlist.'),
-    ).toBeTruthy();
+    expect(screen.getByRole('alert').textContent).toContain('We couldn’t load your lists');
+    expect(screen.queryByText('You don’t have any lists yet. Create one below.')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Create list' })).toBeTruthy();
   });
 
-  it('keeps the item visible and shows an error when delete fails', async () => {
+  it('shows a plain message on the name field when the name is rejected', async () => {
     vi.mocked(fetch).mockResolvedValue({
       ok: false,
-      json: async () => ({
-        error: 'Watchlist item not found.',
-      }),
+      status: 400,
+      json: async () => ({ error: 'A shared watchlist name is required.' }),
     } as Response);
 
     render(
       <WatchlistPageClient
-        initialItems={[buildWatchlistItem()]}
+        initialSummaries={{}}
         initialWatchlists={[buildWatchlistSummary()]}
-        overviewErrorMessage={null}
-        personalItemsErrorMessage={null}
-        personalWatchlistId="personal-watchlist-1"
+        loadFailed={false}
       />,
     );
 
-    fireEvent.click(screen.getByRole('button', { name: 'Remove' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Create list' }));
 
     await waitFor(() => {
-      expect(screen.getByText('Watchlist update failed')).toBeTruthy();
+      expect(screen.getByText('Enter a name of up to 80 characters.')).toBeTruthy();
     });
-
-    expect(screen.getByText('The Matrix')).toBeTruthy();
-    expect(screen.getByText('Watchlist item not found.')).toBeTruthy();
+    expect(screen.getByLabelText('New shared list').getAttribute('aria-invalid')).toBe('true');
+    expect(screen.queryByText('A shared watchlist name is required.')).toBeNull();
   });
 
-  it('creates a first watchlist using the existing form and replaces the empty overview', async () => {
+  it('shows a plain message when a list cannot be created', async () => {
+    vi.mocked(fetch).mockResolvedValue({
+      ok: false,
+      status: 500,
+      json: async () => ({ error: 'Supabase request failed.' }),
+    } as Response);
+
+    render(
+      <WatchlistPageClient
+        initialSummaries={{}}
+        initialWatchlists={[buildWatchlistSummary()]}
+        loadFailed={false}
+      />,
+    );
+
+    fireEvent.change(screen.getByLabelText('New shared list'), { target: { value: 'Friday movie night' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Create list' }));
+
+    await waitFor(() => {
+      expect(screen.getByRole('alert').textContent).toBe('We couldn’t create the list. Try again.');
+    });
+    expect((screen.getByLabelText('New shared list') as HTMLInputElement).value).toBe('Friday movie night');
+  });
+
+  it('creates a first list with the form and replaces the empty message', async () => {
     vi.mocked(fetch).mockResolvedValue({
       ok: true,
       json: async () => ({
@@ -192,28 +176,23 @@ describe('WatchlistPageClient', () => {
 
     render(
       <WatchlistPageClient
-        initialItems={[]}
+        initialSummaries={{}}
         initialWatchlists={[]}
-        overviewErrorMessage={null}
-        personalItemsErrorMessage={null}
-        personalWatchlistId={null}
+        loadFailed={false}
       />,
     );
 
-    expect(screen.getByRole('heading', { name: 'No watchlists yet' })).toBeTruthy();
-    expect(screen.getByText('Use the form to create your first shared watchlist and plan a movie night.')).toBeTruthy();
-    expect(screen.getByRole('link', { name: 'Create your first watchlist' }).getAttribute('href')).toBe('#watchlist-name');
-    expect(screen.getByLabelText('Watchlist name').id).toBe('watchlist-name');
+    expect(screen.getByText('You don’t have any lists yet. Create one below.')).toBeTruthy();
 
-    fireEvent.change(screen.getByLabelText('Watchlist name'), {
+    fireEvent.change(screen.getByLabelText('New shared list'), {
       target: { value: 'Friday movie night' },
     });
-    fireEvent.click(screen.getByRole('button', { name: 'Create shared watchlist' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Create list' }));
 
     await waitFor(() => {
       expect(
-        screen.getByRole('heading', { name: 'Friday movie night' }),
-      ).toBeTruthy();
+        screen.getByRole('link', { name: 'Friday movie night' }).getAttribute('href'),
+      ).toBe('/watchlist/shared-watchlist-1');
     });
 
     expect(fetch).toHaveBeenCalledWith('/api/watchlist/shared', {
@@ -224,80 +203,9 @@ describe('WatchlistPageClient', () => {
       body: JSON.stringify({ name: 'Friday movie night' }),
     });
     expect(
-      screen.getByText('Created shared watchlist Friday movie night.'),
+      screen.getByText('Created Friday movie night.'),
     ).toBeTruthy();
-    expect(screen.queryByText('No watchlists yet')).toBeNull();
-    expect(screen.queryByRole('link', { name: 'Create your first watchlist' })).toBeNull();
-  });
-
-  it('links accessible watchlists to their detail pages', () => {
-    render(
-      <WatchlistPageClient
-        initialItems={[]}
-        initialWatchlists={[
-          buildWatchlistSummary(),
-          buildWatchlistSummary({
-            id: 'shared-watchlist-1',
-            kind: 'shared',
-            name: 'Friday movie night',
-          }),
-        ]}
-        overviewErrorMessage={null}
-        personalItemsErrorMessage={null}
-        personalWatchlistId="personal-watchlist-1"
-      />,
-    );
-
-    expect(screen.getByRole('link', { name: 'My watchlist' }).getAttribute('href')).toBe(
-      '/watchlist/personal-watchlist-1',
-    );
-    expect(
-      screen.getAllByRole('link', { name: 'Friday movie night' })[0]?.getAttribute('href'),
-    ).toBe('/watchlist/shared-watchlist-1');
-  });
-
-  it('shows the overview error without hiding the personal watchlist section', () => {
-    render(
-      <WatchlistPageClient
-        initialItems={[buildWatchlistItem()]}
-        initialWatchlists={[]}
-        overviewErrorMessage="Could not load your watchlists right now."
-        personalItemsErrorMessage={null}
-        personalWatchlistId={null}
-      />,
-    );
-
-    expect(screen.getByText('Watchlist overview unavailable')).toBeTruthy();
-    expect(screen.queryByText('No watchlists yet')).toBeNull();
-    expect(screen.getByText('Could not load your watchlists right now.')).toBeTruthy();
-    expect(screen.getByText('Personal watchlist')).toBeTruthy();
-    expect(screen.getByText('The Matrix')).toBeTruthy();
-  });
-
-  it('shows the personal items error without hiding the watchlist overview', () => {
-    render(
-      <WatchlistPageClient
-        initialItems={[]}
-        initialWatchlists={[
-          buildWatchlistSummary(),
-          buildWatchlistSummary({
-            id: 'shared-watchlist-1',
-            kind: 'shared',
-            name: 'Friday movie night',
-          }),
-        ]}
-        overviewErrorMessage={null}
-        personalItemsErrorMessage="Could not load your personal watchlist right now."
-        personalWatchlistId="personal-watchlist-1"
-      />,
-    );
-
-    expect(screen.getByText('Personal watchlist unavailable')).toBeTruthy();
-    expect(
-      screen.getByText('Could not load your personal watchlist right now.'),
-    ).toBeTruthy();
-    expect(screen.getAllByText('Friday movie night').length).toBeGreaterThan(0);
-    expect(screen.getByText('Watchlists you can access')).toBeTruthy();
-    expect(screen.queryByText('Your watchlist is empty')).toBeNull();
+    expect(screen.queryByText('You don’t have any lists yet. Create one below.')).toBeNull();
+    expect(screen.getByText('No movies yet')).toBeTruthy();
   });
 });

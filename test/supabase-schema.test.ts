@@ -283,3 +283,37 @@ describe('shared-list deletion persistence contract (MOV-373)', () => {
     );
   });
 });
+
+describe('watched movies migration (MOV-533)', () => {
+  const sql = readFileSync(
+    'supabase/migrations/20261223190000_mov_533_watched_movies.sql',
+    'utf8',
+  );
+
+  it.each([
+    'constraint watched_movies_pkey primary key (user_id, movie_id)',
+    'references auth.users (id) on delete cascade',
+    'references public.movies (id) on delete cascade',
+    'alter table public.watched_movies enable row level security;',
+    'revoke all on table public.watched_movies from public, anon, authenticated;',
+    'grant select, insert, delete on table public.watched_movies to authenticated;',
+  ])('declares %s', (clause) => {
+    expect(sql).toContain(clause);
+  });
+
+  it('limits every policy to the signed-in person', () => {
+    const policies = sql.split('create policy').slice(1)
+      .map((policy) => policy.slice(0, policy.indexOf(';')));
+
+    expect(policies).toHaveLength(3);
+    for (const policy of policies) {
+      expect(policy).toContain('to authenticated');
+      expect(policy).toContain('(user_id = (select auth.uid()))');
+    }
+  });
+
+  it('only adds: it changes no existing table or row', () => {
+    expect(sql).not.toMatch(/^\s*(drop|update|delete|truncate|insert)\b/im);
+    expect(sql.match(/alter table \S+/g)).toEqual(['alter table public.watched_movies']);
+  });
+});

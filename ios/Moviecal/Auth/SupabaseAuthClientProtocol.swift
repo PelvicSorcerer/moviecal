@@ -23,5 +23,12 @@ public protocol SupabaseAuthClientProtocol: Sendable {
     @discardableResult
     func signIn(email: String, password: String) async throws -> Session
 
+    /// Makes a session from elsewhere the app's session and persists it.
+    func adopt(_ session: Session) async throws
+
+    /// Signs out everywhere.
     func signOut() async throws
+
+    /// Signs out on this device only.
+    func signOutOnThisDevice() async throws
 }

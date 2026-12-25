@@ -41,8 +41,8 @@ test('load more appends unique movies, disables while loading, and preserves wat
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 
   const inception = page.getByRole('listitem').filter({ has: page.getByRole('heading', { name: 'Inception' }) });
-  await inception.getByRole('button', { name: 'Add to watchlist' }).click();
-  await expect(inception.getByRole('button', { name: 'Added', exact: true })).toBeVisible();
+  await inception.getByRole('button', { name: 'Add to My watchlist' }).click();
+  await expect(inception.getByText('On My watchlist', { exact: true })).toBeVisible();
 });
 
 test('search announces the full total from page one and keeps it after loading more', async ({ page }) => {
@@ -109,12 +109,12 @@ for (const failure of ['server', 'network'] as const) {
     });
     await page.goto('/search?q=matrix');
     await page.getByRole('button', { name: 'Load more', exact: true }).click();
-    await expect(page.locator('p[role="alert"]')).toContainText('Select Load more to try again');
+    await expect(page.locator('[data-tone="error"]')).toContainText('Select Load more to try again');
     await expect(page.getByRole('heading', { name: 'The Matrix', exact: true })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Load more', exact: true })).toBeEnabled();
     await page.getByRole('button', { name: 'Load more', exact: true }).click();
     await expect(page.getByRole('heading', { name: 'Inception', exact: true })).toBeVisible();
-    await expect(page.locator('p[role="alert"]')).toHaveCount(0);
+    await expect(page.locator('[data-tone="error"]')).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Load more', exact: true })).toHaveCount(0);
     expect(requestedPages).toEqual([1, 2, 2]);
   });
@@ -152,7 +152,7 @@ test('a new query resets paging and ignores an older in-flight page', async ({ p
   await pageFinished;
   await expect(page.getByRole('heading', { name: 'The Matrix', exact: true })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Load more', exact: true })).toHaveCount(0);
-  await expect(page.locator('p[role="alert"]')).toHaveCount(0);
+  await expect(page.locator('[data-tone="error"]')).toHaveCount(0);
   expect(requests).toEqual(['matrix:1', 'matrix:2', 'inception:1']);
 });
 
@@ -175,11 +175,11 @@ test('a new query clears a paging error and starts again from page one', async (
   });
   await page.goto('/search?q=matrix');
   await page.getByRole('button', { name: 'Load more', exact: true }).click();
-  await expect(page.locator('p[role="alert"]')).toBeVisible();
+  await expect(page.locator('[data-tone="error"]')).toBeVisible();
   await page.getByRole('searchbox').fill('inception');
   await page.getByRole('button', { name: 'Search', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Inception', exact: true })).toBeVisible();
-  await expect(page.locator('p[role="alert"]')).toHaveCount(0);
+  await expect(page.locator('[data-tone="error"]')).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Load more', exact: true })).toBeEnabled();
   expect(requests).toEqual(['matrix:1', 'matrix:2', 'inception:1']);
 });
@@ -241,10 +241,9 @@ test.describe('full-stack search through the app backend path', () => {
       (await getMovieSearchViaApi('matrix')).results.map((movie) => movie.tmdbId),
     ).toEqual([TEST_TMDB_IDS.MATRIX]);
 
-    await page.getByRole('button', { name: 'Add to watchlist' }).click();
+    await page.getByRole('button', { name: 'Add to My watchlist' }).click();
 
-    await expect(page.getByRole('button', { name: 'Added' })).toBeVisible();
-    await expect(page.getByText('Saved to My watchlist.')).toBeVisible();
+    await expect(page.getByText('On My watchlist', { exact: true })).toBeVisible();
     await expect(
       (await getPersonalWatchlistViaApi()).items.map((item) => item.movie.tmdbId).sort(),
     ).toEqual([TEST_TMDB_IDS.INCEPTION, TEST_TMDB_IDS.MATRIX].sort());
@@ -279,8 +278,14 @@ test('anonymous search visitors see deterministic results and a sign-in CTA', as
   await page.getByRole('searchbox', { name: 'Search for a movie' }).fill('matrix');
   await page.getByRole('button', { name: 'Search' }).click();
 
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Search');
+  await expect(page.getByRole('heading', { level: 1 })).toHaveCount(1);
   await expect(page.getByRole('heading', { name: 'Search results' })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'The Matrix' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Sign in to add', exact: true })).toHaveAttribute(
+    'href',
+    '/sign-in?next=%2Fsearch%3Fq%3Dmatrix',
+  );
   await expect(page.getByRole('button', { name: 'Load more', exact: true })).toHaveCount(0);
   await expect(page.getByText('Mar 31, 1999')).toBeVisible();
   await expect(
@@ -380,11 +385,21 @@ test('authenticated visitors can add and remove a deterministic fixture movie th
   await page.goto('/search');
   await page.getByRole('searchbox', { name: 'Search for a movie' }).fill('matrix');
   await page.getByRole('button', { name: 'Search' }).click();
-  await page.getByLabel('Save to').selectOption('e2e-shared-watchlist-1');
-  await page.getByRole('button', { name: 'Add to watchlist' }).click();
 
-  await expect(page.getByRole('button', { name: 'Added' })).toBeVisible();
-  await expect(page.getByText('Saved to Friday movie night.')).toBeVisible();
+  // Add it to the wrong list first, then put that right from the same place.
+  await page.getByRole('button', { name: 'Add to a list' }).click();
+  await page.getByRole('checkbox', { name: 'My watchlist' }).click();
+  await expect(page.getByText('On My watchlist', { exact: true })).toBeVisible();
+  await page.getByRole('checkbox', { name: 'Friday movie night' }).click();
+  await expect(page.getByText('On Friday movie night', { exact: true })).toBeVisible();
+  await page.getByRole('checkbox', { name: 'My watchlist' }).click();
+  await expect(page.getByText('On My watchlist', { exact: true })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Done' }).click();
+
+  // A later visit still knows which list it is on.
+  await page.reload();
+  await expect(page.getByText('On Friday movie night', { exact: true })).toBeVisible();
+  await expect(page.getByText('On My watchlist', { exact: true })).toHaveCount(0);
 
   await page.goto('/watchlist/e2e-shared-watchlist-1');
   await expect(page.getByRole('heading', { name: 'The Matrix' })).toBeVisible();
@@ -455,16 +470,10 @@ test('authenticated search excludes read-only watchlists from add targets', asyn
 
   await expect(page.getByRole('heading', { name: 'Search results' })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'The Matrix' })).toBeVisible();
-  await expect(page.getByLabel('Save to')).toHaveCount(0);
-  await expect(page.getByRole('button', { name: 'Add to watchlist' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /^Add to/ })).toHaveCount(0);
   await expect(
     page.getByText(
-      'You can view shared watchlists, but none of your current targets allow edits.',
-    ),
-  ).toBeVisible();
-  await expect(
-    page.getByText(
-      'Your current watchlist memberships are read-only, so you cannot add this movie from search.',
+      'You can only view the watchlists shared with you, so you cannot add movies to them.',
     ),
   ).toBeVisible();
 });

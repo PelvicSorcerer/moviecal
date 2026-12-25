@@ -1,11 +1,13 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  countLeftTheaters,
   DEFAULT_WATCHLIST_VIEW,
   parseWatchlistView,
   selectWatchlistItems,
   serializeWatchlistView,
   WATCHLIST_FILTERS,
+  WATCHLIST_SHOWS,
   WATCHLIST_SORTS,
 } from '../src/lib/watchlist-view';
 import { buildWatchlistItem, buildWatchlistMovie } from './support';
@@ -61,8 +63,9 @@ describe('watchlist view', () => {
   });
 
   it.each(WATCHLIST_SORTS)('breaks equal keys deterministically by item ID for %s', (sort) => {
-    const first = buildWatchlistItem({ id: 'first' });
-    const second = buildWatchlistItem({ id: 'second' });
+    const movie = buildWatchlistMovie(undefined, { releaseDate: today });
+    const first = buildWatchlistItem({ id: 'first', movie });
+    const second = buildWatchlistItem({ id: 'second', movie });
     expect(selectWatchlistItems([second, first], { sort, filter: 'all' }, today))
       .toEqual([first, second]);
     expect(selectWatchlistItems([first, second], { sort, filter: 'all' }, today))
@@ -75,6 +78,31 @@ describe('watchlist view', () => {
     });
     expect(selectWatchlistItems([items[3], undated, items[0]], { sort, filter: 'all' }, today)
       .map((item) => item.id)).toEqual(['future', 'another-unknown', 'unknown']);
+  });
+
+  describe('movies that have left theaters', () => {
+    const released = (id: string, releaseDate: string) => buildWatchlistItem({
+      id, movie: buildWatchlistMovie(undefined, { releaseDate }),
+    });
+    // 45 days before 2026-06-20 is 2026-05-06.
+    const list = [...items, released('day-45', '2026-05-06'), released('day-46', '2026-05-05'), released('old', '1999-03-31')];
+
+    it('leaves them out of soonest first, keeping day 45, upcoming and undated movies', () => {
+      expect(selectWatchlistItems(list, { sort: 'release-soonest', filter: 'all' }, today)
+        .map((item) => item.id)).toEqual(['day-45', 'past', 'today', 'future', 'unknown']);
+    });
+
+    it.each(WATCHLIST_SORTS.filter((sort) => sort !== 'release-soonest'))('keeps them for %s', (sort) => {
+      expect(selectWatchlistItems(list, { sort, filter: 'all' }, today)).toHaveLength(list.length);
+      expect(countLeftTheaters(list, { sort, filter: 'all' }, today)).toBe(0);
+    });
+
+    it.each([['all', 2], ['released', 2], ['upcoming', 0]] as const)(
+      'counts only the ones the %s filter would have shown',
+      (filter, expected) => {
+        expect(countLeftTheaters(list, { sort: 'release-soonest', filter }, today)).toBe(expected);
+      },
+    );
   });
 
   it('sorts titles alphabetically without case sensitivity', () => {
@@ -98,15 +126,19 @@ describe('watchlist URL state', () => {
 
   it('validates each parameter independently', () => {
     expect(parseWatchlistView(new URLSearchParams('sort=title&filter=bad')))
-      .toEqual({ sort: 'title', filter: 'all' });
+      .toEqual({ show: 'to-watch', sort: 'title', filter: 'all' });
     expect(parseWatchlistView(new URLSearchParams('sort=bad&filter=released')))
-      .toEqual({ sort: 'added-newest', filter: 'released' });
+      .toEqual({ show: 'to-watch', sort: 'added-newest', filter: 'released' });
+    expect(parseWatchlistView(new URLSearchParams('show=watched&sort=bad')))
+      .toEqual({ show: 'watched', sort: 'added-newest', filter: 'all' });
   });
 
   it.each(WATCHLIST_SORTS)('round-trips every filter with %s', (sort) => {
-    for (const filter of WATCHLIST_FILTERS) {
-      const view = { sort, filter };
-      expect(parseWatchlistView(serializeWatchlistView(view))).toEqual(view);
+    for (const show of WATCHLIST_SHOWS) {
+      for (const filter of WATCHLIST_FILTERS) {
+        const view = { show, sort, filter };
+        expect(parseWatchlistView(serializeWatchlistView(view))).toEqual(view);
+      }
     }
   });
 
@@ -114,7 +146,7 @@ describe('watchlist URL state', () => {
     const source = new URLSearchParams('sort=bad&filter=upcoming&other=keep');
     expect(serializeWatchlistView(DEFAULT_WATCHLIST_VIEW, source).toString()).toBe('other=keep');
     expect(source.toString()).toBe('sort=bad&filter=upcoming&other=keep');
-    expect(serializeWatchlistView({ sort: 'title', filter: 'released' }, source).toString())
+    expect(serializeWatchlistView({ show: 'to-watch', sort: 'title', filter: 'released' }, source).toString())
       .toBe('sort=title&filter=released&other=keep');
   });
 });

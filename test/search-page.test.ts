@@ -4,7 +4,6 @@ import {
   getResultCountLabel,
   getSearchHref,
   getWatchlistSignInHref,
-  getWatchlistStatusMessage,
   shouldSyncSubmittedQuery,
 } from '../src/app/search/search-page-client';
 import { formatReleaseDate } from '../src/lib/format-release-date';
@@ -39,25 +38,5 @@ describe('search page helpers', () => {
     expect(getResultCountLabel(1)).toBe('1 match');
     expect(getResultCountLabel(2)).toBe('2 matches');
     expect(getResultCountLabel(1234)).toBe((1234).toLocaleString() + ' matches');
-  });
-
-  it('describes watchlist save states without exposing implementation details', () => {
-    expect(getWatchlistStatusMessage(undefined, 'My watchlist')).toBe(
-      'Add this result to My watchlist.',
-    );
-    expect(
-      getWatchlistStatusMessage(
-        {
-          status: 'saved',
-          watchlistName: 'Friday movie night',
-        },
-        'My watchlist',
-      ),
-    ).toBe(
-      'Saved to Friday movie night.',
-    );
-    expect(getWatchlistStatusMessage({ status: 'error' }, 'My watchlist')).toBe(
-      'Could not add this movie right now.',
-    );
   });
 });

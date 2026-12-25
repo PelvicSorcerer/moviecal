@@ -23,7 +23,7 @@ describe("ios-sim-guard command classification", () => {
   it.each([
     ["xcrun simctl boot ABCD-1234", "mutating"],
     ["xcrun simctl install ABCD-1234 /path/App.app", "mutating"],
-    ["xcrun simctl launch ABCD-1234 com.moviecal.ios", "mutating"],
+    ["xcrun simctl launch ABCD-1234 com.pelvicsorcerer.moviecal", "mutating"],
     ["xcrun simctl shutdown ABCD-1234", "mutating"],
     ["xcrun simctl erase ABCD-1234", "mutating"],
     ["xcodebuild -project ios/Moviecal.xcodeproj -scheme Moviecal build", "mutating"],

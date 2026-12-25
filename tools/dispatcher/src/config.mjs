@@ -10,7 +10,7 @@ import fs from "node:fs";
 import { LOCAL_DISPATCHER_DELEGATE } from "./dispatch-eligibility.mjs";
 import { DEFAULT_REPAIR_BUDGETS } from "./ci-outcomes.mjs";
 import { DEFAULT_MASTER_VERIFICATION_WORKFLOWS } from "./master-ci-policy.mjs";
-import { ISSUE_SPEC_MODES, DEFAULT_ISSUE_SPEC_MODE } from "./issue-spec.mjs";
+import { ISSUE_SPEC_MODES, DEFAULT_ISSUE_SPEC_MODE, normalizePlanningRulesMode } from "./issue-spec.mjs";
 
 export const REPO_ROOT = path.resolve(
   path.dirname(new URL(import.meta.url).pathname),
@@ -393,15 +393,16 @@ export function resolveMasterLineageMaxDistance(env = process.env) {
  * Where a master-failure remediation issue is filed (MOV-305). It must be an
  * open project, because the issue-completeness contract refuses a completed
  * or canceled one — the observer surfaces that as a failed creation and a
- * human decision rather than filing an unroutable issue.
+ * human decision rather than filing an unroutable issue. The default is the
+ * standing "Operations backlog" project, which has no milestones, so the
+ * milestone is null unless MOVIECAL_MASTER_CI_MILESTONE is set.
  */
-export const DEFAULT_MASTER_INCIDENT_PROJECT = "Autonomous local-agent delivery";
-export const DEFAULT_MASTER_INCIDENT_MILESTONE = "Local acceptance & controlled autonomy";
+export const DEFAULT_MASTER_INCIDENT_PROJECT = "Operations backlog";
 
 export function resolveMasterIncidentProject(env = process.env) {
   return {
     projectName: String(env.MOVIECAL_MASTER_CI_PROJECT ?? "").trim() || DEFAULT_MASTER_INCIDENT_PROJECT,
-    milestoneName: String(env.MOVIECAL_MASTER_CI_MILESTONE ?? "").trim() || DEFAULT_MASTER_INCIDENT_MILESTONE,
+    milestoneName: String(env.MOVIECAL_MASTER_CI_MILESTONE ?? "").trim() || null,
   };
 }
 
@@ -419,6 +420,31 @@ export function resolveMasterIncidentProject(env = process.env) {
 export function resolveIssueSpecMode(env = process.env) {
   const raw = String(env.MOVIECAL_ISSUE_SPEC_MODE ?? "").trim().toLowerCase();
   return ISSUE_SPEC_MODES.includes(raw) ? raw : DEFAULT_ISSUE_SPEC_MODE;
+}
+
+/**
+ * How strictly the planning rules (MOV-514) are applied: `off` / `report` /
+ * `enforce`, default `report`, unknown reads as `report`. Separate from
+ * `MOVIECAL_ISSUE_SPEC_MODE` on purpose: the completeness contract may already
+ * be in `enforce`, and sharing a switch would block promotion of every
+ * existing issue the moment the new rules merged. Only the per-issue rules
+ * ever enforce; the project-level audit is always report-only.
+ */
+export function resolvePlanningRulesMode(env = process.env) {
+  return normalizePlanningRulesMode(env.MOVIECAL_PLANNING_RULES_MODE);
+}
+
+/** Operations backlog issues open longer than this many days are flagged (MOV-514). Default 60. */
+export const DEFAULT_PLANNING_BACKLOG_MAX_AGE_DAYS = 60;
+
+export function resolvePlanningBacklogMaxAgeDays(env = process.env) {
+  const raw = Number(env.MOVIECAL_PLANNING_BACKLOG_MAX_AGE_DAYS);
+  return Number.isFinite(raw) && raw > 0 ? raw : DEFAULT_PLANNING_BACKLOG_MAX_AGE_DAYS;
+}
+
+/** Last project planning-audit summary, shown by `dispatcher health` (MOV-514). */
+export function planningAuditStatePath() {
+  return path.join(configDir(), "planning-audit-state.json");
 }
 
 /**
@@ -462,6 +488,48 @@ export function resolveIssueSpecAuditIntervalMs(env = process.env) {
 /** Persisted `{ lastRunAt }` for the in-loop issue-spec audit's cadence (MOV-303). */
 export function issueSpecAuditStatePath() {
   return path.join(configDir(), "issue-spec-audit-state.json");
+}
+
+/** Persisted per-key owner escalation records (MOV-502). */
+export function ownerNotificationStatePath() {
+  return path.join(configDir(), "owner-notification-state.json");
+}
+
+/**
+ * Stall watchdog (MOV-503). All three values fall back to their default on a
+ * zero, negative or non-numeric override, never to "disabled".
+ *   MOVIECAL_STALL_WATCHDOG_INTERVAL_MS  how often the pass runs (default 10 min)
+ *   MOVIECAL_STALL_AGENT_WORKING_MS      `Agent Working`, no live worker (default 2 h)
+ *   MOVIECAL_STALL_IN_REVIEW_MS          `In Review`, no head/check change (default 12 h)
+ */
+export const DEFAULT_STALL_WATCHDOG_INTERVAL_MS = 10 * 60 * 1000;
+export const DEFAULT_STALL_AGENT_WORKING_MS = 2 * 60 * 60 * 1000;
+export const DEFAULT_STALL_IN_REVIEW_MS = 12 * 60 * 60 * 1000;
+
+function positiveMs(raw, fallback) {
+  const value = Number(raw);
+  return Number.isFinite(value) && value > 0 ? value : fallback;
+}
+
+export function resolveStallWatchdogIntervalMs(env = process.env) {
+  return positiveMs(env.MOVIECAL_STALL_WATCHDOG_INTERVAL_MS, DEFAULT_STALL_WATCHDOG_INTERVAL_MS);
+}
+
+export function resolveStallThresholds(env = process.env) {
+  return {
+    agentWorkingMs: positiveMs(env.MOVIECAL_STALL_AGENT_WORKING_MS, DEFAULT_STALL_AGENT_WORKING_MS),
+    inReviewMs: positiveMs(env.MOVIECAL_STALL_IN_REVIEW_MS, DEFAULT_STALL_IN_REVIEW_MS),
+  };
+}
+
+/** Persisted `{ lastRunAt }` for the stall watchdog's cadence (MOV-503). */
+export function stallWatchdogScheduleStatePath() {
+  return path.join(configDir(), "stall-watchdog-schedule.json");
+}
+
+/** Persisted per-issue last-change fingerprints for the stall watchdog (MOV-503). */
+export function stallWatchdogStatePath() {
+  return path.join(configDir(), "stall-watchdog-state.json");
 }
 
 /** Off unless explicitly enabled; removing this switch immediately restores manual PR control. */

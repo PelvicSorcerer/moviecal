@@ -1,0 +1,34 @@
+# Showtimes
+
+The Showtimes button on a list shows when a movie plays nearby, with links to the theater's booking pages. The website has the screen; the iOS app has none yet.
+
+- `GET /api/showtimes?tmdb_id=&zip=&date=` needs a signed-in session. It asks every configured source and returns `{ sources: [{ source, status, theaters }] }`. The shapes are in `src/lib/showtimes/shared.ts`.
+- `GET /api/v1/showtimes` is the same lookup for the iOS app, with a bearer token. Both routes go through `src/lib/showtimes/lookup.ts`, so they share the cached answers. See `docs/api/v1-contract.md`.
+- One source failing (`status: "unavailable"`) does not hide the others.
+- With no source configured, the button is hidden and both routes answer 503.
+- The ZIP code stays in the browser's local storage. It is sent with each search and is not saved on the server beyond the cached lookup of its coordinates.
+- The button shows for movies released in the last 90 days or due within 30 (`mayBeInTheaters`). Nothing is looked up before it is pressed.
+
+## Adding a source
+
+Write a `find` function that returns the shared shapes, add its id and name in `shared.ts`, and list it in `src/lib/showtimes/sources.ts`. A source that requires a credit gets an entry in `SHOWTIMES_CREDITS`, and the screen shows it under the times.
+
+## AMC
+
+- Uses AMC's catalog API with the server-only `AMC_API_KEY`, sent as `X-AMC-Vendor-Key`. The key is for non-commercial use. Ordering and seats need a contract with AMC and are not used.
+- Steps: `/v2/location-suggestions` turns the ZIP code into coordinates, `/v2/locations` gives the five nearest open theaters within 30 miles, and `/v2/theatres/{id}/showtimes/{M-D-YYYY}` gives each one's day.
+- A showing matches by IMDb id when AMC lists one for the movie (`/v2/movies/views/now-playing` and `/advance`), and otherwise by title.
+- Answers are kept in the Next.js data cache: showtimes 30 minutes, movies 6 hours, theaters a day, ZIP codes a week. Errors are not cached.
+- AMC's developer site refuses automated visitors, so this was built from search excerpts of its documentation and from public client code. Check it against live answers when the key first works.
+
+## API Cinéma
+
+- Covers most other US theaters, Malco included, with the server-only `API_CINEMA_KEY`. Terms: https://api-cinema.com/en/terms. The free plan is for non-commercial use, allows one account per person, and requires a visible credit with a link.
+- The limit is 100 requests a week, reset on Monday at 00:00 UTC, and 50 showings per request. Every deployment shares it, previews included. Past it, the source answers `limit-reached`.
+- Steps: one `/v1/showtimes` search by TMDb id, day and the first two digits of the ZIP code, up to eight pages. Most movies take one request; a new blockbuster around Memphis took seven. If there are more than 400 showings, it searches 10 km around the ZIP code instead, the widest circle the free plan allows, up to four pages, and the screen says that some theaters are missing. Theaters more than 30 miles away are left out.
+- With no theater within 30 miles, the closest one in that answer is returned as `nearestFarther`, which costs no request. The screen shows it when no source has a nearby theater. It is the nearest within the two-digit ZIP area only, and there is none after a too-wide search. AMC itself is only asked about theaters within 30 miles.
+- Theaters just across a two-digit ZIP boundary are missed: a search from Memphis (38) does not find West Memphis (72).
+- ZIP code coordinates come from the `us-zips` package, so no other service sees the ZIP code.
+- AMC theaters are left out when `AMC_API_KEY` is set, because AMC's own times are fresher.
+- Answers are kept for 12 hours. Theaters themselves are read again every one to three days.
+- Checked on 2026-12-24: 31 Malco theaters are listed, and the times sampled matched another listing. Malco showings have no booking page of their own, so the screen links to the theater's ticket page instead.

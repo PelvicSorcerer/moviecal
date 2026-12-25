@@ -1,51 +1,19 @@
 name: ios-verify
 
+# MOV-578: started by hand only. `lane-ios-core` (ios-core-verify.yml) is the
+# required iOS check and `lane-ios-hosted` (ios-hosted-trial.yml) runs the
+# simulator tests, both on GitHub. No push or pull request may start a job on
+# the Mac runner. See docs/planning/testing-lanes.md §iOS lane on the Mac.
+
 on:
-  push:
-    branches:
-      - master
-      - agent/**
-      - docs/**
-      - chore/**
   workflow_dispatch:
 
 permissions:
   contents: read
 
-# The Mac runner and its simulator are a single scarce resource (one machine,
-# 8 GB of RAM), so a superseded push must not leave an older run holding the
-# lease. `master` is deliberately excluded: its runs are the record of what
-# landed, and cancelling one would leave a commit unverified.
-concurrency:
-  group: ios-verify-${{ github.ref }}
-  cancel-in-progress: ${{ github.ref != 'refs/heads/master' }}
-
 jobs:
-  changes:
-    name: iOS lane changes
-    runs-on: ubuntu-latest
-    outputs:
-      should_run: ${{ steps.detect.outputs.should_run || steps.fail_safe.outputs.should_run }}
-    steps:
-      - id: fail_safe
-        name: Default to running iOS if detection cannot complete
-        run: echo "should_run=true" >> "$GITHUB_OUTPUT"
-      - uses: actions/checkout@v4
-        id: checkout
-        continue-on-error: true
-        with:
-          fetch-depth: 0
-      - id: detect
-        name: Detect iOS-relevant changes
-        if: steps.checkout.outcome == 'success'
-        continue-on-error: true
-        env:
-          BEFORE: ${{ github.event.before }}
-        run: node scripts/ios-lane-changes.mjs >> "$GITHUB_OUTPUT"
   lane-ios:
     name: lane-ios
-    needs: changes
-    if: github.event_name == 'workflow_dispatch' || (needs.changes.result == 'success' && needs.changes.outputs.should_run == 'true')
     env:
       DEVELOPER_DIR: /Applications/Xcode.app/Contents/Developer
       # The CI lane's own device (MOV-309/MOV-310), never the shared
@@ -77,9 +45,11 @@ jobs:
           npm --version
       # Both xcodebuild steps run under the machine-wide simulator lease
       # (MOV-309) so CI never overlaps with manual testing or a dispatcher
-      # worker. `ios:sim:run` acquires the lease, boots only `moviecal-ci`,
-      # renews it for the length of the command, and releases it (shutting the
-      # simulator down) on success, failure, or interrupt.
+      # worker. `ios:sim:run` acquires the lease, shuts down any leftover
+      # `moviecal-*` simulator no lease owns (MOV-493), boots only
+      # `moviecal-ci`, renews the lease for the length of the command, and
+      # releases it (shutting the simulator down, bounded to 60s) on success,
+      # failure, or interrupt.
       - name: lane-ios (xcodebuild build)
         # The lease wait budget is 30 minutes and ends in the labeled exit 75
         # below; this step timeout is only a backstop above it, so the labeled
@@ -98,9 +68,13 @@ jobs:
           exit "$status"
       - name: lane-ios (xcodebuild test)
         timeout-minutes: 35
+        # `--early-progress` fails the step with exit 76 if no XCTest suite
+        # starts within 8 minutes of the simulator booting (MOV-493), instead of
+        # waiting out the 35-minute step timeout. The limit is
+        # EARLY_PROGRESS_LIMIT_MS in scripts/lib/ios-sim-lease-core.mjs.
         run: |
           status=0
-          npm run ios:sim:run -- \
+          npm run ios:sim:run -- --early-progress \
             xcodebuild test \
             -project ios/Moviecal.xcodeproj \
             -scheme Moviecal \
@@ -113,13 +87,37 @@ jobs:
           if [ "$status" -eq 75 ]; then
             echo "::error title=SIMULATOR_LEASE_UNAVAILABLE::lane-ios never started xcodebuild: another lane held the moviecal-ci simulator for the whole wait budget. This is an infrastructure wait, not a test failure — release the lease (\`npm run ios:sim:release\`) or wait for it to expire, then re-run this job."
           fi
+          if [ "$status" -eq 76 ]; then
+            echo "::error title=SIMULATOR_TESTS_NOT_STARTED::lane-ios stopped xcodebuild test because no test suite started within 8 minutes of the simulator booting. This is a stalled simulator or runner, not a test failure; the step log above has the simulator diagnostics. Re-run this job, and check the runner's memory pressure (MOV-492) if it repeats."
+          fi
           exit "$status"
       # `ios:sim:run` already releases its own lease, including on SIGINT and
       # SIGTERM. This backstop exists for a cancelled or hard-killed job, which
       # never gets to run that handler. Releasing nothing is a success, and a
-      # lease belonging to another lane is deliberately left alone.
+      # lease belonging to another lane is deliberately left alone. The release
+      # bounds its simulator shutdown to 60s; the step timeout is a backstop.
       - name: Release the simulator lease
         if: always()
+        timeout-minutes: 5
         run: |
           npm run ios:sim:release \
             || echo "::warning title=Simulator lease not released here::A lease held by another lane was left alone. MOV-309's stale-holder takeover is the backstop."
+      # MOV-496: short Mac load summary from the host telemetry sampler and
+      # run markers. Best effort by design: it can neither fail nor delay the
+      # job (continue-on-error, a short timeout, and a shell that always exits 0).
+      - name: Host telemetry summary
+        if: always()
+        continue-on-error: true
+        timeout-minutes: 2
+        env:
+          JOB_STATUS: ${{ job.status }}
+        run: |
+          reminder="Admin-level collection (powermetrics, spindump) is NOT enabled. If load problems persist after reviewing this data, ask Adam to consider enabling it."
+          summary="${GITHUB_STEP_SUMMARY:-/dev/null}"
+          if [ -f tools/host-telemetry/bin/report.mjs ] && command -v node >/dev/null 2>&1; then
+            node tools/host-telemetry/bin/report.mjs --summary --run "$GITHUB_RUN_ID" --status "$JOB_STATUS" >> "$summary" 2>/dev/null \
+              || echo "Telemetry summary unavailable: the report script failed. $reminder" >> "$summary"
+          else
+            echo "Telemetry summary unavailable: tools/host-telemetry/bin/report.mjs or node is missing. $reminder" >> "$summary"
+          fi
+          exit 0

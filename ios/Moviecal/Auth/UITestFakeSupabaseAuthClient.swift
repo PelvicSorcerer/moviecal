@@ -36,9 +36,18 @@ final class UITestFakeSupabaseAuthClient: SupabaseAuthClientProtocol, @unchecked
         return session
     }
 
+    func adopt(_ session: Session) async throws {
+        currentSession = session
+        continuation.yield((.signedIn, session))
+    }
+
     func signOut() async throws {
         currentSession = nil
         continuation.yield((.signedOut, nil))
+    }
+
+    func signOutOnThisDevice() async throws {
+        try await signOut()
     }
 
     private static func makeSession(email: String) -> Session {

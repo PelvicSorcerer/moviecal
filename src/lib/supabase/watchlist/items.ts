@@ -160,6 +160,24 @@ export function createItemsAggregate(args: {
       return assertWatchlistRows(data);
     },
 
+    async listSavedMovies(
+      watchlistId: string,
+    ): Promise<Array<{ itemId: string; tmdbId: number }>> {
+      const { data, error } = await args.adminClient
+        .from('watchlist_items')
+        .select('id, movie:movies!watchlist_items_movie_id_fkey (tmdb_id)')
+        .eq('watchlist_id', watchlistId)
+        .order('added_at', { ascending: false });
+
+      if (error) {
+        throwSupabaseError(error);
+      }
+
+      return data.flatMap(({ id, movie }) => (
+        movie ? [{ itemId: id, tmdbId: movie.tmdb_id }] : []
+      ));
+    },
+
     async findMovieByTmdbId(tmdbId: number): Promise<WatchlistMovieRow | null> {
       const { data, error } = await args.adminClient
         .from('movies')

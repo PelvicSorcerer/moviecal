@@ -2,18 +2,22 @@ import type { Metadata } from 'next';
 import { cookies } from 'next/headers';
 
 import { getOptionalPageSession } from '../../lib/auth/session';
-import { findE2EUserById, readE2EWatchlists } from '../../lib/e2e/fixtures';
+import { findE2EUserById, readE2ESavedMovies, readE2EWatchlists } from '../../lib/e2e/fixtures';
 import {
   createServerSupabaseClient,
   createServerSupabaseServiceRoleClient,
 } from '../../lib/supabase/server';
 import { createSupabaseWatchlistRepository } from '../../lib/supabase/watchlist';
-import { listUserWatchlists, type WatchlistSummary } from '../../lib/watchlist';
+import {
+  listWatchlistsWithSavedMovies,
+  type SavedMovies,
+  type WatchlistSummary,
+} from '../../lib/watchlist';
 import { SearchPageClient } from './search-page-client';
 
 export const metadata: Metadata = {
   title: 'Search',
-  description: 'Search TMDb-backed movie results through the server-side moviecal API.',
+  description: 'Search for movies and add them to your watchlists.',
 };
 
 function readQueryParam(
@@ -35,19 +39,22 @@ export default async function SearchPage({
   const initialQuery = readQueryParam(params.q);
   const session = await getOptionalPageSession();
   let availableWatchlists: WatchlistSummary[] = [];
+  let savedMovies: SavedMovies = {};
   let watchlistLoadFailed = false;
 
   if (session && findE2EUserById(session.user.id)) {
-    availableWatchlists = readE2EWatchlists(await cookies());
+    const cookieStore = await cookies();
+    availableWatchlists = readE2EWatchlists(cookieStore);
+    savedMovies = readE2ESavedMovies(cookieStore);
   } else if (session) {
     try {
-      availableWatchlists = await listUserWatchlists({
+      ({ savedMovies, watchlists: availableWatchlists } = await listWatchlistsWithSavedMovies({
         repository: createSupabaseWatchlistRepository({
           userClient: createServerSupabaseClient(session.accessToken),
           adminClient: createServerSupabaseServiceRoleClient(),
         }),
         userId: session.user.id,
-      });
+      }));
     } catch {
       availableWatchlists = [];
       watchlistLoadFailed = true;
@@ -59,6 +66,7 @@ export default async function SearchPage({
       initialQuery={initialQuery}
       isAuthenticated={Boolean(session)}
       availableWatchlists={availableWatchlists}
+      savedMovies={savedMovies}
       watchlistLoadFailed={watchlistLoadFailed}
     />
   );

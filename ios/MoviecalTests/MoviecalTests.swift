@@ -14,7 +14,12 @@ final class MoviecalTests: XCTestCase {
             tokenProvider: StubTokenProvider(),
             session: MockURLProtocol.makeSession()
         )
-        let view = RootView(authStore: authStore, apiClient: apiClient)
+        let appleSignIn = AppleSignInViewModel(
+            authStore: authStore,
+            unsavedClient: MockUnsavedAuthClient(),
+            makeAPIClient: { _ in apiClient }
+        )
+        let view = RootView(authStore: authStore, apiClient: apiClient, appleSignIn: appleSignIn)
         XCTAssertNotNil(view.body)
     }
 }

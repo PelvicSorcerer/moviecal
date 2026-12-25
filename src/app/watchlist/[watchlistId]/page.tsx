@@ -1,6 +1,5 @@
 import type { Metadata } from 'next';
 import { cookies } from 'next/headers';
-import Link from 'next/link';
 import { notFound } from 'next/navigation';
 
 import { requireAuthenticatedPageSession } from '../../../lib/auth/session';
@@ -14,8 +13,10 @@ import {
   hasE2EAuthenticatedSession,
   readE2EUser,
   findE2EWatchlist,
+  readE2EWatchedMovies,
   readE2EWatchlistItemsForWatchlist,
 } from '../../../lib/e2e/fixtures';
+import { areShowtimesConfigured } from '../../../lib/showtimes/sources';
 import { SupabaseEnvironmentError } from '../../../lib/supabase/env';
 import {
   createServerSupabaseClient,
@@ -26,18 +27,20 @@ import {
   getSharedWatchlistInviteLinkStatus,
   getWatchlistDetail,
   listSharedWatchlistMemberProfiles,
+  listWatchedMovies,
   WatchlistAccessError,
   WatchlistDataError,
   WatchlistNotFoundError,
+  type WatchedMovies,
   type WatchlistMemberProfile,
 } from '../../../lib/watchlist';
+import { Alert, PageHeader } from '../../ui';
 import { WatchlistDetailClient } from '../watchlist-detail-client';
 import { SharedWatchlistPageClient } from './shared-watchlist-page-client';
 
 export const metadata: Metadata = {
   title: 'Watchlist',
-  description:
-    'Review watchlist movies and, for shared watchlists, inspect access and invite management.',
+  description: 'The movies on this list and, for shared lists, the people on it.',
 };
 
 interface MemberEntry {
@@ -76,6 +79,7 @@ export default async function WatchlistDetailPage({
   );
 
   let detail: Awaited<ReturnType<typeof getWatchlistDetail>> | null = null;
+  let watched: WatchedMovies = {};
   let ownerCanManage = false;
   let activeInviteLinkExists = false;
   let memberEntries: MemberEntry[] = [];
@@ -94,6 +98,8 @@ export default async function WatchlistDetailPage({
         watchlist,
         items: readE2EWatchlistItemsForWatchlist(cookieStore, watchlistId),
       };
+
+      watched = readE2EWatchedMovies(cookieStore);
 
       if (watchlist.kind === 'shared') {
         const access = getE2EWatchlistAccess(cookieStore, user.id, watchlistId);
@@ -140,6 +146,12 @@ export default async function WatchlistDetailPage({
         watchlistId,
       });
 
+      watched = await listWatchedMovies({
+        items: detail.items,
+        repository,
+        userId: user.id,
+      });
+
       if (detail.watchlist.kind === 'shared') {
         ownerCanManage = detail.watchlist.ownerUserId === user.id;
 
@@ -170,23 +182,14 @@ export default async function WatchlistDetailPage({
       notFound();
     }
 
-    if (error instanceof SupabaseEnvironmentError) {
+    if (error instanceof SupabaseEnvironmentError || error instanceof WatchlistDataError) {
       return (
-        <section className="rounded-3xl border border-rose-200 bg-rose-50 p-8 text-sm text-rose-700 shadow-sm">
-          <p className="font-semibold text-rose-900">Watchlist detail unavailable</p>
-          <p className="mt-2 leading-6">
-            Watchlist detail is unavailable until Supabase is configured for this environment.
-          </p>
-        </section>
-      );
-    }
-
-    if (error instanceof WatchlistDataError) {
-      return (
-        <section className="rounded-3xl border border-rose-200 bg-rose-50 p-8 text-sm text-rose-700 shadow-sm">
-          <p className="font-semibold text-rose-900">Watchlist detail unavailable</p>
-          <p className="mt-2 leading-6">{error.message}</p>
-        </section>
+        <div className="flex flex-col gap-6">
+          <PageHeader title="Watchlist" back={{ href: '/watchlist', label: 'Watchlists' }} />
+          <Alert tone="error" title="We couldn’t load this list">
+            Refresh the page to try again.
+          </Alert>
+        </div>
       );
     }
 
@@ -200,29 +203,12 @@ export default async function WatchlistDetailPage({
   const isSharedWatchlist = detail.watchlist.kind === 'shared';
 
   return (
-    <section className="space-y-8">
-      <div className="rounded-3xl bg-slate-950 px-8 py-10 text-white shadow-xl">
-        <p className="text-sm font-medium uppercase tracking-[0.2em] text-sky-200">
-          {isSharedWatchlist ? 'Shared watchlist detail' : 'Watchlist detail'}
-        </p>
-        <h1 className="mt-3 text-4xl font-semibold leading-tight">{detail.watchlist.name}</h1>
-        <p className="mt-4 max-w-2xl text-sm leading-7 text-slate-200">
-          {isSharedWatchlist
-            ? 'Review the movies saved here and, when you own the watchlist, manage invite links and collaborator access from the same route.'
-            : 'Review and manage the movies saved to this authorized watchlist without exposing any other list metadata.'}
-        </p>
-        <div className="mt-6">
-          <Link
-            href="/watchlist"
-            className="inline-flex rounded-full border border-slate-700 px-4 py-2 text-sm font-medium text-slate-100 transition hover:border-slate-500 hover:text-white"
-          >
-            Back to watchlists
-          </Link>
-        </div>
-      </div>
-
+    <div className="flex flex-col gap-6">
       <WatchlistDetailClient
         initialItems={detail.items}
+        initialWatched={watched}
+        inviteHref={ownerCanManage ? '#invite' : undefined}
+        showtimesEnabled={areShowtimesConfigured()}
         watchlist={detail.watchlist}
       />
 
@@ -235,6 +221,6 @@ export default async function WatchlistDetailPage({
           watchlist={detail.watchlist}
         />
       ) : null}
-    </section>
+    </div>
   );
 }

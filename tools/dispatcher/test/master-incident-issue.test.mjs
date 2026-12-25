@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { evaluateIssueSpec } from "../src/issue-spec.mjs";
+import { evaluateIssueSpec, evaluatePlanningRules } from "../src/issue-spec.mjs";
 import { evaluatePromotion } from "../src/promoter.mjs";
 import { resolveRouting } from "../src/worker-routing.mjs";
 import {
@@ -35,13 +35,13 @@ const evidence = {
 const decision = { action: "route-fix-pr", reason: "deterministic code-test failure", humanDecision: null };
 
 /** The shape `evaluateIssueSpec`/`evaluatePromotion` read, as the observer files it. */
-function filedIssue({ milestoneAssigned = true } = {}) {
+function filedIssue({ milestoneAssigned = false } = {}) {
   return {
     stateName: "Backlog",
     labels: masterIncidentLabels(),
-    project: "Autonomous local-agent delivery",
+    project: "Operations backlog",
     projectStatus: "started",
-    projectMilestoneCount: 2,
+    projectMilestoneCount: milestoneAssigned ? 2 : 0,
     milestone: milestoneAssigned ? "Local acceptance & controlled autonomy" : null,
     description: masterIncidentIssueBody({ evidence, decision, milestoneAssigned }),
     blockedByIds: [],
@@ -93,6 +93,10 @@ describe("the master remediation issue (MOV-305)", () => {
     ]) {
       expect(body).toContain(fragment);
     }
+  });
+
+  it("asks for a local iOS run when the required iOS lane failed", () => {
+    expect(masterIncidentIssueBody({ evidence, decision })).toContain("only if the failing lane was `lane-ios-core` or `lane-ios`");
   });
 
   it("states in the issue itself that master is never written to directly", () => {
@@ -147,5 +151,19 @@ describe("the master remediation issue (MOV-305)", () => {
     expect(comment).toContain(evidence.headSha);
     expect(comment).toContain("#700");
     expect(comment).toContain("cccc");
+  });
+});
+
+describe("master-CI remediation under the planning rules (MOV-514)", () => {
+  it("passes the follow-up provenance rule when filed by the dispatcher with no parent or related link", () => {
+    const dispatcher = { id: "actor-1", name: "moviecal-dispatcher" };
+    for (const milestoneAssigned of [true, false]) {
+      const body = masterIncidentIssueBody({ evidence, decision, milestoneAssigned });
+      const { missing } = evaluatePlanningRules(
+        { stateName: "Backlog", createdBy: { id: "actor-1" }, description: body, parentId: null, relatedIssueIds: [], childCount: 0 },
+        { dispatcher },
+      );
+      expect(missing).toEqual([]);
+    }
   });
 });

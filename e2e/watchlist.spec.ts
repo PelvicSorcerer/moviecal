@@ -3,8 +3,11 @@ import {
   createE2ESharedWatchlist,
   createE2EWatchlistMember,
   createE2EWatchlistInviteLink,
+  E2E_PERSONAL_WATCHLIST_ID,
 } from '../src/lib/e2e/fixtures';
 import { TEST_TMDB_IDS } from '../src/lib/test-data/catalog';
+
+const PERSONAL_LIST_PATH = `/watchlist/${E2E_PERSONAL_WATCHLIST_ID}`;
 
 test.describe('full-stack watchlist persistence', () => {
   test('seeded state survives add, remove, and reload through the app backend path', async ({
@@ -14,7 +17,7 @@ test.describe('full-stack watchlist persistence', () => {
     stubMovieSearch,
   }) => {
     await seedAuthenticatedSession([TEST_TMDB_IDS.INCEPTION]);
-    await page.goto('/watchlist');
+    await page.goto(PERSONAL_LIST_PATH);
 
     await expect(page.getByRole('heading', { name: 'Inception' })).toBeVisible();
     await expect(
@@ -25,14 +28,14 @@ test.describe('full-stack watchlist persistence', () => {
     await page.goto('/search');
     await page.getByRole('searchbox', { name: 'Search for a movie' }).fill('matrix');
     await page.getByRole('button', { name: 'Search' }).click();
-    await page.getByRole('button', { name: 'Add to watchlist' }).click();
+    await page.getByRole('button', { name: 'Add to My watchlist' }).click();
 
-    await expect(page.getByText('Saved to My watchlist.')).toBeVisible();
+    await expect(page.getByText('On My watchlist', { exact: true })).toBeVisible();
     await expect(
       (await getPersonalWatchlistViaApi()).items.map((item) => item.movie.tmdbId).sort(),
     ).toEqual([TEST_TMDB_IDS.INCEPTION, TEST_TMDB_IDS.MATRIX].sort());
 
-    await page.goto('/watchlist');
+    await page.goto(PERSONAL_LIST_PATH);
     await page.reload();
 
     await expect(page.getByRole('heading', { name: 'Inception' })).toBeVisible();
@@ -65,7 +68,7 @@ test('seeded watchlist fixtures can be removed deterministically', async ({
   seedAuthenticatedSession,
 }) => {
   await seedAuthenticatedSession([603]);
-  await page.goto('/watchlist');
+  await page.goto(PERSONAL_LIST_PATH);
 
   await expect(page.getByRole('heading', { name: 'The Matrix' })).toBeVisible();
   await page.getByRole('button', { name: 'Remove' }).click();
@@ -73,7 +76,7 @@ test('seeded watchlist fixtures can be removed deterministically', async ({
   await expect(
     page.getByText('Removed The Matrix from My watchlist.'),
   ).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'Your watchlist is empty' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'This watchlist is empty' })).toBeVisible();
 });
 
 test('authorized users can open a shared watchlist detail page and only see that target', async ({
@@ -99,6 +102,43 @@ test('authorized users can open a shared watchlist detail page and only see that
   await expect(page.getByRole('heading', { name: 'The Matrix' })).toHaveCount(0);
 });
 
+test('a list opened from the index can be sorted and filtered, and stays that way', async ({
+  page,
+  seedAuthenticatedSession,
+}) => {
+  await page.setViewportSize({ width: 382, height: 844 });
+  await seedAuthenticatedSession({
+    personalTmdbIds: [603],
+    sharedWatchlists: [
+      { id: 'e2e-shared-watchlist-1', name: 'Friday movie night', tmdbIds: [603, 27205] },
+    ],
+  });
+  await page.goto('/watchlist');
+
+  await expect(page.getByRole('listitem').filter({ hasText: 'My watchlist' })).toContainText('1 to watch');
+  await expect(page.getByRole('listitem').filter({ hasText: 'Friday' })).toContainText('2 to watch');
+  await expect(page.getByText('The Matrix')).toHaveCount(0);
+  await page.getByRole('link', { name: 'Friday movie night' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Friday movie night' }))
+    .toBeVisible({ timeout: 20_000 });
+
+  const titles = page.getByRole('heading', { level: 3 });
+  await page.getByLabel('Sort movies').selectOption('release-latest');
+  await expect(titles).toHaveText(['Inception', 'The Matrix']);
+  await page.getByLabel('Sort movies').selectOption('title');
+  await page.getByLabel('Filter movies').selectOption('released');
+  await expect(page).toHaveURL('/watchlist/e2e-shared-watchlist-1?sort=title&filter=released');
+  await page.reload();
+  await expect(page.getByLabel('Sort movies')).toHaveValue('title');
+  await expect(page.getByLabel('Filter movies')).toHaveValue('released');
+  await expect(titles).toHaveText(['Inception', 'The Matrix']);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth))
+    .toBe(true);
+
+  await page.getByLabel('Filter movies').selectOption('upcoming');
+  await expect(page.getByRole('heading', { name: 'No movies match this filter' })).toBeVisible();
+});
+
 test('removing a movie from one watchlist target does not remove it from another target', async ({
   page,
   seedAuthenticatedSession,
@@ -121,7 +161,7 @@ test('removing a movie from one watchlist target does not remove it from another
   ).toBeVisible();
   await expect(page.getByRole('heading', { name: 'This watchlist is empty' })).toBeVisible();
 
-  await page.goto('/watchlist');
+  await page.goto(PERSONAL_LIST_PATH);
   await expect(page.getByRole('heading', { name: 'The Matrix' })).toBeVisible();
 });
 
@@ -157,7 +197,7 @@ test('read-only shared memberships hide mutation affordances on the detail page'
   });
   await page.goto(`/watchlist/${sharedWatchlist.id}`);
 
-  await expect(page.getByText('Read-only access')).toBeVisible();
+  await expect(page.getByText('View only')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Remove' })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Delete watchlist' })).toHaveCount(0);
 });
@@ -231,15 +271,16 @@ test('authenticated users can create a shared watchlist from the overview', asyn
   await seedAuthenticatedSession();
   await page.goto('/watchlist');
 
-  await page.getByLabel('Watchlist name').fill('Friday movie night');
-  await page.getByRole('button', { name: 'Create shared watchlist' }).click();
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Watchlists');
+  await page.getByLabel('New shared list').fill('Friday movie night');
+  await page.getByRole('button', { name: 'Create list' }).click();
 
   await expect(
-    page.getByText('Created shared watchlist Friday movie night.'),
+    page.getByText('Created Friday movie night.'),
   ).toBeVisible();
   await expect(
-    page.getByRole('heading', { name: 'Friday movie night' }),
-  ).toBeVisible();
+    page.getByRole('link', { name: 'Friday movie night' }),
+  ).toHaveAttribute('href', /^\/watchlist\/.+/);
 });
 
 test('invite links can be accepted by another signed-in user', async ({
@@ -280,7 +321,7 @@ test('invite links can be accepted by another signed-in user', async ({
 
   await expect(page).toHaveURL(`/watchlist/${sharedWatchlist.id}`);
   await expect(
-    page.getByText('Owner-managed access'),
+    page.getByRole('heading', { name: 'Membership' }),
   ).toBeVisible();
 });
 
@@ -433,7 +474,7 @@ test('an accepted editor can rename the shared watchlist and the owner sees it a
   await page.goto(`/watchlist/${sharedWatchlist.id}`);
 
   await page.getByRole('button', { name: 'Rename' }).click();
-  await page.getByLabel('Watchlist name').fill('Saturday movie night');
+  await page.getByLabel('List name').fill('Saturday movie night');
   await page.getByRole('button', { name: 'Save name' }).click();
 
   await expect(
@@ -475,10 +516,10 @@ test('a blank rename is rejected and leaves the shared watchlist name unchanged'
   await page.goto(`/watchlist/${sharedWatchlist.id}`);
 
   await page.getByRole('button', { name: 'Rename' }).click();
-  await page.getByLabel('Watchlist name').fill('   ');
+  await page.getByLabel('List name').fill('   ');
   await page.getByRole('button', { name: 'Save name' }).click();
 
-  await expect(page.getByText('Watchlist update failed')).toBeVisible();
+  await expect(page.getByText('Enter a name of up to 80 characters.')).toBeVisible();
   await expect(
     page.getByRole('heading', { level: 1, name: 'Friday movie night' }),
   ).toBeVisible();
@@ -492,7 +533,6 @@ test('authenticated users can open calendar settings', async ({
   await page.goto('/settings/calendar');
 
   await expect(
-    page.getByRole('heading', { name: 'Calendar settings' }),
+    page.getByRole('heading', { level: 1, name: 'Calendar', exact: true }),
   ).toBeVisible();
-  await expect(page.getByRole('main').getByText('e2e@example.com')).toBeVisible();
 });

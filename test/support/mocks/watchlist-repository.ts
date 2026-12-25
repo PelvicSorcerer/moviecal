@@ -55,6 +55,16 @@ export function createWatchlistRepository(
     async findMembershipByIdForWatchlist(watchlistId, membershipId) {
       return buildWatchlistMember({ id: membershipId, watchlistId });
     },
+    async findMovieIdForItem() {
+      return buildWatchlistRow().movie?.id ?? null;
+    },
+    async listWatchedMovies() {
+      return {};
+    },
+    async markMovieWatched() {
+      return TEST_TIMESTAMPS.MATRIX_ADDED_AT;
+    },
+    async unmarkMovieWatched() {},
     async findMembershipForUser() {
       return null;
     },
@@ -109,6 +119,9 @@ export function createWatchlistRepository(
       };
     },
     async listItemsForWatchlist() {
+      return [];
+    },
+    async listSavedMovies() {
       return [];
     },
     async listMemberEmailsByUserId(userIds) {

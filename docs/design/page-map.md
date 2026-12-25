@@ -4,18 +4,42 @@ Key pages and API routes in the current web app. The shared-list operations belo
 
 ## Frontend pages
 
-- `/` — product overview with sign-in and movie search links for signed-out visitors; a welcome with direct Search, Watchlists, and Calendar settings links for signed-in visitors.
-- `/sign-in` — sign-in page or Supabase-powered auth entry point.
-- `/search` — movie search UI.
-- `/watchlist` — authenticated watchlist overview showing the signed-in user's personal watchlist plus shared watchlists they belong to. Personal item management stays on this page for now.
-- `/watchlist/[watchlistId]` — authenticated watchlist detail page for a personal or shared watchlist the acting user is authorized to access.
+- `/` — product overview with sign-up (while new accounts are open), sign-in and movie search links for signed-out visitors; a welcome with direct Search, Watchlists, and Calendar settings links for signed-in visitors.
+- `/privacy` — public privacy policy, linked from the footer of every page. Change it, and its date, whenever what the app stores or shares changes.
+- `/sign-in` — sign-in with email and password, or with Apple or Google when they are available. `?connect=apple` or `?connect=google` signs in and connects that account.
+- `/sign-up` — create an account with Apple, Google or an email address. Goes to `/sign-in` while new accounts are closed.
+- `/auth/sign-up/check-email` — shown after every email sign-up, the same whether or not the address already has an account. Sends the confirmation email again. Only reachable right after signing up.
+- `/auth/sign-up/confirm` — where the emailed link leads: choose a password to finish creating the account.
+- `/forgot-password` — ask for a link to choose a new password. Goes to `/sign-in` unless `PASSWORD_RESET_EMAILS` is `on`.
+- `/auth/reset-password/check-email` — shown after every request, the same whether or not the address has an account. Sends the email again.
+- `/auth/reset-password/confirm` — where the emailed link leads: choose a new password.
+- `/auth/apple/new`, `/auth/google/new` — asks someone whose Apple or Google account is new to moviecal whether to create an account or connect the one they have. Only reachable right after that sign-in.
+- `/search` — movie search UI. Each result shows which of the visitor's lists it is on, and adds it to or takes it off any list they can edit.
+- `/watchlist` — authenticated index of the signed-in user's personal watchlist and the shared watchlists they belong to. Each row opens a list and says how many movies are left to watch and which comes out next. Shared lists are created here. It shows no list's movies.
+- `/watchlist/[watchlistId]` — authenticated page for one personal or shared watchlist the acting user is authorized to access. The only place a list's movies are shown, sorted, filtered, marked as watched or removed. `?show=`, `?sort=` and `?filter=` hold the view.
+- `/watchlist/import` — authenticated page for pasting a plain-text list, reviewing the matched movies, and saving them to an editable watchlist (`?list=` preselects one).
 - `/watchlist/invite/[token]` — authenticated preview and acceptance page for a valid shared-list invitation.
 - `/settings/calendar` — calendar token management and subscription URL.
+
+## Sign-in routes
+
+- `/auth/sign-in` and `/auth/sign-out` — form `POST` endpoints that set and clear the session cookies.
+- `/auth/sign-up` — form `POST` that asks for a new account and its confirmation email.
+- `/auth/sign-up/resend` — form `POST` that sends the confirmation email again.
+- `/auth/sign-up/finish` — form `POST` that confirms the address, sets the password and signs in.
+- `/auth/reset-password` — form `POST` that asks for the reset email.
+- `/auth/reset-password/resend` — form `POST` that sends it again.
+- `/auth/reset-password/finish` — form `POST` that uses the link, saves the password and signs in.
+- `/auth/apple`, `/auth/google` — form `POST` that starts signing in with that provider.
+- `/auth/apple/callback`, `/auth/google/callback` — `GET` that the provider returns to.
+- `/auth/apple/create`, `/auth/google/create` — form `POST` that keeps the new account and signs in.
 
 ## API routes
 
 - `/api/movies/search?q=` — server-side movie search proxy backed by TMDb.
 - `/api/watchlist` — authenticated `GET` and `POST` watchlist operations. `POST` may target a specific authorized watchlist with `watchlist_id`; otherwise it falls back to the actor's personal watchlist.
+- `/api/showtimes` — authenticated `GET` for when one movie plays near a ZIP code on a day. See `docs/technical/showtimes.md`.
+- `/api/watchlist/import/match` — authenticated `GET` that suggests movies for one line of a pasted list. It writes nothing.
 - `/api/watchlist/shared` — authenticated `POST` endpoint for creating a shared watchlist owned by the current user.
 - `/api/watchlist/shared/[watchlistId]` — `PATCH` to rename a shared watchlist, available to the owner and any accepted editor.
 - `/api/watchlist/shared/[watchlistId]/invite` — owner-only `POST` to generate or rotate a secret invitation URL.
