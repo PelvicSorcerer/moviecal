@@ -356,6 +356,30 @@ final class AppShellSnapshotTests: XCTestCase {
         assertSnapshot(of: personalList(items), named: "Watchlist-LongList")
     }
 
+    func testWatchlistWatchedSnapshots() {
+        var items = personalItems
+        items[0].watchedAt = "2026-06-20T00:00:00.000Z"
+        func list(_ items: [WatchlistItem], _ show: WatchlistShow, recent: [String: WatchedChange] = [:]) -> some View {
+            NavigationStack {
+                WatchlistDetailContentView(
+                    state: sampleDetail(sampleLists[0], items: items),
+                    websiteURL: websiteURL,
+                    onRetry: {},
+                    show: show,
+                    recentChanges: recent
+                )
+                .navigationTitle("My Watchlist")
+                .navigationBarTitleDisplayMode(.inline)
+            }
+        }
+        assertSnapshot(of: list(items, .watched), named: "Watchlist-Watched")
+        assertSnapshot(of: list(personalItems, .watched), named: "Watchlist-WatchedEmpty")
+        assertSnapshot(
+            of: list(items, .toWatch, recent: ["i1": WatchedChange(watched: true, watchedAt: "2026-06-20T00:00:00.000Z")]),
+            named: "Watchlist-JustWatched"
+        )
+    }
+
     private var websiteURL: URL { URL(string: "https://api.moviecal.test")! }
 }
 

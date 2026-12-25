@@ -116,6 +116,138 @@ final class WatchlistDetailViewModelTests: XCTestCase {
         XCTAssertEqual(ids(viewModel)?.count, 25)
     }
 
+    // MARK: - Watched
+
+    private func item(_ id: String, watchedAt: String? = nil) -> WatchlistItem {
+        WatchlistItem(
+            id: id,
+            addedAt: "2026-06-13T05:00:00.000Z",
+            movie: Movie(id: 1, tmdbId: 603, title: id, releaseDate: nil, posterPath: nil, overview: nil),
+            watchedAt: watchedAt
+        )
+    }
+
+    func testEachMovieIsInExactlyOneViewAndWatchedIsMostRecentFirst() {
+        let items = [
+            item("a"),
+            item("b", watchedAt: "2026-06-01T00:00:00.000Z"),
+            item("c"),
+            item("d", watchedAt: "2026-06-02T00:00:00.000Z"),
+        ]
+
+        XCTAssertEqual(items.shown(.toWatch).map(\.id), ["a", "c"])
+        XCTAssertEqual(items.shown(.watched).map(\.id), ["d", "b"])
+        XCTAssertEqual(items.count(of: .toWatch), 2)
+        XCTAssertEqual(items.count(of: .watched), 2)
+    }
+
+    /// A loaded list of `a` and `b` whose server remembers marks, unless
+    /// `failure` says how to fail them.
+    private func loadedForMarking(
+        failure: (() -> Int?)? = nil
+    ) async -> (WatchlistDetailViewModel, () -> [String]) {
+        var marked: Set<String> = []
+        var requests: [String] = []
+        MockURLProtocol.requestHandler = { request in
+            let path = request.url!.path
+            if path.hasSuffix("/watched") {
+                let id = request.url!.pathComponents.dropLast().last!
+                requests.append("\(request.httpMethod!) \(id)")
+                if let status = failure?() {
+                    if status == 0 { throw URLError(.notConnectedToInternet) }
+                    return self.respond(request, status, #"{"error":"No."}"#)
+                }
+                if request.httpMethod == "PUT" { marked.insert(id) } else { marked.remove(id) }
+                let watchedAt = marked.contains(id) ? #""2026-06-20T00:00:00.000Z""# : "null"
+                return self.respond(request, 200, #"{"id":"\#(id)","watchedAt":\#(watchedAt)}"#)
+            }
+            var body = self.page(["a", "b"])
+            for id in marked {
+                body = body.replacingOccurrences(
+                    of: #""id":"\#(id)","#,
+                    with: #""id":"\#(id)","watchedAt":"2026-06-20T00:00:00.000Z","#
+                )
+            }
+            return self.respond(request, 200, body)
+        }
+        let viewModel = makeViewModel()
+        await viewModel.load()
+        return (viewModel, { requests })
+    }
+
+    private func shown(_ viewModel: WatchlistDetailViewModel) -> [String] {
+        guard case .loaded(let detail) = viewModel.state else { return [] }
+        return detail.items.shown(viewModel.show, recent: viewModel.recentChanges).map(\.id)
+    }
+
+    func testMarkKeepsAConfirmationUntilTheViewChanges() async {
+        let (viewModel, requests) = await loadedForMarking()
+        XCTAssertEqual(viewModel.show, .toWatch)
+
+        await viewModel.setWatched(true, item: item("a"))
+
+        XCTAssertEqual(requests(), ["PUT a"])
+        XCTAssertEqual(viewModel.recentChanges["a"]?.watched, true)
+        XCTAssertEqual(shown(viewModel), ["a", "b"])
+        viewModel.select(.watched)
+        XCTAssertEqual(shown(viewModel), ["a"])
+        viewModel.select(.toWatch)
+        XCTAssertEqual(shown(viewModel), ["b"])
+    }
+
+    func testUndoPutsTheMovieBack() async {
+        let (viewModel, requests) = await loadedForMarking()
+
+        await viewModel.setWatched(true, item: item("a"))
+        await viewModel.setWatched(false, item: item("a"))
+
+        XCTAssertEqual(requests(), ["PUT a", "DELETE a"])
+        XCTAssertTrue(viewModel.recentChanges.isEmpty)
+        XCTAssertEqual(shown(viewModel), ["a", "b"])
+        viewModel.select(.watched)
+        XCTAssertEqual(shown(viewModel), [])
+    }
+
+    func testUnmarkFromWatched() async {
+        let (viewModel, _) = await loadedForMarking()
+        await viewModel.setWatched(true, item: item("a"))
+        viewModel.select(.watched)
+
+        await viewModel.setWatched(false, item: item("a"))
+
+        XCTAssertEqual(viewModel.recentChanges["a"]?.watched, false)
+        XCTAssertEqual(shown(viewModel), ["a"])
+        viewModel.select(.toWatch)
+        XCTAssertEqual(shown(viewModel), ["a", "b"])
+    }
+
+    func testFailedMarkPutsTheMovieBackAndSaysSo() async {
+        for status in [0, 500, 404] {
+            let (viewModel, _) = await loadedForMarking(failure: { status })
+
+            await viewModel.setWatched(true, item: item("a"))
+
+            XCTAssertTrue(viewModel.recentChanges.isEmpty)
+            XCTAssertTrue(viewModel.savingIds.isEmpty)
+            XCTAssertEqual(shown(viewModel), ["a", "b"])
+            XCTAssertEqual(viewModel.watchedErrorMessage, "Unable to save that for \"a\". Please try again.")
+        }
+    }
+
+    func testFailedUndoKeepsTheConfirmation() async {
+        var fail = false
+        let (viewModel, _) = await loadedForMarking(failure: { fail ? 0 : nil })
+        await viewModel.setWatched(true, item: item("a"))
+        fail = true
+
+        await viewModel.setWatched(false, item: item("a"))
+
+        XCTAssertEqual(viewModel.recentChanges["a"]?.watched, true)
+        viewModel.select(.watched)
+        XCTAssertEqual(shown(viewModel), ["a"])
+        XCTAssertNotNil(viewModel.watchedErrorMessage)
+    }
+
     func testReleaseDateAndIMDbLink() {
         func movie(_ date: String?, imdbId: String?) -> Movie {
             Movie(id: 1, tmdbId: 603, title: "A & B", releaseDate: date, posterPath: nil, overview: nil, imdbId: imdbId)
@@ -132,5 +264,6 @@ final class WatchlistDetailViewModelTests: XCTestCase {
             movie(nil, imdbId: nil).imdbURL(websiteURL: website).absoluteString,
             "https://api.moviecal.test/api/movies/imdb/603?title=A%20%26%20B"
         )
+        XCTAssertEqual(movie(nil, imdbId: nil).letterboxdURL.absoluteString, "https://letterboxd.com/tmdb/603")
     }
 }

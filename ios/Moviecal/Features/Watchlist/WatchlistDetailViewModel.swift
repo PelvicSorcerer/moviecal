@@ -1,8 +1,8 @@
 import Foundation
 import Observation
 
-/// One list, personal or shared: loads it from `GET /api/v1/watchlists/{id}`
-/// and removes items from it.
+/// One list, personal or shared: loads it from `GET /api/v1/watchlists/{id}`,
+/// removes items from it and marks them watched.
 @Observable
 @MainActor
 final class WatchlistDetailViewModel {
@@ -17,14 +17,22 @@ final class WatchlistDetailViewModel {
 
     private(set) var state: LoadState = .idle
     private(set) var removalErrorMessage: String?
+    private(set) var watchedErrorMessage: String?
+    private(set) var show = WatchlistShow.toWatch
+    /// Marks made in the view on screen, by item id.
+    private(set) var recentChanges: [String: WatchedChange] = [:]
+    /// Items whose mark is being saved.
+    private(set) var savingIds: Set<String> = []
 
     let watchlistId: String
     private let apiClient: APIClient
 
     /// The list as the server last sent it. `state` shows it without the
-    /// items that are being removed.
+    /// items that are being removed, and with marks that are being saved.
     private var serverDetail: WatchlistDetail?
     private var removingIds: Set<String> = []
+    /// What each mark being saved will make the item's `watchedAt`.
+    private var pendingMarks: [String: String?] = [:]
     private var latestLoad = 0
 
     init(watchlistId: String, apiClient: APIClient) {
@@ -78,6 +86,73 @@ final class WatchlistDetailViewModel {
         removalErrorMessage = nil
     }
 
+    /// Switches views, which turns confirmations back into plain rows.
+    func select(_ show: WatchlistShow) {
+        self.show = show
+        recentChanges = [:]
+    }
+
+    /// Moves `item` at once, then asks the server to keep the mark. If that
+    /// fails the movie goes back and `watchedErrorMessage` says so.
+    func setWatched(_ watched: Bool, item: WatchlistItem) async {
+        guard let current = serverDetail?.items.first(where: { $0.id == item.id }),
+              !savingIds.contains(item.id)
+        else { return }
+
+        watchedErrorMessage = nil
+        let previousChange = recentChanges[item.id]
+        let optimisticDate = watched ? Date.now.ISO8601Format() : nil
+        savingIds.insert(item.id)
+        pendingMarks[item.id] = .some(optimisticDate)
+        // Undoing the change on screen leaves a plain row again.
+        recentChanges[item.id] = previousChange == nil
+            ? WatchedChange(watched: watched, watchedAt: optimisticDate ?? current.watchedAt ?? "")
+            : nil
+        publish()
+
+        do {
+            let watchedAt = try await apiClient.setWatched(watched, itemId: item.id, inWatchlist: watchlistId)
+            updateServerItem(item.id, watchedAt: watchedAt)
+            finishMark(item.id)
+            // Also discards any load that started before the mark was saved.
+            await fetch(keepingListOnFailure: true)
+        } catch {
+            // The view may have changed meanwhile, which cleared the rows.
+            if recentChanges[item.id] != nil || previousChange != nil {
+                recentChanges[item.id] = previousChange
+            }
+            finishMark(item.id)
+            if case APIClientError.notFound = error {
+                await fetch(keepingListOnFailure: true)
+            }
+            if state != .unavailable {
+                watchedErrorMessage = "Unable to save that for \"\(item.movie.title)\". Please try again."
+            }
+        }
+    }
+
+    func dismissWatchedError() {
+        watchedErrorMessage = nil
+    }
+
+    private func finishMark(_ itemId: String) {
+        savingIds.remove(itemId)
+        pendingMarks[itemId] = nil
+        publish()
+    }
+
+    private func updateServerItem(_ itemId: String, watchedAt: String?) {
+        guard let detail = serverDetail else { return }
+        serverDetail = WatchlistDetail(
+            watchlist: detail.watchlist,
+            items: detail.items.map { item in
+                var item = item
+                if item.id == itemId { item.watchedAt = watchedAt }
+                return item
+            }
+        )
+    }
+
     private func fetch(keepingListOnFailure: Bool) async {
         latestLoad += 1
         let load = latestLoad
@@ -102,7 +177,11 @@ final class WatchlistDetailViewModel {
         guard let detail = serverDetail else { return }
         state = .loaded(WatchlistDetail(
             watchlist: detail.watchlist,
-            items: detail.items.filter { !removingIds.contains($0.id) }
+            items: detail.items.filter { !removingIds.contains($0.id) }.map { item in
+                var item = item
+                if let pending = pendingMarks[item.id] { item.watchedAt = pending }
+                return item
+            }
         ))
     }
 }

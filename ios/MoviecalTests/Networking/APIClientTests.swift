@@ -132,6 +132,31 @@ final class APIClientTests: XCTestCase {
         XCTAssertEqual(decoded?["tmdbId"] as? Int, 604)
     }
 
+    func testSetWatchedPutsAndDeletesTheMarkAndReadsWatchedAt() async throws {
+        var methods: [String] = []
+        MockURLProtocol.requestHandler = { request in
+            methods.append(request.httpMethod!)
+            XCTAssertEqual(request.url?.path, "/api/v1/watchlists/s1/items/a/watched")
+            let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: "HTTP/1.1", headerFields: nil)!
+            let watchedAt = request.httpMethod == "PUT" ? #""2026-06-20T00:00:00.000Z""# : "null"
+            return (response, Data(#"{"id":"a","watchedAt":\#(watchedAt)}"#.utf8))
+        }
+        let marked = try await client.setWatched(true, itemId: "a", inWatchlist: "s1")
+        let unmarked = try await client.setWatched(false, itemId: "a", inWatchlist: "s1")
+
+        XCTAssertEqual(marked, "2026-06-20T00:00:00.000Z")
+        XCTAssertNil(unmarked)
+        XCTAssertEqual(methods, ["PUT", "DELETE"])
+    }
+
+    func testListItemsDecodeWatchedAt() throws {
+        let body = #"{"id":"a","addedAt":"x","watchedAt":"2026-06-20T00:00:00.000Z","movie":{"id":1,"tmdbId":603,"title":"T","releaseDate":null,"posterPath":null,"overview":null}}"#
+
+        let item = try JSONDecoder().decode(WatchlistItem.self, from: Data(body.utf8))
+
+        XCTAssertEqual(item.watchedAt, "2026-06-20T00:00:00.000Z")
+    }
+
     func testRemoveWatchlistItemSendsExpectedBodyAndSucceedsOn204() async throws {
         var capturedRequest: URLRequest?
         MockURLProtocol.requestHandler = { request in
