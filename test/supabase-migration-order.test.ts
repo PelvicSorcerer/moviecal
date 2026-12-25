@@ -37,6 +37,12 @@ describe('Supabase migration ordering', () => {
     expect(migrations.indexOf(
       '20260928183342_mov_407_watchlist_insert_returning.sql',
     )).toBeGreaterThan(invariants);
+    // MOV-332's acceptance RPC shares the lock order of MOV-331's rotation RPC.
+    expect(migrations.indexOf(
+      '20261225220000_mov_332_atomic_invite_acceptance.sql',
+    )).toBeGreaterThan(migrations.indexOf(
+      '20260929000000_mov_331_atomic_invite_rotation.sql',
+    ));
     expect(new Set(timestamps).size).toBe(timestamps.length);
   });
 });

@@ -11,6 +11,8 @@ import { Alert, Button, Card, PageHeader, TextField, TextLink } from '../ui';
 export const metadata: Metadata = {
   title: 'Create an account',
   description: 'Create a moviecal account to keep movie watchlists and follow release dates.',
+  // `next` can hold a secret invite path, so this URL is never sent as a Referer.
+  referrer: 'no-referrer',
 };
 
 const errorMessages: Record<SignUpError, string> = {

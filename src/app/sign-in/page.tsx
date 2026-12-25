@@ -13,6 +13,8 @@ import { Alert, Button, Card, PageHeader, PasswordField, TextField, TextLink } f
 export const metadata: Metadata = {
   title: 'Sign in',
   description: 'Sign in to access your private movie watchlist and calendar settings.',
+  // `next` can hold a secret invite path, so this URL is never sent as a Referer.
+  referrer: 'no-referrer',
 };
 
 function socialMessages<P extends SocialProvider>(provider: P) {

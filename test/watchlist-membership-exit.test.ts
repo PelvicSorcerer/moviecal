@@ -147,31 +147,42 @@ function createSharedWatchlistWorld() {
   });
 
   const repository = createWatchlistRepository({
-    async acceptInviteMembership({ acceptedAt, invitedByUserId, userId, watchlistId }) {
-      const existing = memberships.find(
-        (member) => member.watchlistId === watchlistId && member.userId === userId,
-      );
-
-      if (existing) {
-        existing.acceptedAt = acceptedAt;
-        existing.invitedByUserId = invitedByUserId;
-        existing.role = 'editor';
-
-        return existing;
+    // Models accept_watchlist_invite: a live link is required, the owner and an
+    // accepted member are left unchanged, and a pending row is accepted in place.
+    async acceptInviteByTokenHash({ actorUserId, tokenHash }) {
+      if (
+        !inviteLink
+        || inviteLink.revokedAt
+        || tokenHash !== hashWatchlistInviteToken(INVITE_TOKEN)
+      ) {
+        return null;
       }
 
-      const member = buildWatchlistMember({
-        acceptedAt,
-        id: `membership-${userId}-rejoined`,
-        invitedByUserId,
-        role: 'editor',
-        userId,
-        watchlistId,
-      });
+      const existing = memberships.find(
+        (member) =>
+          member.watchlistId === sharedWatchlist.id && member.userId === actorUserId,
+      );
 
-      memberships.push(member);
+      if (sharedWatchlist.ownerUserId === actorUserId || existing?.acceptedAt) {
+        return { joined: false, watchlist: sharedWatchlist };
+      }
 
-      return member;
+      if (existing) {
+        existing.acceptedAt = TEST_TIMESTAMPS.FIXED_NOW;
+        existing.invitedByUserId = inviteLink.createdByUserId;
+        existing.role = 'editor';
+      } else {
+        memberships.push(buildWatchlistMember({
+          acceptedAt: TEST_TIMESTAMPS.FIXED_NOW,
+          id: `membership-${actorUserId}-rejoined`,
+          invitedByUserId: inviteLink.createdByUserId,
+          role: 'editor',
+          userId: actorUserId,
+          watchlistId: sharedWatchlist.id,
+        }));
+      }
+
+      return { joined: true, watchlist: sharedWatchlist };
     },
     async ensurePersonalWatchlist(userId) {
       return watchlistsById.get(PERSONAL_WATCHLIST_IDS[userId])!;

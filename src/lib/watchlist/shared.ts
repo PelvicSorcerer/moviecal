@@ -161,19 +161,34 @@ export async function deleteSharedWatchlist(args: {
   };
 }
 
+// createWatchlistInviteToken issues 32 base64url characters. The bounds are
+// looser so a malformed link is refused before any lookup without depending
+// on the exact generator length.
+const INVITE_TOKEN_PATTERN = /^[A-Za-z0-9_-]{16,128}$/;
+
+/** The one response for every link that cannot be used. */
+export const INVITE_UNAVAILABLE_MESSAGE = 'Invite link is invalid or expired.';
+
+/**
+ * The hash to look an invite up by, or `null` for a malformed token. Malformed,
+ * unknown, rotated, revoked, and expired links all end in the same unavailable
+ * result, so a caller cannot tell which case applied.
+ */
+function inviteTokenHashOrNull(token: string): string | null {
+  return INVITE_TOKEN_PATTERN.test(token) ? hashWatchlistInviteToken(token) : null;
+}
+
 export async function resolveWatchlistInvite(args: {
   repository: WatchlistRepository;
   token: string;
 }): Promise<ResolvedWatchlistInvite | null> {
-  const token = args.token.trim();
+  const tokenHash = inviteTokenHashOrNull(args.token);
 
-  if (!token) {
+  if (!tokenHash) {
     return null;
   }
 
-  const resolvedInvite = await args.repository.findInviteLinkByTokenHash(
-    hashWatchlistInviteToken(token),
-  );
+  const resolvedInvite = await args.repository.findInviteLinkByTokenHash(tokenHash);
 
   if (!resolvedInvite) {
     return null;
@@ -193,50 +208,34 @@ export async function resolveWatchlistInvite(args: {
   return resolvedInvite;
 }
 
+/**
+ * Joins the authenticated actor to the list behind an invite link.
+ *
+ * Validity is checked and the membership written in one repository call, so a
+ * concurrent revoke or rotation either commits first (and this is refused) or
+ * waits for this membership. There is no separate read-then-write here to
+ * race. The owner and an already accepted member get `joined: false` and
+ * nothing changes. Every unavailable link, including a rotated link held by an
+ * existing member, raises the same not-found error; the member keeps access.
+ */
 export async function acceptWatchlistInvite(args: {
   actorUserId: string;
   repository: WatchlistRepository;
   token: string;
 }): Promise<AcceptedWatchlistInviteResult> {
-  const resolvedInvite = await resolveWatchlistInvite({
-    repository: args.repository,
-    token: args.token,
-  });
+  const tokenHash = inviteTokenHashOrNull(args.token);
+  const accepted = tokenHash
+    ? await args.repository.acceptInviteByTokenHash({
+        actorUserId: args.actorUserId,
+        tokenHash,
+      })
+    : null;
 
-  if (!resolvedInvite) {
-    throw new WatchlistNotFoundError('Invite link is invalid or expired.');
+  if (!accepted || accepted.watchlist.kind !== 'shared') {
+    throw new WatchlistNotFoundError(INVITE_UNAVAILABLE_MESSAGE);
   }
 
-  if (resolvedInvite.watchlist.ownerUserId === args.actorUserId) {
-    return {
-      joined: false,
-      watchlist: resolvedInvite.watchlist,
-    };
-  }
-
-  const existingMembership = await args.repository.findMembershipForUser(
-    resolvedInvite.watchlist.id,
-    args.actorUserId,
-  );
-
-  if (existingMembership?.acceptedAt) {
-    return {
-      joined: false,
-      watchlist: resolvedInvite.watchlist,
-    };
-  }
-
-  await args.repository.acceptInviteMembership({
-    acceptedAt: new Date().toISOString(),
-    invitedByUserId: resolvedInvite.inviteLink.createdByUserId,
-    userId: args.actorUserId,
-    watchlistId: resolvedInvite.watchlist.id,
-  });
-
-  return {
-    joined: true,
-    watchlist: resolvedInvite.watchlist,
-  };
+  return accepted;
 }
 
 export async function createSharedWatchlistInviteLink(args: {

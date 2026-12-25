@@ -317,3 +317,52 @@ describe('watched movies migration (MOV-533)', () => {
     expect(sql.match(/alter table \S+/g)).toEqual(['alter table public.watched_movies']);
   });
 });
+
+describe('atomic invite acceptance migration (MOV-332)', () => {
+  const acceptanceSql = readFileSync(
+    'supabase/migrations/20261225220000_mov_332_atomic_invite_acceptance.sql',
+    'utf8',
+  );
+  const body = acceptanceSql.slice(
+    acceptanceSql.indexOf('as $$'),
+    acceptanceSql.lastIndexOf('$$;'),
+  );
+
+  it('binds the joiner to the JWT subject and runs with an empty search path', () => {
+    expect(acceptanceSql).toMatch(/security definer\s+set search_path = ''/);
+    expect(body).toContain('actor_user_id uuid := (select auth.uid());');
+    expect(body).toMatch(
+      /if actor_user_id is null or acting_user_id is distinct from actor_user_id then\s+raise exception/,
+    );
+  });
+
+  it('rechecks the link after locking the list, in the rotation RPC lock order', () => {
+    const listLock = body.search(/from public\.watchlists as lists\s+where lists\.id = target_watchlist_id\s+for share;/);
+    const linkRecheck = body.search(/where links\.token_hash = invite_token_hash\s+and links\.watchlist_id = target_watchlist_id\s+for share;/);
+    const validity = body.indexOf('locked_link.revoked_at is not null');
+    const write = body.indexOf('insert into public.watchlist_memberships');
+
+    expect(listLock).toBeGreaterThan(0);
+    expect(linkRecheck).toBeGreaterThan(listLock);
+    expect(validity).toBeGreaterThan(linkRecheck);
+    expect(body).toContain('locked_link.expires_at <= clock_timestamp()');
+    expect(write).toBeGreaterThan(validity);
+  });
+
+  it('never changes an already accepted membership', () => {
+    expect(body).toMatch(
+      /on conflict \(watchlist_id, user_id\) do update[\s\S]+where memberships\.accepted_at is null;/,
+    );
+  });
+
+  it('is executable only by signed-in users', () => {
+    for (const role of ['public', 'anon', 'service_role']) {
+      expect(acceptanceSql).toContain(
+        `revoke all on function public.accept_watchlist_invite(text, uuid) from ${role};`,
+      );
+    }
+    expect(acceptanceSql).toContain(
+      'grant execute on function public.accept_watchlist_invite(text, uuid) to authenticated;',
+    );
+  });
+});
