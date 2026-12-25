@@ -112,6 +112,19 @@ Bearer-only, for any list the caller may edit (personal, or shared as owner or a
 
 Both: `401` for a missing/invalid bearer. A pending invitee, outsider, or user who lost access gets the same `404` `{ "error": "Watchlist not found." }` as for an unknown list, and nothing is changed. The singular personal `/api/v1/watchlist` and `/api/v1/movies/search` paths are unchanged.
 
+### Watched marks
+
+A watched mark is private to one person. It belongs to the movie, so it shows on every list of theirs that has that movie.
+
+In `GET /api/v1/watchlists/{id}`, every item also carries `watchedAt`: when the caller watched the movie, as UTC ISO-8601 with `Z`, or `null`. Another member's marks never appear. Other responses that return items do not carry the field.
+
+`PUT /api/v1/watchlists/{watchlistId}/items/{itemId}/watched` marks the item's movie as watched. `DELETE` on the same path clears the mark. Neither takes a body.
+
+- `200` `{ "id": itemId, "watchedAt": string | null }`. `id` is the item ID; `watchedAt` is `null` after `DELETE`.
+- Marking twice keeps the first time. Unmarking twice succeeds, so both are safe to retry.
+- Any access to the list is enough; edit access is not needed.
+- `401` for a missing or invalid bearer. A pending invitee or outsider gets the same `404` `{ "error": "Watchlist not found." }` as for an unknown list. An item that is not on that list is `404` `{ "error": "Watchlist item not found." }`.
+
 ### `DELETE /api/v1/watchlists/{id}`
 
 Permanently deletes a shared watchlist the caller owns, with its items, memberships, and invite links. There is no undo. It calls the same `deleteSharedWatchlist` domain operation as the web surface, so authorization and cascade behavior are identical.
