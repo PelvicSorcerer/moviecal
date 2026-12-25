@@ -11,7 +11,9 @@
 Production answers at two addresses:
 
 - `https://moviecal.pelvicsorcerer.com`: the address to give people. It is a DNS-only CNAME in the Cloudflare `pelvicsorcerer.com` zone, pointing at the value shown for the domain in the Vercel project.
-- `https://moviecal-nine.vercel.app`: keep it serving, with no redirect. The iOS app calls it, existing calendar subscriptions point at it, and the post-deploy smoke test runs against it.
+- `https://moviecal-nine.vercel.app`: keep it serving, with no redirect. iOS builds made before MOV-587 call it, existing calendar subscriptions point at it, and the post-deploy smoke test runs against it.
+
+The iOS app's Release build calls the first address (`MOVIECAL_API_BASE_URL`).
 
 The site builds its links from the address of the request, so neither needs an environment variable. Sign-in cookies belong to one address, so signing in on one does not sign you in on the other.
 
