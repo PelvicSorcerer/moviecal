@@ -95,6 +95,33 @@ Neither endpoint accepts a body.
 
 **Authorization boundary:** Both transports call the same actor-scoped `listUserWatchlists` / `getWatchlistDetail` domain rules. List summaries use caller-scoped RLS queries (ownership or accepted membership). Detail validates access through `getWatchlistAccess` before reading items with the server-only service-role client. That path relies on domain authorization, not RLS. Service-role construction occurs only after bearer validation; no cookie fallback, token refresh, or token logging is introduced. Direct authenticated database clients remain RLS-enforced. The service-role key never reaches clients.
 
+### List counts and saved movies
+
+Bearer-only reads of what the website works out on the server. They are separate from `GET /api/v1/watchlists`, so the list index still loads when one of them fails. Both cover every list the caller can open (the personal list, and shared lists as owner or accepted editor), are not paginated, and accept no body or parameters.
+
+`GET /api/v1/watchlists/summaries` returns:
+
+```json
+{
+  "summaries": {
+    "<watchlistId>": {
+      "movieCount": 3,
+      "toWatchCount": 2,
+      "upcomingReleases": [{ "releaseDate": "2026-12-31", "title": "Example" }]
+    }
+  }
+}
+```
+
+- Every accessible list has an entry, including empty ones (`0`, `0`, `[]`).
+- `toWatchCount` leaves out movies the caller has marked watched. Another member's marks never count.
+- `upcomingReleases` holds up to three unwatched release dates in ascending order, one title per date, starting from the day before today's UTC date. The client shows the first entry whose `releaseDate` is on or after its own local date, if any.
+- `summaries` is a fixed path segment, never read as a `{watchlistId}`.
+
+`GET /api/v1/movies/saved` returns `{ savedMovies: { [tmdbId]: { [watchlistId]: itemId } } }`. A movie on no accessible list is absent, and a caller with no movies gets `{ "savedMovies": {} }`. `itemId` is the ID that `DELETE /api/v1/watchlists/{watchlistId}/items/{itemId}` takes.
+
+Both: `401` for a missing or invalid bearer, before any list is read; unexpected errors return `500`.
+
 ### Target-scoped item add and remove
 
 Bearer-only, for any list the caller may edit (personal, or shared as owner or accepted editor). Both use the same `addWatchlistItem` / `removeWatchlistItem` domain rules and TMDb movie validation as the web `/api/watchlist` routes.
@@ -221,6 +248,43 @@ Searches TMDb for movies matching the `q` query parameter.
 - `401` if the bearer token is missing, malformed, expired, or invalid — `{ "error": "Unauthorized." }`.
 - `503` if TMDb is not configured — `{ "error": "Movie search is unavailable until TMDb is configured." }`.
 
+
+### Import matching
+
+Matches one line of a pasted movie list, the way the website's **Import a list** page does. It writes nothing. Bearer-authenticated, like movie search.
+
+### `GET /api/v1/movies/match`
+
+- Query parameter: `line` (required): one line of the list, as typed. Send it unchanged; the server reads it, ignoring a bullet, checkbox or list number, and anything after a bracketed year (such as a rating). Percent-encode it fully: an unencoded `+` arrives as a space and an unencoded `&` cuts the line short.
+- Request body: none.
+- Response `200`:
+
+  ```json
+  {
+    "query": { "line": "1. Heat (1995) ★★★★", "title": "Heat", "year": 1995 },
+    "candidates": [
+      {
+        "tmdbId": 949,
+        "title": "Heat",
+        "releaseDate": "1995-12-15",
+        "posterPath": "/heat.jpg",
+        "overview": "A crew of thieves and a detective."
+      }
+    ],
+    "confidentId": 949
+  }
+  ```
+
+  - `candidates` holds up to five suggestions, best first.
+  - `confidentId` is the `tmdbId` of the suggestion that is clearly meant, or `null` when the person should check.
+  - `query` is `null`, with no candidates, when the line holds no title (for example `- ★★★★`).
+  - `year` is the year set apart in the line, or `null`. A bare trailing number (`Alien 1979`) stays in `title`, though matching may still read it as a year.
+- `400` if `line` is missing, blank or longer than 500 characters — `{ "error": "A line of up to 500 characters is required." }`.
+- `401` if the bearer token is missing, malformed, expired, or invalid — `{ "error": "Unauthorized." }`.
+- `502` if TMDb fails to answer the search; try the line again.
+- `503` if TMDb is not configured — `{ "error": "Movie search is unavailable until TMDb is configured." }` — or if TMDb is limiting requests — `{ "error": "TMDb is temporarily unavailable." }`; try the line again later.
+
+**Limits the app applies.** The website takes at most 200 lines in one import and skips lines that hold no title; the app enforces the same limit. To save, send each chosen movie to `POST /api/v1/watchlists/{id}/items`, whose `created` says whether it was new. The website saves the last line first, so the list reads in the pasted order.
 
 ## Compatibility notes
 
