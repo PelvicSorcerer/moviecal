@@ -19,6 +19,8 @@ final class WatchlistDetailViewModel {
     private(set) var removalErrorMessage: String?
     private(set) var watchedErrorMessage: String?
     private(set) var show = WatchlistShow.toWatch
+    /// Kept while switching views, and for as long as the screen is open.
+    private(set) var arrangement = WatchlistArrangement()
     /// Marks made in the view on screen, by item id.
     private(set) var recentChanges: [String: WatchedChange] = [:]
     /// Items whose mark is being saved.
@@ -90,6 +92,10 @@ final class WatchlistDetailViewModel {
     func select(_ show: WatchlistShow) {
         self.show = show
         recentChanges = [:]
+    }
+
+    func arrange(_ arrangement: WatchlistArrangement) {
+        self.arrangement = arrangement
     }
 
     /// Moves `item` at once, then asks the server to keep the mark. If that
