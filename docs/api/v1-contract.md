@@ -95,6 +95,33 @@ Neither endpoint accepts a body.
 
 **Authorization boundary:** Both transports call the same actor-scoped `listUserWatchlists` / `getWatchlistDetail` domain rules. List summaries use caller-scoped RLS queries (ownership or accepted membership). Detail validates access through `getWatchlistAccess` before reading items with the server-only service-role client. That path relies on domain authorization, not RLS. Service-role construction occurs only after bearer validation; no cookie fallback, token refresh, or token logging is introduced. Direct authenticated database clients remain RLS-enforced. The service-role key never reaches clients.
 
+### List counts and saved movies
+
+Bearer-only reads of what the website works out on the server. They are separate from `GET /api/v1/watchlists`, so the list index still loads when one of them fails. Both cover every list the caller can open (the personal list, and shared lists as owner or accepted editor), are not paginated, and accept no body or parameters.
+
+`GET /api/v1/watchlists/summaries` returns:
+
+```json
+{
+  "summaries": {
+    "<watchlistId>": {
+      "movieCount": 3,
+      "toWatchCount": 2,
+      "upcomingReleases": [{ "releaseDate": "2026-12-31", "title": "Example" }]
+    }
+  }
+}
+```
+
+- Every accessible list has an entry, including empty ones (`0`, `0`, `[]`).
+- `toWatchCount` leaves out movies the caller has marked watched. Another member's marks never count.
+- `upcomingReleases` holds up to three unwatched release dates in ascending order, one title per date, starting from the day before today's UTC date. The client shows the first entry whose `releaseDate` is on or after its own local date, if any.
+- `summaries` is a fixed path segment, never read as a `{watchlistId}`.
+
+`GET /api/v1/movies/saved` returns `{ savedMovies: { [tmdbId]: { [watchlistId]: itemId } } }`. A movie on no accessible list is absent, and a caller with no movies gets `{ "savedMovies": {} }`. `itemId` is the ID that `DELETE /api/v1/watchlists/{watchlistId}/items/{itemId}` takes.
+
+Both: `401` for a missing or invalid bearer, before any list is read; unexpected errors return `500`.
+
 ### Target-scoped item add and remove
 
 Bearer-only, for any list the caller may edit (personal, or shared as owner or accepted editor). Both use the same `addWatchlistItem` / `removeWatchlistItem` domain rules and TMDb movie validation as the web `/api/watchlist` routes.
