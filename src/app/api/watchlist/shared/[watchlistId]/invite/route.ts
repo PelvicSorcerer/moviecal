@@ -14,6 +14,7 @@ import {
 } from '../../../../../../lib/supabase/server';
 import { createSupabaseWatchlistRepository } from '../../../../../../lib/supabase/watchlist';
 import { apiError, handleDomainError } from '../../../../../../lib/api/response';
+import { toShareableOrigin } from '../../../../../../lib/request-origin';
 
 function applyAuthCookies(
   auth: Exclude<Awaited<ReturnType<typeof authenticateApiRequest>>, NextResponse>,
@@ -75,7 +76,7 @@ export async function POST(
       const response = NextResponse.json({});
       const result = createE2EInviteLink({
         actorUserId: auth.user.id,
-        baseUrl: request.nextUrl.origin,
+        baseUrl: toShareableOrigin(request.nextUrl.origin),
         reader: request.cookies,
         response,
         token: createWatchlistInviteToken(),
@@ -94,7 +95,7 @@ export async function POST(
 
     const result = await createSharedWatchlistInviteLink({
       actorUserId: auth.user.id,
-      baseUrl: request.nextUrl.origin,
+      baseUrl: toShareableOrigin(request.nextUrl.origin),
       repository: createSupabaseWatchlistRepository({
         userClient: createServerSupabaseClient(auth.accessToken),
         adminClient: createServerSupabaseServiceRoleClient(),

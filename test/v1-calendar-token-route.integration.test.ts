@@ -196,6 +196,19 @@ describe('v1 calendar-token route (mobile Bearer surface)', () => {
     });
   });
 
+  it('gives a public-address link to a request on the former address', async () => {
+    setupAuthenticatedRouteMocks();
+    const request = bearerRequest();
+    request.headers.set('x-forwarded-host', 'moviecal-nine.vercel.app');
+
+    const { GET } = await import('../src/app/api/v1/calendar-token/route');
+    const body = (await (await GET(request)).json()) as { subscriptionUrl: string };
+
+    expect(body.subscriptionUrl).toMatch(
+      /^https:\/\/moviecal\.pelvicsorcerer\.com\/api\/calendar\//,
+    );
+  });
+
   it('is idempotent: repeated calls return the same subscription URL', async () => {
     setupAuthenticatedRouteMocks();
 

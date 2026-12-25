@@ -15,7 +15,7 @@ Production answers at two addresses:
 
 The iOS app's Release build calls the first address (`MOVIECAL_API_BASE_URL`).
 
-The site builds its links from the address of the request, so neither needs an environment variable. Sign-in cookies belong to one address, so signing in on one does not sign you in on the other.
+The site builds its links from the address of the request, so neither needs an environment variable. The exception is links people keep or send on (the calendar subscription and list invites): a request on the old address gets them on the first one (`toShareableOrigin` in `src/lib/request-origin.ts`). Sign-in cookies belong to one address, so signing in on one does not sign you in on the other.
 
 The production Supabase project's **Site URL** is the first address, and its redirect URLs include both. Adding or changing an address means adding the four redirect URLs below for it and updating the home page and privacy links on Google's Branding page. Calendar subscriptions never move by themselves, so an address that has served one must keep working.
 
