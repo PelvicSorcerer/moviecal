@@ -39,23 +39,12 @@ struct MovieEntity: AppEntity {
         year.map { "\(title) (\($0))" } ?? title
     }
 
-    /// One label per movie, never the same twice: Siri hands back only the label
-    /// that was picked.
-    static func choiceLabels(for movies: [MovieEntity]) -> [String] {
-        var seen: [String: Int] = [:]
-        return movies.map { movie in
-            let label = movie.titleAndYear
-            seen[label, default: 0] += 1
-            let count = seen[label] ?? 1
-            return count == 1 ? label : "\(label), number \(count)"
-        }
-    }
-
     var displayRepresentation: DisplayRepresentation {
         DisplayRepresentation(
             title: "\(title)",
             subtitle: year.map { "\($0)" },
-            image: posterURL.map { DisplayRepresentation.Image(url: $0) }
+            image: MoviePosterStore.caches.data(for: posterURL).map { DisplayRepresentation.Image(data: $0) }
+                ?? posterURL.map { DisplayRepresentation.Image(url: $0) }
         )
     }
 

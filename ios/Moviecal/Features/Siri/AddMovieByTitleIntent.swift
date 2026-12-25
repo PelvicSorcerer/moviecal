@@ -31,9 +31,17 @@ struct AddMovieByTitleIntent {
     )
     var year: Int?
 
+    /// Filled only by the answer to "which one?".
+    @Parameter(
+        title: "Chosen Movie",
+        description: "The movie the person picked when MovieCal asked which one. Always leave it empty at first."
+    )
+    var movie: MovieEntity?
+
     static var parameterSummary: some ParameterSummary {
         Summary("Add \(\.$movieTitle) to my watchlist") {
             \.$year
+            \.$movie
         }
     }
 
@@ -41,20 +49,24 @@ struct AddMovieByTitleIntent {
 
     @MainActor
     func perform() async throws -> some ReturnsValue<MovieEntity> & ProvidesDialog {
-        let movie: MovieEntity
-        switch try await watchlist.movies(titled: movieTitle, year: year) {
-        case .clear(let match): movie = MovieEntity(match)
-        case .unclear(let matches): movie = try await choose(from: matches.map(MovieEntity.init))
-        }
-        let title = try await watchlist.addToWatchlist(tmdbId: movie.id)
+        let movie = try await clearMovie()
+        let title = try await watchlist.addWithPoster(movie)
+        // Siri AI shows the returned movie's card.
         return .result(value: movie, dialog: "\(title) is on your MovieCal watchlist.")
     }
 
     @MainActor
-    private func choose(from movies: [MovieEntity]) async throws -> MovieEntity {
-        let options = MovieEntity.choiceLabels(for: movies).map { IntentChoiceOption(title: "\($0)") }
-        let choice = try await requestChoice(between: options + [.cancel], dialog: "Which movie?")
-        guard let index = options.firstIndex(of: choice) else { throw SiriError.noMatch }
-        return movies[index]
+    private func clearMovie() async throws -> MovieEntity {
+        if let movie { return movie }
+        switch try await watchlist.movies(titled: movieTitle, year: year) {
+        case .clear(let match):
+            return MovieEntity(match)
+        case .unclear(let matches):
+            // Ends this run and starts it again with the answer. The titles are in
+            // the question too, in case Siri reads it without showing the list.
+            let choices = await watchlist.choices(from: matches)
+            let titles = choices.map(\.titleAndYear).formatted(.list(type: .or))
+            throw $movie.needsDisambiguationError(among: choices, dialog: "Which movie: \(titles)?")
+        }
     }
 }

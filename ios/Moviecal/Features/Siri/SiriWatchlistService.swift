@@ -33,19 +33,24 @@ enum SpokenTitleMatch: Equatable {
 final class SiriWatchlistService {
     /// How many matches Siri is asked to choose between.
     static let matchLimit = 10
+    /// How many Siri AI is asked to choose between, which it may read aloud.
+    static let choiceLimit = 5
 
     private let apiClient: APIClient
     private let authClient: any SupabaseAuthClientProtocol
     private let recentMovies: RecentMovieStore
+    private let posters: MoviePosterStore
 
     init(
         apiClient: APIClient,
         authClient: any SupabaseAuthClientProtocol,
-        recentMovies: RecentMovieStore = .caches
+        recentMovies: RecentMovieStore = .caches,
+        posters: MoviePosterStore = .caches
     ) {
         self.apiClient = apiClient
         self.authClient = authClient
         self.recentMovies = recentMovies
+        self.posters = posters
     }
 
     /// A sign-in still waiting on the Apple new-account question is never saved
@@ -106,6 +111,22 @@ final class SiriWatchlistService {
     /// ID, and Siri and saved shortcuts refer to a movie by ID only.
     func movies(ids: [Int]) -> [MovieSearchResult] {
         recentMovies.movies(ids: ids)
+    }
+
+    /// The movies to offer when a title isn't clear, with their posters ready.
+    func choices(from matches: [MovieSearchResult]) async -> [MovieEntity] {
+        let movies = matches.prefix(Self.choiceLimit).map(MovieEntity.init)
+        await posters.load(movies.map(\.posterURL))
+        return movies
+    }
+
+    /// Adds the movie and gets its poster ready at the same time, so the poster
+    /// adds little or no wait.
+    func addWithPoster(_ movie: MovieEntity) async throws -> String {
+        async let poster: Void = posters.load([movie.posterURL])
+        let title = try await addToWatchlist(tmdbId: movie.id)
+        await poster
+        return title
     }
 
     /// Adds the movie to the personal watchlist and returns its title. A movie
