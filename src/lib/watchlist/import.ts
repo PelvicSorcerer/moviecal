@@ -7,6 +7,8 @@ import type { NormalizedMovieSummary } from '../tmdb/client';
 
 export const MAX_IMPORT_LINES = 200;
 export const MAX_IMPORT_SUGGESTIONS = 5;
+/** The most of a title that is searched for. */
+export const MAX_IMPORT_TITLE_LENGTH = 200;
 /** Below this many TMDb votes a film is too little known to trust on its title alone. */
 export const WELL_KNOWN_VOTES = 100;
 

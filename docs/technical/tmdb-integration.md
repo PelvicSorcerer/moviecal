@@ -10,7 +10,7 @@ API usage
 Near-miss titles
 - TMDb needs every typed word to be in the title (any order) and accepts an unfinished word only at the end. `src/lib/movie-title.ts` builds looser searches around that: one without small words and with the last ending trimmed, then up to three that each put one shortened word last.
 - `GET /api/movies/search` uses them on page 1 when the typed text finds at most one page and no film with that title. Added films count in `totalResults`. A failed looser search leaves the typed results as they are.
-- `GET /api/watchlist/import/match` uses them when no result is clearly meant. `/api/v1/movies/search` does not use them.
+- `GET /api/watchlist/import/match` and `GET /api/v1/movies/match` use them when no result is clearly meant (both through `src/lib/watchlist/import-match.ts`). `/api/v1/movies/search` does not use them.
 
 Caching and rate limits
 - Cache search results and movie details in the local movies table (raw_json + release_date) to limit TMDb calls.
