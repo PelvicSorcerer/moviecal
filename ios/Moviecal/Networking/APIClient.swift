@@ -154,6 +154,31 @@ public final class APIClient {
         return body.results
     }
 
+    // MARK: - List import
+
+    /// The server's limit on `line`.
+    private static let maxImportLineLength = 500
+
+    /// Suggestions for one line of a pasted movie list. The line goes as typed;
+    /// the server reads it.
+    func matchMovie(line: String) async throws -> ImportMatch {
+        let request = try await makeRequest(
+            path: "/api/v1/movies/match",
+            method: "GET",
+            queryItems: [URLQueryItem(name: "line", value: String(line.prefix(Self.maxImportLineLength)))]
+        )
+        return try await send(request.encodingPlusInQuery())
+    }
+
+    /// Adds a movie to one list the caller owns or edits. False means the
+    /// movie was already on it.
+    func addItem(tmdbId: Int, toWatchlist watchlistId: String) async throws -> Bool {
+        var request = try await makeRequest(path: "/api/v1/watchlists/\(watchlistId)/items", method: "POST")
+        request.httpBody = try encoder.encode(AddWatchlistItemRequestBody(tmdbId: tmdbId))
+        let body: AddedItemResponseBody = try await send(request)
+        return body.created
+    }
+
     // MARK: - Calendar token
 
     public func fetchCalendarSubscriptionURL() async throws -> URL {
@@ -287,6 +312,10 @@ private struct AddWatchlistItemRequestBody: Encodable {
     let tmdbId: Int
 }
 
+private struct AddedItemResponseBody: Decodable {
+    let created: Bool
+}
+
 private struct RemoveWatchlistItemRequestBody: Encodable {
     let watchlistItemId: String
 }
@@ -332,4 +361,15 @@ private struct WatchlistItemResponseBody: Decodable {
 
 private struct MovieSearchResponseBody: Decodable {
     let results: [MovieSearchResult]
+}
+
+private extension URLRequest {
+    /// `URLComponents` leaves `+` as it is, which the server reads as a space.
+    func encodingPlusInQuery() -> URLRequest {
+        guard let url, var components = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return self }
+        components.percentEncodedQuery = components.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B")
+        var request = self
+        request.url = components.url
+        return request
+    }
 }
