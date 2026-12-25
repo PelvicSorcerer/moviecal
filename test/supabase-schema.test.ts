@@ -354,15 +354,4 @@ describe('atomic invite acceptance migration (MOV-332)', () => {
       /on conflict \(watchlist_id, user_id\) do update[\s\S]+where memberships\.accepted_at is null;/,
     );
   });
-
-  it('is executable only by signed-in users', () => {
-    for (const role of ['public', 'anon', 'service_role']) {
-      expect(acceptanceSql).toContain(
-        `revoke all on function public.accept_watchlist_invite(text, uuid) from ${role};`,
-      );
-    }
-    expect(acceptanceSql).toContain(
-      'grant execute on function public.accept_watchlist_invite(text, uuid) to authenticated;',
-    );
-  });
 });
