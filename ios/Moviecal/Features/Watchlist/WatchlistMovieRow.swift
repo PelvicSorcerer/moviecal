@@ -24,7 +24,7 @@ struct WatchlistMovieRow: View {
                 if let overview = movie.overview, !overview.isEmpty {
                     Text(overview)
                         .font(.footnote)
-                        .lineLimit(3)
+                        .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 3)
                 }
                 Link("IMDb", destination: movie.imdbURL(websiteURL: websiteURL))
                     .font(.subheadline)
