@@ -6,6 +6,7 @@ import {
   formatShowingTime,
   isZipCode,
   SHOWTIMES_CREDITS,
+  SHOWTIMES_RADIUS_MILES,
   SHOWTIMES_SOURCE_NAMES,
   type ShowtimesResponse,
   type TheaterShowtimes,
@@ -129,6 +130,11 @@ function describeSearch(search: Search, zip: string, theaterCount: number): stri
     return 'Showtimes aren’t available right now. Try again in a few minutes.';
   }
 
+  if (sources.some(({ nearestFarther }) => nearestFarther)) {
+    return `No showtimes found within ${SHOWTIMES_RADIUS_MILES} miles of ${zip} on this day. `
+      + 'This is the nearest theater we found with this movie.';
+  }
+
   return sources.some(({ status }) => status === 'ok')
     ? `No showtimes found near ${zip} on this day.`
     : `We couldn’t find ZIP code ${zip}. Check it and try again.`;
@@ -190,15 +196,21 @@ export function ShowtimesPanel({
   }
 
   const sources = search.status === 'done' ? search.response.sources : [];
-  const theaters = sources
-    .flatMap((result) => result.theaters)
-    .sort((a, b) => (a.distanceMiles ?? Infinity) - (b.distanceMiles ?? Infinity));
+  const byDistance = (a: TheaterShowtimes, b: TheaterShowtimes) =>
+    (a.distanceMiles ?? Infinity) - (b.distanceMiles ?? Infinity);
+  const theaters = sources.flatMap((result) => result.theaters).sort(byDistance);
+  // Offered only when no source has a theater nearby.
+  const farther = theaters.length === 0
+    ? sources.flatMap(({ nearestFarther }) => nearestFarther ?? []).sort(byDistance).slice(0, 1)
+    : [];
+  const shown = theaters.length > 0 ? theaters : farther;
   const missing = sources
     .filter(({ status }) => status === 'unavailable')
     .map(({ source }) => SHOWTIMES_SOURCE_NAMES[source]);
   const isLimitReached = sources.some(({ status }) => status === 'limit-reached');
   const credits = sources
-    .filter((result) => result.theaters.length > 0)
+    .filter((result) => result.theaters.length > 0
+      || (farther.length > 0 && result.nearestFarther === farther[0]))
     .flatMap(({ source }) => SHOWTIMES_CREDITS[source] ?? []);
   const canRetry = search.status === 'failed' || missing.length > 0;
 
@@ -228,10 +240,10 @@ export function ShowtimesPanel({
         </p>
       ) : null}
 
-      {theaters.length > 0 ? (
+      {shown.length > 0 ? (
         <>
           <ul className="flex flex-col gap-5">
-            {theaters.map((theater) => (
+            {shown.map((theater) => (
               <Theater key={theater.id} date={date} movieTitle={movie.title} theater={theater} />
             ))}
           </ul>

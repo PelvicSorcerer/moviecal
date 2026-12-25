@@ -106,6 +106,31 @@ describe('showtimes on a list', () => {
     expect(requests()[1]).toContain('date=2026-12-26');
   });
 
+  it('shows the nearest farther theater when none is nearby', async () => {
+    window.localStorage.setItem('moviecal:showtimes-zip', '72712');
+    respond(findE2EShowtimes({ date: TODAY, zip: '72712' }));
+    renderList();
+    press('Showtimes');
+
+    const message = await screen.findByText(/No showtimes found within 30 miles of 72712/);
+    expect(message.className).toBe('');
+    expect(screen.getByRole('heading', { name: 'Malco Test Cinema Grill' })).toBeTruthy();
+    expect(screen.getByText(/70\.3 miles away/)).toBeTruthy();
+    expect(screen.getByRole('link', { name: /API Cinéma/ })).toBeTruthy();
+  });
+
+  it('leaves the farther theater out when another source has one nearby', async () => {
+    window.localStorage.setItem('moviecal:showtimes-zip', '66062');
+    respond({ sources: [found.sources[0], ...findE2EShowtimes({ date: TODAY, zip: '72712' }).sources] });
+    renderList();
+    press('Showtimes');
+
+    expect(await screen.findByText('AMC Test Town 12')).toBeTruthy();
+    expect(screen.queryByText('Malco Test Cinema Grill')).toBeNull();
+    expect(screen.queryByText(/within 30 miles/)).toBeNull();
+    expect(screen.queryByRole('link', { name: /API Cinéma/ })).toBeNull();
+  });
+
   it('says when the ZIP code is unknown', async () => {
     window.localStorage.setItem('moviecal:showtimes-zip', '00000');
     respond(answer('unknown-area'));

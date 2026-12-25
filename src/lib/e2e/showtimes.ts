@@ -38,6 +38,18 @@ export function findE2EShowtimes({ date, zip }: Pick<ShowtimesQuery, 'date' | 'z
     })),
   };
 
+  // Nothing nearby, one theater farther off.
+  if (zip === '72712') {
+    return {
+      sources: [{
+        source: 'api-cinema',
+        status: 'ok',
+        theaters: [],
+        nearestFarther: { ...otherTheater, distanceMiles: 70.3 },
+      }],
+    };
+  }
+
   return {
     sources: [
       { source: 'amc', status: 'ok', theaters },

@@ -114,9 +114,29 @@ describe('GET /api/showtimes with API Cinéma', () => {
       showtime('good', '12:05'),
     ]));
 
-    const [{ theaters }] = await results();
+    const [{ nearestFarther, theaters }] = await results();
+    expect(nearestFarther).toBeUndefined();
     expect(theaters).toHaveLength(1);
     expect(theaters[0].showings.map(({ id }: { id: string }) => id)).toEqual(['api-cinema-good']);
+  });
+
+  it('gives the nearest farther theater when none is nearby, with no further request', async () => {
+    const tupelo = { ...paradiso, id: 'tupelo', name: 'Malco Tupelo', lat: 34.2278, lng: -88.7235 };
+    const jonesboro = { ...paradiso, id: 'jonesboro', name: 'AMC Jonesboro', lat: 35.8423, lng: -90.7043 };
+    vi.stubEnv('AMC_API_KEY', 'amc-key-for-tests');
+    fetchMock.mockImplementation(async (url) => (
+      url.origin === 'https://api.amctheatres.com'
+        ? new Response('{}', { status: 500 })
+        : page([showtime('t', '19:00', { cinema: tupelo }), showtime('j', '19:00', { cinema: jonesboro })])
+    ));
+
+    const [, other] = await results();
+    expect(other.theaters).toEqual([]);
+    // AMC is only asked about nearby theaters, so a farther one of theirs still counts.
+    expect(other.nearestFarther).toMatchObject({
+      name: 'AMC Jonesboro', distanceMiles: expect.closeTo(66, -1),
+    });
+    expect(fetchMock.mock.calls.filter(([url]) => url.origin === 'https://api.api-cinema.com')).toHaveLength(1);
   });
 
   it('leaves AMC theaters to AMC only when AMC is set up', async () => {
