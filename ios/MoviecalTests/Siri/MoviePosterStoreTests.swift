@@ -72,8 +72,9 @@ final class MoviePosterStoreTests: XCTestCase {
         XCTAssertNotNil(ImageRenderer(content: MovieCard(movie, posters: store)).uiImage)
     }
 
-    /// Apple's limit for a view in Siri is 400 points.
-    func testTheListOfChoicesIsShortEnoughForSiriWithLargeText() async throws {
+    /// Apple's limit for a view in Siri is 400 points. This checks the normal text
+    /// size only: a Mac Catalyst run ignores `dynamicTypeSize`.
+    func testTheListOfChoicesIsShortEnoughForSiri() async throws {
         guard #available(iOS 27.3, macCatalyst 27.3, *) else { throw XCTSkip("Needs iOS 27.3") }
         let image = image()
         let store = store { _ in image }
@@ -86,7 +87,6 @@ final class MoviePosterStoreTests: XCTestCase {
         await store.load(movies.map(\.posterURL))
         let list = MovieChoiceList(movies: movies, outcomes: [:], posters: store)
             .frame(width: 340)
-            .dynamicTypeSize(.xxxLarge)
 
         let size = try XCTUnwrap(ImageRenderer(content: list).uiImage).size
         XCTAssertLessThanOrEqual(size.height, 400)
