@@ -17,6 +17,10 @@ import { WatchlistInvitePageClient } from './watchlist-invite-page-client';
 export const metadata: Metadata = {
   title: 'Watchlist invite',
   description: 'Join a shared movie list on moviecal.',
+  // The URL is a bearer secret. This repeats the middleware's Referrer-Policy
+  // header inside the document, and keeps the page out of search indexes.
+  referrer: 'no-referrer',
+  robots: { index: false, follow: false },
 };
 
 export default async function WatchlistInvitePage(

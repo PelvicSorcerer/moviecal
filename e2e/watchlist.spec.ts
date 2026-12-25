@@ -325,6 +325,64 @@ test('invite links can be accepted by another signed-in user', async ({
   ).toBeVisible();
 });
 
+test('the secret invite page is uncacheable and never leaks its URL', async ({
+  page,
+  seedAuthenticatedSession,
+  switchAuthenticatedUser,
+}) => {
+  const sharedWatchlist = createE2ESharedWatchlist('Friday movie night', 0);
+  const token = 'private-invite-token-0123456789';
+
+  await seedAuthenticatedSession({
+    sharedState: {
+      inviteLinks: [
+        createE2EWatchlistInviteLink({ token, watchlistId: sharedWatchlist.id }),
+      ],
+      memberships: [],
+    },
+    user: 'owner',
+    watchlists: [
+      {
+        id: `e2e-personal-watchlist-e2e-user`,
+        kind: 'personal',
+        name: 'My watchlist',
+        ownerUserId: 'e2e-user',
+      },
+      sharedWatchlist,
+    ],
+  });
+  await switchAuthenticatedUser('collaborator');
+
+  const requests: Promise<{ referer: string | undefined; url: string }>[] = [];
+  page.on('request', (request) => {
+    requests.push(
+      request.allHeaders()
+        .then((headers) => ({ referer: headers.referer, url: request.url() }))
+        .catch(() => ({ referer: undefined, url: request.url() })),
+    );
+  });
+
+  const response = await page.goto(`/watchlist/invite/${token}`);
+
+  // `next dev` forces `no-cache, must-revalidate` on every page. A production
+  // server keeps the middleware's `private, no-store, max-age=0`.
+  expect(response?.headers()['cache-control']).toMatch(/no-store|^no-cache, must-revalidate$/);
+  expect(response?.headers()['referrer-policy']).toBe('no-referrer');
+  expect(response?.headers()['x-robots-tag']).toBe('noindex, nofollow');
+  await expect(page.locator('meta[name="referrer"]')).toHaveAttribute('content', 'no-referrer');
+
+  await page.getByRole('button', { name: 'Join Friday movie night' }).click();
+  await expect(page).toHaveURL(`/watchlist/${sharedWatchlist.id}`);
+
+  const appOrigin = new URL(page.url()).origin;
+  const seen = await Promise.all(requests);
+
+  expect(seen.length).toBeGreaterThan(0);
+  expect(seen.filter(({ url }) => !url.startsWith(`${appOrigin}/`) && !url.startsWith('data:')))
+    .toEqual([]);
+  expect(seen.filter(({ referer }) => referer?.includes(token))).toEqual([]);
+});
+
 test('owners can inspect and remove shared watchlist members', async ({
   page,
   seedAuthenticatedSession,
