@@ -11,7 +11,7 @@ struct AddMovieByTitleIntent {
     static let description = IntentDescription(
         """
         Adds a movie to the person's own MovieCal watchlist, which tracks movies and their \
-        release dates. If several movies fit the title, it asks which one.
+        release dates. If no movie clearly fits the title, it asks which one.
         """,
         searchKeywords: ["film", "save", "track", "watch later", "want to see"]
     )
@@ -41,15 +41,18 @@ struct AddMovieByTitleIntent {
 
     @MainActor
     func perform() async throws -> some ReturnsValue<MovieEntity> & ProvidesDialog {
-        let matches = try await watchlist.movies(titled: movieTitle, year: year).map(MovieEntity.init)
-        let movie = matches.count == 1 ? matches[0] : try await choose(from: matches)
+        let movie: MovieEntity
+        switch try await watchlist.movies(titled: movieTitle, year: year) {
+        case .clear(let match): movie = MovieEntity(match)
+        case .unclear(let matches): movie = try await choose(from: matches.map(MovieEntity.init))
+        }
         let title = try await watchlist.addToWatchlist(tmdbId: movie.id)
         return .result(value: movie, dialog: "\(title) is on your MovieCal watchlist.")
     }
 
     @MainActor
     private func choose(from movies: [MovieEntity]) async throws -> MovieEntity {
-        let options = movies.map { IntentChoiceOption(title: "\($0.titleAndYear)") }
+        let options = MovieEntity.choiceLabels(for: movies).map { IntentChoiceOption(title: "\($0)") }
         let choice = try await requestChoice(between: options + [.cancel], dialog: "Which movie?")
         guard let index = options.firstIndex(of: choice) else { throw SiriError.noMatch }
         return movies[index]
