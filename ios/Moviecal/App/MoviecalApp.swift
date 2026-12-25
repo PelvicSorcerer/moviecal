@@ -13,12 +13,14 @@ private struct AppDependencies {
     let authStore: AuthStore
     let apiClient: APIClient
     let appleSignIn: AppleSignInViewModel
+    let siteLinks: SiteLinks
 
     init() throws {
         let environment = try APIEnvironment.fromInfoPlist()
         let authClient = try Self.makeAuthClient()
         let store = AuthStore(authClient: authClient, appleUsers: .keychain)
         authStore = store
+        siteLinks = SiteLinks(environment: environment)
         apiClient = APIClient(
             environment: environment,
             tokenProvider: SupabaseAuthTokenProvider(authClient: authClient)
@@ -64,7 +66,8 @@ struct MoviecalApp: App {
                 RootView(
                     authStore: dependencies.authStore,
                     apiClient: dependencies.apiClient,
-                    appleSignIn: dependencies.appleSignIn
+                    appleSignIn: dependencies.appleSignIn,
+                    siteLinks: dependencies.siteLinks
                 )
             case .failure(let error):
                 ConfigurationErrorView(error: error)

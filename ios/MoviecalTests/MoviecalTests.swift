@@ -19,7 +19,12 @@ final class MoviecalTests: XCTestCase {
             unsavedClient: MockUnsavedAuthClient(),
             makeAPIClient: { _ in apiClient }
         )
-        let view = RootView(authStore: authStore, apiClient: apiClient, appleSignIn: appleSignIn)
+        let view = RootView(
+            authStore: authStore,
+            apiClient: apiClient,
+            appleSignIn: appleSignIn,
+            siteLinks: SiteLinks(environment: APIEnvironment(baseURL: URL(string: "https://api.moviecal.test")!))
+        )
         XCTAssertNotNil(view.body)
     }
 }
