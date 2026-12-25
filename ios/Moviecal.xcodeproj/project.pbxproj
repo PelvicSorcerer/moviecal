@@ -65,6 +65,7 @@
 		CAFEF00D000000000000041B /* AppleSignInViewModelTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = CAFEF00D000000000000041A /* AppleSignInViewModelTests.swift */; };
 		CAFEF00D0000000000000501 /* SiriWatchlistService.swift in Sources */ = {isa = PBXBuildFile; fileRef = CAFEF00D0000000000000500 /* SiriWatchlistService.swift */; };
 		CAFEF00D0000000000000503 /* MovieEntity.swift in Sources */ = {isa = PBXBuildFile; fileRef = CAFEF00D0000000000000502 /* MovieEntity.swift */; };
+		CAFEF00D0000000000000509 /* AddMovieByTitleIntent.swift in Sources */ = {isa = PBXBuildFile; fileRef = CAFEF00D0000000000000508 /* AddMovieByTitleIntent.swift */; };
 		CAFEF00D0000000000000505 /* AddMovieToWatchlistIntent.swift in Sources */ = {isa = PBXBuildFile; fileRef = CAFEF00D0000000000000504 /* AddMovieToWatchlistIntent.swift */; };
 		CAFEF00D0000000000000507 /* MoviecalShortcuts.swift in Sources */ = {isa = PBXBuildFile; fileRef = CAFEF00D0000000000000506 /* MoviecalShortcuts.swift */; };
 		CAFEF00D0000000000000511 /* SiriWatchlistServiceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = CAFEF00D0000000000000510 /* SiriWatchlistServiceTests.swift */; };
@@ -152,6 +153,7 @@
 		CAFEF00D000000000000041C /* Moviecal.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = Moviecal.entitlements; sourceTree = "<group>"; };
 		CAFEF00D0000000000000500 /* SiriWatchlistService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SiriWatchlistService.swift; sourceTree = "<group>"; };
 		CAFEF00D0000000000000502 /* MovieEntity.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MovieEntity.swift; sourceTree = "<group>"; };
+		CAFEF00D0000000000000508 /* AddMovieByTitleIntent.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AddMovieByTitleIntent.swift; sourceTree = "<group>"; };
 		CAFEF00D0000000000000504 /* AddMovieToWatchlistIntent.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AddMovieToWatchlistIntent.swift; sourceTree = "<group>"; };
 		CAFEF00D0000000000000506 /* MoviecalShortcuts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MoviecalShortcuts.swift; sourceTree = "<group>"; };
 		CAFEF00D0000000000000510 /* SiriWatchlistServiceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SiriWatchlistServiceTests.swift; sourceTree = "<group>"; };
@@ -428,6 +430,7 @@
 			children = (
 				CAFEF00D0000000000000500 /* SiriWatchlistService.swift */,
 				CAFEF00D0000000000000502 /* MovieEntity.swift */,
+				CAFEF00D0000000000000508 /* AddMovieByTitleIntent.swift */,
 				CAFEF00D0000000000000504 /* AddMovieToWatchlistIntent.swift */,
 				CAFEF00D0000000000000506 /* MoviecalShortcuts.swift */,
 			);
@@ -610,6 +613,7 @@
 				CAFEF00D0000000000000077 /* MainTabView.swift in Sources */,
 				CAFEF00D0000000000000501 /* SiriWatchlistService.swift in Sources */,
 				CAFEF00D0000000000000503 /* MovieEntity.swift in Sources */,
+				CAFEF00D0000000000000509 /* AddMovieByTitleIntent.swift in Sources */,
 				CAFEF00D0000000000000505 /* AddMovieToWatchlistIntent.swift in Sources */,
 				CAFEF00D0000000000000507 /* MoviecalShortcuts.swift in Sources */,
 				CAFEF00D0000000000000079 /* SearchView.swift in Sources */,

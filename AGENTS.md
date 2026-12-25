@@ -23,6 +23,7 @@ This repository is prepared for issue-by-issue agent execution. Read this file f
 - Branch prefix conventions live in `docs/operators/branch-prefixes.json`, enforced against CI `branches:` filters by `npm run check:branch-ci`. Use `agent/**` for implementation work, `docs/**` or `chore/**` for governance/maintenance work not tied to a specific issue.
 - Keep PR scope to one Linear issue unless it explicitly says otherwise. If a change alters operator behavior, update the governance docs it affects in the same PR.
 - **Siri support:** every new iOS app feature exposes what it does to Siri through App Intents, where that makes sense and is useful. The issue's scope and the PR say how, or why not: in the template's **Siri** section, or in the summary of a PR that doesn't use the template.
+  - Copy the pattern in [docs/technical/siri.md](docs/technical/siri.md).
   - Follow Apple's current documentation, not memory: [App Intents](https://developer.apple.com/documentation/appintents), [App schema domains](https://developer.apple.com/documentation/appintents/app-schema-domains) and [Bringing custom actions and content to Siri](https://developer.apple.com/documentation/appintents/bringing-custom-actions-and-content-to-siri).
   - Actions that delete something or affect other people ask for confirmation. Anything that reads or changes a person's lists needs an unlocked device.
   - Never expose the calendar subscription link, access tokens, sign-in or sign-out, deleting a shared list, or removing members.

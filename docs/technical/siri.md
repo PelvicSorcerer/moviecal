@@ -1,0 +1,68 @@
+# Siri
+
+How the iOS app opens its actions to Siri, and the pattern new actions copy. The rule for when a feature needs this is in `AGENTS.md` (Siri support). Checked against Apple's documentation, the guidance inside Xcode 27.3, and test builds on 2026-12-24. **Nothing here has been tried on an iPhone yet:** see [Still to prove](#still-to-prove-on-an-iphone).
+
+## Two kinds of Siri
+
+| | Who has it | How it finds an action |
+| --- | --- | --- |
+| Set phrases (App Shortcuts) | iOS 18 and later | The phrases in `MoviecalShortcuts`. Siri asks for the movie. |
+| Siri AI | iOS 27.3 and later on an Apple Intelligence iPhone | A normal sentence naming MovieCal, or any sentence while MovieCal is open. |
+
+During [Apple's preview](https://developer.apple.com/documentation/appintents/siri-ai-developer-preview), Siri AI runs an app's own actions only in builds from Xcode or internal TestFlight. In App Store and external TestFlight builds, it uses only actions that fit one of Apple's built-in categories ("schemas").
+
+## The pattern
+
+1. **Put the work in a plain Swift service** such as `SiriWatchlistService`, tested in `MoviecalTests` without a simulator. The intent only calls it. Errors are `SiriError`, whose wording is fixed.
+2. **For iOS 18, write an ordinary `AppIntent`** and, if it deserves a set phrase, an `AppShortcut`.
+3. **For Siri AI, make it a tool.** Which way depends on the parameters:
+   - *They're plain values, or things Siri can find* (see below): leave the intent as it is and add a gated extension. Never put `@available` on an intent that already works on older iPhones.
+
+     ```swift
+     @available(iOS 27.3, *)
+     extension SomeIntent: ToolIntent {}
+     ```
+   - *Otherwise:* write a separate `@available(iOS 27.3, *) @AppIntent(.tool)` intent over the same service, as `AddMovieByTitleIntent` does.
+4. **Write the title, description and every parameter description for someone who has never seen the app.** Siri picks and fills the action from that text alone.
+5. **Say what happened, and return the result** (`ReturnsValue`), so Siri can use it in a next step.
+6. Set `authenticationPolicy` to `.requiresLocalDeviceAuthentication` for anything that reads or changes a person's lists. Confirm before deleting or affecting other people, not before adding.
+7. **Build, then run Apple's Siri Integration Advisor** and fix what applies:
+
+   ```sh
+   DEVELOPER_DIR=/Applications/Xcode_27.3.app/Contents/Developer \
+     xcrun sirimetadataanalyzer path/to/Moviecal.app
+   ```
+
+### What Siri AI can find
+
+For a tool, Siri AI finds things only through Spotlight (`IndexedEntity`) or, for a small set, a query that returns everything (`EnumerableEntityQuery`). **It never calls a text search** (`EntityStringQuery`). So:
+
+- Movies already on a list, and the lists themselves, can be found once they are made available that way.
+- Any other movie can't: TMDb's catalog is too big to index. `AddMovieByTitleIntent` therefore takes the title as text and searches in the app. One movie with exactly that title is added; otherwise Siri asks, showing years.
+
+### Every set phrase needs a matching tool
+
+One tool anywhere in the app makes Siri stop using **all** of the app's set phrases, though they stay in Spotlight, the Shortcuts app and on the Action button. `AddMovieByTitleIntent` covers the three "Add a movie…" phrases, asking for the title if it's missing. The tool is marked as starting at iOS 27.3 in the built app, so older versions should keep the phrases.
+
+## Which route adding a movie uses
+
+| | Tool (in the app now) | Apple's `.video.addToWatchList` category |
+| --- | --- | --- |
+| App Store builds | No, during the preview | Yes |
+| Set phrases in Siri | Turned off | Kept |
+| Finds a movie by title | The app searches | Siri calls our text search, which this route accepts |
+| Builds with an iOS 18 target | Yes | Yes, without the category's playback part and without warnings |
+| Advisor | 4 notes: `MovieEntity` properties have no descriptions, which need an iOS 27.3 target | No findings |
+| Cost | One small intent | Five more types, mostly empty (cast, genres, trailers) |
+| Main doubt | None in Apple's documentation | Apple describes it as the watchlist "in the TV app", so Siri may send the request there |
+
+Apple doesn't allow both on one action. The tool is in the app because Apple documents exactly this use and later actions have no matching category. The category version is ready to try on the branch `agent/MOV-573-video-category-trial`, which swaps it in for the tool. **If it works on an iPhone, switch to it:** it's the only one that would reach the App Store.
+
+## Still to prove on an iPhone
+
+The checks compile the iOS 27.3 code but never run it, because the hosted Mac is older than 27.3. Record the results here:
+
+- [ ] Tool: one sentence naming MovieCal and the movie adds it.
+- [ ] Tool: Siri AI shows the "Which movie?" question and accepts a spoken answer.
+- [ ] Category: the same sentence reaches MovieCal and not the TV app, with MovieCal closed and open.
+- [ ] The set phrases still work on iOS 18 to 27.2, and on a 27.3 iPhone without Apple Intelligence. Apple doesn't say what happens on the second.
