@@ -154,6 +154,21 @@ describe('v1 shared watchlist invite route (mobile Bearer surface)', () => {
       expect(world.activeLink()).not.toBeNull();
     });
 
+    it('gives a public-address link to a request on the former address', async () => {
+      const { POST } = await import('../src/app/api/v1/watchlists/[watchlistId]/invite/route');
+      const response = await POST(
+        new Request(`https://moviecal-nine.vercel.app/api/v1/watchlists/${SHARED}/invite`, {
+          headers: { authorization: 'Bearer valid-token' },
+          method: 'POST',
+        }),
+        { params: Promise.resolve({ watchlistId: SHARED }) },
+      );
+
+      expect((await response.json()).inviteUrl).toMatch(
+        /^https:\/\/moviecal\.pelvicsorcerer\.com\/watchlist\/invite\//,
+      );
+    });
+
     it('rotates an existing link so at most one stays live', async () => {
       const first = await createInvite();
       const firstBody = await first.json();

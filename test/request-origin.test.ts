@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { readRequestOrigin } from '../src/lib/request-origin';
+import { readRequestOrigin, toShareableOrigin } from '../src/lib/request-origin';
 
 describe('request origin helper', () => {
   it('prefers forwarded host and protocol when present', () => {
@@ -43,5 +43,21 @@ describe('request origin helper', () => {
         },
       }),
     ).toThrowError(/request host/);
+  });
+});
+
+describe('shareable origin', () => {
+  it('moves the former production address to the public one', () => {
+    expect(toShareableOrigin('https://moviecal-nine.vercel.app')).toBe(
+      'https://moviecal.pelvicsorcerer.com',
+    );
+  });
+
+  it.each([
+    'https://moviecal.pelvicsorcerer.com',
+    'https://moviecal-git-some-branch.vercel.app',
+    'http://localhost:3000',
+  ])('leaves %s as it is', (origin) => {
+    expect(toShareableOrigin(origin)).toBe(origin);
   });
 });
