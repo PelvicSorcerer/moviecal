@@ -66,9 +66,12 @@
 		CAFEF00D0000000000000501 /* SiriWatchlistService.swift in Sources */ = {isa = PBXBuildFile; fileRef = CAFEF00D0000000000000500 /* SiriWatchlistService.swift */; };
 		CAFEF00D0000000000000503 /* MovieEntity.swift in Sources */ = {isa = PBXBuildFile; fileRef = CAFEF00D0000000000000502 /* MovieEntity.swift */; };
 		CAFEF00D0000000000000509 /* AddMovieByTitleIntent.swift in Sources */ = {isa = PBXBuildFile; fileRef = CAFEF00D0000000000000508 /* AddMovieByTitleIntent.swift */; };
+		CAFEF00D00000000000005A3 /* MovieCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = CAFEF00D00000000000005A2 /* MovieCard.swift */; };
+		CAFEF00D00000000000005A1 /* MoviePosters.swift in Sources */ = {isa = PBXBuildFile; fileRef = CAFEF00D00000000000005A0 /* MoviePosters.swift */; };
 		CAFEF00D0000000000000505 /* AddMovieToWatchlistIntent.swift in Sources */ = {isa = PBXBuildFile; fileRef = CAFEF00D0000000000000504 /* AddMovieToWatchlistIntent.swift */; };
 		CAFEF00D0000000000000507 /* MoviecalShortcuts.swift in Sources */ = {isa = PBXBuildFile; fileRef = CAFEF00D0000000000000506 /* MoviecalShortcuts.swift */; };
 		CAFEF00D0000000000000511 /* SiriWatchlistServiceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = CAFEF00D0000000000000510 /* SiriWatchlistServiceTests.swift */; };
+		CAFEF00D00000000000005A5 /* MoviePosterStoreTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = CAFEF00D00000000000005A4 /* MoviePosterStoreTests.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -154,9 +157,12 @@
 		CAFEF00D0000000000000500 /* SiriWatchlistService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SiriWatchlistService.swift; sourceTree = "<group>"; };
 		CAFEF00D0000000000000502 /* MovieEntity.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MovieEntity.swift; sourceTree = "<group>"; };
 		CAFEF00D0000000000000508 /* AddMovieByTitleIntent.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AddMovieByTitleIntent.swift; sourceTree = "<group>"; };
+		CAFEF00D00000000000005A2 /* MovieCard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MovieCard.swift; sourceTree = "<group>"; };
+		CAFEF00D00000000000005A0 /* MoviePosters.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MoviePosters.swift; sourceTree = "<group>"; };
 		CAFEF00D0000000000000504 /* AddMovieToWatchlistIntent.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AddMovieToWatchlistIntent.swift; sourceTree = "<group>"; };
 		CAFEF00D0000000000000506 /* MoviecalShortcuts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MoviecalShortcuts.swift; sourceTree = "<group>"; };
 		CAFEF00D0000000000000510 /* SiriWatchlistServiceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SiriWatchlistServiceTests.swift; sourceTree = "<group>"; };
+		CAFEF00D00000000000005A4 /* MoviePosterStoreTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MoviePosterStoreTests.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -431,6 +437,8 @@
 				CAFEF00D0000000000000500 /* SiriWatchlistService.swift */,
 				CAFEF00D0000000000000502 /* MovieEntity.swift */,
 				CAFEF00D0000000000000508 /* AddMovieByTitleIntent.swift */,
+				CAFEF00D00000000000005A2 /* MovieCard.swift */,
+				CAFEF00D00000000000005A0 /* MoviePosters.swift */,
 				CAFEF00D0000000000000504 /* AddMovieToWatchlistIntent.swift */,
 				CAFEF00D0000000000000506 /* MoviecalShortcuts.swift */,
 			);
@@ -441,6 +449,7 @@
 			isa = PBXGroup;
 			children = (
 				CAFEF00D0000000000000510 /* SiriWatchlistServiceTests.swift */,
+				CAFEF00D00000000000005A4 /* MoviePosterStoreTests.swift */,
 			);
 			path = Siri;
 			sourceTree = "<group>";
@@ -614,6 +623,8 @@
 				CAFEF00D0000000000000501 /* SiriWatchlistService.swift in Sources */,
 				CAFEF00D0000000000000503 /* MovieEntity.swift in Sources */,
 				CAFEF00D0000000000000509 /* AddMovieByTitleIntent.swift in Sources */,
+				CAFEF00D00000000000005A3 /* MovieCard.swift in Sources */,
+				CAFEF00D00000000000005A1 /* MoviePosters.swift in Sources */,
 				CAFEF00D0000000000000505 /* AddMovieToWatchlistIntent.swift in Sources */,
 				CAFEF00D0000000000000507 /* MoviecalShortcuts.swift in Sources */,
 				CAFEF00D0000000000000079 /* SearchView.swift in Sources */,
@@ -639,6 +650,7 @@
 				BB29145C7C106CD6679925A3 /* MockSupabaseAuthClient.swift in Sources */,
 				BBAB92282EF4722A234AB6EB /* AuthStoreTests.swift in Sources */,
 				CAFEF00D0000000000000511 /* SiriWatchlistServiceTests.swift in Sources */,
+				CAFEF00D00000000000005A5 /* MoviePosterStoreTests.swift in Sources */,
 				A5D9402080B0053ED61DC354 /* SupabaseAuthTokenProviderTests.swift in Sources */,
 				3613820ED224C062500FFFCB /* SupabaseAuthAPIClientIntegrationTests.swift in Sources */,
 				CAFEF00D0000000000000087 /* WatchlistViewModelTests.swift in Sources */,

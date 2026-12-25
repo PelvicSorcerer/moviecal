@@ -43,7 +43,8 @@ struct MovieEntity: AppEntity {
         DisplayRepresentation(
             title: "\(title)",
             subtitle: year.map { "\($0)" },
-            image: posterURL.map { DisplayRepresentation.Image(url: $0) }
+            image: MoviePosterStore.caches.data(for: posterURL).map { DisplayRepresentation.Image(data: $0) }
+                ?? posterURL.map { DisplayRepresentation.Image(url: $0) }
         )
     }
 
