@@ -102,6 +102,26 @@ public final class APIClient {
         return WatchlistDetail(watchlist: summary, items: items)
     }
 
+    /// Which of the caller's lists each movie is on: TMDb ID, then list ID,
+    /// then the ID of the item on that list.
+    func fetchSavedMovies() async throws -> [Int: [String: String]] {
+        let request = try await makeRequest(path: "/api/v1/movies/saved", method: "GET")
+        let body: SavedMoviesResponseBody = try await send(request)
+        return body.savedMovies.reduce(into: [:]) { saved, entry in
+            guard let tmdbId = Int(entry.key) else { return }
+            saved[tmdbId] = entry.value
+        }
+    }
+
+    /// Adds a movie to a list the caller owns or edits. A movie already on it
+    /// comes back with its existing item, so retrying is safe.
+    func addItem(tmdbId: Int, toWatchlist watchlistId: String) async throws -> WatchlistItem {
+        var request = try await makeRequest(path: "/api/v1/watchlists/\(watchlistId)/items", method: "POST")
+        request.httpBody = try encoder.encode(AddWatchlistItemRequestBody(tmdbId: tmdbId))
+        let body: WatchlistItemResponseBody = try await send(request)
+        return body.item
+    }
+
     /// Removes one item from a list the caller owns or edits. A `404` means
     /// the item is already gone, or the list is no longer the caller's.
     func removeItem(_ itemId: String, fromWatchlist watchlistId: String) async throws {
@@ -357,6 +377,10 @@ private struct WatchlistDetailResponseBody: Decodable {
 
 private struct WatchlistItemResponseBody: Decodable {
     let item: WatchlistItem
+}
+
+private struct SavedMoviesResponseBody: Decodable {
+    let savedMovies: [String: [String: String]]
 }
 
 private struct MovieSearchResponseBody: Decodable {

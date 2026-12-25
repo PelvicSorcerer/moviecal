@@ -1,25 +1,41 @@
 import SwiftUI
 
 /// The Search tab: debounced TMDb movie search over
-/// `GET /api/v1/movies/search`, plus a per-row "Add to Watchlist" action
-/// over `POST /api/v1/watchlist`.
+/// `GET /api/v1/movies/search`. Each result says which lists it is on and can
+/// be added to, or taken off, any list the person can edit.
 struct SearchView: View {
     @State private var viewModel: SearchViewModel
+    private let websiteURL: URL
 
     init(apiClient: APIClient) {
         _viewModel = State(initialValue: SearchViewModel(apiClient: apiClient))
+        websiteURL = apiClient.websiteURL
     }
 
     var body: some View {
         NavigationStack {
             SearchContentView(
                 state: viewModel.state,
-                addToWatchlistStates: viewModel.addToWatchlistStates,
+                listsState: viewModel.listsState,
+                savedMovies: viewModel.savedMovies,
+                saving: viewModel.saving,
+                changeErrors: viewModel.changeErrors,
+                websiteURL: websiteURL,
                 onRetry: { await viewModel.retry() },
-                onAddToWatchlist: { result in await viewModel.addToWatchlist(result) }
+                onRetryLists: { await viewModel.refreshLists() },
+                onSetOnList: { tmdbId, list, onList in
+                    if let message = await viewModel.setOnList(tmdbId, list, onList: onList) {
+                        AccessibilityNotification.Announcement(message).post()
+                    }
+                }
             )
             .navigationTitle("Search")
             .searchable(text: $viewModel.query, prompt: "Movies")
+            // The lists may have changed on another tab.
+            .onAppear {
+                guard case .loaded = viewModel.state else { return }
+                Task { await viewModel.refreshLists() }
+            }
         }
     }
 }
@@ -29,20 +45,17 @@ struct SearchView: View {
 /// without depending on a real or mocked network round trip.
 struct SearchContentView: View {
     let state: SearchViewModel.SearchState
-    let addToWatchlistStates: [Int: SearchViewModel.AddToWatchlistState]
+    var listsState: SearchViewModel.ListsState = .loading
+    var savedMovies: [Int: [String: String]] = [:]
+    var saving: Set<SearchViewModel.Placement> = []
+    var changeErrors: [Int: String] = [:]
+    var websiteURL = URL(string: "https://moviecal.test")!
     let onRetry: () async -> Void
-    let onAddToWatchlist: (MovieSearchResult) async -> Void
+    var onRetryLists: () async -> Void = {}
+    var onSetOnList: (Int, WatchlistSummary, Bool) async -> Void = { _, _, _ in }
 
-    init(
-        state: SearchViewModel.SearchState,
-        addToWatchlistStates: [Int: SearchViewModel.AddToWatchlistState] = [:],
-        onRetry: @escaping () async -> Void,
-        onAddToWatchlist: @escaping (MovieSearchResult) async -> Void = { _ in }
-    ) {
-        self.state = state
-        self.addToWatchlistStates = addToWatchlistStates
-        self.onRetry = onRetry
-        self.onAddToWatchlist = onAddToWatchlist
+    private var lists: [WatchlistSummary] {
+        if case .loaded(let lists) = listsState { lists } else { [] }
     }
 
     var body: some View {
@@ -57,12 +70,30 @@ struct SearchContentView: View {
             case .loading:
                 ProgressView()
             case .loaded(let results):
-                List(results) { result in
-                    SearchResultRow(
-                        result: result,
-                        addState: addToWatchlistStates[result.tmdbId] ?? .idle,
-                        onAdd: { Task { await onAddToWatchlist(result) } }
-                    )
+                List {
+                    if listsState == .failed {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("Couldn't load your lists.")
+                            Button("Retry") {
+                                Task { await onRetryLists() }
+                            }
+                            .buttonStyle(.borderless)
+                            .frame(minWidth: 44, minHeight: 44, alignment: .leading)
+                        }
+                    }
+                    ForEach(results) { result in
+                        SearchResultRow(
+                            movie: result.movie,
+                            websiteURL: websiteURL,
+                            lists: lists,
+                            listIds: Set((savedMovies[result.tmdbId] ?? [:]).keys),
+                            savingIds: Set(saving.filter { $0.tmdbId == result.tmdbId }.map(\.listId)),
+                            errorMessage: changeErrors[result.tmdbId],
+                            onSetOnList: { list, onList in
+                                Task { await onSetOnList(result.tmdbId, list, onList) }
+                            }
+                        )
+                    }
                 }
                 .listStyle(.plain)
             case .noResults:
@@ -82,92 +113,131 @@ struct SearchContentView: View {
     }
 }
 
+/// One result, like the website's card: poster, title, date, overview, IMDb
+/// link, the lists it is on and a way to change them. At accessibility text
+/// sizes the poster sits above the text so the text keeps the full width.
 private struct SearchResultRow: View {
-    let result: MovieSearchResult
-    let addState: SearchViewModel.AddToWatchlistState
-    let onAdd: () -> Void
+    let movie: Movie
+    let websiteURL: URL
+    let lists: [WatchlistSummary]
+    let listIds: Set<String>
+    let savingIds: Set<String>
+    let errorMessage: String?
+    let onSetOnList: (WatchlistSummary, Bool) -> Void
+
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
-        HStack(alignment: .top, spacing: 12) {
-            AsyncImage(url: result.posterURL) { phase in
-                if case .success(let image) = phase {
-                    image
-                        .resizable()
-                        .aspectRatio(2 / 3, contentMode: .fill)
-                } else {
-                    Image(systemName: "film")
-                        .resizable()
-                        .aspectRatio(2 / 3, contentMode: .fit)
-                        .foregroundStyle(.secondary)
-                }
-            }
-            .frame(width: 60, height: 90)
-            .clipShape(RoundedRectangle(cornerRadius: 6))
-
+        let layout = dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
+            : AnyLayout(HStackLayout(alignment: .top, spacing: 12))
+        layout {
+            poster
             VStack(alignment: .leading, spacing: 4) {
-                Text(result.title)
+                Text(movie.title)
                     .font(.headline)
-                if let releaseDate = result.releaseDate {
-                    Text(releaseDate)
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
+                Text(movie.formattedReleaseDate)
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                if let overview = movie.overview, !overview.isEmpty {
+                    Text(overview)
+                        .font(.footnote)
+                        .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 3)
                 }
-                if case .failed(let message) = addState {
-                    Text(message)
+                Link("IMDb", destination: movie.imdbURL(websiteURL: websiteURL))
+                    .font(.subheadline)
+                    .buttonStyle(.borderless)
+                    .frame(minWidth: 44, minHeight: 44, alignment: .leading)
+                    .accessibilityLabel("IMDb page for \(movie.title)")
+                ForEach(lists.filter { listIds.contains($0.id) }) { list in
+                    // Not a `Label`: a list row would space its icon widely.
+                    HStack(spacing: 4) {
+                        Image(systemName: "checkmark.circle.fill")
+                            .accessibilityHidden(true)
+                        Text("On \(list.name)")
+                    }
+                    .font(.caption)
+                    .foregroundStyle(.green)
+                }
+                action
+                if let errorMessage {
+                    Text(errorMessage)
                         .font(.caption)
                         .foregroundStyle(.red)
                 }
             }
-
-            Spacer(minLength: 8)
-
-            AddToWatchlistButton(state: addState, onAdd: onAdd)
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
-}
 
-/// The add-to-watchlist affordance for a single search result row. Once a
-/// row reaches `.added` it renders a static checkmark rather than a
-/// re-tappable button, per MOV-293's "confirmed" state.
-private struct AddToWatchlistButton: View {
-    let state: SearchViewModel.AddToWatchlistState
-    let onAdd: () -> Void
-
-    var body: some View {
-        switch state {
-        case .idle:
-            Button(action: onAdd) {
-                Image(systemName: "plus.circle")
-                    .font(.title2)
+    @ViewBuilder private var action: some View {
+        if let list = lists.first, lists.count == 1 {
+            let onList = listIds.contains(list.id)
+            let isSaving = savingIds.contains(list.id)
+            Button {
+                onSetOnList(list, !onList)
+            } label: {
+                if isSaving {
+                    Text(onList ? "Removing…" : "Adding…")
+                } else {
+                    Text(onList ? "Remove" : "Add to \(list.name)")
+                }
             }
-            .buttonStyle(.borderless)
-            .accessibilityLabel("Add to Watchlist")
-        case .adding:
-            ProgressView()
-                .accessibilityLabel("Adding to Watchlist")
-        case .added:
-            Image(systemName: "checkmark.circle.fill")
-                .font(.title2)
-                .foregroundStyle(.green)
-                .accessibilityLabel("Added to Watchlist")
-        case .failed:
-            Button(action: onAdd) {
-                Image(systemName: "arrow.clockwise.circle")
-                    .font(.title2)
-                    .foregroundStyle(.red)
+            .buttonStyle(.bordered)
+            .frame(minHeight: 44)
+            .disabled(isSaving)
+            .accessibilityLabel(onList ? "Remove \(movie.title) from \(list.name)" : "Add \(movie.title) to \(list.name)")
+        } else if lists.count > 1 {
+            Menu {
+                ForEach(lists) { list in
+                    Toggle(list.name, isOn: Binding(
+                        get: { listIds.contains(list.id) },
+                        set: { onSetOnList(list, $0) }
+                    ))
+                    .disabled(savingIds.contains(list.id))
+                }
+            } label: {
+                if !savingIds.isEmpty {
+                    Text("Saving…")
+                } else {
+                    Text(listIds.isEmpty ? "Add to a List" : "Change Lists")
+                }
             }
-            .buttonStyle(.borderless)
-            .accessibilityLabel("Retry adding to Watchlist")
+            .menuStyle(.button)
+            .buttonStyle(.bordered)
+            .frame(minHeight: 44)
+            .accessibilityLabel(listIds.isEmpty ? "Add \(movie.title) to a list" : "Change lists for \(movie.title)")
         }
+    }
+
+    private var poster: some View {
+        AsyncImage(url: movie.posterURL) { phase in
+            if let image = phase.image {
+                image.resizable().aspectRatio(contentMode: .fill)
+            } else {
+                Image(systemName: "film")
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background(Color(.secondarySystemFill))
+            }
+        }
+        .frame(width: 60, height: 90)
+        .clipShape(RoundedRectangle(cornerRadius: 6))
+        .accessibilityHidden(true)
     }
 }
 
 private extension MovieSearchResult {
-    /// TMDb's public image CDN, keyed off the `posterPath` the search
-    /// contract returns (`docs/api/v1-contract.md`). `w200` matches this
-    /// row's ~60pt-wide thumbnail without over-fetching.
-    var posterURL: URL? {
-        guard let posterPath else { return nil }
-        return URL(string: "https://image.tmdb.org/t/p/w200\(posterPath)")
+    /// The same movie as a list shows it, for its date, poster and IMDb link.
+    /// A search result has no local ID.
+    var movie: Movie {
+        Movie(
+            id: tmdbId,
+            tmdbId: tmdbId,
+            title: title,
+            releaseDate: releaseDate,
+            posterPath: posterPath,
+            overview: overview
+        )
     }
 }

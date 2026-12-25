@@ -68,7 +68,7 @@ final class SearchViewModelTests: XCTestCase {
     func testClearingQueryAfterASearchReturnsToIdleWithoutAnAdditionalNetworkCall() async {
         var requestCount = 0
         MockURLProtocol.requestHandler = { request in
-            requestCount += 1
+            if request.url!.path == "/api/v1/movies/search" { requestCount += 1 }
             return (self.response(statusCode: 200, url: request.url!), self.resultsJSON())
         }
 
@@ -88,7 +88,9 @@ final class SearchViewModelTests: XCTestCase {
         var capturedQueries: [String] = []
         MockURLProtocol.requestHandler = { request in
             let components = URLComponents(url: request.url!, resolvingAgainstBaseURL: false)
-            capturedQueries.append(components?.queryItems?.first(where: { $0.name == "q" })?.value ?? "")
+            if request.url!.path == "/api/v1/movies/search" {
+                capturedQueries.append(components?.queryItems?.first(where: { $0.name == "q" })?.value ?? "")
+            }
             return (self.response(statusCode: 200, url: request.url!), self.resultsJSON())
         }
 
@@ -165,6 +167,7 @@ final class SearchViewModelTests: XCTestCase {
     func testRetryAfterFailureCanSucceed() async {
         var requestCount = 0
         MockURLProtocol.requestHandler = { request in
+            guard request.url!.path == "/api/v1/movies/search" else { throw URLError(.badServerResponse) }
             requestCount += 1
             if requestCount == 1 {
                 throw URLError(.notConnectedToInternet)
@@ -187,160 +190,174 @@ final class SearchViewModelTests: XCTestCase {
         XCTAssertEqual(results.count, 1)
     }
 
-    // MARK: - Add to watchlist
+    // MARK: - Lists
 
-    private func matrixResult() -> MovieSearchResult {
-        MovieSearchResult(
-            tmdbId: 603,
-            title: "The Matrix",
-            releaseDate: "1999-03-31",
-            posterPath: "/matrix.jpg",
-            overview: "A hacker discovers the truth."
-        )
+    private let personal = WatchlistSummary(
+        id: "list-personal", kind: .personal, name: "My Watchlist",
+        ownerUserId: "user-1", role: .owner, canEdit: true
+    )
+    private let shared = WatchlistSummary(
+        id: "list-shared", kind: .shared, name: "Movie Night",
+        ownerUserId: "user-2", role: .editor, canEdit: true
+    )
+
+    private func listsJSON(_ lists: [WatchlistSummary]) -> Data {
+        let rows = String(data: try! JSONEncoder().encode(lists), encoding: .utf8)!
+        return #"{ "watchlists": \#(rows), "page": { "limit": 50, "nextCursor": null } }"#.data(using: .utf8)!
     }
 
-    private func watchlistItemJSON() -> Data {
+    private func itemJSON(id: String) -> Data {
         """
-        {
-          "item": {
-            "id": "watchlist-item-1",
-            "addedAt": "2026-06-13T05:00:00.000Z",
-            "movie": {
-              "id": 42,
-              "tmdbId": 603,
-              "title": "The Matrix",
-              "releaseDate": "1999-03-31",
-              "posterPath": "/matrix.jpg",
-              "overview": "A hacker discovers the truth."
-            }
-          }
-        }
+        { "item": { "id": "\(id)", "addedAt": "2026-06-13T05:00:00.000Z",
+          "movie": { "id": 42, "tmdbId": 603, "title": "The Matrix",
+            "releaseDate": "1999-03-31", "posterPath": null, "overview": null } } }
         """.data(using: .utf8)!
     }
 
-    func testAddToWatchlistSuccessSetsAddedState() async {
+    /// Serves search and list reads. `write` answers every other request and
+    /// each one is recorded as "METHOD path".
+    private func serve(
+        lists: @escaping () -> [WatchlistSummary],
+        saved: String = "{}",
+        write: @escaping (URLRequest) throws -> (Int, Data) = { _ in (500, Data()) }
+    ) -> () -> [String] {
+        var writes: [String] = []
         MockURLProtocol.requestHandler = { request in
-            (self.response(statusCode: 201, url: request.url!), self.watchlistItemJSON())
-        }
-
-        let viewModel = makeViewModel()
-        await viewModel.addToWatchlist(matrixResult())
-
-        XCTAssertEqual(viewModel.addToWatchlistStates[603], .added)
-    }
-
-    /// The server's insert is idempotent-looking for a duplicate `tmdbId` —
-    /// `addWatchlistItem` (`src/lib/watchlist/items.ts`) still returns `201`
-    /// with the (pre-)existing item rather than an error. The client can't
-    /// tell a fresh insert from a duplicate from the response alone, so
-    /// re-adding an already-watchlisted movie must land in the same
-    /// `.added` state as a fresh add, matching that server behavior.
-    func testReAddingAnAlreadyWatchlistedMovieSucceedsLikeAFreshAdd() async {
-        MockURLProtocol.requestHandler = { request in
-            (self.response(statusCode: 201, url: request.url!), self.watchlistItemJSON())
-        }
-
-        let viewModel = makeViewModel()
-        await viewModel.addToWatchlist(matrixResult())
-
-        XCTAssertEqual(viewModel.addToWatchlistStates[603], .added)
-    }
-
-    func testAddToWatchlistTransportFailureSetsARetryableFailedState() async {
-        MockURLProtocol.requestHandler = { _ in
-            throw URLError(.notConnectedToInternet)
-        }
-
-        let viewModel = makeViewModel()
-        await viewModel.addToWatchlist(matrixResult())
-
-        guard case .failed(let message) = viewModel.addToWatchlistStates[603] else {
-            return XCTFail("Expected .failed, got \(String(describing: viewModel.addToWatchlistStates[603]))")
-        }
-        XCTAssertFalse(message.isEmpty)
-    }
-
-    func testAddToWatchlistBadRequestSetsAnUnexpectedErrorMessage() async {
-        let body = #"{ "error": "A valid tmdbId is required." }"#.data(using: .utf8)!
-        MockURLProtocol.requestHandler = { request in
-            (self.response(statusCode: 400, url: request.url!), body)
-        }
-
-        let viewModel = makeViewModel()
-        await viewModel.addToWatchlist(matrixResult())
-
-        guard case .failed(let message) = viewModel.addToWatchlistStates[603] else {
-            return XCTFail("Expected .failed, got \(String(describing: viewModel.addToWatchlistStates[603]))")
-        }
-        XCTAssertFalse(message.isEmpty)
-    }
-
-    func testRetryingAfterAFailedAddCanSucceed() async {
-        var requestCount = 0
-        MockURLProtocol.requestHandler = { request in
-            requestCount += 1
-            if requestCount == 1 {
-                throw URLError(.notConnectedToInternet)
+            let url = request.url!
+            switch (request.httpMethod, url.path) {
+            case ("GET", "/api/v1/movies/search"):
+                return (self.response(statusCode: 200, url: url), self.resultsJSON())
+            case ("GET", "/api/v1/watchlists"):
+                return (self.response(statusCode: 200, url: url), self.listsJSON(lists()))
+            case ("GET", "/api/v1/movies/saved"):
+                return (self.response(statusCode: 200, url: url), #"{ "savedMovies": \#(saved) }"#.data(using: .utf8)!)
+            default:
+                writes.append("\(request.httpMethod!) \(url.path)")
+                let (status, data) = try write(request)
+                return (self.response(statusCode: status, url: url), data)
             }
-            return (self.response(statusCode: 201, url: request.url!), self.watchlistItemJSON())
         }
-
-        let viewModel = makeViewModel()
-        let result = matrixResult()
-        await viewModel.addToWatchlist(result)
-        guard case .failed = viewModel.addToWatchlistStates[603] else {
-            return XCTFail("Expected first add to fail, got \(String(describing: viewModel.addToWatchlistStates[603]))")
-        }
-
-        await viewModel.addToWatchlist(result)
-
-        XCTAssertEqual(viewModel.addToWatchlistStates[603], .added)
-        XCTAssertEqual(requestCount, 2)
+        return { writes }
     }
 
-    func testAddToWatchlistDoesNotRepeatTheRequestOnceAlreadyAdded() async {
-        var requestCount = 0
-        MockURLProtocol.requestHandler = { request in
-            requestCount += 1
-            return (self.response(statusCode: 201, url: request.url!), self.watchlistItemJSON())
-        }
-
+    private func searchedViewModel() async -> SearchViewModel {
         let viewModel = makeViewModel()
-        let result = matrixResult()
-        await viewModel.addToWatchlist(result)
-        await viewModel.addToWatchlist(result)
-
-        XCTAssertEqual(viewModel.addToWatchlistStates[603], .added)
-        XCTAssertEqual(requestCount, 1, "a row that already succeeded must not fire a second request")
+        viewModel.query = "matrix"
+        await viewModel.searchTask?.value
+        return viewModel
     }
 
-    func testAddToWatchlistFailureIsScopedToItsOwnRow() async {
-        let inception = MovieSearchResult(
-            tmdbId: 27205,
-            title: "Inception",
-            releaseDate: "2010-07-15",
-            posterPath: nil,
-            overview: nil
+    func testResultsAppearKnowingWhichListsTheyAreOn() async {
+        _ = serve(lists: { [self.personal, self.shared] }, saved: #"{ "603": { "list-shared": "item-9" } }"#)
+
+        let viewModel = await searchedViewModel()
+
+        XCTAssertEqual(viewModel.listsState, .loaded([personal, shared]))
+        XCTAssertEqual(viewModel.savedMovies, [603: ["list-shared": "item-9"]])
+    }
+
+    func testListsTheCallerCannotEditAreNotOffered() async {
+        let readOnly = WatchlistSummary(
+            id: "list-read", kind: .shared, name: "Read Only",
+            ownerUserId: "user-2", role: .editor, canEdit: false
         )
-        var requestCount = 0
+        _ = serve(lists: { [self.personal, readOnly] })
+
+        let viewModel = await searchedViewModel()
+
+        XCTAssertEqual(viewModel.listsState, .loaded([personal]))
+    }
+
+    func testAddingAndRemovingChangeOnlyTheChosenList() async {
+        let writes = serve(
+            lists: { [self.personal, self.shared] },
+            saved: #"{ "603": { "list-personal": "item-1" } }"#,
+            write: { $0.httpMethod == "POST" ? (201, self.itemJSON(id: "item-2")) : (204, Data()) }
+        )
+        let viewModel = await searchedViewModel()
+
+        await viewModel.setOnList(603, shared, onList: true)
+        XCTAssertEqual(viewModel.savedMovies[603], ["list-personal": "item-1", "list-shared": "item-2"])
+
+        await viewModel.setOnList(603, shared, onList: false)
+        XCTAssertEqual(viewModel.savedMovies[603], ["list-personal": "item-1"])
+        XCTAssertEqual(writes(), [
+            "POST /api/v1/watchlists/list-shared/items",
+            "DELETE /api/v1/watchlists/list-shared/items/item-2"
+        ])
+    }
+
+    /// The server answers `200` with the existing item for a movie already there.
+    func testAddingTwiceSucceeds() async {
+        _ = serve(lists: { [self.personal] }, write: { _ in (200, self.itemJSON(id: "item-1")) })
+        let viewModel = await searchedViewModel()
+
+        await viewModel.setOnList(603, personal, onList: true)
+
+        XCTAssertEqual(viewModel.savedMovies[603], ["list-personal": "item-1"])
+        XCTAssertNil(viewModel.changeErrors[603])
+    }
+
+    func testAddingToALostListRefreshesTheChoices() async {
+        var lists = [personal, shared]
+        _ = serve(lists: { lists }, write: { _ in
+            lists = [self.personal]
+            return (404, Data())
+        })
+        let viewModel = await searchedViewModel()
+
+        await viewModel.setOnList(603, shared, onList: true)
+
+        XCTAssertEqual(viewModel.listsState, .loaded([personal]))
+        XCTAssertEqual(viewModel.changeErrors[603], "Movie Night is no longer available to you.")
+        XCTAssertNil(viewModel.savedMovies[603]?[shared.id])
+    }
+
+    func testRemovingAnItemSomeoneElseRemovedSucceeds() async {
+        var deleteAnswered = false
+        _ = serve(
+            lists: { [self.personal] },
+            saved: #"{ "603": { "list-personal": "item-1" } }"#,
+            write: { _ in deleteAnswered = true; return (404, Data()) }
+        )
+        let viewModel = await searchedViewModel()
+
+        await viewModel.setOnList(603, personal, onList: false)
+
+        XCTAssertTrue(deleteAnswered)
+        XCTAssertNil(viewModel.changeErrors[603])
+        XCTAssertEqual(viewModel.listsState, .loaded([personal]))
+    }
+
+    func testAFailedChangeSaysSoAndCanBeRetried() async {
+        var attempts = 0
+        _ = serve(lists: { [self.personal] }, write: { _ in
+            attempts += 1
+            if attempts == 1 { throw URLError(.notConnectedToInternet) }
+            return (201, self.itemJSON(id: "item-1"))
+        })
+        let viewModel = await searchedViewModel()
+
+        await viewModel.setOnList(603, personal, onList: true)
+        XCTAssertEqual(viewModel.changeErrors[603], "Couldn't add to My Watchlist. Try again.")
+        XCTAssertNil(viewModel.savedMovies[603])
+
+        await viewModel.setOnList(603, personal, onList: true)
+        XCTAssertNil(viewModel.changeErrors[603])
+        XCTAssertEqual(viewModel.savedMovies[603], ["list-personal": "item-1"])
+    }
+
+    func testResultsStillShowWhenListsFailToLoad() async {
         MockURLProtocol.requestHandler = { request in
-            requestCount += 1
-            if requestCount == 1 {
-                return (self.response(statusCode: 201, url: request.url!), self.watchlistItemJSON())
-            }
-            return (self.response(statusCode: 400, url: request.url!), Data())
+            let status = request.url!.path == "/api/v1/movies/search" ? 200 : 500
+            return (self.response(statusCode: status, url: request.url!), self.resultsJSON())
         }
 
-        let viewModel = makeViewModel()
-        await viewModel.addToWatchlist(matrixResult())
-        await viewModel.addToWatchlist(inception)
+        let viewModel = await searchedViewModel()
 
-        XCTAssertEqual(viewModel.addToWatchlistStates[603], .added, "The Matrix's own add must succeed")
-        guard case .failed = viewModel.addToWatchlistStates[inception.tmdbId] else {
-            return XCTFail(
-                "Expected Inception's row to fail independently, got "
-                    + "\(String(describing: viewModel.addToWatchlistStates[inception.tmdbId]))"
-            )
+        XCTAssertEqual(viewModel.listsState, .failed)
+        guard case .loaded = viewModel.state else {
+            return XCTFail("Expected .loaded, got \(viewModel.state)")
         }
     }
 }
