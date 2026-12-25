@@ -11,10 +11,12 @@ const VERIFIER_KEY = `${STORAGE_KEY}-code-verifier`;
  * (Apple, Google, or an emailed link). Its storage lives only as long as the request;
  * `readVerifier` gets the one-time secret out, to keep in a cookie.
  */
-export function createPkceAuthClient(verifier?: string): {
+export interface PkceAuthClient {
   client: SupabaseClient<Database>;
   readVerifier(): string | null;
-} {
+}
+
+export function createPkceAuthClient(verifier?: string): PkceAuthClient {
   const { url, anonKey } = getPublicSupabaseEnv();
   const store = new Map<string, string>();
 

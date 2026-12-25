@@ -2,6 +2,7 @@ import { notFound } from 'next/navigation';
 import { NextResponse } from 'next/server';
 
 import { sanitizeNextPath } from '../../../lib/auth/cookies';
+import { getGoogleClient, redirectToGoogle } from '../../../lib/auth/google';
 import { createPkceAuthClient } from '../../../lib/auth/pkce';
 import { isSocialProvider } from '../../../lib/auth/providers';
 import { redirectWithSignInError, seeOther } from '../../../lib/auth/redirects';
@@ -38,6 +39,12 @@ export async function POST(
   // Checked here as well as on the page, which may have been open for a while.
   if (!(await isProviderAvailable(provider))) {
     return redirectWithSignInError(request, `${provider}-unavailable`, nextPath, { connect: thenConnect });
+  }
+
+  const google = provider === 'google' ? getGoogleClient() : null;
+
+  if (google) {
+    return redirectToGoogle(request, google, { nextPath, thenConnect });
   }
 
   const { client, readVerifier } = createPkceAuthClient();
