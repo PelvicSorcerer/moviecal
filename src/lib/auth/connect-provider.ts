@@ -2,6 +2,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { NextResponse, type NextRequest } from 'next/server';
 
 import type { Database } from '../supabase/database';
+import { getGoogleClient, redirectToGoogle } from './google';
 import {
   clearNewAccountCookie,
   discardNewAccount,
@@ -43,6 +44,32 @@ export async function connectProvider(
 
   if (discarded !== 'discarded') {
     const response = redirectWithSignInError(request, discardError(discarded, provider), nextPath);
+
+    clearNewAccountCookie(response, provider);
+
+    return response;
+  }
+
+  const google = provider === 'google' ? getGoogleClient() : null;
+
+  if (google) {
+    // Google is connected when it returns, so the cookie has to carry the proof.
+    const { data } = await client.auth.getSession();
+
+    if (!data.session) {
+      console.warn('Could not start connecting an account.', { provider });
+
+      const response = redirectWithSignInError(request, `${provider}-connect-failed`, nextPath);
+
+      clearNewAccountCookie(response, provider);
+
+      return response;
+    }
+
+    const response = redirectToGoogle(request, google, {
+      nextPath,
+      connectRefreshToken: data.session.refresh_token,
+    });
 
     clearNewAccountCookie(response, provider);
 

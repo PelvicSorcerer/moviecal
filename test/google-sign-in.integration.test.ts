@@ -1,4 +1,6 @@
-import { NextRequest } from 'next/server';
+import { createHash } from 'node:crypto';
+
+import { NextRequest, type NextResponse } from 'next/server';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -44,7 +46,7 @@ const session = (name: string, id: string, providers: string[]) => ({
 });
 
 let answers: Record<string, (url: URL) => Response>;
-let calls: { key: string; url: URL; authorization: string | null }[];
+let calls: { key: string; url: URL; authorization: string | null; body: string }[];
 
 const callsTo = (key: string) => calls.filter((call) => call.key === key);
 
@@ -67,6 +69,9 @@ beforeEach(() => {
   vi.stubEnv('NEXT_PUBLIC_SUPABASE_URL', 'https://project.example.co');
   vi.stubEnv('NEXT_PUBLIC_SUPABASE_ANON_KEY', 'anon-key');
   vi.stubEnv('SUPABASE_SERVICE_ROLE_KEY', 'service-key');
+  // Off unless a test turns it on, whatever the machine running them has.
+  vi.stubEnv('GOOGLE_CLIENT_ID', '');
+  vi.stubEnv('GOOGLE_CLIENT_SECRET', '');
   vi.spyOn(console, 'warn').mockImplementation(() => {});
   vi.spyOn(console, 'error').mockImplementation(() => {});
   vi.stubGlobal('fetch', async (input: string | URL, init: RequestInit = {}) => {
@@ -74,7 +79,12 @@ beforeEach(() => {
     const grant = url.searchParams.get('grant_type');
     const key = `${init.method ?? 'GET'} ${url.pathname}${grant ? `?${grant}` : ''}`;
 
-    calls.push({ key, url, authorization: new Headers(init.headers).get('authorization') });
+    calls.push({
+      key,
+      url,
+      authorization: new Headers(init.headers).get('authorization'),
+      body: String(init.body ?? ''),
+    });
 
     if (!answers[key]) {
       throw new Error(`Unexpected request: ${key}`);
@@ -234,6 +244,159 @@ describe('connecting Google to an existing account', () => {
     expect(location(response)).toContain('error=google-in-use');
     expect(callsTo(DELETE_NEW_USER)).toHaveLength(0);
     expect(callsTo(LINK)).toHaveLength(0);
+  });
+});
+
+describe('Google returning straight to the site', () => {
+  const ID_GRANT = 'POST /auth/v1/token?id_token';
+  const EXCHANGE = 'POST /token';
+  let hashedNonce = '';
+
+  beforeEach(() => {
+    vi.stubEnv('GOOGLE_CLIENT_ID', 'client-id');
+    vi.stubEnv('GOOGLE_CLIENT_SECRET', 'client-secret');
+    answers[EXCHANGE] = () => {
+      const claims = Buffer.from(JSON.stringify({ nonce: hashedNonce })).toString('base64url');
+
+      return json({ id_token: `header.${claims}.signature`, access_token: 'google-access-token' });
+    };
+    answers[ID_GRANT] = () => json(session('google', EXISTING_USER, ['email', 'google']));
+  });
+
+  /** Follows a response that went to Google back to the site. */
+  async function returnFrom(started: NextResponse, query?: (state: string) => string) {
+    const url = new URL(location(started)!);
+
+    expect(url.origin).toBe('https://accounts.google.com');
+    expect(url.searchParams.get('redirect_uri')).toBe('http://localhost/auth/google/callback');
+    hashedNonce = url.searchParams.get('nonce')!;
+
+    const state = url.searchParams.get('state')!;
+
+    return GET(
+      request(`/auth/google/callback?${query ? query(state) : `code=one-time&state=${state}`}`, {
+        ...pending,
+        [flowCookieName('google')]: started.cookies.get(flowCookieName('google'))!.value,
+      }),
+      params('google'),
+    );
+  }
+
+  const startGoogle = (connect?: string) =>
+    start(request('/auth/google', {}, { next: NEXT, ...(connect ? { connect } : {}) }), params('google'));
+
+  it('signs a returning person in without Supabase’s callback', async () => {
+    const response = await returnFrom(await startGoogle());
+
+    expect(location(response)).toBe(`http://localhost${NEXT}`);
+    expect(response.cookies.get(ACCESS_TOKEN_COOKIE)?.value).toBe('google-access');
+    expect(response.cookies.get(flowCookieName('google'))).toMatchObject({ value: '', maxAge: 0 });
+
+    const exchange = new URLSearchParams(callsTo(EXCHANGE)[0].body);
+    const grant = JSON.parse(callsTo(ID_GRANT)[0].body);
+
+    expect(exchange.get('client_secret')).toBe('client-secret');
+    expect(exchange.get('redirect_uri')).toBe('http://localhost/auth/google/callback');
+    expect(grant).toMatchObject({ provider: 'google', access_token: 'google-access-token' });
+    expect(createHash('sha256').update(grant.nonce).digest('hex')).toBe(hashedNonce);
+    expect(calls.map(({ key }) => key)).not.toContain('POST /auth/v1/token?pkce');
+  });
+
+  it('asks about a first sign-in before keeping the account', async () => {
+    answers[ID_GRANT] = () => json(session('google', NEW_USER, ['google']));
+
+    const response = await returnFrom(await startGoogle());
+
+    expect(location(response)).toBe('http://localhost/auth/google/new');
+    expect(response.cookies.get(ACCESS_TOKEN_COOKIE)).toBeUndefined();
+    expect(response.cookies.get(newAccountCookieName('google'))?.value).toContain('google-refresh');
+  });
+
+  it('connects to the account just proven, and hands over its session only then', async () => {
+    const started = await signIn(request('/auth/sign-in', pending, {
+      email: 'adam@example.com', password: 'secret', next: NEXT, connect: 'google',
+    })) as NextResponse;
+
+    expect(callsTo(DELETE_NEW_USER)).toHaveLength(1);
+    expect(started.cookies.get(ACCESS_TOKEN_COOKIE)).toBeUndefined();
+
+    answers['POST /auth/v1/token?refresh_token'] = () => json(session('proven', EXISTING_USER, ['email']));
+
+    const response = await returnFrom(started);
+    const [grant] = callsTo(ID_GRANT);
+
+    expect(JSON.parse(grant.body).link_identity).toBe(true);
+    expect(grant.authorization).toBe('Bearer proven-access');
+    expect(location(response)).toBe(`http://localhost${NEXT}`);
+    expect(response.cookies.get(ACCESS_TOKEN_COOKIE)?.value).toBe('google-access');
+  });
+
+  it('proves an account with Google before connecting Apple', async () => {
+    answers[LINK] = () => json({ url: 'https://appleid.apple.com/auth' });
+
+    const response = await returnFrom(await startGoogle('apple'));
+
+    expect(callsTo(LINK)[0].authorization).toBe('Bearer google-access');
+    expect(location(response)).toBe('https://appleid.apple.com/auth');
+    expect(response.cookies.get(ACCESS_TOKEN_COOKIE)).toBeUndefined();
+  });
+
+  it.each([
+    ['signup_disabled', undefined, 'google-not-connected&next=%2Fsettings%2Fcalendar&connect=google'],
+    ['signup_disabled', 'apple', 'google-no-account&next=%2Fsettings%2Fcalendar&connect=apple'],
+    ['identity_already_exists', undefined, 'google-in-use&next=%2Fsettings%2Fcalendar'],
+    ['bad_oauth_state', undefined, 'google-failed&next=%2Fsettings%2Fcalendar'],
+  ])('explains Supabase’s %s (connecting %s)', async (code, connect, error) => {
+    // The shape a real auth server answers with (error_code is read without its version header).
+    answers[ID_GRANT] = () => json({ code, error_code: code, message: 'no' }, 422);
+    answers['GET /auth/v1/settings'] = () => json({ external: { apple: true, google: true } });
+
+    const response = await returnFrom(await startGoogle(connect));
+
+    expect(location(response)).toBe(`http://localhost/sign-in?error=${error}`);
+    expect(response.cookies.get(ACCESS_TOKEN_COOKIE)).toBeUndefined();
+  });
+
+  it.each([
+    ['the sign-in was cancelled', (state: string) => `error=access_denied&state=${state}`],
+    ['the state is wrong', () => 'code=one-time&state=forged'],
+    ['the state is missing', () => 'code=one-time'],
+    ['only an error code is claimed', () => 'error_code=signup_disabled'],
+  ])('signs nobody in when %s', async (_name, query) => {
+    const response = await returnFrom(await startGoogle(), query);
+
+    expect(location(response)).toBe('http://localhost/sign-in?error=google-failed&next=%2Fsettings%2Fcalendar');
+    expect(callsTo(EXCHANGE)).toHaveLength(0);
+    expect(callsTo(ID_GRANT)).toHaveLength(0);
+    expect(response.cookies.get(ACCESS_TOKEN_COOKIE)).toBeUndefined();
+  });
+
+  it('signs nobody in when the ID token is for another sign-in', async () => {
+    const started = await startGoogle();
+
+    answers[EXCHANGE] = () => json({ id_token: 'header.e30.signature' });
+
+    const response = await returnFrom(started);
+
+    expect(location(response)).toContain('error=google-failed');
+    expect(callsTo(ID_GRANT)).toHaveLength(0);
+  });
+
+  it('signs nobody in when the settings were removed midway', async () => {
+    const started = await startGoogle();
+
+    vi.stubEnv('GOOGLE_CLIENT_SECRET', '');
+
+    const response = await returnFrom(started);
+
+    expect(location(response)).toContain('error=google-failed');
+    expect(callsTo(EXCHANGE)).toHaveLength(0);
+  });
+
+  it('leaves Apple going through Supabase', async () => {
+    const started = await start(request('/auth/apple', {}, { next: NEXT }), params('apple'));
+
+    expect(new URL(location(started)!).searchParams.get('provider')).toBe('apple');
   });
 });
 

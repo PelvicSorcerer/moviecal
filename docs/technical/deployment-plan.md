@@ -70,16 +70,25 @@ To turn Apple sign-in off, disable the provider. If the public hostname changes,
 
 ## Turning on Sign in with Google
 
-The website shows **Continue with Google** by itself once the Google provider is on in the Supabase project, with no deploy or new environment variable. Previews cannot complete a real Google sign-in.
+The website shows **Continue with Google** by itself once the Google provider is on in the Supabase project, with no deploy or new environment variable. The two optional variables below only change the route it takes. Previews cannot complete a real Google sign-in.
 
 1. Google Cloud console, in a project for moviecal: set up the Google Auth Platform with an **External** audience, only the `openid`, `email` and `profile` scopes, and publish the app to production. While it is in testing, only listed test users can sign in. On 2026-12-24 **Publish app** stayed greyed out with a home page set on the Branding page and no privacy policy link (MOV-563).
 2. Create an OAuth client of type **Web application** with the redirect URI `https://qcolvrlqdsmitdsrlhsk.supabase.co/auth/v1/callback`.
 3. Production Supabase project, Authentication → URL Configuration: add `https://moviecal.pelvicsorcerer.com/auth/google/callback` and `https://moviecal-nine.vercel.app/auth/google/callback` to the redirect URLs. "Allow manual linking" must be on, as for Apple.
 4. Google provider: enter the client ID and client secret, leave "Skip nonce checks" off, and enable it last. Never paste the secret into a chat, issue or pull request.
 
-Until Google verifies the app's branding, its page names the Supabase address instead of moviecal. Branding verification needs a home page on a domain we own and a privacy policy.
+Until Google verifies the app's branding, its page names the domain it returns to instead of moviecal: the Supabase address, or this site after the steps below. Branding verification needs a home page on a domain we own and a privacy policy.
 
-To turn Google sign-in off, disable the provider. If the public hostname changes, add its callback URL in step 3.
+### Naming this site on Google's page
+
+1. Google Cloud, the same web client: **add** `https://<site host>/auth/google/callback` to the authorized redirect URIs, once for **each** host that serves the site (`moviecal.pelvicsorcerer.com` and `moviecal-nine.vercel.app`). A host left out fails with `redirect_uri_mismatch`. Keep the Supabase one, which is the way back.
+2. Still on that client, create a second client secret. Leave the first in place: Supabase uses it.
+3. Vercel Production: set `GOOGLE_CLIENT_ID` (the ID Supabase has) and `GOOGLE_CLIENT_SECRET` (the second secret), then redeploy.
+4. Check with a real sign-in that Google's page names the site.
+
+Removing either variable and redeploying returns Google sign-in to the route through Supabase.
+
+To turn Google sign-in off, disable the provider. If the public hostname changes, add its callback URL in step 3 above and, while these variables are set, on the Google client.
 
 ## Turning on new accounts
 

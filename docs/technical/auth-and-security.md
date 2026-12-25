@@ -23,7 +23,11 @@ Both providers share the routes under `src/app/auth/[provider]` (the list is in 
   - Signing in with the other provider keeps `thenConnect` in that provider's flow cookie. If that account is itself new, nothing is deleted or connected.
 - An Apple or Google account with the same verified email as an existing account is connected to it automatically by Supabase.
 - With new sign-ups off, any other Apple or Google account, including one using Hide My Email, comes back as `signup_disabled`. The sign-in page then asks for one sign-in the person already uses, which starts Supabase's manual identity linking. That needs "Allow manual linking" on in the Supabase project.
-- Each provider's client secret lives only in the Supabase project's auth settings, never in this repository or in Vercel. See `docs/technical/deployment-plan.md` for the setup.
+- **Google can return straight to this site** (`src/lib/auth/google.ts`), so that Google's page names this site instead of the Supabase address. It does so only while `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` are both set; otherwise it goes through Supabase as above.
+  - `POST /auth/google` sends the browser to Google with `state`, PKCE and a hashed nonce. All three originals wait in the `moviecal-google-flow` cookie, and the return address is on whichever host was asked.
+  - The callback requires the same `state`, exchanges the code on the server, checks the ID token's nonce and gives the token to Supabase (`signInWithIdToken`), which checks its signature and audience. Leave "Skip nonce checks" off in Supabase.
+  - Connecting Google uses `linkIdentity` with the ID token. It happens at the return, so the flow cookie holds a refresh token of the account being connected to (HTTP-only, `/auth/google`, 10 minutes). The browser gets that account's session only once Google is connected.
+- Apple's client secret lives only in the Supabase project's auth settings. Google's is there too and, for the direct return, in Vercel's server environment as a second secret on the same client. Neither is ever in this repository. See `docs/technical/deployment-plan.md` for the setup.
 
 ## Creating an account (website)
 
