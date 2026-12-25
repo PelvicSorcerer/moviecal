@@ -1,3 +1,4 @@
+import AppIntents
 import Foundation
 import SwiftUI
 
@@ -32,6 +33,10 @@ private struct AppDependencies {
                 )
             }
         )
+
+        // Siri's actions run in this process and share its one auth client.
+        let siriWatchlist = SiriWatchlistService(apiClient: apiClient, authClient: authClient)
+        AppDependencyManager.shared.add(dependency: siriWatchlist)
     }
 
     private static func makeAuthClient() throws -> any SupabaseAuthClientProtocol {
