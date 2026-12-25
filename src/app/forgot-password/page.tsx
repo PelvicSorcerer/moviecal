@@ -8,6 +8,8 @@ import { Alert, Button, Card, PageHeader, TextField, TextLink } from '../ui';
 export const metadata: Metadata = {
   title: 'Forgot your password',
   description: 'Get a link by email to choose a new moviecal password.',
+  // `next` can hold a secret invite path, so this URL is never sent as a Referer.
+  referrer: 'no-referrer',
 };
 
 const errorMessages: Record<ResetRequestError, string> = {

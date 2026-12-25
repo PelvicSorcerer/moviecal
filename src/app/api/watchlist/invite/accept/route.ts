@@ -4,6 +4,7 @@ import { authenticateApiRequest } from '../../../../../lib/auth/session';
 import { acceptE2EInvite } from '../../../../../lib/e2e/shared-watchlists';
 import { hasE2EAuthenticatedSession } from '../../../../../lib/e2e/fixtures';
 import {
+  INVITE_UNAVAILABLE_MESSAGE,
   acceptWatchlistInvite,
 } from '../../../../../lib/watchlist';
 import {
@@ -59,7 +60,7 @@ export async function POST(request: NextRequest) {
       });
 
       if (!result) {
-        return apiError('Invite link is invalid or expired.', 404);
+        return apiError(INVITE_UNAVAILABLE_MESSAGE, 404);
       }
 
       return NextResponse.json(result, {

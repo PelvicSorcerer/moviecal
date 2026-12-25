@@ -100,6 +100,67 @@ describe('createInvitesAggregate — rotateInviteLink', () => {
   });
 });
 
+describe('createInvitesAggregate — acceptInviteByTokenHash', () => {
+  const TOKEN_HASH = 'a'.repeat(64);
+
+  function userClientReturning(...results: { data: unknown; error: PostgrestError | null }[]) {
+    const rpc = vi.fn();
+    for (const result of results) {
+      rpc.mockResolvedValueOnce(result);
+    }
+    return { rpc } as unknown as ServerSupabaseClient & { rpc: ReturnType<typeof vi.fn> };
+  }
+
+  it('calls the atomic RPC with the user client and maps the joined list', async () => {
+    const adminClient = mockClient({ data: null, error: null });
+    const userClient = userClientReturning({
+      data: [{ joined: true, watchlist_id: 'watchlist-1', owner_user_id: 'user-1', kind: 'shared', name: 'Shared list' }],
+      error: null,
+    });
+    const { acceptInviteByTokenHash } = createInvitesAggregate({ adminClient, userClient });
+
+    await expect(acceptInviteByTokenHash({ actorUserId: 'user-2', tokenHash: TOKEN_HASH }))
+      .resolves.toEqual({
+        joined: true,
+        watchlist: {
+          canEdit: true, id: 'watchlist-1', kind: 'shared', name: 'Shared list', ownerUserId: 'user-1',
+        },
+      });
+    expect(userClient.rpc).toHaveBeenCalledWith('accept_watchlist_invite', {
+      acting_user_id: 'user-2', invite_token_hash: TOKEN_HASH,
+    });
+    // No service-role read or write can bypass the locked recheck.
+    expect(adminClient.from).not.toHaveBeenCalled();
+  });
+
+  it('maps an empty result to null and refuses a malformed one', async () => {
+    const adminClient = mockClient({ data: null, error: null });
+    const userClient = userClientReturning(
+      { data: [], error: null },
+      { data: null, error: null },
+      { data: [{ watchlist_id: 'watchlist-1' }], error: null },
+    );
+    const { acceptInviteByTokenHash } = createInvitesAggregate({ adminClient, userClient });
+    const args = { actorUserId: 'user-2', tokenHash: TOKEN_HASH };
+
+    await expect(acceptInviteByTokenHash(args)).resolves.toBeNull();
+    await expect(acceptInviteByTokenHash(args)).rejects.toThrow(WatchlistDataError);
+    await expect(acceptInviteByTokenHash(args)).rejects.toThrow(WatchlistDataError);
+  });
+
+  it('does not log a failed acceptance, which could echo the hash', async () => {
+    const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const adminClient = mockClient({ data: null, error: null });
+    const userClient = userClientReturning({ data: null, error: SUPABASE_ERROR });
+    const { acceptInviteByTokenHash } = createInvitesAggregate({ adminClient, userClient });
+
+    await expect(acceptInviteByTokenHash({ actorUserId: 'user-2', tokenHash: TOKEN_HASH }))
+      .rejects.toThrow(WatchlistDataError);
+    expect(consoleSpy).not.toHaveBeenCalled();
+    consoleSpy.mockRestore();
+  });
+});
+
 describe('createInvitesAggregate — getActiveInviteLinkForWatchlist', () => {
   it('returns a mapped WatchlistInviteLink when found', async () => {
     const adminClient = mockClient({ data: VALID_INVITE_ROW, error: null });

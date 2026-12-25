@@ -124,6 +124,18 @@ public final class APIClient {
         try await sendExpectingNoContent(request)
     }
 
+    /// Marks an item's movie watched or not watched, for the caller alone.
+    /// Read access to the list is enough. Returns when the movie was watched,
+    /// or nil once it is not.
+    func setWatched(_ watched: Bool, itemId: String, inWatchlist watchlistId: String) async throws -> String? {
+        let request = try await makeRequest(
+            path: "/api/v1/watchlists/\(watchlistId)/items/\(itemId)/watched",
+            method: watched ? "PUT" : "DELETE"
+        )
+        let body: WatchedResponseBody = try await send(request)
+        return body.watchedAt
+    }
+
     /// Creates a shared list owned by the caller. Not idempotent, so callers
     /// must not blindly retry after an unknown outcome; reload the lists first.
     public func createSharedWatchlist(name: String) async throws -> WatchlistSummary {
@@ -215,7 +227,7 @@ public final class APIClient {
         let token = try await tokenProvider.currentAccessToken()
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
 
-        if method == "POST" || method == "DELETE" || method == "PATCH" {
+        if ["POST", "PUT", "PATCH", "DELETE"].contains(method) {
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         }
 
@@ -297,6 +309,10 @@ private struct WatchlistNameRequestBody: Encodable {
 
 private struct WatchlistSummaryResponseBody: Decodable {
     let watchlist: WatchlistSummary
+}
+
+private struct WatchedResponseBody: Decodable {
+    let watchedAt: String?
 }
 
 private struct NewAccountResponseBody: Decodable {

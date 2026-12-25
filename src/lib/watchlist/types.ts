@@ -148,12 +148,15 @@ export interface WatchlistRepository {
     watchlistId: string;
   }): Promise<boolean>;
   ensurePersonalWatchlist(userId: string): Promise<WatchlistSummary>;
-  acceptInviteMembership(args: {
-    acceptedAt: string;
-    invitedByUserId: string | null;
-    userId: string;
-    watchlistId: string;
-  }): Promise<WatchlistMember>;
+  /**
+   * Join `actorUserId`, which must be the authenticated user, to the list behind a live invite link, in one
+   * transaction that rechecks the link under the rotation lock. Resolves `null`
+   * for every unavailable link and never changes an accepted membership.
+   */
+  acceptInviteByTokenHash(args: {
+    actorUserId: string;
+    tokenHash: string;
+  }): Promise<AcceptedWatchlistInviteResult | null>;
   /** Atomically revoke the old link and optionally replace it with a seven-day link. */
   rotateInviteLink(args: {
     tokenHash: string | null;

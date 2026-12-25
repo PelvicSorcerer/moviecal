@@ -171,17 +171,32 @@ function createSharedRegressionRepository(options?: {
           ) ?? null
         );
       },
-      async acceptInviteMembership(args) {
-        const member = buildWatchlistMember({
-          acceptedAt: args.acceptedAt,
-          invitedByUserId: args.invitedByUserId,
-          userId: args.userId,
-          watchlistId: args.watchlistId,
-        });
+      async acceptInviteByTokenHash({ actorUserId, tokenHash }) {
+        if (
+          !inviteLink
+          || inviteLink.inviteLink.revokedAt
+          || hashWatchlistInviteToken(INVITE_TOKEN) !== tokenHash
+        ) {
+          return null;
+        }
 
-        members.push(member);
+        const { watchlist } = inviteLink;
+        const existing = members.find(
+          (member) =>
+            member.watchlistId === watchlist.id && member.userId === actorUserId,
+        );
 
-        return member;
+        if (watchlist.ownerUserId === actorUserId || existing?.acceptedAt) {
+          return { joined: false, watchlist };
+        }
+
+        members.push(buildWatchlistMember({
+          invitedByUserId: inviteLink.inviteLink.createdByUserId,
+          userId: actorUserId,
+          watchlistId: watchlist.id,
+        }));
+
+        return { joined: true, watchlist };
       },
       async rotateInviteLink(args) {
         if (args.tokenHash === null) {

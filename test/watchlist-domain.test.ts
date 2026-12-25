@@ -31,6 +31,8 @@ import {
   createWatchlistRepository,
 } from './support';
 
+const INVITE_TOKEN = 'opaque-invite-token-0123456789ab';
+
 describe('watchlist domain helpers', () => {
   it('generates opaque invite tokens and stable hashes without storing raw tokens', () => {
     const first = createWatchlistInviteToken();
@@ -60,9 +62,9 @@ describe('watchlist domain helpers', () => {
     vi.useFakeTimers();
     try {
       vi.setSystemTime(deadline.getTime() - 1);
-      await expect(resolveWatchlistInvite({ repository, token: 'opaque' })).resolves.not.toBeNull();
+      await expect(resolveWatchlistInvite({ repository, token: INVITE_TOKEN })).resolves.not.toBeNull();
       vi.setSystemTime(deadline);
-      await expect(resolveWatchlistInvite({ repository, token: 'opaque' })).resolves.toBeNull();
+      await expect(resolveWatchlistInvite({ repository, token: INVITE_TOKEN })).resolves.toBeNull();
     } finally {
       vi.useRealTimers();
     }
@@ -338,7 +340,7 @@ describe('watchlist domain helpers', () => {
             };
           },
         }),
-        token: 'secret-token',
+        token: INVITE_TOKEN,
       }),
     ).resolves.toMatchObject({
       watchlist: {
@@ -367,7 +369,7 @@ describe('watchlist domain helpers', () => {
             };
           },
         }),
-        token: 'secret-token',
+        token: INVITE_TOKEN,
       }),
     ).resolves.toBeNull();
   });
@@ -436,128 +438,83 @@ describe('watchlist domain helpers', () => {
     expect(rotateInviteLink).toHaveBeenCalledOnce();
   });
 
-  it('accepts a shared watchlist invite for a new member', async () => {
-    const acceptInviteMembership = vi.fn();
-
-    await expect(
-      acceptWatchlistInvite({
-        actorUserId: 'user-2',
-        repository: createWatchlistRepository({
-          acceptInviteMembership,
-          async findInviteLinkByTokenHash() {
-            return {
-              inviteLink: {
-                createdAt: '2026-06-20T00:00:00.000Z',
-                createdByUserId: 'user-1',
-                expiresAt: null,
-                id: 'invite-1',
-                revokedAt: null,
-                watchlistId: 'shared-watchlist-1',
-              },
-              watchlist: buildWatchlistSummary({
-                id: 'shared-watchlist-1',
-                kind: 'shared',
-                ownerUserId: 'user-1',
-              }),
-            };
-          },
-        }),
-        token: 'secret-token',
-      }),
-    ).resolves.toEqual({
-      joined: true,
-      watchlist: buildWatchlistSummary({
-        id: 'shared-watchlist-1',
-        kind: 'shared',
-        ownerUserId: 'user-1',
-      }),
+  it('accepts through one repository call bound to the actor and token hash', async () => {
+    const watchlist = buildWatchlistSummary({
+      id: 'shared-watchlist-1', kind: 'shared', ownerUserId: 'user-1',
     });
+    const acceptInviteByTokenHash = vi.fn(async () => ({ joined: true, watchlist }));
+    const findInviteLinkByTokenHash = vi.fn();
+    const findMembershipForUser = vi.fn();
 
-    expect(acceptInviteMembership).toHaveBeenCalledOnce();
+    await expect(acceptWatchlistInvite({
+      actorUserId: 'user-2',
+      repository: createWatchlistRepository({
+        acceptInviteByTokenHash, findInviteLinkByTokenHash, findMembershipForUser,
+      }),
+      token: INVITE_TOKEN,
+    })).resolves.toEqual({ joined: true, watchlist });
+
+    expect(acceptInviteByTokenHash).toHaveBeenCalledOnce();
+    expect(acceptInviteByTokenHash).toHaveBeenCalledWith({
+      actorUserId: 'user-2', tokenHash: hashWatchlistInviteToken(INVITE_TOKEN),
+    });
+    // No separate check-then-write: validity is decided inside the one call.
+    expect(findInviteLinkByTokenHash).not.toHaveBeenCalled();
+    expect(findMembershipForUser).not.toHaveBeenCalled();
   });
 
-  it('does not create a duplicate membership when the watchlist owner accepts their invite link', async () => {
-    const acceptInviteMembership = vi.fn();
-    const resolvedInvite = {
-      inviteLink: {
-        createdAt: '2026-06-20T00:00:00.000Z',
-        createdByUserId: 'user-1',
-        expiresAt: null,
-        id: 'invite-1',
-        revokedAt: null,
-        watchlistId: 'shared-watchlist-1',
-      },
-      watchlist: buildWatchlistSummary({
-        id: 'shared-watchlist-1',
-        kind: 'shared',
-        ownerUserId: 'user-1',
-      }),
-    };
-
-    await expect(
-      acceptWatchlistInvite({
-        actorUserId: 'user-1',
-        repository: createWatchlistRepository({
-          acceptInviteMembership,
-          async findInviteLinkByTokenHash() {
-            return resolvedInvite;
-          },
-        }),
-        token: 'secret-token',
-      }),
-    ).resolves.toEqual({
-      joined: false,
-      watchlist: resolvedInvite.watchlist,
+  it('passes through an unchanged result for the owner or an accepted member', async () => {
+    const watchlist = buildWatchlistSummary({ kind: 'shared', ownerUserId: 'user-1' });
+    const repository = createWatchlistRepository({
+      acceptInviteByTokenHash: async () => ({ joined: false, watchlist }),
     });
 
-    expect(acceptInviteMembership).not.toHaveBeenCalled();
+    for (const actorUserId of ['user-1', 'user-2']) {
+      await expect(acceptWatchlistInvite({ actorUserId, repository, token: INVITE_TOKEN }))
+        .resolves.toEqual({ joined: false, watchlist });
+    }
   });
 
-  it('does not create a duplicate membership when an accepted member reuses an invite link', async () => {
-    const acceptInviteMembership = vi.fn();
-    const resolvedInvite = {
-      inviteLink: {
-        createdAt: '2026-06-20T00:00:00.000Z',
-        createdByUserId: 'user-1',
-        expiresAt: null,
-        id: 'invite-1',
-        revokedAt: null,
-        watchlistId: 'shared-watchlist-1',
-      },
-      watchlist: buildWatchlistSummary({
-        id: 'shared-watchlist-1',
-        kind: 'shared',
-        ownerUserId: 'user-1',
-      }),
+  it('gives malformed, unknown, rotated, revoked, and expired links one response', async () => {
+    const acceptInviteByTokenHash = vi.fn(async () => null);
+    const repository = createWatchlistRepository({ acceptInviteByTokenHash });
+    const unavailable = {
+      message: 'Invite link is invalid or expired.',
+      name: WatchlistNotFoundError.name,
+      status: 404,
     };
 
-    await expect(
-      acceptWatchlistInvite({
-        actorUserId: 'user-2',
-        repository: createWatchlistRepository({
-          acceptInviteMembership,
-          async findInviteLinkByTokenHash() {
-            return resolvedInvite;
-          },
-          async findMembershipForUser() {
-            return {
-              acceptedAt: '2026-06-20T00:00:00.000Z',
-              id: 'membership-1',
-              invitedByUserId: 'user-1',
-              role: 'editor',
-              userId: 'user-2',
-              watchlistId: 'shared-watchlist-1',
-            };
-          },
-        }),
-        token: 'secret-token',
-      }),
-    ).resolves.toEqual({
-      joined: false,
-      watchlist: resolvedInvite.watchlist,
-    });
+    for (const token of ['', ' ', 'short', `${INVITE_TOKEN} `, '../watchlist', 'a'.repeat(129)]) {
+      await expect(acceptWatchlistInvite({ actorUserId: 'user-2', repository, token }))
+        .rejects.toMatchObject(unavailable);
+    }
+    expect(acceptInviteByTokenHash).not.toHaveBeenCalled();
 
-    expect(acceptInviteMembership).not.toHaveBeenCalled();
+    // The repository reports every well-formed but unusable link as null.
+    await expect(acceptWatchlistInvite({ actorUserId: 'user-2', repository, token: INVITE_TOKEN }))
+      .rejects.toMatchObject(unavailable);
+    expect(acceptInviteByTokenHash).toHaveBeenCalledOnce();
+
+    // A personal list is never joinable, whatever the persistence layer says.
+    await expect(acceptWatchlistInvite({
+      actorUserId: 'user-2',
+      repository: createWatchlistRepository({
+        acceptInviteByTokenHash: async () => ({
+          joined: true, watchlist: buildWatchlistSummary({ kind: 'personal' }),
+        }),
+      }),
+      token: INVITE_TOKEN,
+    })).rejects.toMatchObject(unavailable);
+  });
+
+  it('resolves no invite page context for a malformed token without a lookup', async () => {
+    const findInviteLinkByTokenHash = vi.fn();
+    const repository = createWatchlistRepository({ findInviteLinkByTokenHash });
+
+    for (const token of ['', 'short', `${INVITE_TOKEN}/extra`, 'a'.repeat(129)]) {
+      await expect(resolveWatchlistInvite({ repository, token })).resolves.toBeNull();
+    }
+    expect(findInviteLinkByTokenHash).not.toHaveBeenCalled();
   });
 
   it('lists and removes shared watchlist members through owner-only helpers', async () => {
