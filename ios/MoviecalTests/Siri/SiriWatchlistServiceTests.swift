@@ -156,10 +156,10 @@ final class SiriWatchlistServiceTests: XCTestCase {
         XCTAssertEqual(match("Dune", 1999, in: movies), .unclear(movies))
     }
 
-    func testAtMostFiveMoviesAreOffered() async {
+    func testAtMostFourMoviesAreOffered() async {
         let choices = await service.choices(from: (1...10).map { movie($0, "Dune \($0)", nil) })
 
-        XCTAssertEqual(choices.map(\.id), [1, 2, 3, 4, 5])
+        XCTAssertEqual(choices.map(\.id), [1, 2, 3, 4])
     }
 
     func testTappingAChoiceAddsItAndANewListStartsOver() async {

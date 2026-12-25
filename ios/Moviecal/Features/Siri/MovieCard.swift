@@ -7,8 +7,11 @@ struct MovieCard: View {
     let title: String
     let year: String?
     let poster: UIImage?
+    let isRow: Bool
 
-    init(_ movie: MovieEntity, posters: MoviePosterStore = .caches) {
+    /// `isRow` makes it short enough for `MovieChoiceList`.
+    init(_ movie: MovieEntity, isRow: Bool = false, posters: MoviePosterStore = .caches) {
+        self.isRow = isRow
         title = movie.title
         year = movie.year
         poster = posters.data(for: movie.posterURL).flatMap(UIImage.init(data:))
@@ -20,14 +23,14 @@ struct MovieCard: View {
                 Image(uiImage: poster)
                     .resizable()
                     .scaledToFill()
-                    .frame(width: 60, height: 90)
+                    .frame(width: isRow ? 44 : 60, height: isRow ? 66 : 90)
                     .clipShape(.rect(cornerRadius: 6))
                     .accessibilityHidden(true)
             }
-            VStack(alignment: .leading, spacing: 4) {
+            VStack(alignment: .leading, spacing: isRow ? 0 : 4) {
                 Text(title)
                     .font(.headline)
-                    .lineLimit(3)
+                    .lineLimit(isRow ? 2 : 3)
                     .fixedSize(horizontal: false, vertical: true)
                 if let year {
                     Text(year)
@@ -37,12 +40,15 @@ struct MovieCard: View {
             }
             Spacer(minLength: 0)
         }
-        .padding()
+        .padding(.horizontal)
+        .padding(.vertical, isRow ? 6 : 16)
         .accessibilityElement(children: .combine)
     }
 }
 
-/// The movies a title could mean, each a button that adds it.
+/// The movies a title could mean, each a button that adds it. Apple's limit for a
+/// view in Siri is 400 points tall, so it holds `SiriWatchlistService.choiceLimit`
+/// movies in short rows.
 @available(iOS 27.3, *)
 struct MovieChoiceList: View {
     let movies: [MovieEntity]
@@ -62,7 +68,8 @@ struct MovieChoiceList: View {
                     Text(error.localizedStringResource)
                         .font(.footnote)
                         .foregroundStyle(.red)
-                        .padding([.horizontal, .bottom])
+                        .padding(.horizontal)
+                        .padding(.bottom, 6)
                 case nil:
                     button(movie)
                 }
@@ -80,7 +87,7 @@ struct MovieChoiceList: View {
 
     private func row(_ movie: MovieEntity, symbol: String) -> some View {
         HStack(spacing: 0) {
-            MovieCard(movie, posters: posters)
+            MovieCard(movie, isRow: true, posters: posters)
             Image(systemName: symbol)
                 .font(.title2)
                 .padding(.trailing)

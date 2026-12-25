@@ -40,7 +40,7 @@ final class SiriWatchlistService {
     /// How many matches Siri is asked to choose between.
     static let matchLimit = 10
     /// How many Siri AI is asked to choose between, which it may read aloud.
-    static let choiceLimit = 5
+    static let choiceLimit = 4
 
     private let apiClient: APIClient
     private let authClient: any SupabaseAuthClientProtocol

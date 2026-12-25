@@ -40,13 +40,14 @@ Apple recommends Spotlight (`IndexedEntity`) or, for a small set, a query that r
 The guidance inside Xcode 27.3 (`siri-app-integration`, tool intents) says that for a tool Siri AI **doesn't call a text search** (`EntityStringQuery`). Apple's website says only that Siri runs "the entity's query". We follow the Xcode guidance, but haven't tested it. So:
 
 - Movies already on a list, and the lists themselves, can be found once they are made available that way.
-- Any other movie can't: TMDb's catalog is too big to index. `AddMovieByTitleIntent` therefore takes the title as text and searches in the app. It adds a movie without asking only when exactly one result has that title, and that year if one was said. Otherwise it adds nothing and answers with its own list of up to five movies, even for one loose match. Tapping a movie adds it. If the person answers in words, Siri should run the action again with the exact title and year. Two other ways were tried: `needsDisambiguationError` works, but Siri draws that list itself, without posters; `requestChoice` probably caused an error on an iPhone, and Xcode's guidance keeps it for a small fixed set of options.
+- Any other movie can't: TMDb's catalog is too big to index. `AddMovieByTitleIntent` therefore takes the title as text and searches in the app. It adds a movie without asking only when exactly one result has that title, and that year if one was said. Otherwise it adds nothing and answers with its own list of up to four movies, even for one loose match. Tapping a movie adds it. If the person answers in words, Siri should run the action again with the exact title and year. Two other ways were tried: `needsDisambiguationError` works, but Siri draws that list itself, without posters; `requestChoice` probably caused an error on an iPhone, and Xcode's guidance keeps it for a small fixed set of options.
 - The title is a required parameter, so Siri always gets one. The cost is that someone signed out may be asked for a title before being told to sign in.
 
 ### Pictures
 
 - **Siri AI showed pictures only in views the app draws.** Its own rows used neither the picture nor the subtitle from `displayRepresentation`, and it didn't use an entity's `CardSnippet`. This was one iPhone on 27.3. Apple's documentation says otherwise, so try again after an iOS update.
 - **Return a `SnippetIntent`** (`ShowsSnippetIntent`), as `ShowMoviesIntent` does. Its buttons run an intent, and the system draws it again after a tap. Its text was readable, while a plain view (`ShowsSnippetView`) came out nearly white on white.
+- **Keep it under 400 points tall.** That's the limit in [Apple's snippet guidelines](https://developer.apple.com/design/human-interface-guidelines/snippets), so the list holds four short rows.
 - **Older Siri needs `ShowsSnippetView`,** because `SnippetIntent` starts at iOS 26. Give that view its own background.
 - **Give `DisplayRepresentation.Image` data or a file.** Apple documents its `url` for files on the device, not web addresses.
 - **Get pictures onto the device first.** Siri keeps a still copy of a card, so `AsyncImage` doesn't work there. `MoviePosterStore` saves small posters and waits at most two seconds. A missing poster never stops an action.
@@ -78,7 +79,7 @@ The checks compile the iOS 27.3 code but never run it, because the hosted Mac is
 - [x] Tool: `needsDisambiguationError`. Siri AI asked which movie on 1.0 (5) and (6), and tapping one on (6) added it, 2026-12-25. Its list had no posters.
 - [x] Tool: a `SnippetIntent` with posters and buttons, returned as the result. It showed, and tapping a row redrew it, on 1.0 (7), 2026-12-25. The same list in `requestConfirmation` also showed, with an extra Add button.
 - [x] Category: "Add Halloween to my MovieCal watchlist" reached MovieCal on 1.0 (7) and showed a poster, but added the 1978 movie without asking.
-- [ ] Tool: the finished version. Tapping a poster adds the movie, saying "the 2018 one" adds that one, and Siri never picks one itself, even for a single loose match.
+- [ ] Tool: the finished version. Tapping a poster adds the movie, saying "the 2018 one" adds that one, and Siri never picks one itself, even for a single loose match. Only the action's description tells Siri to wait, so watch for an add nobody asked for.
 - [ ] Tool: two adds in one conversation add two different movies.
 - [ ] Tool: the card after an add has a poster and readable text, in light and dark mode.
 - [ ] The set phrases still work on iOS 18 to 27.2, and on a 27.3 iPhone without Apple Intelligence. Apple doesn't say what happens on the second.
