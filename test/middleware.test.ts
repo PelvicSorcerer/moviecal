@@ -169,6 +169,64 @@ describe('middleware public-route pass-through', () => {
       expect(location).toContain('error=auth-unavailable');
     });
   });
+
+  describe('/watchlist/invite/:token — secret URL', () => {
+    const INVITE_URL = 'https://moviecal.test/watchlist/invite/secret-invite-token-0123456789a';
+
+    function expectPrivate(response: Response) {
+      expect(response.headers.get('cache-control')).toBe('private, no-store, max-age=0');
+      expect(response.headers.get('referrer-policy')).toBe('no-referrer');
+      expect(response.headers.get('x-robots-tag')).toBe('noindex, nofollow');
+    }
+
+    it('marks the page uncacheable and referrer-free for a signed-in visitor', async () => {
+      mocks.resolveAuthTokens.mockResolvedValue({
+        user: { id: 'user-123', email: 'user@example.com' },
+        refreshedSession: null,
+        shouldClearCookies: false,
+      });
+
+      const response = await middleware(new NextRequest(INVITE_URL));
+
+      expect(isPassThrough(response)).toBe(true);
+      expectPrivate(response);
+    });
+
+    it('keeps the sign-in redirect, which carries the token in `next`, private too', async () => {
+      mocks.resolveAuthTokens.mockResolvedValue({
+        user: null,
+        refreshedSession: null,
+        shouldClearCookies: false,
+      });
+
+      const response = await middleware(new NextRequest(INVITE_URL));
+
+      expect(isPassThrough(response)).toBe(false);
+      expect(response.headers.get('location')).toContain('/sign-in');
+      expectPrivate(response);
+    });
+
+    it('applies the same headers to an E2E fixture session', async () => {
+      mocks.hasE2EAuthenticatedSession.mockReturnValue(true);
+
+      const response = await middleware(new NextRequest(INVITE_URL));
+
+      expect(mocks.resolveAuthTokens).not.toHaveBeenCalled();
+      expectPrivate(response);
+    });
+
+    it('leaves other watchlist pages alone', async () => {
+      mocks.resolveAuthTokens.mockResolvedValue({
+        user: { id: 'user-123', email: 'user@example.com' },
+        refreshedSession: null,
+        shouldClearCookies: false,
+      });
+
+      const response = await middleware(new NextRequest('https://moviecal.test/watchlist/invite'));
+
+      expect(response.headers.get('referrer-policy')).toBeNull();
+    });
+  });
 });
 
 describe('middleware matcher', () => {
