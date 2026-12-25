@@ -16,6 +16,9 @@ export const SHOWTIMES_CREDITS: Partial<Record<ShowtimesSourceId, { name: string
   'api-cinema': { name: 'API Cinéma', url: 'https://api-cinema.com' },
 };
 
+/** How far from the ZIP code a theater still counts as nearby. */
+export const SHOWTIMES_RADIUS_MILES = 30;
+
 export interface Showing {
   id: string;
   /** The theater's own clock, as YYYY-MM-DDTHH:mm with no offset. */
@@ -46,8 +49,13 @@ export interface ShowtimesSourceResult {
   status: 'ok' | 'unknown-area' | 'limit-reached' | 'unavailable';
   /** There were too many showings nearby to list them all. */
   isPartial?: boolean;
-  /** Only theaters that show the movie that day. */
+  /** Only nearby theaters that show the movie that day. */
   theaters: TheaterShowtimes[];
+  /**
+   * With no nearby theater, the closest one farther away among those the source
+   * already had in its answer. There may be closer ones it did not search.
+   */
+  nearestFarther?: TheaterShowtimes;
 }
 
 export interface ShowtimesResponse {
