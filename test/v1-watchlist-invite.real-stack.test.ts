@@ -18,6 +18,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from
 import { DELETE as revokeInvite, POST as createInvite } from
   '../src/app/api/v1/watchlists/[watchlistId]/invite/route';
 import type { Database } from '../src/lib/supabase/database';
+import { createServerSupabaseClient } from '../src/lib/supabase/server';
 import { createSupabaseWatchlistRepository } from '../src/lib/supabase/watchlist';
 import { acceptWatchlistInvite } from '../src/lib/watchlist';
 
@@ -111,7 +112,9 @@ describe.skipIf((!reachable || !anonKey || !serviceKey) && !process.env.CI)(
       expect((await liveLinks())).toHaveLength(1);
 
       const rawToken = new URL(body.inviteUrl).pathname.split('/').pop()!;
-      const repository = createSupabaseWatchlistRepository({ adminClient: admin, userClient: admin });
+      const repository = createSupabaseWatchlistRepository({
+        adminClient: admin, userClient: createServerSupabaseClient(token('outsider')),
+      });
       const accepted = await acceptWatchlistInvite({
         actorUserId: actors.get('outsider')!.id, repository, token: rawToken,
       });
@@ -134,7 +137,9 @@ describe.skipIf((!reachable || !anonKey || !serviceKey) && !process.env.CI)(
       expect(secondBody.inviteUrl).not.toContain(firstToken);
       expect(await liveLinks()).toHaveLength(1);
 
-      const repository = createSupabaseWatchlistRepository({ adminClient: admin, userClient: admin });
+      const repository = createSupabaseWatchlistRepository({
+        adminClient: admin, userClient: createServerSupabaseClient(token('outsider')),
+      });
       const staleAccept = await acceptWatchlistInvite({
         actorUserId: actors.get('outsider')!.id, repository, token: firstToken,
       }).catch((error: unknown) => error);
