@@ -4,10 +4,7 @@ import { apiError } from '../../../lib/api/response';
 import { authenticateApiRequest } from '../../../lib/auth/session';
 import { hasE2EAuthenticatedSession } from '../../../lib/e2e/fixtures';
 import { findE2EShowtimes } from '../../../lib/e2e/showtimes';
-import { readImdbId } from '../../../lib/imdb';
-import { isCalendarDate, isZipCode } from '../../../lib/showtimes/shared';
-import { areShowtimesConfigured, findShowtimes } from '../../../lib/showtimes/sources';
-import { getMovieDetails, TMDbRequestError } from '../../../lib/tmdb/client';
+import { lookUpShowtimes, readShowtimesRequest } from '../../../lib/showtimes/lookup';
 
 /** One movie, near one ZIP code, on one day: `?tmdb_id=27205&zip=66062&date=2026-12-26`. */
 export async function GET(request: NextRequest) {
@@ -21,48 +18,19 @@ export async function GET(request: NextRequest) {
     auth.applyAuthCookies(response);
     return response;
   };
-  const params = request.nextUrl.searchParams;
-  const rawTmdbId = params.get('tmdb_id') ?? '';
-  const tmdbId = Number(rawTmdbId);
-  const zip = params.get('zip') ?? '';
-  const date = params.get('date') ?? '';
+  const query = readShowtimesRequest(request.nextUrl.searchParams);
 
-  if (!/^\d+$/.test(rawTmdbId) || !Number.isSafeInteger(tmdbId) || tmdbId <= 0) {
-    return respond(apiError('A valid movie id is required.', 400));
-  }
-
-  if (!isZipCode(zip)) {
-    return respond(apiError('A five-digit ZIP code is required.', 400));
-  }
-
-  if (!isCalendarDate(date)) {
-    return respond(apiError('A valid date is required.', 400));
+  if ('error' in query) {
+    return respond(apiError(query.error, query.status));
   }
 
   if (hasE2EAuthenticatedSession(request.cookies)) {
-    return respond(NextResponse.json(findE2EShowtimes({ date, zip })));
+    return respond(NextResponse.json(findE2EShowtimes(query)));
   }
 
-  if (!areShowtimesConfigured()) {
-    return respond(apiError('Showtimes are not set up.', 503));
-  }
+  const result = await lookUpShowtimes(query);
 
-  try {
-    const detail = await getMovieDetails(tmdbId);
-
-    return respond(NextResponse.json(await findShowtimes({
-      movie: {
-        imdbId: readImdbId((detail.rawJson as { imdb_id?: unknown }).imdb_id),
-        releaseDate: detail.releaseDate,
-        title: detail.title,
-        tmdbId,
-      },
-      date,
-      zip,
-    })));
-  } catch (error) {
-    return respond(error instanceof TMDbRequestError
-      ? apiError(error.message, error.status)
-      : apiError('Showtimes are unavailable right now.', 503));
-  }
+  return respond('error' in result
+    ? apiError(result.error, result.status)
+    : NextResponse.json(result));
 }
