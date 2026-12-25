@@ -9,6 +9,8 @@ public struct Movie: Codable, Equatable, Identifiable {
     public let releaseDate: String?
     public let posterPath: String?
     public let overview: String?
+    /// IMDb's id, such as `tt0133093`, when the server knows it.
+    public let imdbId: String?
 
     public init(
         id: Int,
@@ -16,7 +18,8 @@ public struct Movie: Codable, Equatable, Identifiable {
         title: String,
         releaseDate: String?,
         posterPath: String?,
-        overview: String?
+        overview: String?,
+        imdbId: String? = nil
     ) {
         self.id = id
         self.tmdbId = tmdbId
@@ -24,5 +27,38 @@ public struct Movie: Codable, Equatable, Identifiable {
         self.releaseDate = releaseDate
         self.posterPath = posterPath
         self.overview = overview
+        self.imdbId = imdbId
+    }
+}
+
+extension Movie {
+    var posterURL: URL? {
+        guard let posterPath, !posterPath.isEmpty else { return nil }
+        return URL(string: "https://image.tmdb.org/t/p/w200\(posterPath)")
+    }
+
+    /// The website's wording: "Mar 31, 1999", or "Release date TBA".
+    var formattedReleaseDate: String {
+        let parser = DateFormatter()
+        parser.locale = Locale(identifier: "en_US_POSIX")
+        parser.timeZone = TimeZone(identifier: "UTC")
+        parser.dateFormat = "yyyy-MM-dd"
+        guard let releaseDate, releaseDate.wholeMatch(of: /\d{4}-\d{2}-\d{2}/) != nil,
+              let date = parser.date(from: releaseDate)
+        else { return "Release date TBA" }
+        parser.dateFormat = "MMM d, yyyy"
+        return parser.string(from: date)
+    }
+
+    /// Straight to IMDb when its id is known, and otherwise through the
+    /// website's public route, which looks the id up (`src/lib/imdb.ts`).
+    func imdbURL(websiteURL: URL) -> URL {
+        if let imdbId, imdbId.wholeMatch(of: /tt\d{7,10}/) != nil,
+           let url = URL(string: "https://www.imdb.com/title/\(imdbId)/") {
+            return url
+        }
+        return websiteURL
+            .appending(path: "api/movies/imdb/\(tmdbId)")
+            .appending(queryItems: [URLQueryItem(name: "title", value: title)])
     }
 }

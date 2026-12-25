@@ -262,7 +262,7 @@ final class AppShellSnapshotTests: XCTestCase {
     func testSharedDetailOwnerSnapshot() {
         assertSnapshot(
             of: NavigationStack {
-                WatchlistDetailContentView(state: sampleDetail(sampleLists[1], items: [sampleItem]), onRetry: {})
+                WatchlistDetailContentView(state: sampleDetail(sampleLists[1], items: [sampleItem]), websiteURL: websiteURL, onRetry: {})
                     .navigationTitle("Movie Night")
                     .navigationBarTitleDisplayMode(.inline)
             },
@@ -273,7 +273,7 @@ final class AppShellSnapshotTests: XCTestCase {
     func testSharedDetailEditorSnapshot() {
         assertSnapshot(
             of: NavigationStack {
-                WatchlistDetailContentView(state: sampleDetail(sampleLists[2], items: [sampleItem]), onRetry: {})
+                WatchlistDetailContentView(state: sampleDetail(sampleLists[2], items: [sampleItem]), websiteURL: websiteURL, onRetry: {})
                     .navigationTitle("Family Picks")
                     .navigationBarTitleDisplayMode(.inline)
             },
@@ -283,44 +283,80 @@ final class AppShellSnapshotTests: XCTestCase {
 
     func testSharedDetailEmptySnapshot() {
         assertSnapshot(
-            of: WatchlistDetailContentView(state: sampleDetail(sampleLists[2], items: []), onRetry: {}),
+            of: WatchlistDetailContentView(state: sampleDetail(sampleLists[2], items: []), websiteURL: websiteURL, onRetry: {}),
             named: "WatchlistDetail-Empty"
         )
     }
 
     func testSharedDetailErrorSnapshot() {
         assertSnapshot(
-            of: WatchlistDetailContentView(state: .failed("Unable to load this watchlist. Pull to refresh to try again."), onRetry: {}),
+            of: WatchlistDetailContentView(state: .failed("Unable to load this watchlist. Pull to refresh to try again."), websiteURL: websiteURL, onRetry: {}),
             named: "WatchlistDetail-Error"
         )
     }
 
     func testSharedDetailUnavailableSnapshot() {
         assertSnapshot(
-            of: WatchlistDetailContentView(state: .unavailable, onRetry: {}),
+            of: WatchlistDetailContentView(state: .unavailable, websiteURL: websiteURL, onRetry: {}),
             named: "WatchlistDetail-Unavailable"
         )
     }
 
+    private var personalItems: [WatchlistItem] {
+        [
+            WatchlistItem(
+                id: "i1",
+                addedAt: "2026-06-13T05:00:00.000Z",
+                movie: Movie(
+                    id: 42,
+                    tmdbId: 603,
+                    title: "The Matrix",
+                    releaseDate: "1999-03-31",
+                    posterPath: nil,
+                    overview: "A hacker learns that the world he lives in is a simulation, and joins the people fighting the machines that run it.",
+                    imdbId: "tt0133093"
+                )
+            ),
+            WatchlistItem(
+                id: "i2",
+                addedAt: "2026-06-12T05:00:00.000Z",
+                movie: Movie(id: 43, tmdbId: 604, title: "Untitled Sequel", releaseDate: nil, posterPath: nil, overview: nil)
+            ),
+        ]
+    }
+
+    private func personalList(_ items: [WatchlistItem]) -> some View {
+        NavigationStack {
+            WatchlistDetailContentView(state: sampleDetail(sampleLists[0], items: items), websiteURL: websiteURL, onRetry: {})
+                .navigationTitle("My Watchlist")
+                .navigationBarTitleDisplayMode(.inline)
+        }
+    }
+
     func testWatchlistEmptySnapshot() {
-        assertSnapshot(of: WatchlistContentView(state: .loaded([]), onRetry: {}), named: "Watchlist-Empty")
+        assertSnapshot(of: personalList([]), named: "Watchlist-Empty")
     }
 
     func testWatchlistWithItemsSnapshot() {
-        let item = WatchlistItem(
-            id: "watchlist-item-1",
-            addedAt: "2026-06-13T05:00:00.000Z",
-            movie: Movie(
-                id: 42,
-                tmdbId: 603,
-                title: "The Matrix",
-                releaseDate: "1999-03-31",
-                posterPath: nil,
-                overview: nil
-            )
-        )
-        assertSnapshot(of: WatchlistContentView(state: .loaded([item]), onRetry: {}), named: "Watchlist-WithItems")
+        assertSnapshot(of: personalList(personalItems), named: "Watchlist-WithItems")
     }
+
+    func testWatchlistLargeTextSnapshot() {
+        assertSnapshot(of: personalList(personalItems).dynamicTypeSize(.accessibility3), named: "Watchlist-LargeText")
+    }
+
+    func testWatchlistLongListSnapshot() {
+        let items = (1...30).map { index in
+            WatchlistItem(
+                id: "i\(index)",
+                addedAt: "2026-06-13T05:00:00.000Z",
+                movie: Movie(id: index, tmdbId: index, title: "Movie \(index)", releaseDate: "1999-03-31", posterPath: nil, overview: nil)
+            )
+        }
+        assertSnapshot(of: personalList(items), named: "Watchlist-LongList")
+    }
+
+    private var websiteURL: URL { URL(string: "https://api.moviecal.test")! }
 }
 
 private struct SnapshotStubTokenProvider: AuthTokenProviding {

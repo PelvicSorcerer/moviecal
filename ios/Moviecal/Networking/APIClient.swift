@@ -48,6 +48,9 @@ public final class APIClient {
 
     private static let maxListPages = 20
 
+    /// Where the website behind this API lives, for its public pages.
+    var websiteURL: URL { environment.baseURL }
+
     /// Every list the caller may read, following `nextCursor` to the end.
     public func fetchWatchlists() async throws -> [WatchlistSummary] {
         var lists: [WatchlistSummary] = []
@@ -72,7 +75,8 @@ public final class APIClient {
         var summary: WatchlistSummary?
         var items: [WatchlistItem] = []
         var cursor: String?
-        for _ in 0..<Self.maxListPages {
+        var seenCursors: Set<String> = []
+        repeat {
             let request = try await makeRequest(
                 path: "/api/v1/watchlists/\(id)",
                 method: "GET",
@@ -81,13 +85,23 @@ public final class APIClient {
             let body: WatchlistDetailResponseBody = try await send(request)
             summary = body.watchlist
             items.append(contentsOf: body.items)
-            guard let next = body.page.nextCursor else { break }
-            cursor = next
-        }
+            cursor = body.page.nextCursor
+            // A repeated cursor would otherwise page forever.
+        } while cursor.map { seenCursors.insert($0).inserted } ?? false
         guard let summary else {
             throw APIClientError.decodingFailed(message: "Missing watchlist.")
         }
         return WatchlistDetail(watchlist: summary, items: items)
+    }
+
+    /// Removes one item from a list the caller owns or edits. A `404` means
+    /// the item is already gone, or the list is no longer the caller's.
+    func removeItem(_ itemId: String, fromWatchlist watchlistId: String) async throws {
+        let request = try await makeRequest(
+            path: "/api/v1/watchlists/\(watchlistId)/items/\(itemId)",
+            method: "DELETE"
+        )
+        try await sendExpectingNoContent(request)
     }
 
     /// Creates a shared list owned by the caller. Not idempotent, so callers
