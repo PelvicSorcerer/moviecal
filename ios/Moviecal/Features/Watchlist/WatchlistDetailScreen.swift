@@ -37,7 +37,9 @@ struct WatchlistDetailScreen: View {
                     watched ? "Marked \(item.movie.title) as watched" : "Moved \(item.movie.title) to To watch"
                 ).post()
                 await viewModel.setWatched(watched, item: item)
-            }
+            },
+            arrangement: viewModel.arrangement,
+            onArrange: { viewModel.arrange($0) }
         )
         .navigationTitle(displayName)
         .navigationBarTitleDisplayMode(.inline)
@@ -118,6 +120,9 @@ struct WatchlistDetailContentView: View {
     var savingIds: Set<String> = []
     var onShow: (WatchlistShow) -> Void = { _ in }
     var onSetWatched: (WatchlistItem, Bool) async -> Void = { _, _ in }
+    var arrangement = WatchlistArrangement()
+    var onArrange: (WatchlistArrangement) -> Void = { _ in }
+    var today = WatchlistArrangement.day()
 
     var body: some View {
         Group {
@@ -163,7 +168,11 @@ struct WatchlistDetailContentView: View {
 
     /// The switch between the two views, over the rows of the one selected.
     private func list(_ detail: WatchlistDetail) -> some View {
-        let items = detail.items.shown(show, recent: recentChanges)
+        let shownItems = detail.items.shown(show, recent: recentChanges)
+        // Watched keeps its own order, most recently watched first.
+        let arranges = show == .toWatch && !shownItems.isEmpty
+        let items = arranges ? arrangement.apply(to: shownItems, today: today) : shownItems
+        let leftTheaters = arranges ? arrangement.countLeftTheaters(in: shownItems, today: today) : 0
         return List {
             Section {
                 Picker("Movies to show", selection: Binding(get: { show }, set: onShow)) {
@@ -173,8 +182,21 @@ struct WatchlistDetailContentView: View {
                 }
                 .pickerStyle(.segmented)
                 .listRowSeparator(.hidden)
+                if arranges {
+                    WatchlistArrangementMenu(arrangement: arrangement, onChange: onArrange)
+                    if !items.isEmpty && leftTheaters > 0 {
+                        LeftTheatersNotice(count: leftTheaters, onShowLatest: showLatestFirst)
+                    }
+                }
                 ForEach(items) { item in
                     row(item, canEdit: detail.watchlist.canEdit)
+                }
+                if arranges && items.isEmpty {
+                    ArrangementEmptyRow(
+                        countLeftTheaters: leftTheaters,
+                        onShowLatest: showLatestFirst,
+                        onClearFilter: { onArrange(WatchlistArrangement(sort: arrangement.sort)) }
+                    )
                 }
             } header: {
                 if detail.watchlist.kind == .shared {
@@ -184,7 +206,7 @@ struct WatchlistDetailContentView: View {
         }
         .listStyle(.plain)
         .overlay {
-            if items.isEmpty {
+            if shownItems.isEmpty {
                 ContentUnavailableView(
                     show == .watched ? "Nothing Watched Yet" : "You've Watched Everything Here",
                     systemImage: show == .watched ? "eye" : "checkmark.circle",
@@ -198,6 +220,10 @@ struct WatchlistDetailContentView: View {
                 .allowsHitTesting(false)
             }
         }
+    }
+
+    private func showLatestFirst() {
+        onArrange(WatchlistArrangement(sort: .releaseLatest, filter: arrangement.filter))
     }
 
     @ViewBuilder
