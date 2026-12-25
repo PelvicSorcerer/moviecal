@@ -39,17 +39,12 @@ struct MovieEntity: AppEntity {
         year.map { "\(title) (\($0))" } ?? title
     }
 
-    /// The first few titles to choose from, with no repeats.
-    static func choiceLabels(for movies: [MovieEntity]) -> [String] {
-        var seen: Set<String> = []
-        return Array(movies.map(\.titleAndYear).filter { seen.insert($0).inserted }.prefix(5))
-    }
-
     var displayRepresentation: DisplayRepresentation {
         DisplayRepresentation(
             title: "\(title)",
             subtitle: year.map { "\($0)" },
-            image: posterURL.map { DisplayRepresentation.Image(url: $0) }
+            image: MoviePosterStore.caches.data(for: posterURL).map { DisplayRepresentation.Image(data: $0) }
+                ?? posterURL.map { DisplayRepresentation.Image(url: $0) }
         )
     }
 

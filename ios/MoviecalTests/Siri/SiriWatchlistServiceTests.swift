@@ -152,23 +152,10 @@ final class SiriWatchlistServiceTests: XCTestCase {
         XCTAssertEqual(match("Dune", 1999, in: movies), .unclear(movies))
     }
 
-    func testChoicesAreShortAndNeverRepeat() {
-        let sameYear = [
-            movie(1, "Dune", "2021-09-15"), movie(2, "Dune", "2021-01-01"), movie(3, "Dune", nil),
-        ].map(MovieEntity.init)
-        let many = (1...10).map { MovieEntity(movie($0, "Dune \($0)", nil)) }
+    func testAtMostFiveMoviesAreOffered() async {
+        let choices = await service.choices(from: (1...10).map { movie($0, "Dune \($0)", nil) })
 
-        XCTAssertEqual(MovieEntity.choiceLabels(for: sameYear), ["Dune (2021)", "Dune"])
-        XCTAssertEqual(MovieEntity.choiceLabels(for: many).count, 5)
-    }
-
-    func testSiriIsToldWhichMoviesFit() {
-        let message = String(localized: SiriError.severalMatches(["The Debut (1977)", "The Debut (2000)"])
-            .localizedStringResource)
-
-        XCTAssertTrue(message.contains("The Debut (1977)"), message)
-        XCTAssertTrue(message.contains("The Debut (2000)"), message)
-        XCTAssertTrue(message.contains("full title and year"), message)
+        XCTAssertEqual(choices.map(\.id), [1, 2, 3, 4, 5])
     }
 
     func testAnsweringWithTheYearIsClear() {
