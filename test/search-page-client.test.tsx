@@ -447,6 +447,45 @@ describe('SearchPageClient', () => {
       expect(screen.queryByRole('alert')).toBeNull();
     });
 
+    it('adds to the list the search was opened from in one press, and still offers the others', async () => {
+      await renderResults({ availableWatchlists: [personal, shared, readOnly], listId: shared.id });
+      expect(screen.getByRole('link', { name: /Movie Watch List$/ }).getAttribute('href'))
+        .toBe(`/watchlist/${shared.id}`);
+      expect(screen.getByText('Find a movie and add it to Movie Watch List.')).toBeTruthy();
+      expect(screen.getByRole('link', { name: 'The Matrix' }).getAttribute('href'))
+        .toBe(`/movies/603?from=${encodeURIComponent(`/search?list=${shared.id}&q=matrix`)}`);
+
+      vi.mocked(fetch).mockResolvedValueOnce(added('item-b'));
+      fireEvent.click(screen.getByRole('button', { name: 'Add to Movie Watch List' }));
+      expect(await screen.findByText('On Movie Watch List')).toBeTruthy();
+      expect(fetch).toHaveBeenLastCalledWith('/api/watchlist', expect.objectContaining({
+        body: JSON.stringify({ tmdb_id: TEST_TMDB_IDS.MATRIX, watchlist_id: shared.id }),
+      }));
+      expect(screen.getByRole('button', { name: 'Remove' })).toBeTruthy();
+
+      fireEvent.click(screen.getByRole('button', { name: 'Other lists' }));
+      expect(screen.getAllByRole('checkbox')).toEqual([choice('My watchlist')]);
+      fireEvent.click(screen.getByRole('button', { name: 'Done' }));
+      expect(screen.queryByRole('checkbox')).toBeNull();
+    });
+
+    it.each([['unknown', 'someone-elses-list'], ['view-only', readOnly.id]])(
+      'ignores an %s list in the address',
+      async (_label, listId) => {
+        await renderResults({ availableWatchlists: [personal, shared, readOnly], listId });
+        expect(screen.getByRole('button', { name: 'Add to a list' })).toBeTruthy();
+        expect(screen.queryByRole('button', { name: 'Other lists' })).toBeNull();
+        expect(screen.getByText('Find a movie and add it to one of your watchlists.')).toBeTruthy();
+        expect(screen.queryByRole('link', { name: /Curated picks/ })).toBeNull();
+      },
+    );
+
+    it('has no other lists to offer when the search was opened from the only list', async () => {
+      await renderResults({ availableWatchlists: [personal], listId: personal.id });
+      expect(screen.getByRole('button', { name: 'Add to My watchlist' })).toBeTruthy();
+      expect(screen.queryByRole('button', { name: 'Other lists' })).toBeNull();
+    });
+
     it('adds and removes with one button when there is only one list', async () => {
       await renderResults({ availableWatchlists: [personal] });
       vi.mocked(fetch).mockResolvedValueOnce(added('item-a'));
