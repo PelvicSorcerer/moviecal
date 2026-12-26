@@ -391,6 +391,8 @@ test('Add movies on a list opens a search that adds to that list and leads back 
   await page.reload();
   await expect(page.getByText('On Friday movie night', { exact: true })).toBeVisible();
   await page.getByRole('main').getByRole('link', { name: 'Friday movie night' }).click();
+  // Lists open on soonest first, which leaves out movies this old.
+  await page.getByRole('button', { name: 'Show latest first' }).click();
   await expect(page.getByRole('heading', { name: 'The Matrix' })).toBeVisible();
   await expect(page.getByRole('link', { name: 'Add movies' })).toHaveAttribute(
     'href', '/search?list=e2e-shared-watchlist-1',
