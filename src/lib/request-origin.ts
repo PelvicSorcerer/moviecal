@@ -31,6 +31,14 @@ export function readRequestOrigin(headers: HeaderReader): string {
   return `${protocol}://${host}`;
 }
 
+/**
+ * Whether a page on this exact address sent the request. Browsers name the page's
+ * origin on every form `POST`, so a request without one is refused.
+ */
+export function isSameOriginRequest(headers: HeaderReader): boolean {
+  return headers.get('origin') === readRequestOrigin(headers);
+}
+
 /** The address to give people. */
 export const PUBLIC_SITE_ORIGIN = 'https://moviecal.pelvicsorcerer.com';
 

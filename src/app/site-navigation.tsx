@@ -9,6 +9,22 @@ const navigationLinks = [
   { href: '/settings/calendar', label: 'Calendar' },
 ];
 
+const linkClasses =
+  'inline-flex min-h-11 items-center rounded-lg px-3 text-sm font-medium text-muted hover:bg-subtle hover:text-ink aria-[current=page]:bg-accent-soft aria-[current=page]:text-accent-hover';
+
+/** Sits beside Sign out, to keep the main links to the three people use most. */
+export function AccountLink() {
+  return (
+    <Link
+      href="/settings/account"
+      aria-current={usePathname() === '/settings/account' ? 'page' : undefined}
+      className={linkClasses}
+    >
+      Account
+    </Link>
+  );
+}
+
 export default function SiteNavigation() {
   const pathname = usePathname();
 
@@ -25,7 +41,7 @@ export default function SiteNavigation() {
             key={href}
             href={href}
             aria-current={isCurrent ? 'page' : undefined}
-            className="inline-flex min-h-11 items-center rounded-lg px-3 text-sm font-medium text-muted hover:bg-subtle hover:text-ink aria-[current=page]:bg-accent-soft aria-[current=page]:text-accent-hover"
+            className={linkClasses}
           >
             {label}
           </Link>

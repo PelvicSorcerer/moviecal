@@ -2,7 +2,7 @@ import { Card } from './ui/card';
 import { Skeleton } from './ui/skeleton';
 
 interface PageLoadingProps {
-  page: 'search' | 'watchlists' | 'watchlist' | 'calendar';
+  page: 'search' | 'watchlists' | 'watchlist' | 'calendar' | 'account';
 }
 
 const labels = {
@@ -10,6 +10,7 @@ const labels = {
   watchlists: 'Loading watchlists…',
   watchlist: 'Loading watchlist…',
   calendar: 'Loading calendar…',
+  account: 'Loading account…',
 };
 
 export default function PageLoading({ page }: PageLoadingProps) {
