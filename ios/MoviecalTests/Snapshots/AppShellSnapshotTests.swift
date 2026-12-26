@@ -345,18 +345,22 @@ final class AppShellSnapshotTests: XCTestCase {
         )
     }
 
-    private func screen(_ summary: WatchlistSummary, isConfirmingDelete: Bool = false) -> some View {
+    private func screen(
+        _ summary: WatchlistSummary, isConfirmingDelete: Bool = false, isConfirmingLeave: Bool = false
+    ) -> some View {
         NavigationStack {
             WatchlistDetailScreen(
                 summary: summary,
                 apiClient: makeAPIClient(),
                 isConfirmingDelete: isConfirmingDelete,
+                isConfirmingLeave: isConfirmingLeave,
                 onListChanged: { XCTFail("Nothing was changed") }
             )
         }
     }
 
-    /// Only the owner's toolbar has the More menu that holds Delete List.
+    /// The owner's More menu holds Invite People, Members and Delete List,
+    /// and an editor's holds Leave List.
     func testListToolbarSnapshots() {
         assertSnapshot(of: screen(sampleLists[1]), named: "WatchlistToolbar-Owner")
         assertSnapshot(of: screen(sampleLists[2]), named: "WatchlistToolbar-Editor")
@@ -364,6 +368,27 @@ final class AppShellSnapshotTests: XCTestCase {
 
     /// Asking changes nothing: no request to delete is sent, and Cancel is there.
     func testDeleteListAsksFirst() async throws {
+        try await assertAsksFirst(
+            screen(sampleLists[1], isConfirmingDelete: true),
+            title: "Permanently Delete “Movie Night”?",
+            message: WatchlistSummary.deletionConsequences(name: "Movie Night"),
+            action: "Delete List"
+        )
+    }
+
+    func testLeaveListAsksFirst() async throws {
+        try await assertAsksFirst(
+            screen(sampleLists[2], isConfirmingLeave: true),
+            title: "Leave “Family Picks”?",
+            message: "You lose access to its movies right away and they leave your calendar. "
+                + "You can rejoin only with an invite link.",
+            action: "Leave List"
+        )
+    }
+
+    private func assertAsksFirst(
+        _ screen: some View, title: String, message: String, action: String
+    ) async throws {
         var deletes = 0
         MockURLProtocol.requestHandler = { request in
             if request.httpMethod == "DELETE" { deletes += 1 }
@@ -372,7 +397,7 @@ final class AppShellSnapshotTests: XCTestCase {
         defer { MockURLProtocol.requestHandler = nil }
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.first as? UIWindowScene)
         let window = UIWindow(windowScene: scene)
-        window.rootViewController = UIHostingController(rootView: screen(sampleLists[1], isConfirmingDelete: true))
+        window.rootViewController = UIHostingController(rootView: screen)
         window.makeKeyAndVisible()
         defer { window.isHidden = true }
 
@@ -388,10 +413,10 @@ final class AppShellSnapshotTests: XCTestCase {
         }
 
         let alert = try XCTUnwrap(presented(window.rootViewController))
-        XCTAssertEqual(alert.title, "Permanently Delete “Movie Night”?")
-        XCTAssertEqual(alert.message, WatchlistSummary.deletionConsequences(name: "Movie Night"))
-        XCTAssertEqual(Set(alert.actions.map(\.title)), ["Delete List", "Cancel"])
-        XCTAssertEqual(alert.actions.first { $0.title == "Delete List" }?.style, .destructive)
+        XCTAssertEqual(alert.title, title)
+        XCTAssertEqual(alert.message, message)
+        XCTAssertEqual(Set(alert.actions.map(\.title)), [action, "Cancel"])
+        XCTAssertEqual(alert.actions.first { $0.title == action }?.style, .destructive)
         XCTAssertEqual(alert.actions.first { $0.title == "Cancel" }?.style, .cancel)
         XCTAssertEqual(deletes, 0)
     }

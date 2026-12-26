@@ -3,7 +3,7 @@ import SwiftUI
 /// The screen for one list, personal or shared.
 struct WatchlistDetailScreen: View {
     let summary: WatchlistSummary
-    /// Asks the index to reload after a rename, or a deleted or lost list.
+    /// Asks the index to reload after a rename, or a deleted, left or lost list.
     let onListChanged: () async -> Void
 
     @State private var viewModel: WatchlistDetailViewModel
@@ -12,7 +12,9 @@ struct WatchlistDetailScreen: View {
     @State private var isRenaming = false
     @State private var showtimesMovie: Movie?
     @State private var isInviting = false
+    @State private var isShowingMembers = false
     @State private var isConfirmingDelete: Bool
+    @State private var isConfirmingLeave: Bool
     @State private var currentName: String?
     private let apiClient: APIClient
 
@@ -20,12 +22,14 @@ struct WatchlistDetailScreen: View {
         summary: WatchlistSummary,
         apiClient: APIClient,
         isConfirmingDelete: Bool = false,
+        isConfirmingLeave: Bool = false,
         onListChanged: @escaping () async -> Void
     ) {
         self.summary = summary
         self.onListChanged = onListChanged
         self.apiClient = apiClient
         _isConfirmingDelete = State(initialValue: isConfirmingDelete)
+        _isConfirmingLeave = State(initialValue: isConfirmingLeave)
         _viewModel = State(
             initialValue: WatchlistDetailViewModel(watchlistId: summary.id, apiClient: apiClient)
         )
@@ -59,7 +63,7 @@ struct WatchlistDetailScreen: View {
                 ToolbarItem(placement: .primaryAction) {
                     Button("Rename") { isRenaming = true }
                         .accessibilityIdentifier("rename-shared-list-button")
-                        .disabled(viewModel.isDeletingList)
+                        .disabled(isEnding)
                 }
             }
             if summary.canInvite && viewModel.state != .unavailable {
@@ -70,7 +74,29 @@ struct WatchlistDetailScreen: View {
                         Label("Invite People", systemImage: "person.badge.plus")
                     }
                     .accessibilityIdentifier("invite-people-button")
-                    .disabled(viewModel.isDeletingList)
+                    .disabled(isEnding)
+                }
+            }
+            if summary.canManageMembers && viewModel.state != .unavailable {
+                ToolbarItem(placement: .secondaryAction) {
+                    Button {
+                        isShowingMembers = true
+                    } label: {
+                        Label("Members", systemImage: "person.2")
+                    }
+                    .accessibilityIdentifier("list-members-button")
+                    .disabled(isEnding)
+                }
+            }
+            if summary.canLeave && viewModel.state != .unavailable {
+                ToolbarItem(placement: .secondaryAction) {
+                    Button(role: .destructive) {
+                        isConfirmingLeave = true
+                    } label: {
+                        Label("Leave List", systemImage: "rectangle.portrait.and.arrow.right")
+                    }
+                    .accessibilityIdentifier("leave-shared-list-button")
+                    .disabled(isEnding)
                 }
             }
             if summary.canDelete && viewModel.state != .unavailable {
@@ -82,14 +108,14 @@ struct WatchlistDetailScreen: View {
                         Label("Delete List", systemImage: "trash")
                     }
                     .accessibilityIdentifier("delete-shared-list-button")
-                    .disabled(viewModel.isDeletingList)
+                    .disabled(isEnding)
                 }
             }
         }
-        .disabled(viewModel.isDeletingList)
+        .disabled(isEnding)
         .overlay {
-            if viewModel.isDeletingList {
-                ProgressView("Deleting…")
+            if isEnding {
+                ProgressView(viewModel.isLeavingList ? "Leaving…" : "Deleting…")
                     .padding(24)
                     .background(.regularMaterial, in: .rect(cornerRadius: 16))
             }
@@ -114,10 +140,38 @@ struct WatchlistDetailScreen: View {
             actions: { Button("OK", role: .cancel) {} },
             message: { Text(viewModel.deleteListErrorMessage ?? "") }
         )
+        .alert("Leave “\(displayName)”?", isPresented: $isConfirmingLeave) {
+            Button("Leave List", role: .destructive) {
+                Task {
+                    await viewModel.leaveList()
+                    if viewModel.hasLeftList { await onListChanged() }
+                }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text(WatchlistSummary.leavingConsequences)
+        }
+        .alert(
+            "Couldn’t Leave List",
+            isPresented: Binding(
+                get: { viewModel.leaveListErrorMessage != nil },
+                set: { if !$0 { viewModel.dismissLeaveListError() } }
+            ),
+            actions: { Button("OK", role: .cancel) {} },
+            message: { Text(viewModel.leaveListErrorMessage ?? "") }
+        )
         // Runs only while this screen is still open, so a person who already
         // went back is not taken out of another list.
-        .onChange(of: viewModel.isListDeleted) { _, isDeleted in
-            if isDeleted { dismiss() }
+        .onChange(of: viewModel.isListDeleted || viewModel.hasLeftList) { _, hasEnded in
+            if hasEnded { dismiss() }
+        }
+        .sheet(isPresented: $isShowingMembers) {
+            ListMembersView(
+                viewModel: ListMembersViewModel(
+                    watchlistId: summary.id, listName: displayName, apiClient: apiClient
+                ),
+                onUnavailable: { await viewModel.load() }
+            )
         }
         .sheet(isPresented: $isInviting) {
             InviteLinkView(
@@ -177,6 +231,9 @@ struct WatchlistDetailScreen: View {
             }
         }
     }
+
+    /// The list is being deleted or left.
+    private var isEnding: Bool { viewModel.isDeletingList || viewModel.isLeavingList }
 
     /// The freshest known name: the loaded detail, else a just-saved rename,
     /// else the name from the index row.

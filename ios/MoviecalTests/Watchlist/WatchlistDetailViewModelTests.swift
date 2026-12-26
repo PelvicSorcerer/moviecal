@@ -338,6 +338,80 @@ final class WatchlistDetailViewModelTests: XCTestCase {
         )
     }
 
+    // MARK: - Leaving the list
+
+    /// Loads the list, then answers leaving it with `leaveStatus` (0 for no
+    /// reply) and the reload after a failure with `reloadStatus`.
+    private func leaveList(leaveStatus: Int, reloadStatus: Int = 200) async -> (WatchlistDetailViewModel, [String]) {
+        MockURLProtocol.requestHandler = { self.respond($0, 200, self.page(["a"])) }
+        let viewModel = makeViewModel()
+        await viewModel.load()
+
+        var requests: [String] = []
+        MockURLProtocol.requestHandler = { request in
+            requests.append("\(request.httpMethod!) \(request.url!.path)")
+            let isLeaving = request.httpMethod == "DELETE"
+            let status = isLeaving ? leaveStatus : reloadStatus
+            if status == 0 { throw URLError(.timedOut) }
+            let body = isLeaving ? #"{"left":true,"watchlistId":"s1"}"# : self.page(["a"])
+            return self.respond(request, status, status == 200 ? body : #"{"error":"No."}"#)
+        }
+        await viewModel.leaveList()
+        XCTAssertFalse(viewModel.isLeavingList)
+        return (viewModel, requests)
+    }
+
+    func testLeaveListSendsOneRequestAndNeverRepeatsIt() async {
+        let (viewModel, requests) = await leaveList(leaveStatus: 200)
+
+        XCTAssertEqual(requests, ["DELETE /api/v1/watchlists/s1/membership"])
+        XCTAssertTrue(viewModel.hasLeftList)
+        XCTAssertNil(viewModel.leaveListErrorMessage)
+
+        MockURLProtocol.requestHandler = { _ in
+            XCTFail("Asked again")
+            throw URLError(.badURL)
+        }
+        await viewModel.leaveList()
+    }
+
+    func testLeavingAListAlreadyLostBecomesUnavailable() async {
+        // 404: removed by the owner. 0: left, but the reply was lost.
+        for status in [404, 0] {
+            let (viewModel, _) = await leaveList(leaveStatus: status, reloadStatus: 404)
+
+            XCTAssertEqual(viewModel.state, .unavailable)
+            XCTAssertFalse(viewModel.hasLeftList)
+            XCTAssertNil(viewModel.leaveListErrorMessage)
+        }
+    }
+
+    func testRefusedOrFailedLeaveKeepsTheListAndSaysSo() async {
+        // 403 is what the owner would get.
+        for (status, reloadStatus) in [(403, 200), (500, 200), (0, 0)] {
+            let (viewModel, _) = await leaveList(leaveStatus: status, reloadStatus: reloadStatus)
+
+            XCTAssertEqual(ids(viewModel), ["a"])
+            XCTAssertFalse(viewModel.hasLeftList)
+            XCTAssertEqual(viewModel.leaveListErrorMessage, "We couldn’t take you off this list. Try again.")
+            viewModel.dismissLeaveListError()
+            XCTAssertNil(viewModel.leaveListErrorMessage)
+        }
+    }
+
+    func testOwnersManageMembersAndEditorsLeave() {
+        func list(_ kind: WatchlistSummary.Kind, _ role: WatchlistSummary.Role) -> WatchlistSummary {
+            WatchlistSummary(id: "x", kind: kind, name: "X", ownerUserId: "u1", role: role, canEdit: true)
+        }
+
+        XCTAssertTrue(list(.shared, .owner).canManageMembers)
+        XCTAssertFalse(list(.shared, .editor).canManageMembers)
+        XCTAssertFalse(list(.personal, .owner).canManageMembers)
+        XCTAssertTrue(list(.shared, .editor).canLeave)
+        XCTAssertFalse(list(.shared, .owner).canLeave)
+        XCTAssertFalse(list(.personal, .owner).canLeave)
+    }
+
     func testReleaseDateAndIMDbLink() {
         func movie(_ date: String?, imdbId: String?) -> Movie {
             Movie(id: 1, tmdbId: 603, title: "A & B", releaseDate: date, posterPath: nil, overview: nil, imdbId: imdbId)
