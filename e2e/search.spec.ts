@@ -431,7 +431,7 @@ test('authenticated visitors can add and remove a deterministic fixture movie th
   await expect(page.getByText('On Friday movie night', { exact: true })).toBeVisible();
   await expect(page.getByText('On My watchlist', { exact: true })).toHaveCount(0);
 
-  await page.goto('/watchlist/e2e-shared-watchlist-1');
+  await page.goto('/watchlist/e2e-shared-watchlist-1?sort=title');
   await expect(page.getByRole('heading', { name: 'The Matrix' })).toBeVisible();
   await page.getByRole('button', { name: 'Remove' }).click();
 

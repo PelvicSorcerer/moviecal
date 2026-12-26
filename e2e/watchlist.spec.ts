@@ -7,7 +7,8 @@ import {
 } from '../src/lib/e2e/fixtures';
 import { TEST_TMDB_IDS } from '../src/lib/test-data/catalog';
 
-const PERSONAL_LIST_PATH = `/watchlist/${E2E_PERSONAL_WATCHLIST_ID}`;
+// The test movies are old, and the default sort leaves old movies out.
+const PERSONAL_LIST_PATH = `/watchlist/${E2E_PERSONAL_WATCHLIST_ID}?sort=title`;
 
 test.describe('full-stack watchlist persistence', () => {
   test('seeded state survives add, remove, and reload through the app backend path', async ({
@@ -93,7 +94,7 @@ test('authorized users can open a shared watchlist detail page and only see that
       },
     ],
   });
-  await page.goto('/watchlist/e2e-shared-watchlist-1');
+  await page.goto('/watchlist/e2e-shared-watchlist-1?sort=title');
 
   await expect(
     page.getByRole('heading', { level: 1, name: 'Friday movie night' }),
@@ -123,7 +124,17 @@ test('a list opened from the index can be sorted and filtered, and stays that wa
     .toBeVisible({ timeout: 20_000 });
 
   const titles = page.getByRole('heading', { level: 3 });
-  await page.getByLabel('Sort movies').selectOption('release-latest');
+  await expect(page.getByLabel('Sort movies')).toHaveValue('release-soonest');
+  await expect(page.getByRole('heading', { name: 'These movies have probably left theaters' }))
+    .toBeVisible();
+  await page.getByLabel('Sort movies').selectOption('added-newest');
+  await expect(page).toHaveURL('/watchlist/e2e-shared-watchlist-1?sort=added-newest');
+  await page.reload();
+  await expect(page.getByLabel('Sort movies')).toHaveValue('added-newest');
+  await expect(titles).toHaveCount(2);
+  await page.getByLabel('Sort movies').selectOption('release-soonest');
+  await expect(page).toHaveURL('/watchlist/e2e-shared-watchlist-1');
+  await page.getByRole('button', { name: 'Show latest first' }).click();
   await expect(titles).toHaveText(['Inception', 'The Matrix']);
   await page.getByLabel('Sort movies').selectOption('title');
   await page.getByLabel('Filter movies').selectOption('released');
@@ -153,7 +164,7 @@ test('removing a movie from one watchlist target does not remove it from another
       },
     ],
   });
-  await page.goto('/watchlist/e2e-shared-watchlist-1');
+  await page.goto('/watchlist/e2e-shared-watchlist-1?sort=title');
   await page.getByRole('button', { name: 'Remove' }).click();
 
   await expect(
@@ -234,6 +245,7 @@ test('canceling a shared watchlist deletion leaves it fully intact', async ({
   await expect(
     page.getByRole('heading', { level: 1, name: 'Friday movie night' }),
   ).toBeVisible();
+  await page.getByRole('button', { name: 'Show latest first' }).click();
   await expect(page.getByRole('heading', { name: 'Inception' })).toBeVisible();
 });
 

@@ -17,7 +17,7 @@ export interface WatchlistView {
 
 export const DEFAULT_WATCHLIST_VIEW: WatchlistView = {
   show: 'to-watch',
-  sort: 'added-newest',
+  sort: 'release-soonest',
   filter: 'all',
 };
 
