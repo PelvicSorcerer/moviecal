@@ -1,84 +1,55 @@
 import SwiftUI
 
-/// One movie on a list: poster, title, release date, overview, IMDb link and
-/// watched mark, like the website's row. At accessibility text sizes the poster sits above
-/// the text so the text keeps the full width.
+/// One movie on a list: poster, title, release date, a circle that marks it
+/// watched, and its showtimes while it may be in theaters. The rest is on the
+/// movie's page.
 struct WatchlistMovieRow: View {
     let movie: Movie
-    let websiteURL: URL
     let isWatched: Bool
-    let isSaving: Bool
     let onSetWatched: (Bool) -> Void
     /// Nil when the movie can't be in theaters.
     var onShowtimes: (() -> Void)?
 
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-
     var body: some View {
-        let layout = dynamicTypeSize.isAccessibilitySize
-            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
-            : AnyLayout(HStackLayout(alignment: .top, spacing: 12))
-        layout {
-            poster
-            VStack(alignment: .leading, spacing: 4) {
-                Text(movie.title)
-                    .font(.headline)
-                Text(movie.formattedReleaseDate)
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                if let overview = movie.overview, !overview.isEmpty {
-                    Text(overview)
-                        .font(.footnote)
-                        .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 3)
-                }
-                actions
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-        }
-        .accessibilityElement(children: .combine)
-    }
-
-    private var actions: some View {
-        let layout = dynamicTypeSize.isAccessibilitySize
-            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
-            : AnyLayout(HStackLayout(spacing: 16))
-        return VStack(alignment: .leading, spacing: 4) {
-            if isWatched {
-                LetterboxdLink(movie: movie)
-            }
+        MovieRow(movie: movie) {
             if let onShowtimes {
-                Button("Showtimes", action: onShowtimes)
-                    .frame(minWidth: 44, minHeight: 44, alignment: .leading)
+                Button(action: onShowtimes) { showtimesLabel }
+                    .accessibilityLabel("Showtimes for \(movie.title)")
             }
-            layout {
-                Link("IMDb", destination: movie.imdbURL(websiteURL: websiteURL))
-                    .frame(minWidth: 44, minHeight: 44, alignment: .leading)
-                Button(isWatched ? "Mark as Unwatched" : "Mark as Watched") {
-                    onSetWatched(!isWatched)
-                }
-                .frame(minHeight: 44)
-                .disabled(isSaving)
+        } control: {
+            // Never disabled: a tap on a disabled button would open the page.
+            Button {
+                onSetWatched(!isWatched)
+            } label: {
+                MovieRowSymbol(
+                    name: isWatched ? "checkmark.circle.fill" : "circle",
+                    style: .plain,
+                    color: isWatched ? .green : .secondary
+                )
             }
+            .accessibilityLabel(Self.watchedLabel(movie, isWatched: isWatched))
         }
-        .font(.subheadline)
         // Only the control itself responds, not the whole row.
         .buttonStyle(.borderless)
     }
 
-    private var poster: some View {
-        AsyncImage(url: movie.posterURL) { phase in
-            if let image = phase.image {
-                image.resizable().aspectRatio(contentMode: .fill)
-            } else {
-                Image(systemName: "film")
-                    .foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .background(Color(.secondarySystemFill))
-            }
+    static func watchedLabel(_ movie: Movie, isWatched: Bool) -> String {
+        "Mark \(movie.title) as \(isWatched ? "unwatched" : "watched")"
+    }
+
+    private var showtimesLabel: some View {
+        // Not a `Label`: a list row would space its icon widely.
+        HStack(spacing: 5) {
+            Image(systemName: "ticket")
+            Text("Showtimes")
         }
-        .frame(width: 60, height: 90)
-        .clipShape(RoundedRectangle(cornerRadius: 6))
-        .accessibilityHidden(true)
+        .font(.subheadline.weight(.semibold))
+        .foregroundStyle(Color.accentColor)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 6)
+        .background(Color.accentColor.opacity(0.15), in: .capsule)
+        .frame(minHeight: 44)
+        .contentShape(.rect)
     }
 }
 

@@ -22,7 +22,6 @@ struct SearchView: View {
                 savedMovies: viewModel.savedMovies,
                 saving: viewModel.saving,
                 changeErrors: viewModel.changeErrors,
-                websiteURL: apiClient.websiteURL,
                 onRetry: { await viewModel.retry() },
                 onRetryLists: { await viewModel.refreshLists() },
                 onSetOnList: { tmdbId, list, onList in
@@ -97,7 +96,6 @@ struct SearchContentView: View {
     var savedMovies: [Int: [String: String]] = [:]
     var saving: Set<SearchViewModel.Placement> = []
     var changeErrors: [Int: String] = [:]
-    var websiteURL = URL(string: "https://moviecal.test")!
     let onRetry: () async -> Void
     var onRetryLists: () async -> Void = {}
     var onSetOnList: (Int, WatchlistSummary, Bool) async -> Void = { _, _, _ in }
@@ -142,7 +140,6 @@ struct SearchContentView: View {
                     ForEach(results) { result in
                         SearchResultRow(
                             movie: result.movie,
-                            websiteURL: websiteURL,
                             lists: lists,
                             listIds: Set((savedMovies[result.tmdbId] ?? [:]).keys),
                             savingIds: Set(saving.filter { $0.tmdbId == result.tmdbId }.map(\.listId)),
@@ -172,118 +169,106 @@ struct SearchContentView: View {
     }
 }
 
-/// One result, like the website's card: poster, title, date, overview, IMDb
-/// link, the lists it is on and a way to change them. At accessibility text
-/// sizes the poster sits above the text so the text keeps the full width.
+/// One result: poster, title, date, the lists it is on and one button to
+/// change them. The rest is on the movie's page.
 private struct SearchResultRow: View {
     let movie: Movie
-    let websiteURL: URL
     let lists: [WatchlistSummary]
     let listIds: Set<String>
     let savingIds: Set<String>
     let errorMessage: String?
     let onSetOnList: (WatchlistSummary, Bool) -> Void
 
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-
-    var body: some View {
-        let layout = dynamicTypeSize.isAccessibilitySize
-            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
-            : AnyLayout(HStackLayout(alignment: .top, spacing: 12))
-        layout {
-            poster
-            VStack(alignment: .leading, spacing: 4) {
-                Text(movie.title)
-                    .font(.headline)
-                Text(movie.formattedReleaseDate)
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                if let overview = movie.overview, !overview.isEmpty {
-                    Text(overview)
-                        .font(.footnote)
-                        .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 3)
-                }
-                Link("IMDb", destination: movie.imdbURL(websiteURL: websiteURL))
-                    .font(.subheadline)
-                    .buttonStyle(.borderless)
-                    .frame(minWidth: 44, minHeight: 44, alignment: .leading)
-                    .accessibilityLabel("IMDb page for \(movie.title)")
-                ForEach(lists.filter { listIds.contains($0.id) }) { list in
-                    // Not a `Label`: a list row would space its icon widely.
-                    HStack(spacing: 4) {
-                        Image(systemName: "checkmark.circle.fill")
-                            .accessibilityHidden(true)
-                        Text("On \(list.name)")
-                    }
-                    .font(.caption)
-                    .foregroundStyle(.green)
-                }
-                action
-                if let errorMessage {
-                    Text(errorMessage)
-                        .font(.caption)
-                        .foregroundStyle(.red)
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-        }
+    private var standing: SearchRowStanding {
+        SearchRowStanding(title: movie.title, lists: lists, listIds: listIds, savingIds: savingIds)
     }
 
-    @ViewBuilder private var action: some View {
-        if let list = lists.first, lists.count == 1 {
-            let onList = listIds.contains(list.id)
-            let isSaving = savingIds.contains(list.id)
-            Button {
-                onSetOnList(list, !onList)
-            } label: {
-                if isSaving {
-                    Text(onList ? "Removing…" : "Adding…")
-                } else {
-                    Text(onList ? "Remove" : "Add to \(list.name)")
-                }
+    var body: some View {
+        MovieRow(movie: movie) {
+            if let status = standing.status {
+                Text(status)
+                    .font(.subheadline)
+                    .foregroundStyle(standing.isSaving ? Color.secondary : .green)
             }
-            .buttonStyle(.bordered)
-            .frame(minHeight: 44)
-            .disabled(isSaving)
-            .accessibilityLabel(onList ? "Remove \(movie.title) from \(list.name)" : "Add \(movie.title) to \(list.name)")
+            if let errorMessage {
+                Text(errorMessage)
+                    .font(.caption)
+                    .foregroundStyle(.red)
+            }
+        } control: {
+            control
+                .accessibilityLabel(standing.buttonLabel)
+        }
+        // Only the control itself responds, not the whole row.
+        .buttonStyle(.borderless)
+    }
+
+    /// Never disabled: a tap on a disabled button would open the page. A list
+    /// that is still saving ignores another change.
+    @ViewBuilder private var control: some View {
+        if let list = lists.first, lists.count == 1 {
+            Button {
+                onSetOnList(list, !standing.isOnAList)
+            } label: {
+                symbol
+            }
         } else if lists.count > 1 {
             Menu {
                 MovieListToggles(
                     lists: lists, listIds: listIds, savingIds: savingIds, onSetOnList: onSetOnList
                 )
             } label: {
-                if !savingIds.isEmpty {
-                    Text("Saving…")
-                } else {
-                    Text(listIds.isEmpty ? "Add to a List" : "Change Lists")
-                }
+                symbol
             }
             .menuStyle(.button)
-            .buttonStyle(.bordered)
-            .frame(minHeight: 44)
-            .accessibilityLabel(listIds.isEmpty ? "Add \(movie.title) to a list" : "Change lists for \(movie.title)")
         }
     }
 
-    private var poster: some View {
-        AsyncImage(url: movie.posterURL) { phase in
-            if let image = phase.image {
-                image.resizable().aspectRatio(contentMode: .fill)
-            } else {
-                Image(systemName: "film")
-                    .foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .background(Color(.secondarySystemFill))
-            }
+    private var symbol: some View {
+        MovieRowSymbol(
+            name: standing.isOnAList ? "checkmark" : "plus",
+            style: standing.isOnAList ? .filled : .tinted,
+            color: standing.isOnAList ? .green : .accentColor
+        )
+    }
+}
+
+/// What a result's row says about the lists the person can change.
+struct SearchRowStanding {
+    let title: String
+    let lists: [WatchlistSummary]
+    let listIds: Set<String>
+    let savingIds: Set<String>
+
+    private var names: [String] { lists.filter { listIds.contains($0.id) }.map(\.name) }
+
+    var isOnAList: Bool { !names.isEmpty }
+    var isSaving: Bool { !savingIds.isEmpty }
+
+    /// The line under the date, or `nil` when there is nothing to say.
+    var status: String? {
+        if isSaving {
+            guard lists.count == 1 else { return "Saving…" }
+            return isOnAList ? "Removing…" : "Adding…"
         }
-        .frame(width: 60, height: 90)
-        .clipShape(RoundedRectangle(cornerRadius: 6))
-        .accessibilityHidden(true)
+        return switch names.count {
+        case 0: nil
+        case 1: "On \(names[0])"
+        default: "On \(names.count) lists"
+        }
+    }
+
+    /// What VoiceOver calls the button.
+    var buttonLabel: String {
+        if lists.count == 1 {
+            return isOnAList ? "Remove \(title) from \(lists[0].name)" : "Add \(title) to \(lists[0].name)"
+        }
+        return isOnAList ? "Change lists for \(title)" : "Add \(title) to a list"
     }
 }
 
 private extension MovieSearchResult {
-    /// The same movie as a list shows it, for its date, poster and IMDb link.
+    /// The same movie as a list shows it, for its date and poster.
     /// A search result has no local ID.
     var movie: Movie {
         Movie(
