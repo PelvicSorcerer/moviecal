@@ -171,8 +171,9 @@ export default function PrivacyPage() {
       <Section title="Getting a copy or deleting your account">
         <p>
           You can delete your account yourself on the{' '}
-          <TextLink href="/settings/account">Account page</TextLink> of this website, including an account
-          you use in the iPhone app. It is deleted right away and cannot be brought back.
+          <TextLink href="/settings/account">Account page</TextLink> of this website, or in the iPhone app
+          under Settings, then Delete Account, if your version has it. It is deleted right away and cannot
+          be brought back.
         </p>
         <p>
           If you cannot sign in, or want a copy of your information or a correction, email {contact} from
