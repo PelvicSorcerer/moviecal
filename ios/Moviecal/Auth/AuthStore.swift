@@ -18,6 +18,7 @@ public final class AuthStore {
 
     private let authClient: any SupabaseAuthClientProtocol
     private let appleUsers: AppleUserStore
+    private let savedZip: SavedZipCode
     private let appleCredentialState: AppleCredentialStateCheck
     // `Task.cancel()` is safe to call from any thread, and `deinit` on a
     // `@MainActor` class runs nonisolated — this property must be too so
@@ -27,16 +28,21 @@ public final class AuthStore {
     init(
         authClient: any SupabaseAuthClientProtocol,
         appleUsers: AppleUserStore = AppleUserStore(storage: InMemoryAuthStorage()),
+        savedZip: SavedZipCode = SavedZipCode(),
         appleCredentialState: @escaping AppleCredentialStateCheck = systemAppleCredentialState
     ) {
         self.authClient = authClient
         self.appleUsers = appleUsers
+        self.savedZip = savedZip
         self.appleCredentialState = appleCredentialState
         observationTask = Task { [weak self] in
             guard let self else { return }
             for await (event, session) in authClient.authStateChanges {
                 if Task.isCancelled { return }
-                if event == .signedOut { appleUsers.clear() }
+                if event == .signedOut {
+                    appleUsers.clear()
+                    savedZip.clear()
+                }
                 self.apply(session: session)
                 if event == .initialSession { await self.checkAppleCredential() }
             }

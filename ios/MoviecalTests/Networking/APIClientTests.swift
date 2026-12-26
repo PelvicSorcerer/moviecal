@@ -344,6 +344,32 @@ final class APIClientTests: XCTestCase {
         }
     }
 
+    func testFetchShowtimesSendsTheSearchAndDecodesTheAnswer() async throws {
+        var capturedRequest: URLRequest?
+        MockURLProtocol.requestHandler = { request in
+            capturedRequest = request
+            let json = ShowtimesFixtures.answerJSON
+            return (self.jsonResponse(statusCode: 200, url: request.url!, body: json), json)
+        }
+
+        let answer = try await client.fetchShowtimes(tmdbId: 603, zip: "02134", date: "2026-12-26")
+
+        XCTAssertEqual(capturedRequest?.httpMethod, "GET")
+        XCTAssertEqual(capturedRequest?.url?.path, "/api/v1/showtimes")
+        XCTAssertEqual(capturedRequest?.url?.query, "tmdb_id=603&zip=02134&date=2026-12-26")
+        XCTAssertEqual(capturedRequest?.value(forHTTPHeaderField: "Authorization"), "Bearer test-access-token")
+        XCTAssertEqual(answer.radiusMiles, 30)
+        XCTAssertEqual(answer.sources.map(\.name), ["Other theater", "AMC"])
+        // A status this version doesn't know counts as no answer.
+        XCTAssertEqual(answer.sources.map(\.status), [.ok, .unavailable])
+        XCTAssertEqual(answer.sources[0].credit?.link, URL(string: "https://api-cinema.com"))
+        XCTAssertNil(answer.sources[0].nearestFarther)
+        let theater = try XCTUnwrap(answer.sources[0].theaters.first)
+        XCTAssertEqual(theater.placeText, "Collierville · 4.1 miles away")
+        XCTAssertEqual(theater.showings.map(\.bookingLink), [nil, URL(string: "https://tickets.example.test/s2")])
+        XCTAssertEqual(theater.showings[1].format, "IMAX")
+    }
+
     func testTransportFailureMapsToTransportFailed() async throws {
         MockURLProtocol.requestHandler = { _ in
             throw URLError(.notConnectedToInternet)

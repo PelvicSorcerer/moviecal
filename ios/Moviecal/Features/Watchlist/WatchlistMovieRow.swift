@@ -9,6 +9,8 @@ struct WatchlistMovieRow: View {
     let isWatched: Bool
     let isSaving: Bool
     let onSetWatched: (Bool) -> Void
+    /// Nil when the movie can't be in theaters.
+    var onShowtimes: (() -> Void)?
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
@@ -43,6 +45,10 @@ struct WatchlistMovieRow: View {
         return VStack(alignment: .leading, spacing: 4) {
             if isWatched {
                 LetterboxdLink(movie: movie)
+            }
+            if let onShowtimes {
+                Button("Showtimes", action: onShowtimes)
+                    .frame(minWidth: 44, minHeight: 44, alignment: .leading)
             }
             layout {
                 Link("IMDb", destination: movie.imdbURL(websiteURL: websiteURL))

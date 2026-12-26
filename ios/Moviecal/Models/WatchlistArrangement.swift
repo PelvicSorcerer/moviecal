@@ -72,15 +72,20 @@ struct WatchlistArrangement: Equatable {
     }
 
     private static func theatersCutoff(today: String) -> String {
+        day(today, adding: -theatricalRunDays) ?? ""
+    }
+
+    /// The `yyyy-MM-dd` day that many days after `day`, or nil if `day` isn't one.
+    static func day(_ day: String, adding days: Int) -> String? {
         let utc = TimeZone(identifier: "UTC")!
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = utc
-        let parts = today.split(separator: "-").compactMap { Int($0) }
+        let parts = day.split(separator: "-").compactMap { Int($0) }
         guard parts.count == 3,
               let date = calendar.date(from: DateComponents(year: parts[0], month: parts[1], day: parts[2])),
-              let cutoff = calendar.date(byAdding: .day, value: -theatricalRunDays, to: date)
-        else { return "" }
-        return day(cutoff, timeZone: utc)
+              let result = calendar.date(byAdding: .day, value: days, to: date)
+        else { return nil }
+        return Self.day(result, timeZone: utc)
     }
 
     private static func hasLeftTheaters(_ item: WatchlistItem, cutoff: String) -> Bool {

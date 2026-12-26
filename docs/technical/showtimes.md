@@ -1,12 +1,12 @@
 # Showtimes
 
-The Showtimes button on a list shows when a movie plays nearby, with links to the theater's booking pages. The website has the screen; the iOS app has none yet.
+The Showtimes button on a list shows when a movie plays nearby, with links to the theater's booking pages. The website and the iOS app both have the screen.
 
 - `GET /api/showtimes?tmdb_id=&zip=&date=` needs a signed-in session. It asks every configured source and returns `{ sources: [{ source, status, theaters }] }`. The shapes are in `src/lib/showtimes/shared.ts`.
-- `GET /api/v1/showtimes` is the same lookup for the iOS app, with a bearer token. Both routes go through `src/lib/showtimes/lookup.ts`, so they share the cached answers. See `docs/api/v1-contract.md`.
+- `GET /api/v1/showtimes` is the same lookup for the iOS app, with a bearer token. The app's screen is `ios/Moviecal/Features/Showtimes`, and its copy of the rules below is `ShowtimesRules`. Both routes go through `src/lib/showtimes/lookup.ts`, so they share the cached answers. See `docs/api/v1-contract.md`.
 - One source failing (`status: "unavailable"`) does not hide the others.
 - With no source configured, the button is hidden and both routes answer 503.
-- The ZIP code stays in the browser's local storage. It is sent with each search and is not saved on the server beyond the cached lookup of its coordinates.
+- The ZIP code stays in the browser's local storage, or in the app's preferences until sign-out. It is sent with each search and is not saved on the server beyond the cached lookup of its coordinates.
 - The button shows for movies released in the last 90 days or due within 30 (`mayBeInTheaters`). Nothing is looked up before it is pressed.
 
 ## Adding a source

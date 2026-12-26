@@ -174,6 +174,23 @@ public final class APIClient {
         return body.results
     }
 
+    // MARK: - Showtimes
+
+    /// When a movie plays near a ZIP code on one day (`yyyy-MM-dd`). One of the
+    /// sources has a small weekly limit, so ask only for what's on screen.
+    func fetchShowtimes(tmdbId: Int, zip: String, date: String) async throws -> ShowtimesResponse {
+        let request = try await makeRequest(
+            path: "/api/v1/showtimes",
+            method: "GET",
+            queryItems: [
+                URLQueryItem(name: "tmdb_id", value: String(tmdbId)),
+                URLQueryItem(name: "zip", value: zip),
+                URLQueryItem(name: "date", value: date),
+            ]
+        )
+        return try await send(request)
+    }
+
     // MARK: - Calendar token
 
     public func fetchCalendarSubscriptionURL() async throws -> URL {

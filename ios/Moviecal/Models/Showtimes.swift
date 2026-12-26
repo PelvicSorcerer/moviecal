@@ -1,0 +1,184 @@
+import Foundation
+
+/// When a movie plays near a ZIP code on one day. Matches
+/// `GET /api/v1/showtimes` in `docs/api/v1-contract.md`.
+struct ShowtimesResponse: Decodable, Equatable {
+    /// How far from the ZIP code a theater still counts as nearby.
+    let radiusMiles: Double
+    let sources: [ShowtimesSource]
+}
+
+struct ShowtimesSource: Decodable, Equatable {
+    enum Status: String, Decodable {
+        case ok
+        case unknownArea = "unknown-area"
+        case limitReached = "limit-reached"
+        case unavailable
+
+        /// A status this version doesn't know counts as no answer.
+        init(from decoder: Decoder) throws {
+            let value = try decoder.singleValueContainer().decode(String.self)
+            self = Status(rawValue: value) ?? .unavailable
+        }
+    }
+
+    struct Credit: Decodable, Equatable {
+        let name: String
+        let url: String
+
+        var link: URL? { webLink(url) }
+    }
+
+    /// As in "AMC times aren't available right now."
+    let name: String
+    /// The source's terms ask for this wherever its times are shown.
+    let credit: Credit?
+    let status: Status
+    var isPartial: Bool?
+    let theaters: [TheaterShowtimes]
+    /// With no nearby theater, the closest one the source knew of.
+    var nearestFarther: TheaterShowtimes?
+}
+
+struct TheaterShowtimes: Decodable, Equatable, Identifiable {
+    struct Showing: Decodable, Equatable, Identifiable {
+        let id: String
+        /// The theater's own clock, as `yyyy-MM-ddTHH:mm` with no offset.
+        let startsAt: String
+        let format: String?
+        /// Nil when the showing can't be booked online.
+        let bookingUrl: String?
+        let soldOut: Bool
+
+        var bookingLink: URL? { webLink(bookingUrl) }
+
+        /// "7:05 PM", with the date added for a showing after midnight.
+        func timeText(on day: String) -> String {
+            let formatter = DateFormatter()
+            formatter.locale = Locale(identifier: "en_US_POSIX")
+            // The time is already local to the theater, so UTC only keeps it as it is.
+            formatter.timeZone = TimeZone(identifier: "UTC")
+            formatter.dateFormat = "yyyy-MM-dd'T'HH:mm"
+            guard let time = formatter.date(from: startsAt) else { return startsAt }
+            formatter.dateFormat = startsAt.hasPrefix(day) ? "h:mm a" : "h:mm a, MMM d"
+            return formatter.string(from: time)
+        }
+    }
+
+    let id: String
+    let name: String
+    let city: String?
+    let distanceMiles: Double?
+    /// The theater's own ticket page, for showings without a booking page.
+    var ticketsUrl: String?
+    let showings: [Showing]
+
+    /// Offered only when a showing that isn't sold out has no page of its own.
+    var ticketsLink: URL? {
+        showings.contains { $0.bookingLink == nil && !$0.soldOut } ? webLink(ticketsUrl) : nil
+    }
+
+    /// "Collierville · 4.1 miles away"
+    var placeText: String {
+        let distance = distanceMiles.map { String(format: "%.1f miles away", $0) }
+        return [city, distance].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
+    }
+}
+
+/// What the screen shows for an answer, following the website's
+/// `src/app/watchlist/showtimes-panel.tsx`.
+extension ShowtimesResponse {
+    /// Nearest first, from every source.
+    var nearbyTheaters: [TheaterShowtimes] {
+        sources.flatMap(\.theaters).sorted(by: Self.isNearer)
+    }
+
+    /// The nearby theaters or, only when no source has one, the nearest farther one.
+    var shownTheaters: [TheaterShowtimes] {
+        let nearby = nearbyTheaters
+        return nearby.isEmpty ? fartherSource?.nearestFarther.map { [$0] } ?? [] : nearby
+    }
+
+    /// The credit of each source whose times are shown.
+    var credits: [ShowtimesSource.Credit] {
+        let shown = nearbyTheaters.isEmpty
+            ? [fartherSource].compactMap { $0 }
+            : sources.filter { !$0.theaters.isEmpty }
+        return shown.compactMap(\.credit)
+    }
+
+    var isPartial: Bool { sources.contains { $0.isPartial == true } }
+
+    var canRetry: Bool { sources.contains { $0.status == .unavailable } }
+
+    /// Says which times are missing from the ones shown.
+    var missingText: String? {
+        names(of: .unavailable).map { "\($0) times aren’t available right now." }
+    }
+
+    /// Set when only some of the sources have used up their searches.
+    var limitText: String? {
+        guard sources.contains(where: { $0.status != .limitReached }) else { return nil }
+        return names(of: .limitReached).map {
+            "\($0) searches are used up for this week. They start again on Monday."
+        }
+    }
+
+    func summary(zip: String) -> String {
+        let count = nearbyTheaters.count
+        if count > 0 { return "Showtimes at \(count) \(count == 1 ? "theater" : "theaters")." }
+        if sources.allSatisfy({ $0.status == .limitReached }) {
+            return "This week’s showtimes searches are used up. They start again on Monday."
+        }
+        if sources.allSatisfy({ $0.status == .unavailable || $0.status == .limitReached }) {
+            return "Showtimes aren’t available right now. Try again in a few minutes."
+        }
+        if fartherSource != nil {
+            return "No showtimes found within \(radiusMiles.formatted()) miles of \(zip) on this day. "
+                + "This is the nearest theater we found with this movie."
+        }
+        return sources.contains { $0.status == .ok }
+            ? "No showtimes found near \(zip) on this day."
+            : "We couldn’t find ZIP code \(zip). Check it and try again."
+    }
+
+    private var fartherSource: ShowtimesSource? {
+        sources
+            .filter { $0.nearestFarther != nil }
+            .min { Self.isNearer($0.nearestFarther!, $1.nearestFarther!) }
+    }
+
+    private func names(of status: ShowtimesSource.Status) -> String? {
+        let names = sources.filter { $0.status == status }.map(\.name)
+        return names.isEmpty ? nil : names.joined(separator: " and ")
+    }
+
+    private static func isNearer(_ left: TheaterShowtimes, _ right: TheaterShowtimes) -> Bool {
+        (left.distanceMiles ?? .infinity) < (right.distanceMiles ?? .infinity)
+    }
+}
+
+/// The website's rules for asking (`src/lib/showtimes/shared.ts`). The server
+/// answers for any movie, and one source has a small weekly limit.
+enum ShowtimesRules {
+    static let daysAfterRelease = 90
+    static let daysBeforeRelease = 30
+
+    static func mayBeInTheaters(_ releaseDate: String?, today: String) -> Bool {
+        guard let releaseDate,
+              let earliest = WatchlistArrangement.day(today, adding: -daysAfterRelease),
+              let latest = WatchlistArrangement.day(today, adding: daysBeforeRelease)
+        else { return false }
+        return releaseDate >= earliest && releaseDate <= latest
+    }
+
+    static func isZipCode(_ value: String) -> Bool {
+        value.wholeMatch(of: /[0-9]{5}/) != nil
+    }
+}
+
+private func webLink(_ string: String?) -> URL? {
+    guard let string, let url = URL(string: string), ["https", "http"].contains(url.scheme?.lowercased())
+    else { return nil }
+    return url
+}
