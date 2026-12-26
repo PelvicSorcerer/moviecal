@@ -8,10 +8,13 @@ struct SearchView: View {
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.hasVerticalToolbar) private var hasVerticalToolbar
     @Binding private var path: [MovieOpening]
+    /// What Siri was asked to search for.
+    @Binding private var term: String?
     private let apiClient: APIClient
 
-    init(apiClient: APIClient, path: Binding<[MovieOpening]>) {
+    init(apiClient: APIClient, path: Binding<[MovieOpening]>, term: Binding<String?>) {
         _path = path
+        _term = term
         _viewModel = State(initialValue: SearchViewModel(apiClient: apiClient))
         self.apiClient = apiClient
     }
@@ -46,6 +49,11 @@ struct SearchView: View {
                 guard case .loaded = viewModel.state else { return }
                 Task { await viewModel.refreshLists() }
             }
+        }
+        .onChange(of: term, initial: true) {
+            guard let term else { return }
+            viewModel.query = term
+            self.term = nil
         }
     }
 

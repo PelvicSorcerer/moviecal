@@ -16,17 +16,21 @@ private struct AppDependencies {
     let socialSignIn: SocialSignInViewModel
     let siteLinks: SiteLinks
     let navigator = AppNavigator()
+    let siriLibrary: SiriLibrary
 
     init() throws {
         let environment = try APIEnvironment.fromInfoPlist()
         let authClient = try Self.makeAuthClient()
-        let store = AuthStore(authClient: authClient, appleUsers: .keychain)
-        authStore = store
         siteLinks = SiteLinks(environment: environment)
         apiClient = APIClient(
             environment: environment,
             tokenProvider: SupabaseAuthTokenProvider(authClient: authClient)
         )
+        let library = SiriLibrary(apiClient: apiClient, authClient: authClient)
+        siriLibrary = library
+        apiClient.onListsChanged = { [weak library] in Task { @MainActor in library?.scheduleSync() } }
+        let store = AuthStore(authClient: authClient, appleUsers: .keychain, onAccount: library.accountChanged)
+        authStore = store
         socialSignIn = SocialSignInViewModel(
             authStore: store,
             unsavedClient: LiveUnsavedAuthClient(configuration: try SupabaseAuthConfiguration.fromInfoPlist()),
@@ -40,11 +44,11 @@ private struct AppDependencies {
         )
 
         // Siri's actions run in this process and share its one auth client.
-        let siriWatchlist = SiriWatchlistService(apiClient: apiClient, authClient: authClient)
+        let siriWatchlist = SiriWatchlistService(apiClient: apiClient, authClient: authClient, library: library)
         let siriLists = SiriListService(apiClient: apiClient, watchlist: siriWatchlist)
         let siriRemoval = SiriRemovalService(apiClient: apiClient, watchlist: siriWatchlist)
         let siriShowtimes = SiriShowtimesService(apiClient: apiClient, watchlist: siriWatchlist)
-        let siriOpener = SiriOpenService(watchlist: siriWatchlist, lists: siriLists, navigator: navigator)
+        let siriOpener = SiriOpenService(watchlist: siriWatchlist, lists: siriLists, navigator: navigator, library: library)
         let siriAnswers = SiriAnswerService(apiClient: apiClient, watchlist: siriWatchlist, opener: siriOpener)
         AppDependencyManager.shared.add(dependency: siriWatchlist)
         AppDependencyManager.shared.add(dependency: siriLists)
@@ -52,6 +56,7 @@ private struct AppDependencies {
         AppDependencyManager.shared.add(dependency: siriShowtimes)
         AppDependencyManager.shared.add(dependency: siriOpener)
         AppDependencyManager.shared.add(dependency: siriAnswers)
+        AppDependencyManager.shared.add(dependency: library)
     }
 
     private static func makeAuthClient() throws -> any SupabaseAuthClientProtocol {
@@ -67,6 +72,7 @@ private struct AppDependencies {
 @main
 struct MoviecalApp: App {
     private let dependencies: Result<AppDependencies, Error>
+    @Environment(\.scenePhase) private var scenePhase
 
     init() {
         dependencies = Result { try AppDependencies() }
@@ -84,6 +90,11 @@ struct MoviecalApp: App {
                     siteLinks: dependencies.siteLinks,
                     navigator: dependencies.navigator
                 )
+                .environment(dependencies.siriLibrary)
+                // Someone may have been taken off a list in the meantime.
+                .onChange(of: scenePhase, initial: true) { _, phase in
+                    if phase == .active { dependencies.siriLibrary.scheduleSync() }
+                }
                 .onOpenURL { GIDSignIn.sharedInstance.handle($0) }
             case .failure(let error):
                 ConfigurationErrorView(error: error)

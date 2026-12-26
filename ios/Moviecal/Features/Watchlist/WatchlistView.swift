@@ -4,10 +4,11 @@ import SwiftUI
 /// shared list (`GET /api/v1/watchlists`), each pushing its own detail.
 struct WatchlistView: View {
     let apiClient: APIClient
+    @Binding var path: NavigationPath
 
     var body: some View {
-        NavigationStack {
-            WatchlistsIndexScreen(apiClient: apiClient)
+        NavigationStack(path: $path) {
+            WatchlistsIndexScreen(apiClient: apiClient, path: $path)
         }
     }
 }

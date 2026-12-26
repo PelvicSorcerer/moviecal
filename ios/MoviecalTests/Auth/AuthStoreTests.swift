@@ -125,6 +125,19 @@ final class AuthStoreTests: XCTestCase {
         XCTAssertEqual(siriDonations.log, ["cleared"])
     }
 
+    func testTellsWhoseAccountItIs() async {
+        var accounts: [UUID?] = []
+        mockClient = MockSupabaseAuthClient()
+        store = AuthStore(authClient: mockClient, onAccount: { accounts.append($0) })
+        let session = MockSupabaseAuthClient.makeSession()
+        mockClient.emit(.initialSession, session: session)
+        await waitForState(.signedIn(email: "person@example.com"))
+        mockClient.emit(.signedOut, session: nil)
+        await waitForState(.signedOut)
+
+        XCTAssertEqual(accounts, [session.user.id, nil])
+    }
+
     // MARK: - Apple credential
 
     private func signInWithApple(
