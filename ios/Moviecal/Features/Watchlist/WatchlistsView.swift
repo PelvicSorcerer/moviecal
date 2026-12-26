@@ -23,6 +23,7 @@ struct WatchlistsIndexScreen: View {
     @State private var viewModel: WatchlistsViewModel
     @Environment(\.scenePhase) private var scenePhase
     @State private var isCreating = false
+    @State private var isImporting = false
     private let apiClient: APIClient
 
     init(apiClient: APIClient) {
@@ -46,12 +47,23 @@ struct WatchlistsIndexScreen: View {
                 }
                 .accessibilityIdentifier("new-shared-list-button")
             }
+            ToolbarItem(placement: .primaryAction) {
+                Button {
+                    isImporting = true
+                } label: {
+                    Label("Import a List", systemImage: "square.and.arrow.down")
+                }
+                .accessibilityIdentifier("import-list-button")
+            }
         }
         .sheet(isPresented: $isCreating) {
             WatchlistNameEditorView(
                 viewModel: WatchlistNameEditorViewModel(mode: .create, apiClient: apiClient),
                 onFinish: { _ in await viewModel.load() }
             )
+        }
+        .sheet(isPresented: $isImporting, onDismiss: { Task { await viewModel.load() } }) {
+            ImportListView(apiClient: apiClient)
         }
         .navigationDestination(for: WatchlistSummary.self) { summary in
             WatchlistDetailScreen(
