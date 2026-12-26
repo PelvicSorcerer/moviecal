@@ -115,6 +115,7 @@ The checks compile the iOS 27.3 code but never run it, because the hosted Mac is
 - [ ] The set phrases still work on iOS 18 to 27.2, and on a 27.3 iPhone without Apple Intelligence. Apple doesn't say what happens on the second.
 - [ ] Mark watched, showtimes and create a list: each works by voice with Siri AI, and by set phrase on an iPhone without it.
 - [ ] Mark watched and showtimes: a title two movies share shows a list, and a tap marks the movie or shows its times in place of the list.
+- [x] Remove a movie, from its Shortcuts tile on an iOS 27.0 simulator, 2026-12-26: a shared title asked which one, the question named the movie and year, Cancel sent no request to remove, and Remove took the movie off.
 - [ ] Remove a movie: "Remove Dune: Part Three from my MovieCal watchlist" asks first, with the year and a Remove button. Yes removes it. No, and walking away, change nothing.
 - [ ] Remove a movie: a title two movies share, or only part of a title, shows a list. One tap turns that row red, and only a second tap removes it.
 - [ ] The link in the showtimes card's credit opens.
