@@ -119,8 +119,8 @@ export default function PrivacyPage() {
             account or resetting a password.
           </li>
           <li>
-            If you look up showtimes, your ZIP code is saved in your browser so you do not have to type it
-            again. We do not save it with your account.
+            If you look up showtimes, your ZIP code is saved in your browser, or in the app until you sign
+            out, so you do not have to type it again. We do not save it with your account.
           </li>
         </List>
       </Section>

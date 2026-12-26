@@ -10,6 +10,7 @@ struct WatchlistDetailScreen: View {
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.dismiss) private var dismiss
     @State private var isRenaming = false
+    @State private var showtimesMovie: Movie?
     @State private var isInviting = false
     @State private var isShowingMembers = false
     @State private var isConfirmingDelete: Bool
@@ -52,7 +53,8 @@ struct WatchlistDetailScreen: View {
                 await viewModel.setWatched(watched, item: item)
             },
             arrangement: viewModel.arrangement,
-            onArrange: { viewModel.arrange($0) }
+            onArrange: { viewModel.arrange($0) },
+            onShowtimes: { showtimesMovie = $0 }
         )
         .navigationTitle(displayName)
         .navigationBarTitleDisplayMode(.inline)
@@ -195,6 +197,9 @@ struct WatchlistDetailScreen: View {
                 }
             )
         }
+        .sheet(item: $showtimesMovie) { movie in
+            ShowtimesView(viewModel: ShowtimesViewModel(movie: movie, apiClient: apiClient))
+        }
         .alert(
             "Couldn't Remove Movie",
             isPresented: Binding(
@@ -253,6 +258,7 @@ struct WatchlistDetailContentView: View {
     var onSetWatched: (WatchlistItem, Bool) async -> Void = { _, _ in }
     var arrangement = WatchlistArrangement()
     var onArrange: (WatchlistArrangement) -> Void = { _ in }
+    var onShowtimes: (Movie) -> Void = { _ in }
     var today = WatchlistArrangement.day()
 
     var body: some View {
@@ -374,12 +380,15 @@ struct WatchlistDetailContentView: View {
     @ViewBuilder
     private func movieRow(_ item: WatchlistItem, canEdit: Bool) -> some View {
         // Any list the person can see can be marked, since marks are their own.
+        let hasShowtimes = item.watchedAt == nil
+            && ShowtimesRules.mayBeInTheaters(item.movie.releaseDate, today: today)
         let row = WatchlistMovieRow(
             movie: item.movie,
             websiteURL: websiteURL,
             isWatched: item.watchedAt != nil,
             isSaving: savingIds.contains(item.id),
-            onSetWatched: { watched in Task { await onSetWatched(item, watched) } }
+            onSetWatched: { watched in Task { await onSetWatched(item, watched) } },
+            onShowtimes: hasShowtimes ? { onShowtimes(item.movie) } : nil
         )
         if canEdit {
             // VoiceOver offers the swipe action as a custom action on the row.
