@@ -56,7 +56,8 @@ describe.each([
 ] as const)('watched movies on a %s list', (_page, renderPage) => {
   beforeEach(() => {
     vi.stubGlobal('fetch', vi.fn());
-    window.history.replaceState(null, '', '/watchlist');
+    // These movies are old, and the default sort leaves old movies out.
+    window.history.replaceState(null, '', '/watchlist?sort=added-newest');
   });
 
   afterEach(() => {
@@ -73,7 +74,7 @@ describe.each([
     press('Watched (1)');
     expect(movieTitles()).toEqual(['The Matrix']);
     expect(screen.getByText('Watched', { exact: true })).toBeTruthy();
-    expect(window.location.search).toBe('?show=watched');
+    expect(window.location.search).toBe('?sort=added-newest&show=watched');
   });
 
   it('confirms in place, then undoes and gives the focus back', async () => {
@@ -126,10 +127,10 @@ describe.each([
   it('opens each movie\'s page, which leads back to the view on screen', () => {
     renderPage({ 1: WATCHED_AT });
     expect(screen.getByRole('link', { name: 'Heat' }).getAttribute('href'))
-      .toBe('/movies/949?from=%2Fwatchlist%2Flist-1');
+      .toBe('/movies/949?from=%2Fwatchlist%2Flist-1%3Fsort%3Dadded-newest');
     press('Watched (1)');
     expect(screen.getByRole('link', { name: 'The Matrix' }).getAttribute('href'))
-      .toBe('/movies/603?from=%2Fwatchlist%2Flist-1%3Fshow%3Dwatched');
+      .toBe('/movies/603?from=%2Fwatchlist%2Flist-1%3Fshow%3Dwatched%26sort%3Dadded-newest');
     // The page has the links the row used to carry.
     expect(rateLinks()).toEqual([]);
   });
@@ -183,7 +184,7 @@ describe.each([
 });
 
 it('lets a view-only member mark movies, and says the marks are private', () => {
-  window.history.replaceState(null, '', '/watchlist/list-1');
+  window.history.replaceState(null, '', '/watchlist/list-1?sort=added-newest');
   renderDetail({}, false);
 
   expect(screen.getAllByRole('button', { name: 'Mark as watched' })).toHaveLength(2);
