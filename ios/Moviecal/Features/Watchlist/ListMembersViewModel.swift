@@ -5,6 +5,7 @@ import Observation
 /// off (`docs/api/v1-contract.md`, "Shared member management").
 ///
 /// Emails are kept only here, in memory, while the members screen is open.
+/// `APIClient` keeps the reply they arrive in out of the network cache.
 @Observable
 @MainActor
 final class ListMembersViewModel {

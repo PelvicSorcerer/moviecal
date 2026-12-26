@@ -6,10 +6,14 @@ import Foundation
 final class MockURLProtocol: URLProtocol {
     struct Unhandled: Error {}
 
+    /// Lets a test check what the network cache would save.
+    static var cacheStoragePolicy = URLCache.StoragePolicy.notAllowed
+
     static var requestHandler: ((URLRequest) throws -> (HTTPURLResponse, Data))?
 
-    static func makeSession() -> URLSession {
+    static func makeSession(cache: URLCache? = nil) -> URLSession {
         let configuration = URLSessionConfiguration.ephemeral
+        if let cache { configuration.urlCache = cache }
         configuration.protocolClasses = [MockURLProtocol.self]
         return URLSession(configuration: configuration)
     }
@@ -30,7 +34,7 @@ final class MockURLProtocol: URLProtocol {
 
         do {
             let (response, data) = try handler(request)
-            client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+            client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: Self.cacheStoragePolicy)
             client?.urlProtocol(self, didLoad: data)
             client?.urlProtocolDidFinishLoading(self)
         } catch {
