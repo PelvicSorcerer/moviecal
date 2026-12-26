@@ -10,6 +10,7 @@ afterEach(cleanup);
 describe('MoviePoster', () => {
   it('builds a small TMDb poster URL and handles absent paths', () => {
     expect(getMoviePosterUrl('/matrix.jpg')).toBe('https://image.tmdb.org/t/p/w154/matrix.jpg');
+    expect(getMoviePosterUrl('/matrix.jpg', 'large')).toBe('https://image.tmdb.org/t/p/w500/matrix.jpg');
     expect(getMoviePosterUrl(null)).toBeNull();
   });
 

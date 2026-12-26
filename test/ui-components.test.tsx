@@ -140,6 +140,16 @@ describe('MovieCard', () => {
     expect(within(card).getByText('Added to My watchlist.')).toBeDefined();
   });
 
+  it('links the title to the movie, and keeps the actions outside the link', () => {
+    render(
+      <MovieCard title="Arrival" posterPath={null} href="/movies/1" actions={<Button>Remove</Button>} />,
+    );
+
+    const link = screen.getByRole('link', { name: 'Arrival' });
+    expect(link.getAttribute('href')).toBe('/movies/1');
+    expect(link.contains(screen.getByRole('button', { name: 'Remove' }))).toBe(false);
+  });
+
   it('renders a borderless list row with only a title and a poster placeholder', () => {
     render(
       <ul>

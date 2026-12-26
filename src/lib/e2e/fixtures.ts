@@ -11,7 +11,11 @@ import {
   TEST_TMDB_IDS,
   TEST_USER_IDS,
 } from '../test-data/catalog';
-import type { NormalizedMovieDetail, NormalizedMovieSummary } from '../tmdb/client';
+import type {
+  MoviePageDetails,
+  NormalizedMovieDetail,
+  NormalizedMovieSummary,
+} from '../tmdb/client';
 import type {
   SavedMovies,
   WatchedMovies,
@@ -162,6 +166,36 @@ export function getE2EMovieSummaries(
         ]
       : [];
   });
+}
+
+/** The Matrix has everything a movie page can show. The others have only the basics. */
+export function getE2EMoviePageDetails(tmdbId: number): MoviePageDetails | null {
+  const [movie] = getE2EMovieSummaries([tmdbId]);
+
+  if (!movie) {
+    return null;
+  }
+
+  return tmdbId === TEST_TMDB_IDS.MATRIX ? {
+    ...movie,
+    cast: [
+      { character: 'Neo', name: 'Keanu Reeves', profilePath: '/keanu.jpg' },
+      { character: null, name: 'Carrie-Anne Moss', profilePath: null },
+    ],
+    directors: ['Lana Wachowski', 'Lilly Wachowski'],
+    genres: ['Action', 'Science Fiction'],
+    imdbId: 'tt0133093',
+    runtimeMinutes: 136,
+    trailerUrl: 'https://www.youtube.com/watch?v=vKQi3bBA1y8',
+  } : {
+    ...movie,
+    cast: [],
+    directors: [],
+    genres: [],
+    imdbId: null,
+    runtimeMinutes: null,
+    trailerUrl: null,
+  };
 }
 
 export const E2E_SEARCH_UNAVAILABLE_QUERY = '__e2e_search_unavailable__';

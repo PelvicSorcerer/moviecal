@@ -9,10 +9,8 @@ import {
   TMDbEnvironmentError,
   TMDbRequestError,
 } from '../../../../../lib/tmdb/client';
+import { parseMovieId } from '../../../../../lib/tmdb/movie-id';
 import { getMovieListState } from '../../../../../lib/watchlist';
-
-/** The largest id the `movies.tmdb_id` integer column can hold. */
-const MAX_TMDB_ID = 2_147_483_647;
 
 /**
  * Everything the movie page shows: TMDb's details, which of the caller's lists
@@ -30,10 +28,9 @@ export async function GET(
     return apiError('Unauthorized.', 401);
   }
 
-  const { tmdbId: rawTmdbId } = await params;
-  const tmdbId = Number(rawTmdbId);
+  const tmdbId = parseMovieId((await params).tmdbId);
 
-  if (!/^\d+$/.test(rawTmdbId) || tmdbId <= 0 || tmdbId > MAX_TMDB_ID) {
+  if (tmdbId === null) {
     return apiError('A valid movie id is required.', 400);
   }
 
