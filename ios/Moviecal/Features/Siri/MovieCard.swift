@@ -40,6 +40,7 @@ struct MovieCard: View {
                         .font(.subheadline)
                         .lineLimit(1)
                         .minimumScaleFactor(0.7)
+                        .fixedSize(horizontal: false, vertical: true)
                         .foregroundStyle(.secondary)
                 }
             }

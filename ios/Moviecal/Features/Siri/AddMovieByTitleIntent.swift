@@ -44,7 +44,17 @@ struct AddMovieByTitleIntent {
 
     @MainActor
     func perform() async throws -> some ProvidesDialog & ShowsSnippetIntent {
-        switch try await watchlist.movies(titled: movieTitle, year: year) {
+        // Read during the search, so it adds little or no wait.
+        async let alreadyListed = watchlist.listedMovieIDs()
+        let found = try await watchlist.movies(titled: movieTitle, year: year)
+        let listed = await alreadyListed
+        switch found {
+        case .clear(let match) where listed.contains(match.tmdbId):
+            await watchlist.loadPoster(for: MovieEntity(match))
+            return .result(
+                dialog: "\(match.title) is already on your MovieCal watchlist.",
+                snippetIntent: ShowMoviesIntent(movieIDs: [match.tmdbId], areChoices: false)
+            )
         case .clear(let match):
             let title = try await watchlist.addWithPoster(MovieEntity(match))
             return .result(
@@ -54,17 +64,21 @@ struct AddMovieByTitleIntent {
         case .unclear(let matches):
             // Siri draws its own list for `needsDisambiguationError`, without
             // posters, so the app shows one instead.
-            let choices = await watchlist.choices(from: matches)
+            let choices = await watchlist.choices(from: matches, listed: listed)
             return .result(
-                dialog: "\(Self.answer(for: choices, listed: Set(watchlist.choiceOutcomes.keys)))",
+                dialog: "\(Self.answer(for: choices, listed: listed))",
                 snippetIntent: ShowMoviesIntent(movieIDs: choices.map(\.id), areChoices: true)
             )
         }
     }
 
+    /// Asks only about movies that can still be added.
     static func answer(for choices: [MovieEntity], listed: Set<Int>) -> String {
-        guard choices.allSatisfy({ listed.contains($0.id) }) else { return question(for: choices) }
-        return "Already on your MovieCal watchlist: \(choices.map(\.titleAndYear).formatted(.list(type: .and)))."
+        let saved = choices.filter { listed.contains($0.id) }
+        let new = choices.filter { !listed.contains($0.id) }
+        let already = "Already on your MovieCal watchlist: \(saved.map(\.titleAndYear).formatted(.list(type: .and)))."
+        if new.isEmpty { return already }
+        return saved.isEmpty ? question(for: new) : "\(question(for: new)) \(already)"
     }
 
     /// Names the movies, for someone who hears the question without seeing the list.
