@@ -139,7 +139,8 @@ export function createInvitesAggregate(args: {
         .maybeSingle();
 
       if (inviteError) {
-        throwSupabaseError(inviteError);
+        // Do not log lookup errors: they can contain the hash being looked up.
+        throw new WatchlistDataError('Supabase request failed.');
       }
 
       if (!inviteData) {

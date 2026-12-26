@@ -107,6 +107,17 @@ export interface AcceptedWatchlistInviteResult {
   watchlist: WatchlistSummary;
 }
 
+/**
+ * What an invite link holder may see before joining. Deliberately not a
+ * `WatchlistSummary`: a holder who has not joined gets no list or owner id.
+ */
+export interface WatchlistInvitePreview {
+  /** Joining would add the list's movies to the actor's calendar feed. */
+  addsToCalendar: boolean;
+  alreadyJoined: boolean;
+  watchlist: { name: string };
+}
+
 export interface CreatedWatchlistInviteLinkResult {
   inviteUrl: string;
   watchlist: WatchlistSummary;
