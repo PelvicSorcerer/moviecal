@@ -70,6 +70,7 @@ Apple says that any tool in the app makes **all** of its set phrases unavailable
 | Action | Set phrases and Shortcuts | Siri AI tool |
 | --- | --- | --- |
 | Add a movie | `AddMovieToWatchlistIntent` | `AddMovieByTitleIntent` |
+| Remove a movie | `RemoveMovieFromWatchlistIntent` | `RemoveMovieByTitleIntent` |
 | Mark a movie watched | `MarkMovieWatchedIntent` | `MarkMovieWatchedByTitleIntent` |
 | Find showtimes | `FindShowtimesIntent` | `FindShowtimesByTitleIntent` |
 | Create a list | `CreateWatchlistIntent` | The same intent, with a gated `ToolIntent` extension |
@@ -79,6 +80,7 @@ Apple says that any tool in the app makes **all** of its set phrases unavailable
 | When a movie comes out | `MovieReleaseDateIntent` (Shortcuts only, no set phrase) | The same intent, likewise |
 
 - **Adding a movie** from its Shortcuts tile or a set phrase asks for the title as text (`requestValue` on a `String`), then searches. The tile gives a movie question nowhere to type, only its suggestions, and there is nothing useful to suggest: the movies on the lists are already added. A title that clearly fits one movie adds it. Otherwise the person picks from the matches (`requestDisambiguation`), even if there is only one. A shortcut with a movie or a title already filled in skips the first question. The title has to be in the action's `parameterSummary`: tried on iOS 27.0, Shortcuts ended the action with no question and no error while it was left out.
+- **Removing a movie** looks only at the person's own watchlist, and nothing is removed before a clear yes. Both actions ask with `requestConfirmation`, naming the movie and its year, even in a saved shortcut. Saying no or walking away makes it throw, so the request to remove is never sent. When no title clearly fits, the tool shows a list where the first tap only picks a movie and a second tap on the same row removes it. They are two different intents, so a double tap can't do both. A movie that is gone by the time the person says yes gets a plain answer, not an error. It uses a tool and not Apple's `.video.removeFromWatchList` category, for the same reasons as [adding](#which-route-adding-a-movie-uses).
 - **Marking watched** looks only at movies on the person's lists. A mark belongs to the movie, so it shows on every list; a list name only narrows the search. Only the tool takes one. The tile and set phrases ask for the title as text, as adding does, so a loose match is never marked without asking.
 - **Showtimes** follow `ShowtimesRules`: movies outside the app's window are never looked up, and don't count when two share a title. Every result the search returns is checked, not only the first 10. The tile and set phrases ask for the title as text, as adding does. The ZIP code comes from the app. The card keeps the source's credit, which its terms ask for. Redrawing the card or showing choices makes no request, because one source has a small weekly limit. It needs an unlocked phone because the theaters give away roughly where the person lives.
 - **Creating a list** isn't safe to repeat. When the outcome is unknown, the answer says to check the app first.
@@ -117,6 +119,9 @@ The checks compile the iOS 27.3 code but never run it, because the hosted Mac is
 - [ ] The set phrases still work on iOS 18 to 27.2, and on a 27.3 iPhone without Apple Intelligence. Apple doesn't say what happens on the second.
 - [ ] Mark watched, showtimes and create a list: each works by voice with Siri AI, and by set phrase on an iPhone without it.
 - [ ] Mark watched and showtimes: a title two movies share shows a list, and a tap marks the movie or shows its times in place of the list.
+- [x] Remove a movie, from its Shortcuts tile on an iOS 27.0 simulator, 2026-12-26: a shared title asked which one, the question named the movie and year, Cancel sent no request to remove, and Remove took the movie off.
+- [ ] Remove a movie: "Remove Dune: Part Three from my MovieCal watchlist" asks first, with the year and a Remove button. Yes removes it. No, and walking away, change nothing.
+- [ ] Remove a movie: a title two movies share, or only part of a title, shows a list. One tap turns that row red, and only a second tap removes it.
 - [ ] The link in the showtimes card's credit opens.
 - [ ] Open a movie: "Show Dune: Part Three in MovieCal" opens its page with the app closed, in the background and open on another tab. Apple doesn't say whether a tool may end with `opensIntent`, or whether a tap on a card may bring up the app, so check both.
 - [ ] The three questions: "What comes out next on MovieCal?", "What's on my MovieCal watchlist?" and "When does Dune: Part Three come out on MovieCal?" each get a short answer with the app closed, and a card with readable text in light and dark mode. The card is a plain view with its own background, not a `SnippetIntent`.
