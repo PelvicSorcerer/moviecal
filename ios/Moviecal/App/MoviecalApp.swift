@@ -66,6 +66,7 @@ struct MoviecalApp: App {
 
     init() {
         dependencies = Result { try AppDependencies() }
+        Task { await NetworkCacheCleanup().runIfNeeded() }
     }
 
     var body: some Scene {
