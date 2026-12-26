@@ -260,6 +260,84 @@ final class WatchlistDetailViewModelTests: XCTestCase {
         XCTAssertNotNil(viewModel.watchedErrorMessage)
     }
 
+    // MARK: - Deleting the list
+
+    /// Loads the list, then answers its deletion with `deleteStatus` (0 for no
+    /// reply) and the reload after a failure with `reloadStatus`.
+    private func deleteList(deleteStatus: Int, reloadStatus: Int = 200) async -> (WatchlistDetailViewModel, [String]) {
+        MockURLProtocol.requestHandler = { self.respond($0, 200, self.page(["a"])) }
+        let viewModel = makeViewModel()
+        await viewModel.load()
+
+        var requests: [String] = []
+        MockURLProtocol.requestHandler = { request in
+            requests.append("\(request.httpMethod!) \(request.url!.path)")
+            let status = request.httpMethod == "DELETE" ? deleteStatus : reloadStatus
+            if status == 0 { throw URLError(.timedOut) }
+            if status == 204 { return self.respond(request, 204) }
+            return self.respond(request, status, status == 200 ? self.page(["a"]) : #"{"error":"No."}"#)
+        }
+        await viewModel.deleteList()
+        XCTAssertFalse(viewModel.isDeletingList)
+        return (viewModel, requests)
+    }
+
+    func testDeleteListSendsOneRequestAndNeverRepeatsIt() async {
+        let (viewModel, requests) = await deleteList(deleteStatus: 204)
+
+        XCTAssertEqual(requests, ["DELETE /api/v1/watchlists/s1"])
+        XCTAssertTrue(viewModel.isListDeleted)
+        XCTAssertNil(viewModel.deleteListErrorMessage)
+
+        MockURLProtocol.requestHandler = { _ in
+            XCTFail("Asked again")
+            throw URLError(.badURL)
+        }
+        await viewModel.deleteList()
+    }
+
+    func testDeletingAListThatIsAlreadyGoneBecomesUnavailable() async {
+        // 404: deleted on another device. 0: deleted, but the reply was lost.
+        for status in [404, 0] {
+            let (viewModel, _) = await deleteList(deleteStatus: status, reloadStatus: 404)
+
+            XCTAssertEqual(viewModel.state, .unavailable)
+            XCTAssertFalse(viewModel.isListDeleted)
+            XCTAssertNil(viewModel.deleteListErrorMessage)
+        }
+    }
+
+    func testRefusedOrFailedDeleteKeepsTheListAndSaysSo() async {
+        // 403 is what an editor, or the personal list, would get.
+        for (status, reloadStatus) in [(403, 200), (500, 200), (0, 0)] {
+            let (viewModel, _) = await deleteList(deleteStatus: status, reloadStatus: reloadStatus)
+
+            XCTAssertEqual(ids(viewModel), ["a"])
+            XCTAssertFalse(viewModel.isListDeleted)
+            XCTAssertEqual(viewModel.deleteListErrorMessage, "We couldn’t delete this list. Try again.")
+            viewModel.dismissDeleteListError()
+            XCTAssertNil(viewModel.deleteListErrorMessage)
+        }
+    }
+
+    func testOnlyASharedListsOwnerCanDeleteIt() {
+        func canDelete(_ kind: WatchlistSummary.Kind, _ role: WatchlistSummary.Role) -> Bool {
+            WatchlistSummary(id: "x", kind: kind, name: "X", ownerUserId: "u1", role: role, canEdit: true).canDelete
+        }
+
+        XCTAssertTrue(canDelete(.shared, .owner))
+        XCTAssertFalse(canDelete(.shared, .editor))
+        XCTAssertFalse(canDelete(.personal, .owner))
+    }
+
+    func testDeletionConsequencesMatchTheWebsite() {
+        XCTAssertEqual(
+            WatchlistSummary.deletionConsequences(name: "Movie Night"),
+            "Deleting Movie Night removes the list and every movie on it for everyone, and turns off its invite link. "
+                + "Movies that are only on this list also leave members’ calendars. This cannot be undone."
+        )
+    }
+
     func testReleaseDateAndIMDbLink() {
         func movie(_ date: String?, imdbId: String?) -> Movie {
             Movie(id: 1, tmdbId: 603, title: "A & B", releaseDate: date, posterPath: nil, overview: nil, imdbId: imdbId)

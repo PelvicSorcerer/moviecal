@@ -2,7 +2,7 @@ import Foundation
 import Observation
 
 /// One list, personal or shared: loads it from `GET /api/v1/watchlists/{id}`,
-/// removes items from it and marks them watched.
+/// removes items from it, marks them watched, and deletes the list itself.
 @Observable
 @MainActor
 final class WatchlistDetailViewModel {
@@ -25,6 +25,10 @@ final class WatchlistDetailViewModel {
     private(set) var recentChanges: [String: WatchedChange] = [:]
     /// Items whose mark is being saved.
     private(set) var savingIds: Set<String> = []
+    private(set) var isDeletingList = false
+    /// True once the server has deleted the list at this person's request.
+    private(set) var isListDeleted = false
+    private(set) var deleteListErrorMessage: String?
 
     let watchlistId: String
     private let apiClient: APIClient
@@ -139,6 +143,32 @@ final class WatchlistDetailViewModel {
 
     func dismissWatchedError() {
         watchedErrorMessage = nil
+    }
+
+    /// Deletes the whole list for everyone. If the request fails, a reload
+    /// tells a list that is gone after all (deleted elsewhere, or the reply
+    /// was lost) from one that is still there and can be tried again.
+    func deleteList() async {
+        guard !isDeletingList, !isListDeleted else { return }
+        deleteListErrorMessage = nil
+        isDeletingList = true
+        defer { isDeletingList = false }
+
+        do {
+            try await apiClient.deleteSharedWatchlist(id: watchlistId)
+            // Discards any load still running, which would find no list.
+            latestLoad += 1
+            isListDeleted = true
+        } catch {
+            await fetch(keepingListOnFailure: true)
+            if state != .unavailable {
+                deleteListErrorMessage = "We couldn’t delete this list. Try again."
+            }
+        }
+    }
+
+    func dismissDeleteListError() {
+        deleteListErrorMessage = nil
     }
 
     private func finishMark(_ itemId: String) {

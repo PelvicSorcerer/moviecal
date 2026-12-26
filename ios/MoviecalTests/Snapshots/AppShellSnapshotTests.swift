@@ -345,6 +345,57 @@ final class AppShellSnapshotTests: XCTestCase {
         )
     }
 
+    private func screen(_ summary: WatchlistSummary, isConfirmingDelete: Bool = false) -> some View {
+        NavigationStack {
+            WatchlistDetailScreen(
+                summary: summary,
+                apiClient: makeAPIClient(),
+                isConfirmingDelete: isConfirmingDelete,
+                onListChanged: { XCTFail("Nothing was changed") }
+            )
+        }
+    }
+
+    /// Only the owner's toolbar has the More menu that holds Delete List.
+    func testListToolbarSnapshots() {
+        assertSnapshot(of: screen(sampleLists[1]), named: "WatchlistToolbar-Owner")
+        assertSnapshot(of: screen(sampleLists[2]), named: "WatchlistToolbar-Editor")
+    }
+
+    /// Asking changes nothing: no request to delete is sent, and Cancel is there.
+    func testDeleteListAsksFirst() async throws {
+        var deletes = 0
+        MockURLProtocol.requestHandler = { request in
+            if request.httpMethod == "DELETE" { deletes += 1 }
+            throw URLError(.notConnectedToInternet)
+        }
+        defer { MockURLProtocol.requestHandler = nil }
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.first as? UIWindowScene)
+        let window = UIWindow(windowScene: scene)
+        window.rootViewController = UIHostingController(rootView: screen(sampleLists[1], isConfirmingDelete: true))
+        window.makeKeyAndVisible()
+        defer { window.isHidden = true }
+
+        func presented(_ controller: UIViewController?) -> UIAlertController? {
+            guard let controller else { return nil }
+            if let alert = controller as? UIAlertController { return alert }
+            return presented(controller.presentedViewController)
+                ?? controller.children.lazy.compactMap { presented($0) }.first
+        }
+        let deadline = Date().addingTimeInterval(30)
+        while presented(window.rootViewController) == nil && Date() < deadline {
+            try await Task.sleep(for: .milliseconds(50))
+        }
+
+        let alert = try XCTUnwrap(presented(window.rootViewController))
+        XCTAssertEqual(alert.title, "Permanently Delete “Movie Night”?")
+        XCTAssertEqual(alert.message, WatchlistSummary.deletionConsequences(name: "Movie Night"))
+        XCTAssertEqual(Set(alert.actions.map(\.title)), ["Delete List", "Cancel"])
+        XCTAssertEqual(alert.actions.first { $0.title == "Delete List" }?.style, .destructive)
+        XCTAssertEqual(alert.actions.first { $0.title == "Cancel" }?.style, .cancel)
+        XCTAssertEqual(deletes, 0)
+    }
+
     func testSharedDetailEmptySnapshot() {
         assertSnapshot(
             of: WatchlistDetailContentView(state: sampleDetail(sampleLists[2], items: []), websiteURL: websiteURL, onRetry: {}),

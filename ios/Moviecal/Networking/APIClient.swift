@@ -162,6 +162,13 @@ public final class APIClient {
         return body.watchlist
     }
 
+    /// Permanently deletes a shared list the caller owns, for everyone on it.
+    /// A `404` means the list is already gone; a `403` means the caller does
+    /// not own it, and nothing was changed.
+    func deleteSharedWatchlist(id: String) async throws {
+        try await sendExpectingNoContent(makeRequest(path: "/api/v1/watchlists/\(id)", method: "DELETE"))
+    }
+
     // MARK: - Movie search
 
     public func searchMovies(query: String) async throws -> [MovieSearchResult] {
