@@ -7,6 +7,7 @@ struct SignInView: View {
     @State private var viewModel: SignInViewModel
     @State private var isPasswordShown: Bool
     @State private var openPage: SitePage?
+    private let authStore: AuthStore
     private let appleSignIn: AppleSignInViewModel
     private let links: SiteLinks
 
@@ -19,6 +20,7 @@ struct SignInView: View {
     ) {
         _viewModel = State(initialValue: viewModel ?? SignInViewModel(authStore: authStore))
         _isPasswordShown = State(initialValue: isPasswordShown)
+        self.authStore = authStore
         self.appleSignIn = appleSignIn
         self.links = links
     }
@@ -26,6 +28,10 @@ struct SignInView: View {
     var body: some View {
         NavigationStack {
             Form {
+                if let deletedAccount = authStore.deletedAccount {
+                    DeletedAccountSection(notice: deletedAccount) { openPage = .removeFromAppleAccount }
+                }
+
                 Section {
                     AppleSignInButton(viewModel: appleSignIn)
                         .listRowInsets(EdgeInsets())
@@ -98,6 +104,30 @@ struct SignInView: View {
             get: { appleSignIn.question != nil },
             set: { if !$0 { appleSignIn.cancel() } }
         )
+    }
+}
+
+/// Tells the person that their account is gone, and what is left to do.
+private struct DeletedAccountSection: View {
+    static let message = "Your account was deleted."
+
+    let notice: DeletedAccountNotice
+    let onShowSteps: () -> Void
+
+    var body: some View {
+        Section {
+            Label(Self.message, systemImage: "checkmark.circle")
+                .accessibilityIdentifier("signIn.accountDeleted")
+                .onAppear { AccessibilityNotification.Announcement(Self.message).post() }
+            if notice.appleAccessRemains {
+                Button("Remove MovieCal from Your Apple Account", action: onShowSteps)
+                    .accessibilityIdentifier("signIn.removeFromAppleAccount")
+            }
+        } footer: {
+            if notice.appleAccessRemains {
+                Text("MovieCal may still be listed in your Apple Account. Apple’s steps show how to remove it.")
+            }
+        }
     }
 }
 

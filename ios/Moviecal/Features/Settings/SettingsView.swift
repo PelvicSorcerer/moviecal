@@ -1,7 +1,8 @@
 import SwiftUI
 
 /// Settings tab: account info, the calendar subscription's own page
-/// (MOV-602), the privacy policy, and sign-out.
+/// (MOV-602), the privacy policy, sign-out and
+/// deleting the account.
 struct SettingsView: View {
     let apiClient: APIClient
     let authStore: AuthStore
@@ -50,6 +51,16 @@ struct SettingsView: View {
                         Text(errorMessage)
                             .foregroundStyle(.red)
                     }
+                }
+
+                Section {
+                    NavigationLink {
+                        DeleteAccountView(apiClient: apiClient, authStore: authStore)
+                    } label: {
+                        Text("Delete Account")
+                            .foregroundStyle(.red)
+                    }
+                    .accessibilityIdentifier("settings.deleteAccount")
                 }
             }
             .navigationTitle("Settings")
