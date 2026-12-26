@@ -46,11 +46,13 @@ private struct AppDependencies {
         // Siri's actions run in this process and share its one auth client.
         let siriWatchlist = SiriWatchlistService(apiClient: apiClient, authClient: authClient, library: library)
         let siriLists = SiriListService(apiClient: apiClient, watchlist: siriWatchlist)
+        let siriRemoval = SiriRemovalService(apiClient: apiClient, watchlist: siriWatchlist)
         let siriShowtimes = SiriShowtimesService(apiClient: apiClient, watchlist: siriWatchlist)
         let siriOpener = SiriOpenService(watchlist: siriWatchlist, lists: siriLists, navigator: navigator, library: library)
         let siriAnswers = SiriAnswerService(apiClient: apiClient, watchlist: siriWatchlist, opener: siriOpener)
         AppDependencyManager.shared.add(dependency: siriWatchlist)
         AppDependencyManager.shared.add(dependency: siriLists)
+        AppDependencyManager.shared.add(dependency: siriRemoval)
         AppDependencyManager.shared.add(dependency: siriShowtimes)
         AppDependencyManager.shared.add(dependency: siriOpener)
         AppDependencyManager.shared.add(dependency: siriAnswers)
