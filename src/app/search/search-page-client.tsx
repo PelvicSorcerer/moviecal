@@ -398,6 +398,7 @@ export function SearchPageClient({
                   onChoosingChange={(isChoosing) => {
                     setChoosingMovieId(isChoosing ? movie.tmdbId : null);
                   }}
+                  searchHref={getSearchHref(pathname, submittedQuery)}
                   signInHref={isAuthenticated ? null : signInHref}
                   watchlists={availableWatchlists}
                 />

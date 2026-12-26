@@ -1,0 +1,135 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { renderToStaticMarkup } from 'react-dom/server';
+
+import MoviePage, { generateMetadata } from '../src/app/movies/[tmdbId]/page';
+import { TEST_TMDB_IDS, TEST_USER_IDS, TEST_WATCHLIST_IDS } from '../src/lib/test-data/catalog';
+import { clearTMDbResponseCache } from '../src/lib/tmdb/client';
+import type { WatchlistRepository } from '../src/lib/watchlist';
+import { buildWatchlistRow, createSharedWatchlistReadRepository } from './support';
+
+const mocks = vi.hoisted(() => ({
+  getOptionalPageSession: vi.fn(),
+  createSupabaseWatchlistRepository: vi.fn(),
+}));
+
+vi.mock('next/navigation', () => ({
+  notFound: () => { throw new Error('NOT_FOUND'); },
+  useRouter: () => ({ refresh: vi.fn() }),
+}));
+vi.mock('../src/lib/auth/session', () => ({
+  getOptionalPageSession: mocks.getOptionalPageSession,
+}));
+vi.mock('../src/lib/supabase/server', () => ({
+  createServerSupabaseClient: vi.fn(),
+  createServerSupabaseServiceRoleClient: vi.fn(),
+}));
+vi.mock('../src/lib/supabase/watchlist', () => ({
+  createSupabaseWatchlistRepository: mocks.createSupabaseWatchlistRepository,
+}));
+
+const { MATRIX } = TEST_TMDB_IDS;
+const { SHARED } = TEST_WATCHLIST_IDS;
+const row = buildWatchlistRow(MATRIX, { id: 'shared-matrix' });
+const fetchMock = vi.fn();
+
+function signIn(overrides: Partial<WatchlistRepository> = {}) {
+  mocks.getOptionalPageSession.mockResolvedValue({
+    accessToken: 'access-token', user: { id: TEST_USER_IDS.OWNER },
+  });
+  mocks.createSupabaseWatchlistRepository.mockReturnValue(createSharedWatchlistReadRepository({
+    async findItemByMovieIdForWatchlist(watchlistId) {
+      return watchlistId === SHARED ? row : null;
+    },
+    async findMovieByTmdbId() {
+      return row.movie;
+    },
+    async listWatchedMovies() {
+      return { [row.movie!.id]: '2026-12-25T10:00:00+00:00' };
+    },
+    ...overrides,
+  }));
+}
+
+const propsFor = (tmdbId: string, from?: string) => ({
+  params: Promise.resolve({ tmdbId }),
+  searchParams: Promise.resolve({ from }),
+});
+const renderPage = async (tmdbId = String(MATRIX), from?: string) =>
+  renderToStaticMarkup(await MoviePage(propsFor(tmdbId, from)));
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  clearTMDbResponseCache();
+  vi.stubEnv('TMDB_API_KEY', 'test-key');
+  vi.stubGlobal('fetch', fetchMock);
+  fetchMock.mockImplementation(async () => Response.json({
+    id: MATRIX,
+    title: 'The Matrix',
+    release_date: '1999-03-31',
+    overview: 'A hacker discovers the truth.',
+    runtime: 136,
+    credits: { cast: [{ name: 'Keanu Reeves', character: 'Neo' }], crew: [] },
+  }));
+  mocks.getOptionalPageSession.mockResolvedValue(null);
+});
+
+describe('movie page', () => {
+  it('shows a visitor the details, without lists or marks', async () => {
+    const markup = await renderPage(undefined, '/search?q=matrix');
+
+    expect(markup).toContain('Keanu Reeves');
+    expect(markup).toContain('2h 16m');
+    expect(markup).toContain('href="/search?q=matrix"');
+    expect(markup).toContain('/sign-in?next=%2Fmovies%2F603%3Ffrom%3D%252Fsearch%253Fq%253Dmatrix');
+    expect(markup).not.toMatch(/On your lists|Mark as/);
+    expect(mocks.createSupabaseWatchlistRepository).not.toHaveBeenCalled();
+    expect((await generateMetadata(propsFor(String(MATRIX)))).title).toBe('The Matrix');
+  });
+
+  it('shows someone signed in their lists and mark, and the way back to a list', async () => {
+    signIn();
+    const markup = await renderPage(undefined, `/watchlist/${SHARED}?show=watched`);
+
+    expect(markup).toContain('On your lists</span><span class="block text-muted">Friday movie night<');
+    expect(markup).toContain('Mark as unwatched');
+    expect(markup).toContain(`href="/watchlist/${SHARED}?show=watched"`);
+  });
+
+  it.each([['signed out', false], ['signed in', true]])(
+    'does not lead back to a list that is not theirs when %s',
+    async (_label, signedIn) => {
+      if (signedIn) signIn();
+      const markup = await renderPage(undefined, '/watchlist/somebody-elses');
+
+      expect(markup).not.toContain('href="/watchlist/somebody-elses"');
+      expect(markup).toContain('href="/search"');
+    },
+  );
+
+  it('keeps the details when the lists cannot be read', async () => {
+    signIn({ async listWatchlistsForUser() { throw new Error('secret detail'); } });
+    const markup = await renderPage();
+
+    expect(markup).toContain('Keanu Reeves');
+    expect(markup).toContain('We could not load your watchlists');
+    expect(markup).not.toContain('secret detail');
+  });
+
+  it.each(['abc', '0', '99999999999'])('is not found for the address %s, without asking TMDb', async (id) => {
+    await expect(renderPage(id)).rejects.toThrow('NOT_FOUND');
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('is not found for a movie TMDb does not know', async () => {
+    fetchMock.mockImplementation(async () => new Response('{}', { status: 404 }));
+    await expect(renderPage()).rejects.toThrow('NOT_FOUND');
+  });
+
+  it('says so when TMDb cannot answer', async () => {
+    fetchMock.mockImplementation(async () => new Response('{}', { status: 401 }));
+    const markup = await renderPage();
+
+    expect(markup).toContain('We couldn’t load this movie');
+    expect(markup).toContain('href="/search"');
+  });
+});
