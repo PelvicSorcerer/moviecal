@@ -7,15 +7,17 @@ struct SearchView: View {
     @State private var viewModel: SearchViewModel
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.hasVerticalToolbar) private var hasVerticalToolbar
+    @Binding private var path: [MovieOpening]
     private let apiClient: APIClient
 
-    init(apiClient: APIClient) {
+    init(apiClient: APIClient, path: Binding<[MovieOpening]>) {
+        _path = path
         _viewModel = State(initialValue: SearchViewModel(apiClient: apiClient))
         self.apiClient = apiClient
     }
 
     var body: some View {
-        NavigationStack {
+        NavigationStack(path: $path) {
             SearchContentView(
                 state: viewModel.state,
                 listsState: viewModel.listsState,
@@ -34,6 +36,8 @@ struct SearchView: View {
                 MoviePageScreen(
                     opening: opening, apiClient: apiClient, onChange: { await viewModel.refreshLists() }
                 )
+                // Siri can put another movie's page in this one's place.
+                .id(opening.movie.tmdbId)
             }
             .navigationTitle("Search")
             .searchable(text: $viewModel.query, placement: searchFieldPosition.placement, prompt: "Movies")
@@ -267,7 +271,7 @@ struct SearchRowStanding {
     }
 }
 
-private extension MovieSearchResult {
+extension MovieSearchResult {
     /// The same movie as a list shows it, for its date and poster.
     /// A search result has no local ID.
     var movie: Movie {

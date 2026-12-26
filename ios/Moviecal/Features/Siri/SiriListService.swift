@@ -45,9 +45,29 @@ final class SiriListService {
             throw SiriWatchlistService.siriError(for: error)
         }
 
-        let similar = items.filter { SiriWatchlistService.isSimilar(title, $0.movie.title) }
+        let movies = Self.movies(from: items.filter { SiriWatchlistService.isSimilar(title, $0.movie.title) })
+        guard !movies.isEmpty else { throw listName == nil ? SiriError.notOnLists : .notOnThatList }
+        watchlist.remember(movies)
+        return movies
+    }
+
+    /// Some of the movies on the person's lists, to pick from without a title.
+    func suggestedMovies(limit: Int = 50) async throws -> [MovieSearchResult] {
+        try watchlist.requireSignedIn()
+        do {
+            let items = try await items(on: try await apiClient.fetchWatchlists())
+            let movies = Array(Self.movies(from: items).prefix(limit))
+            watchlist.remember(movies)
+            return movies
+        } catch {
+            throw SiriWatchlistService.siriError(for: error)
+        }
+    }
+
+    /// Each movie once, those not watched yet first.
+    private static func movies(from items: [WatchlistItem]) -> [MovieSearchResult] {
         var seen: Set<Int> = []
-        let movies = (similar.filter { $0.watchedAt == nil } + similar.filter { $0.watchedAt != nil })
+        return (items.filter { $0.watchedAt == nil } + items.filter { $0.watchedAt != nil })
             .map(\.movie)
             .filter { seen.insert($0.tmdbId).inserted }
             .map { movie in
@@ -56,9 +76,6 @@ final class SiriListService {
                     posterPath: movie.posterPath, overview: movie.overview
                 )
             }
-        guard !movies.isEmpty else { throw listName == nil ? SiriError.notOnLists : .notOnThatList }
-        watchlist.remember(movies)
-        return movies
     }
 
     /// Marks the movie through any of the person's lists that has it.

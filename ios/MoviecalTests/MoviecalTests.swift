@@ -23,7 +23,8 @@ final class MoviecalTests: XCTestCase {
             authStore: authStore,
             apiClient: apiClient,
             appleSignIn: appleSignIn,
-            siteLinks: SiteLinks(environment: APIEnvironment(baseURL: URL(string: "https://api.moviecal.test")!))
+            siteLinks: SiteLinks(environment: APIEnvironment(baseURL: URL(string: "https://api.moviecal.test")!)),
+            navigator: AppNavigator()
         )
         XCTAssertNotNil(view.body)
     }
