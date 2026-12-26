@@ -18,8 +18,18 @@ struct MarkMovieWatchedIntent: AppIntent {
     )
     var movie: MovieEntity?
 
+    /// Asked for only when there is no movie, as in `AddMovieToWatchlistIntent`.
+    @Parameter(title: "Title", description: "The title to look for when no movie is chosen.")
+    var movieTitle: String?
+
     static var parameterSummary: some ParameterSummary {
-        Summary("Mark \(\.$movie) as watched")
+        When(\.$movie, .hasAnyValue) {
+            Summary("Mark \(\.$movie) as watched")
+        } otherwise: {
+            Summary("Mark \(\.$movie) as watched") {
+                \.$movieTitle
+            }
+        }
     }
 
     @Dependency private var watchlist: SiriWatchlistService
@@ -28,12 +38,23 @@ struct MarkMovieWatchedIntent: AppIntent {
     @MainActor
     func perform() async throws -> some IntentResult & ProvidesDialog & ShowsSnippetView {
         try watchlist.requireSignedIn()
-        guard let movie else { throw $movie.needsValueError("Which movie?") }
+        let movie = if let movie { movie } else { try await askForMovie() }
         try await lists.markWatchedWithPoster(movie)
         return .result(
             dialog: "\(movie.title) is marked as watched in MovieCal.",
             view: MovieCard(movie).background(Color(.systemBackground))
         )
+    }
+
+    @MainActor
+    private func askForMovie() async throws -> MovieEntity {
+        // A saved shortcut can already have the title filled in.
+        let title = if let movieTitle { movieTitle } else {
+            try await $movieTitle.requestValue("Which movie?")
+        }
+        return try await lists.movie(titled: title) { matches in
+            try await $movie.requestDisambiguation(among: matches, dialog: "Which one do you mean?")
+        }
     }
 }
 

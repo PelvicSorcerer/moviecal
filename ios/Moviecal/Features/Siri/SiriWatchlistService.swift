@@ -53,7 +53,7 @@ enum MovieChoiceOutcome: Equatable {
 @MainActor
 final class SiriWatchlistService {
     /// How many matches Siri is asked to choose between.
-    static let matchLimit = 10
+    nonisolated static let matchLimit = 10
     /// How many Siri AI is asked to choose between, which it may read aloud.
     static let choiceLimit = 4
 
@@ -82,7 +82,8 @@ final class SiriWatchlistService {
         guard authClient.currentSession != nil else { throw SiriError.signedOut }
     }
 
-    func movies(matching title: String) async throws -> [MovieSearchResult] {
+    /// The first `limit` results, or all that the search returned.
+    func movies(matching title: String, limit: Int? = matchLimit) async throws -> [MovieSearchResult] {
         try requireSignedIn()
         let query = title.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !query.isEmpty else { throw SiriError.noMatch }
@@ -95,7 +96,7 @@ final class SiriWatchlistService {
         }
         guard !results.isEmpty else { throw SiriError.noMatch }
 
-        let matches = Array(results.prefix(Self.matchLimit))
+        let matches = Array(results.prefix(limit ?? results.count))
         recentMovies.remember(matches)
         return matches
     }
@@ -105,15 +106,23 @@ final class SiriWatchlistService {
         Self.match(for: title, year: year, in: try await movies(matching: title))
     }
 
-    /// The movie a typed or spoken title means. `choose` asks the person unless the
-    /// title is clear, even when there is only one match.
+    /// The movie a typed or spoken title means.
     func movie(
         titled title: String,
         choose: ([MovieEntity]) async throws -> MovieEntity
     ) async throws -> MovieEntity {
-        switch try await movies(titled: title, year: nil) {
+        try await movie(for: movies(titled: title, year: nil), choose: choose)
+    }
+
+    /// `choose` asks the person unless the title was clear, even when there is only
+    /// one match.
+    func movie(
+        for match: SpokenTitleMatch,
+        choose: ([MovieEntity]) async throws -> MovieEntity
+    ) async throws -> MovieEntity {
+        switch match {
         case .clear(let match): MovieEntity(match)
-        case .unclear(let matches): try await choose(await withPosters(matches))
+        case .unclear(let matches): try await choose(await withPosters(Array(matches.prefix(Self.matchLimit))))
         }
     }
 
