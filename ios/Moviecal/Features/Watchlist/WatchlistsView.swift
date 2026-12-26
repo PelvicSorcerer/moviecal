@@ -16,7 +16,7 @@ extension WatchlistSummary {
     }
 }
 
-/// The Watchlist tab's index of every list the caller may read, with a
+/// The Watchlists tab's index of every list the caller may read, with a
 /// destination per list. Reloads whenever the app becomes active so a list
 /// whose access was revoked while backgrounded disappears.
 struct WatchlistsIndexScreen: View {
@@ -40,7 +40,7 @@ struct WatchlistsIndexScreen: View {
             overviews: viewModel.overviews,
             onRetry: { await viewModel.load() }
         )
-        .navigationTitle("Watchlist")
+        .navigationTitle("Watchlists")
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
                 Button {

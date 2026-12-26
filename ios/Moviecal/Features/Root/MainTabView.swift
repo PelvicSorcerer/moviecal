@@ -20,7 +20,7 @@ struct MainTabView: View {
 
             WatchlistView(apiClient: apiClient, path: $navigator.watchlistPath)
                 .tabItem {
-                    Label("Watchlist", systemImage: "bookmark")
+                    Label("Watchlists", systemImage: "bookmark")
                 }
                 .tag(AppNavigator.Tab.watchlist)
 

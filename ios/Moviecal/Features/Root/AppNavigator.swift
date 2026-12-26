@@ -16,7 +16,7 @@ final class AppNavigator {
     var searchPath: [MovieOpening] = []
     /// What to put in the search field. The Search tab takes it and clears it.
     var searchTerm: String?
-    /// The list open on the Watchlist tab, and what was opened from it.
+    /// The list open on the Watchlists tab, and what was opened from it.
     var watchlistPath = NavigationPath()
     /// Counts the requests to open something, so that a sheet can get out of the way.
     private(set) var arrivals = 0
