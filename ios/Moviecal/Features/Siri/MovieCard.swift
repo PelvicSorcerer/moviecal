@@ -8,10 +8,12 @@ struct MovieCard: View {
     let year: String?
     let poster: UIImage?
     let isRow: Bool
+    let note: String?
 
     /// `isRow` makes it short enough for `MovieChoiceList`.
-    init(_ movie: MovieEntity, isRow: Bool = false, posters: MoviePosterStore = .caches) {
+    init(_ movie: MovieEntity, isRow: Bool = false, note: String? = nil, posters: MoviePosterStore = .caches) {
         self.isRow = isRow
+        self.note = note
         title = movie.title
         year = movie.year
         poster = posters.data(for: movie.posterURL).flatMap(UIImage.init(data:))
@@ -32,9 +34,13 @@ struct MovieCard: View {
                     .font(.headline)
                     .lineLimit(isRow ? 2 : 3)
                     .fixedSize(horizontal: false, vertical: true)
-                if let year {
-                    Text(year)
+                let details = [year, note].compactMap(\.self)
+                if !details.isEmpty {
+                    Text(details.joined(separator: " · "))
                         .font(.subheadline)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.7)
+                        .fixedSize(horizontal: false, vertical: true)
                         .foregroundStyle(.secondary)
                 }
             }
@@ -64,9 +70,8 @@ struct MovieChoiceList<Tap: AppIntent>: View {
             ForEach(movies) { movie in
                 switch outcomes[movie.id] {
                 case .done:
-                    row(movie, symbol: "checkmark.circle.fill")
+                    row(movie, symbol: "checkmark.circle.fill", note: doneLabel)
                         .accessibilityElement(children: .combine)
-                        .accessibilityValue(doneLabel)
                 case .failed(let error):
                     button(movie)
                     Text(error.localizedStringResource)
@@ -89,9 +94,9 @@ struct MovieChoiceList<Tap: AppIntent>: View {
         .accessibilityHint(hint)
     }
 
-    private func row(_ movie: MovieEntity, symbol: String) -> some View {
+    private func row(_ movie: MovieEntity, symbol: String, note: String? = nil) -> some View {
         HStack(spacing: 0) {
-            MovieCard(movie, isRow: true, posters: posters)
+            MovieCard(movie, isRow: true, note: note, posters: posters)
             Image(systemName: symbol)
                 .font(.title2)
                 .padding(.trailing)
@@ -106,7 +111,7 @@ extension MovieChoiceList where Tap == AddChosenMovieIntent {
     init(movies: [MovieEntity], outcomes: [Int: MovieChoiceOutcome], posters: MoviePosterStore = .caches) {
         self.init(
             movies: movies, outcomes: outcomes, posters: posters,
-            symbol: "plus.circle", hint: "Adds it to your watchlist", doneLabel: "Added",
+            symbol: "plus.circle", hint: "Adds it to your watchlist", doneLabel: "On your watchlist",
             tap: AddChosenMovieIntent.init(movieID:)
         )
     }

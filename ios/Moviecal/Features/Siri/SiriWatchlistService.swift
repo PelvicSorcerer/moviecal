@@ -150,9 +150,31 @@ final class SiriWatchlistService {
     }
 
     /// The movies to offer when a title isn't clear, with their posters ready.
-    func choices(from matches: [MovieSearchResult]) async -> [MovieEntity] {
-        choiceOutcomes = [:]
-        return await withPosters(Array(matches.prefix(Self.choiceLimit)))
+    /// Those already on the watchlist start out done, so nobody taps one and
+    /// wonders why nothing changed.
+    func choices(from matches: [MovieSearchResult], listed: Set<Int>) async -> [MovieEntity] {
+        let offered = Array(matches.prefix(Self.choiceLimit))
+        let done = listed.intersection(offered.map(\.tmdbId))
+        choiceOutcomes = Dictionary(uniqueKeysWithValues: done.map { ($0, .done) })
+        return await withPosters(offered)
+    }
+
+    /// What's on the personal watchlist, or nothing if that can't be told within
+    /// two seconds. Siri's answer is still useful without it.
+    func listedMovieIDs() async -> Set<Int> {
+        let apiClient = apiClient
+        return await withTaskGroup(of: Set<Int>.self) { group in
+            group.addTask { @MainActor in
+                let items = try? await apiClient.fetchWatchlist()
+                return Set((items ?? []).map(\.movie.tmdbId))
+            }
+            group.addTask {
+                try? await Task.sleep(for: .seconds(2))
+                return []
+            }
+            defer { group.cancelAll() }
+            return await group.next() ?? []
+        }
     }
 
     /// Adds a movie tapped in the list and keeps the outcome for redrawing it.
