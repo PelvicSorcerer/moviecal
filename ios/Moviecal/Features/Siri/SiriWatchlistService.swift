@@ -104,6 +104,18 @@ final class SiriWatchlistService {
         Self.match(for: title, year: year, in: try await movies(matching: title))
     }
 
+    /// The movie a typed or spoken title means. `choose` asks the person unless the
+    /// title is clear, even when there is only one match.
+    func movie(
+        titled title: String,
+        choose: ([MovieEntity]) async throws -> MovieEntity
+    ) async throws -> MovieEntity {
+        switch try await movies(titled: title, year: nil) {
+        case .clear(let match): MovieEntity(match)
+        case .unclear(let matches): try await choose(await withPosters(matches))
+        }
+    }
+
     /// Only one movie with exactly this title, from the year asked for if there
     /// was one, is clear enough to add without asking. Remakes, partial titles
     /// and a year that fits nothing all go back to the person.
