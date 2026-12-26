@@ -6,8 +6,7 @@ import { useState } from 'react';
 
 import { formatReleaseDate } from '../../lib/format-release-date';
 import type { WatchlistOverviewSummary, WatchlistSummary } from '../../lib/watchlist';
-import { Alert, Badge, Button, Card, TextField } from '../ui';
-import { OpeningListIndicator } from './opening-list-indicator';
+import { Alert, Badge, Button, Card, OpeningIndicator, TextField } from '../ui';
 import { useLocalToday } from './use-local-today';
 
 interface CreateSharedWatchlistResponse {
@@ -153,7 +152,7 @@ export function WatchlistPageClient({
                     className="font-medium text-ink after:absolute after:inset-0"
                   >
                     {watchlist.name}
-                    <OpeningListIndicator />
+                    <OpeningIndicator label="Opening list…" />
                   </Link>
                   <SummaryLines summary={summaries[watchlist.id]} today={today} />
                 </div>

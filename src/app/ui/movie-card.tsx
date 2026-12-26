@@ -1,11 +1,15 @@
+import Link from 'next/link';
 import type { ReactNode } from 'react';
 
 import { MoviePoster } from '../movie-poster';
 import { cx } from './cx';
+import { OpeningIndicator } from './opening-indicator';
 
 export interface MovieCardProps {
   title: string;
   posterPath: string | null;
+  /** The movie's page. Makes everything but the actions and status a link to it. */
+  href?: string;
   /** Release date text, already formatted (see formatReleaseDate). */
   releaseDate?: ReactNode;
   /** Plot summary. Clamped to three lines. */
@@ -29,6 +33,7 @@ export interface MovieCardProps {
 export function MovieCard({
   title,
   posterPath,
+  href,
   releaseDate,
   overview,
   badges,
@@ -44,7 +49,7 @@ export function MovieCard({
   return (
     <Tag
       className={cx(
-        'min-w-0',
+        'relative min-w-0',
         variant === 'card' ? 'rounded-xl border border-line bg-surface p-4 shadow-sm' : 'py-4',
         className,
       )}
@@ -53,7 +58,15 @@ export function MovieCard({
         <div className="flex min-w-0 flex-1 items-start gap-4">
           <MoviePoster posterPath={posterPath} title={title} />
           <div className="min-w-0 flex-1 [overflow-wrap:anywhere]">
-            <Heading className="text-base font-semibold text-ink">{title}</Heading>
+            <Heading className="text-base font-semibold text-ink">
+              {href ? (
+                // Not prefetched: each page looks its movie up.
+                <Link href={href} prefetch={false} className="after:absolute after:inset-0 hover:underline">
+                  {title}
+                  <OpeningIndicator label="Opening movie…" />
+                </Link>
+              ) : title}
+            </Heading>
             {releaseDate || badges ? (
               <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1">
                 {releaseDate ? <p className="text-sm text-muted">{releaseDate}</p> : null}
@@ -64,10 +77,10 @@ export function MovieCard({
           </div>
         </div>
         {actions ? (
-          <div className="flex shrink-0 flex-col gap-2 sm:w-44">{actions}</div>
+          <div className="relative flex shrink-0 flex-col gap-2 sm:w-44">{actions}</div>
         ) : null}
       </div>
-      {children ? <div className="mt-3 text-sm text-muted">{children}</div> : null}
+      {children ? <div className="relative mt-3 text-sm text-muted">{children}</div> : null}
     </Tag>
   );
 }
