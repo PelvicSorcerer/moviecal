@@ -32,6 +32,16 @@ public struct WatchlistSummary: Codable, Equatable, Hashable, Identifiable {
 
     /// Only a shared list's owner may invite people. The server enforces the same.
     var canInvite: Bool { kind == .shared && role == .owner }
+
+    /// Only a shared list's owner may delete it. The server enforces the same.
+    var canDelete: Bool { kind == .shared && role == .owner }
+
+    /// What deleting a shared list does, in the website's words
+    /// (`shared-watchlist-page-client.tsx`).
+    static func deletionConsequences(name: String) -> String {
+        "Deleting \(name) removes the list and every movie on it for everyone, and turns off its invite link. "
+            + "Movies that are only on this list also leave members’ calendars. This cannot be undone."
+    }
 }
 
 /// Pagination metadata from the shared/personal list reads.
