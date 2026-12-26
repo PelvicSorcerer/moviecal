@@ -13,6 +13,13 @@ struct AddMovieToWatchlistIntent: AppIntent {
     @Parameter(title: "Movie", description: "The title of the movie to add.")
     var movie: MovieEntity?
 
+    /// Asked for only when there is no movie. Shortcuts gives a text question
+    /// somewhere to type, but a movie question only its suggestions, and the movie
+    /// to add could be any at all. It is left out of the summary, so the Shortcuts
+    /// editor keeps showing one field.
+    @Parameter(title: "Title", description: "The title to look for when no movie is chosen.")
+    var movieTitle: String?
+
     static var parameterSummary: some ParameterSummary {
         Summary("Add \(\.$movie) to my watchlist")
     }
@@ -22,7 +29,7 @@ struct AddMovieToWatchlistIntent: AppIntent {
     @MainActor
     func perform() async throws -> some IntentResult & ProvidesDialog & ShowsSnippetView {
         try watchlist.requireSignedIn()
-        guard let movie else { throw $movie.needsValueError("Which movie?") }
+        let movie = if let movie { movie } else { try await askForMovie() }
         let title = try await watchlist.addWithPoster(movie)
         return .result(
             dialog: "\(title) is on your watchlist.",
@@ -30,5 +37,13 @@ struct AddMovieToWatchlistIntent: AppIntent {
             // brings its own background.
             view: MovieCard(movie).background(Color(.systemBackground))
         )
+    }
+
+    @MainActor
+    private func askForMovie() async throws -> MovieEntity {
+        let title = try await $movieTitle.requestValue("Which movie?")
+        return try await watchlist.movie(titled: title) { matches in
+            try await $movie.requestDisambiguation(among: matches, dialog: "Which one do you mean?")
+        }
     }
 }

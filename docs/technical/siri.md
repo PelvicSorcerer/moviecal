@@ -75,6 +75,7 @@ Apple says that any tool in the app makes **all** of its set phrases unavailable
 | Create a list | `CreateWatchlistIntent` | The same intent, with a gated `ToolIntent` extension |
 | Open a movie's page | `OpenMovieIntent` | `OpenMovieByTitleIntent` |
 
+- **Adding a movie** from its Shortcuts tile or a set phrase asks for the title as text (`requestValue` on a `String`), then searches. The tile gives a movie question nowhere to type, only its suggestions, and there is nothing useful to suggest: the movies on the lists are already added. A title that clearly fits one movie adds it. Otherwise the person picks from the matches (`requestDisambiguation`), even if there is only one. A shortcut with a movie already filled in skips all this.
 - **Marking watched** looks only at movies on the person's lists. A mark belongs to the movie, so it shows on every list; a list name only narrows the search. Only the tool takes one.
 - **Showtimes** follow `ShowtimesRules`: movies outside the app's window are never looked up, and don't count when two share a title. The ZIP code comes from the app. The card keeps the source's credit, which its terms ask for. Redrawing the card or showing choices makes no request, because one source has a small weekly limit. It needs an unlocked phone because the theaters give away roughly where the person lives.
 - **Creating a list** isn't safe to repeat. When the outcome is unknown, the answer says to check the app first.

@@ -243,6 +243,48 @@ final class SiriWatchlistServiceTests: XCTestCase {
         XCTAssertEqual(requests.count, 1)
     }
 
+    func testAClearTitleIsNotAskedAbout() async throws {
+        respond(results(["Dune", "Dune: Part Two"]))
+
+        let found = try await service.movie(titled: "dune part two") { _ in
+            XCTFail("Asked about a clear title")
+            throw SiriError.noMatch
+        }
+
+        XCTAssertEqual(found.id, 2)
+        XCTAssertEqual(requests.map(\.httpMethod), ["GET"], "Finding a movie adds nothing")
+    }
+
+    func testAnUnclearTitleIsAskedAbout() async throws {
+        for (titles, choice) in [(["Dune", "Dune"], 2), (["Dune: Part Two"], 1)] {
+            respond(results(titles))
+            var offered: [Int] = []
+
+            let found = try await service.movie(titled: "Dune") { movies in
+                offered = movies.map(\.id)
+                return movies[choice - 1]
+            }
+
+            XCTAssertEqual(offered, Array(1...titles.count))
+            XCTAssertEqual(found.id, choice)
+        }
+    }
+
+    func testATitleThatCantBeLookedUpAsksNothing() async {
+        func find() async throws {
+            _ = try await service.movie(titled: "zzzz") { _ in
+                XCTFail("Asked with nothing to offer")
+                throw SiriError.serverTrouble
+            }
+        }
+        respond(results([]))
+        await assertThrows(.noMatch, find)
+        MockURLProtocol.requestHandler = { _ in throw URLError(.notConnectedToInternet) }
+        await assertThrows(.offline, find)
+        authClient.emit(.signedOut, session: nil)
+        await assertThrows(.signedOut, find)
+    }
+
     func testNoMatch() async {
         respond(results([]))
 
