@@ -8,21 +8,24 @@ struct RemovalChoiceList: View {
     let chosen: Int?
     let outcomes: [Int: MovieChoiceOutcome]
     var posters: MoviePosterStore = .caches
+    /// The shared list, or `nil` for the person's own.
+    var listID: String?
+    var listName: String?
 
     var body: some View {
         VStack(spacing: 0) {
             ForEach(movies) { movie in
                 if outcomes[movie.id] == .done {
-                    row(movie, symbol: "checkmark.circle.fill", note: "Off your watchlist")
+                    row(movie, symbol: "checkmark.circle.fill", note: "Off \(listName ?? "your watchlist")")
                         .accessibilityElement(children: .combine)
                 } else if chosen == movie.id {
-                    Button(intent: RemoveChosenMovieIntent(movieID: movie.id)) {
+                    Button(intent: RemoveChosenMovieIntent(movieID: movie.id, listID: listID)) {
                         row(movie, symbol: "trash.circle.fill", note: "Tap again to remove", isWarning: true)
                     }
                     .buttonStyle(.plain)
-                    .accessibilityHint("Removes it from your watchlist")
+                    .accessibilityHint("Removes it from \(listName ?? "your watchlist")")
                 } else {
-                    Button(intent: ChooseMovieToRemoveIntent(movieID: movie.id)) {
+                    Button(intent: ChooseMovieToRemoveIntent(movieID: movie.id, listID: listID)) {
                         row(movie, symbol: "minus.circle")
                     }
                     .buttonStyle(.plain)

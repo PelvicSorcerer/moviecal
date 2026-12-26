@@ -9,7 +9,7 @@ enum SiriError: Error, Equatable, CustomLocalizedStringResourceConvertible {
     case noMatch
     case offline
     case serverTrouble
-    case notOnLists, notOnThatList, notOnWatchlist, noSuchList, listUnavailable
+    case notOnLists, notOnThatList, notOnWatchlist, noSuchList, listUnavailable, listReadOnly, listsShareName
     case noZipCode, notInTheaters, pastDay
     case listNameBlank, listNameTooLong, listUnconfirmed
 
@@ -24,6 +24,9 @@ enum SiriError: Error, Equatable, CustomLocalizedStringResourceConvertible {
         case .notOnWatchlist: "I couldn't find that movie on your MovieCal watchlist."
         case .noSuchList: "I couldn't find a MovieCal list with that name."
         case .listUnavailable: "You can't open that list anymore. It was deleted, or you're no longer on it."
+        case .listReadOnly: "You can see that list, but you can't change it."
+        case .listsShareName:
+            "More than one of your MovieCal lists has that name, so nothing changed. Open the one you mean in the app."
         case .noZipCode:
             "MovieCal needs your ZIP code first. In the app, tap Showtimes on a movie that's in theaters and enter it."
         case .notInTheaters:
@@ -64,6 +67,8 @@ final class SiriWatchlistService {
     private let posters: MoviePosterStore
     /// For the list on screen, by TMDb ID.
     private(set) var choiceOutcomes: [Int: MovieChoiceOutcome] = [:]
+    /// The shared list those outcomes are about, or `nil` for the person's own.
+    private var choiceListID: String?
 
     init(
         apiClient: APIClient,
@@ -175,20 +180,32 @@ final class SiriWatchlistService {
     /// The movies to offer when a title isn't clear, with their posters ready.
     /// Those already on the watchlist start out done, so nobody taps one and
     /// wonders why nothing changed.
-    func choices(from matches: [MovieSearchResult], listed: Set<Int>) async -> [MovieEntity] {
+    func choices(
+        from matches: [MovieSearchResult], listed: Set<Int>, listID: String? = nil
+    ) async -> [MovieEntity] {
+        choiceListID = listID
         let offered = Array(matches.prefix(Self.choiceLimit))
         let done = listed.intersection(offered.map(\.tmdbId))
         choiceOutcomes = Dictionary(uniqueKeysWithValues: done.map { ($0, .done) })
         return await withPosters(offered)
     }
 
-    /// What's on the personal watchlist, or nothing if that can't be told within
-    /// two seconds. Siri's answer is still useful without it.
-    func listedMovieIDs() async -> Set<Int> {
+    /// An older card can still be on screen, about another list.
+    func outcomes(forListID listID: String?) -> [Int: MovieChoiceOutcome] {
+        listID == choiceListID ? choiceOutcomes : [:]
+    }
+
+    /// What's on the personal watchlist or a shared list, or nothing if that can't
+    /// be told within two seconds. Siri's answer is still useful without it.
+    func listedMovieIDs(listID: String? = nil) async -> Set<Int> {
         let apiClient = apiClient
         return await withTaskGroup(of: Set<Int>.self) { group in
             group.addTask { @MainActor in
-                let items = try? await apiClient.fetchWatchlist()
+                let items = if let listID {
+                    try? await apiClient.fetchWatchlistDetail(id: listID).items
+                } else {
+                    try? await apiClient.fetchWatchlist()
+                }
                 return Set((items ?? []).map(\.movie.tmdbId))
             }
             group.addTask {
@@ -201,9 +218,17 @@ final class SiriWatchlistService {
     }
 
     /// Adds a movie tapped in the list and keeps the outcome for redrawing it.
-    func addChoice(tmdbId: Int) async {
+    func addChoice(tmdbId: Int, listID: String? = nil) async {
+        if listID != choiceListID {
+            choiceListID = listID
+            choiceOutcomes = [:]
+        }
         do {
-            _ = try await addToWatchlist(tmdbId: tmdbId)
+            if let listID {
+                _ = try await add(tmdbId: tmdbId, toSharedList: listID)
+            } else {
+                _ = try await addToWatchlist(tmdbId: tmdbId)
+            }
             choiceOutcomes[tmdbId] = .done
         } catch {
             choiceOutcomes[tmdbId] = .failed(error as? SiriError ?? .serverTrouble)
@@ -243,6 +268,38 @@ final class SiriWatchlistService {
         } catch {
             throw Self.siriError(for: error)
         }
+    }
+
+    /// Adds the movie to a shared list once `confirm` returns, because others see
+    /// the change. `confirm` throws when the person says no or walks away. Returns
+    /// `false` if the movie was already there.
+    func add(
+        _ movie: MovieEntity, toSharedList list: WatchlistSummary, confirm: () async throws -> Void
+    ) async throws -> Bool {
+        try requireSignedIn()
+        if await listedMovieIDs(listID: list.id).contains(movie.id) { return false }
+        await loadPoster(for: movie)
+        try await confirm()
+        return try await add(tmdbId: movie.id, toSharedList: list.id)
+    }
+
+    private func add(tmdbId: Int, toSharedList listID: String) async throws -> Bool {
+        try requireSignedIn()
+        do {
+            return try await apiClient.importItem(tmdbId: tmdbId, toWatchlist: listID)
+        } catch APIClientError.notFound, APIClientError.accessDenied {
+            throw SiriError.listUnavailable
+        } catch {
+            throw Self.siriError(for: error)
+        }
+    }
+
+    static func addQuestion(for movie: MovieEntity, to list: WatchlistSummary) -> String {
+        "Add \(movie.titleAndYear) to the shared list \(list.name)?"
+    }
+
+    static func addAnswer(for title: String, to list: WatchlistSummary?, added: Bool) -> String {
+        "\(title) is \(added ? "" : "already ")on \(list.siriName)."
     }
 
     static func siriError(for error: Error) -> SiriError {

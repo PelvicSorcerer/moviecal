@@ -1,11 +1,13 @@
 import AppIntents
 import SwiftUI
 
-/// Adds a movie to the personal watchlist without opening the app. It doesn't
-/// ask to confirm: adding is harmless and easy to undo.
+/// Adds a movie to the personal watchlist, or a shared list, without opening the
+/// app. It asks to confirm only for a shared list, which other people see.
 struct AddMovieToWatchlistIntent: AppIntent {
     static let title: LocalizedStringResource = "Add Movie to Watchlist"
-    static let description = IntentDescription("Adds a movie to your personal MovieCal watchlist.")
+    static let description = IntentDescription(
+        "Adds a movie to your personal MovieCal watchlist, or to a shared list after asking you to confirm."
+    )
     static let openAppWhenRun = false
     static let authenticationPolicy: IntentAuthenticationPolicy = .requiresLocalDeviceAuthentication
 
@@ -19,27 +21,62 @@ struct AddMovieToWatchlistIntent: AppIntent {
     @Parameter(title: "Title", description: "The title to look for when no movie is chosen.")
     var movieTitle: String?
 
+    @Parameter(
+        title: "List",
+        description: "The MovieCal list to add it to. Leave empty for your own watchlist.",
+        query: EditableWatchlistQuery()
+    )
+    var list: WatchlistEntity?
+
     static var parameterSummary: some ParameterSummary {
         // Shortcuts never asks for a parameter the summary leaves out: the action
         // ends with no question and no error.
-        When(\.$movie, .hasAnyValue) {
-            Summary("Add \(\.$movie) to my watchlist")
+        When(\.$list, .hasAnyValue) {
+            When(\.$movie, .hasAnyValue) {
+                Summary("Add \(\.$movie) to \(\.$list)")
+            } otherwise: {
+                Summary("Add \(\.$movie) to \(\.$list)") {
+                    \.$movieTitle
+                }
+            }
         } otherwise: {
-            Summary("Add \(\.$movie) to my watchlist") {
-                \.$movieTitle
+            When(\.$movie, .hasAnyValue) {
+                Summary("Add \(\.$movie) to my watchlist") {
+                    \.$list
+                }
+            } otherwise: {
+                Summary("Add \(\.$movie) to my watchlist") {
+                    \.$movieTitle
+                    \.$list
+                }
             }
         }
     }
 
     @Dependency private var watchlist: SiriWatchlistService
+    @Dependency private var lists: SiriListService
 
     @MainActor
     func perform() async throws -> some IntentResult & ProvidesDialog & ShowsSnippetView {
         try watchlist.requireSignedIn()
+        let list = try await lists.target(id: list?.id)
         let movie = if let movie { movie } else { try await askForMovie() }
-        let title = try await watchlist.addWithPoster(movie)
+        let answer: String
+        if let list {
+            let added = try await watchlist.add(movie, toSharedList: list) {
+                try await requestConfirmation(
+                    actionName: .add,
+                    dialog: "\(SiriWatchlistService.addQuestion(for: movie, to: list))"
+                ) {
+                    MovieCard(movie).background(Color(.systemBackground))
+                }
+            }
+            answer = SiriWatchlistService.addAnswer(for: movie.title, to: list, added: added)
+        } else {
+            answer = "\(try await watchlist.addWithPoster(movie)) is on your watchlist."
+        }
         return .result(
-            dialog: "\(title) is on your watchlist.",
+            dialog: "\(answer)",
             // Siri can draw this in dark mode and show it on white, so the card
             // brings its own background.
             view: MovieCard(movie).background(Color(.systemBackground))
