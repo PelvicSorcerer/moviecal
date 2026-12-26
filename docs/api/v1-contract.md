@@ -324,6 +324,47 @@ Searches TMDb for movies matching the `q` query parameter.
 - `401` if the bearer token is missing, malformed, expired, or invalid — `{ "error": "Unauthorized." }`.
 - `503` if TMDb is not configured — `{ "error": "Movie search is unavailable until TMDb is configured." }`.
 
+### Movie details
+
+### `GET /api/v1/movies/{tmdbId}`
+
+Everything the movie page shows about one movie, and where it stands for the caller. It works for any movie TMDb knows, on a list or not. `search`, `saved` and `match` are fixed path segments, never read as a `{tmdbId}`.
+
+- Request body: none.
+- Response `200`:
+
+  ```json
+  {
+    "movie": {
+      "tmdbId": 603,
+      "title": "The Matrix",
+      "releaseDate": "1999-03-31",
+      "posterPath": "/matrix.jpg",
+      "overview": "A hacker discovers the truth.",
+      "imdbId": "tt0133093",
+      "runtimeMinutes": 136,
+      "genres": ["Action", "Science Fiction"],
+      "directors": ["Lana Wachowski", "Lilly Wachowski"],
+      "cast": [
+        { "name": "Keanu Reeves", "character": "Neo", "profilePath": "/keanu.jpg" }
+      ],
+      "trailerUrl": "https://www.youtube.com/watch?v=vKQi3bBA1y8"
+    },
+    "lists": [
+      { "watchlistId": "list-id", "name": "My watchlist", "itemId": "item-id" }
+    ],
+    "watchedAt": "2026-12-25T10:00:00.000Z"
+  }
+  ```
+
+- Every field is always present. In `movie`, only `tmdbId` and `title` are sure to have a value: an unknown value is `null` and an unknown list is `[]`. `imdbId` is `null` here when unknown, where endpoints that return items leave it out. In a cast member, `character` and `profilePath` can be `null`.
+- `cast` has at most 15 people, in TMDb's order. `profilePath` is a TMDb image path, like `posterPath`.
+- `trailerUrl` is always a YouTube link.
+- `lists` holds the caller's lists that have the movie, personal list first, under the same access rules as `GET /api/v1/movies/saved`. `itemId` is the ID that the item and watched endpoints take. A list the caller cannot open never appears.
+- `watchedAt` is the caller's own mark, as UTC ISO-8601 with `Z`, or `null`. It is `null` when the movie is on none of their lists. Another person's mark never appears.
+- `400` `{ "error": "A valid movie id is required." }` for a bad id. `401` for a missing or invalid bearer, before anything is read. `404` `{ "error": "Movie not found." }` if TMDb does not know the movie; other TMDb failures pass through their status. `503` `{ "error": "Movie details are unavailable until TMDb is configured." }`.
+- Movie details are not stored in the database.
+
 ### Showtimes
 
 ### `GET /api/v1/showtimes`

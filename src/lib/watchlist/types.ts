@@ -21,6 +21,13 @@ export interface WatchlistItem {
 /** When the signed-in person watched each movie, keyed by movie id. */
 export type WatchedMovies = Record<number, string>;
 
+/** Where one movie stands for the signed-in person. */
+export interface MovieListState {
+  /** The person's lists that hold the movie, personal list first. */
+  lists: Array<{ itemId: string; name: string; watchlistId: string }>;
+  watchedAt: string | null;
+}
+
 export type WatchlistKind = 'personal' | 'shared';
 export type WatchlistMembershipRole = 'owner' | 'editor';
 
