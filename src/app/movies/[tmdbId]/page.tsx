@@ -1,0 +1,163 @@
+import type { Metadata } from 'next';
+import { cookies } from 'next/headers';
+import { notFound } from 'next/navigation';
+import { cache } from 'react';
+
+import { getOptionalPageSession } from '../../../lib/auth/session';
+import {
+  findE2EUserById,
+  getE2EMoviePageDetails,
+  isE2ETestModeEnabled,
+  readE2ESavedMovies,
+  readE2EWatchedMovies,
+  readE2EWatchlists,
+} from '../../../lib/e2e/fixtures';
+import { moviePageHref, readMoviePageOrigin } from '../../../lib/movie-page';
+import { areShowtimesConfigured } from '../../../lib/showtimes/sources';
+import {
+  createServerSupabaseClient,
+  createServerSupabaseServiceRoleClient,
+} from '../../../lib/supabase/server';
+import { createSupabaseWatchlistRepository } from '../../../lib/supabase/watchlist';
+import {
+  getMoviePageDetails,
+  TMDbEnvironmentError,
+  TMDbRequestError,
+  type MoviePageDetails,
+} from '../../../lib/tmdb/client';
+import { parseMovieId } from '../../../lib/tmdb/movie-id';
+import { getMovieListState, listUserWatchlists } from '../../../lib/watchlist';
+import { Alert, PageHeader } from '../../ui';
+import { MoviePageClient, type MovieStanding } from './movie-page-client';
+
+interface MoviePageProps {
+  params: Promise<{ tmdbId: string }>;
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}
+
+/** Cached for the request, because the title and the page both need it. */
+const loadMovie = cache(async (
+  rawId: string,
+): Promise<MoviePageDetails | 'missing' | 'unavailable'> => {
+  const tmdbId = parseMovieId(rawId);
+
+  if (tmdbId === null) {
+    return 'missing';
+  }
+
+  if (isE2ETestModeEnabled()) {
+    return getE2EMoviePageDetails(tmdbId) ?? 'missing';
+  }
+
+  try {
+    return await getMoviePageDetails(tmdbId);
+  } catch (error) {
+    if (error instanceof TMDbRequestError) {
+      return error.status === 404 ? 'missing' : 'unavailable';
+    }
+
+    if (error instanceof TMDbEnvironmentError) {
+      return 'unavailable';
+    }
+
+    throw error;
+  }
+});
+
+/** The visitor's lists and mark: null when signed out, "unavailable" when they can't be read. */
+async function loadStanding(tmdbId: number): Promise<MovieStanding | 'unavailable' | null> {
+  const session = await getOptionalPageSession();
+
+  if (!session) {
+    return null;
+  }
+
+  if (findE2EUserById(session.user.id)) {
+    const cookieStore = await cookies();
+
+    return {
+      itemIds: readE2ESavedMovies(cookieStore)[tmdbId] ?? {},
+      watchedAt: readE2EWatchedMovies(cookieStore)[tmdbId] ?? null,
+      watchlists: readE2EWatchlists(cookieStore),
+    };
+  }
+
+  try {
+    const args = {
+      repository: createSupabaseWatchlistRepository({
+        userClient: createServerSupabaseClient(session.accessToken),
+        adminClient: createServerSupabaseServiceRoleClient(),
+      }),
+      userId: session.user.id,
+    };
+    const userWatchlists = listUserWatchlists(args);
+    const [watchlists, { lists, watchedAt }] = await Promise.all([
+      userWatchlists,
+      getMovieListState({ ...args, tmdbId, watchlists: userWatchlists }),
+    ]);
+
+    return {
+      itemIds: Object.fromEntries(lists.map(({ itemId, watchlistId }) => [watchlistId, itemId])),
+      watchedAt,
+      watchlists,
+    };
+  } catch {
+    return 'unavailable';
+  }
+}
+
+export async function generateMetadata({ params }: MoviePageProps): Promise<Metadata> {
+  const movie = await loadMovie((await params).tmdbId);
+
+  if (typeof movie === 'string') {
+    return { title: movie === 'missing' ? 'Page not found' : 'Movie' };
+  }
+
+  return { title: movie.title, description: movie.overview ?? `Details about ${movie.title}.` };
+}
+
+export default async function MoviePage({ params, searchParams }: MoviePageProps) {
+  const [{ tmdbId: rawId }, { from }] = await Promise.all([params, searchParams]);
+  const movie = await loadMovie(rawId);
+
+  if (movie === 'missing') {
+    notFound();
+  }
+
+  const origin = readMoviePageOrigin(from);
+
+  if (movie === 'unavailable') {
+    return (
+      <div className="flex flex-col gap-6">
+        <PageHeader
+          title="Movie"
+          back={{ href: origin?.href ?? '/search', label: 'Back' }}
+        />
+        <Alert tone="error" title="We couldn’t load this movie">
+          Refresh the page to try again.
+        </Alert>
+      </div>
+    );
+  }
+
+  const standing = await loadStanding(movie.tmdbId);
+  // The name of a list is shown only to someone who can open it.
+  const originList = origin?.kind === 'list' && standing && standing !== 'unavailable'
+    ? standing.watchlists.find(({ id }) => id === origin.watchlistId)
+    : undefined;
+  const back = origin && originList
+    ? { href: origin.href, label: originList.name }
+    : { href: origin?.kind === 'search' ? origin.href : '/search', label: 'Search' };
+
+  return (
+    <MoviePageClient
+      // Next.js keeps the state when only the address changes.
+      key={movie.tmdbId}
+      back={back}
+      movie={movie}
+      showtimesEnabled={areShowtimesConfigured()}
+      signInHref={`/sign-in?next=${encodeURIComponent(moviePageHref(movie.tmdbId, origin?.href))}`}
+      standing={standing}
+    />
+  );
+}

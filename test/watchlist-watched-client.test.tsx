@@ -123,13 +123,15 @@ describe.each([
     expect(rateLinks()).toEqual([]);
   });
 
-  it('links every watched movie to Letterboxd', () => {
-    renderPage({ 1: WATCHED_AT, 2: '2026-12-22T12:00:00+00:00' });
-    press('Watched (2)');
-    expect(rateLinks()).toEqual([
-      'https://letterboxd.com/tmdb/949',
-      'https://letterboxd.com/tmdb/603',
-    ]);
+  it('opens each movie\'s page, which leads back to the view on screen', () => {
+    renderPage({ 1: WATCHED_AT });
+    expect(screen.getByRole('link', { name: 'Heat' }).getAttribute('href'))
+      .toBe('/movies/949?from=%2Fwatchlist%2Flist-1');
+    press('Watched (1)');
+    expect(screen.getByRole('link', { name: 'The Matrix' }).getAttribute('href'))
+      .toBe('/movies/603?from=%2Fwatchlist%2Flist-1%3Fshow%3Dwatched');
+    // The page has the links the row used to carry.
+    expect(rateLinks()).toEqual([]);
   });
 
   it('drops the confirmation once the view changes', async () => {

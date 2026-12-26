@@ -3,9 +3,9 @@
 import { useId } from 'react';
 
 import { formatReleaseDate } from '../../lib/format-release-date';
+import { moviePageHref } from '../../lib/movie-page';
 import type { NormalizedMovieSummary } from '../../lib/tmdb/client';
 import type { WatchlistSummary } from '../../lib/watchlist';
-import { ImdbLink } from '../imdb-link';
 import { Badge, ButtonLink, MovieCard } from '../ui';
 import { ListButton, ListChoices } from './list-picker';
 import type { MovieListsState } from './use-movie-lists';
@@ -16,6 +16,7 @@ export function SearchResult({
   lists,
   movie,
   onChoosingChange,
+  searchHref,
   signInHref,
   watchlists,
 }: {
@@ -24,6 +25,8 @@ export function SearchResult({
   lists: MovieListsState;
   movie: NormalizedMovieSummary;
   onChoosingChange(isChoosing: boolean): void;
+  /** The address of this search, for the way back from a movie. */
+  searchHref: string;
   /** Set for visitors who are not signed in. */
   signInHref: string | null;
   watchlists: WatchlistSummary[];
@@ -59,18 +62,13 @@ export function SearchResult({
       as="li"
       title={movie.title}
       posterPath={movie.posterPath}
+      href={moviePageHref(movie.tmdbId, searchHref)}
       releaseDate={formatReleaseDate(movie.releaseDate)}
-      overview={movie.overview ?? undefined}
-      badges={
-        <>
-          <ImdbLink movie={movie} />
-          {current.map((watchlist) => (
-            <Badge key={watchlist.id} tone="success" className="whitespace-normal!">
-              On {watchlist.name}
-            </Badge>
-          ))}
-        </>
-      }
+      badges={current.map((watchlist) => (
+        <Badge key={watchlist.id} tone="success" className="whitespace-normal!">
+          On {watchlist.name}
+        </Badge>
+      ))}
       actions={renderActions()}
     >
       {isListOpen || error ? (

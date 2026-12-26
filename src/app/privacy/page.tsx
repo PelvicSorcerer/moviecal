@@ -142,8 +142,8 @@ export default function PrivacyPage() {
           </li>
           <li>
             <strong>TMDb</strong> (The Movie Database) provides movie information. We send it your search
-            words and the titles you import, without your name or email. Your browser loads posters
-            straight from TMDb, so it sees your IP address.
+            words, the titles you import and which movies you open, without your name or email. Your
+            browser loads posters and photos of the cast straight from TMDb, so it sees your IP address.
           </li>
           <li>
             <strong>API Cinéma</strong> provides showtimes, and <strong>AMC</strong> may provide them for

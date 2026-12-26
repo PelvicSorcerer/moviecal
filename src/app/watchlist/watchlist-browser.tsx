@@ -13,6 +13,7 @@ import { WatchedEmptyState, WatchlistMovies } from './watchlist-movies';
 /** The movies of one list, with its sort and filter. Goes inside a flush card. */
 export function WatchlistBrowser({
   isRemoving,
+  listHref,
   onRemove,
   onViewChange,
   showtimesEnabled,
@@ -20,6 +21,7 @@ export function WatchlistBrowser({
   watched,
 }: {
   isRemoving(item: WatchlistItem): boolean;
+  listHref: string;
   /** Leave out when the person cannot change the list. */
   onRemove?(item: WatchlistItem): void;
   onViewChange(view: WatchlistView): void;
@@ -41,6 +43,7 @@ export function WatchlistBrowser({
         className="px-4 sm:px-6"
         isRemoving={isRemoving}
         items={shownItems}
+        listHref={listHref}
         onRemove={onRemove}
         watched={watched}
       />
@@ -102,6 +105,7 @@ export function WatchlistBrowser({
           className="px-4 sm:px-6"
           isRemoving={isRemoving}
           items={visibleItems}
+          listHref={listHref}
           onRemove={onRemove}
           showtimesEnabled={showtimesEnabled}
           watched={watched}

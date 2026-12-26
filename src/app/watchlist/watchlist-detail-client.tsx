@@ -4,7 +4,7 @@ import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 
 import type { WatchedMovies, WatchlistItem, WatchlistSummary } from '../../lib/watchlist';
-import type { WatchlistShow } from '../../lib/watchlist-view';
+import { serializeWatchlistView, type WatchlistShow } from '../../lib/watchlist-view';
 import {
   Alert,
   Button,
@@ -61,6 +61,8 @@ export function WatchlistDetailClient({
     updateView({ ...view, show });
   }
 
+  const viewQuery = serializeWatchlistView(view).toString();
+  const listHref = `/watchlist/${watchlist.id}${viewQuery ? `?${viewQuery}` : ''}`;
   const canRename = watchlist.kind === 'shared' && watchlist.canEdit;
 
   async function removeItem(item: WatchlistItem) {
@@ -246,6 +248,7 @@ export function WatchlistDetailClient({
         >
           <WatchlistBrowser
             isRemoving={(item) => removingItemIds[item.id] ?? false}
+            listHref={listHref}
             onRemove={watchlist.canEdit ? (item) => void removeItem(item) : undefined}
             onViewChange={updateView}
             showtimesEnabled={showtimesEnabled}

@@ -3,10 +3,10 @@
 import { useId, useLayoutEffect, useRef, useState } from 'react';
 
 import { formatReleaseDate } from '../../lib/format-release-date';
+import { moviePageHref } from '../../lib/movie-page';
 import { mayBeInTheaters } from '../../lib/showtimes/shared';
 import type { WatchlistItem } from '../../lib/watchlist';
 import { WATCHLIST_SHOWS, type WatchlistShow } from '../../lib/watchlist-view';
-import { ImdbLink } from '../imdb-link';
 import { Badge, Button, EmptyState, MovieCard } from '../ui';
 import { cx } from '../ui/cx';
 import { RateOnLetterboxdLink } from './rate-on-letterboxd-link';
@@ -123,11 +123,12 @@ function WatchedConfirmation({
   );
 }
 
-/** The rows of a list, with the watched and remove actions for each movie. */
+/** The rows of a list. Each opens its movie's page, which holds everything else. */
 export function WatchlistMovies({
   className,
   isRemoving,
   items,
+  listHref,
   onRemove,
   showtimesEnabled = false,
   watched,
@@ -135,6 +136,8 @@ export function WatchlistMovies({
   className?: string;
   isRemoving(item: WatchlistItem): boolean;
   items: WatchlistItem[];
+  /** The address of this list as it is shown now, for the way back from a movie. */
+  listHref: string;
   /** Leave out when the person cannot change the list. */
   onRemove?(item: WatchlistItem): void;
   /** Offers showtimes for movies that may be in theaters. */
@@ -171,23 +174,12 @@ export function WatchlistMovies({
             variant="row"
             title={item.movie.title}
             posterPath={item.movie.posterPath}
+            href={moviePageHref(item.movie.tmdbId, listHref)}
             releaseDate={formatReleaseDate(item.movie.releaseDate)}
-            overview={item.movie.overview ?? undefined}
-            badges={
-              <>
-                <ImdbLink movie={item.movie} />
-                {watchedAt ? <Badge tone="success">Watched</Badge> : null}
-              </>
-            }
+            badges={watchedAt ? <Badge tone="success">Watched</Badge> : undefined}
             actions={
               // Side by side on phones, to keep long lists short.
               <div className="flex flex-wrap gap-2 sm:flex-col sm:flex-nowrap">
-                {watchedAt ? (
-                  <RateOnLetterboxdLink
-                    movie={item.movie}
-                    className="basis-full sm:basis-auto"
-                  />
-                ) : null}
                 {hasShowtimes ? (
                   <Button
                     className="basis-full sm:basis-auto"

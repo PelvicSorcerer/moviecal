@@ -140,6 +140,21 @@ describe('middleware public-route pass-through', () => {
     });
   });
 
+  it('refreshes a session on a movie page, and lets visitors in', async () => {
+    mocks.resolveAuthTokens.mockResolvedValue({
+      user: null, refreshedSession: null, shouldClearCookies: false,
+    });
+    expect(isPassThrough(await middleware(new NextRequest('https://moviecal.test/movies/603')))).toBe(true);
+
+    mocks.resolveAuthTokens.mockResolvedValue({
+      user: { id: 'user-123' },
+      refreshedSession: { accessToken: 'new-access-token', refreshToken: 'new', expiresIn: 3600 },
+      shouldClearCookies: false,
+    });
+    const response = await middleware(new NextRequest('https://moviecal.test/movies/603'));
+    expect(response.cookies.get(ACCESS_TOKEN_COOKIE)?.value).toBe('new-access-token');
+  });
+
   describe('/watchlist — protected route', () => {
     it('redirects unauthenticated visitors to /sign-in', async () => {
       mocks.resolveAuthTokens.mockResolvedValue({
@@ -243,5 +258,10 @@ describe('middleware matcher', () => {
   it('still guards the watchlists and the account page', () => {
     expect(runsOn('/watchlist')).toBe(true);
     expect(runsOn('/settings/account')).toBe(true);
+  });
+
+  it('runs on movie pages, and not on the app\'s movie routes', () => {
+    expect(runsOn('/movies/603')).toBe(true);
+    expect(runsOn('/api/v1/movies/603')).toBe(false);
   });
 });
