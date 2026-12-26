@@ -29,6 +29,9 @@ public struct WatchlistSummary: Codable, Equatable, Hashable, Identifiable {
         self.role = role
         self.canEdit = canEdit
     }
+
+    /// Only a shared list's owner may invite people. The server enforces the same.
+    var canInvite: Bool { kind == .shared && role == .owner }
 }
 
 /// Pagination metadata from the shared/personal list reads.

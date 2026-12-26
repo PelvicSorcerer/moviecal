@@ -9,6 +9,7 @@ struct WatchlistDetailScreen: View {
     @State private var viewModel: WatchlistDetailViewModel
     @Environment(\.scenePhase) private var scenePhase
     @State private var isRenaming = false
+    @State private var isInviting = false
     @State private var currentName: String?
     private let apiClient: APIClient
 
@@ -50,6 +51,24 @@ struct WatchlistDetailScreen: View {
                         .accessibilityIdentifier("rename-shared-list-button")
                 }
             }
+            if summary.canInvite && viewModel.state != .unavailable {
+                ToolbarItem(placement: .secondaryAction) {
+                    Button {
+                        isInviting = true
+                    } label: {
+                        Label("Invite People", systemImage: "person.badge.plus")
+                    }
+                    .accessibilityIdentifier("invite-people-button")
+                }
+            }
+        }
+        .sheet(isPresented: $isInviting) {
+            InviteLinkView(
+                viewModel: InviteLinkViewModel(
+                    watchlistId: summary.id, listName: displayName, apiClient: apiClient
+                ),
+                onUnavailable: { await viewModel.load() }
+            )
         }
         .sheet(isPresented: $isRenaming) {
             WatchlistNameEditorView(
