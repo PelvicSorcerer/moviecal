@@ -2,7 +2,7 @@ import '../styles/globals.css';
 import Link from 'next/link';
 
 import { getOptionalUser } from '../lib/auth/session';
-import SiteNavigation from './site-navigation';
+import SiteNavigation, { AccountLink } from './site-navigation';
 import SiteFooter from './site-footer';
 import { buttonClasses } from './ui/button';
 
@@ -35,10 +35,11 @@ export default async function RootLayout({ children }: { children: React.ReactNo
               moviecal
             </Link>
             <SiteNavigation />
-            <div className="order-2 ml-auto flex min-w-0 items-center gap-2 sm:order-3">
+            <div className="order-2 ml-auto flex min-w-0 items-center gap-1 sm:order-3">
               {user ? (
                 <>
-                  <span className="hidden max-w-56 truncate text-sm text-muted md:inline">{user.email}</span>
+                  <span className="mr-1 hidden max-w-56 truncate text-sm text-muted md:inline">{user.email}</span>
+                  <AccountLink />
                   <form action="/auth/sign-out" method="post">
                     <button type="submit" className={buttonClasses({ variant: 'quiet', className: '-mr-2 px-3' })}>
                       Sign out

@@ -76,6 +76,12 @@ The server half is `MOV-566` and the app half `MOV-565`.
   2. refuses, deleting nothing, if that Apple account is not connected to the caller's;
   3. deletes the account;
   4. revokes the token, so a failed deletion leaves Apple sign-in working.
+- **On the website**, `POST /auth/delete-account` (`src/lib/auth/account-deletion-web.ts`) deletes the cookie session's own account and clears the cookies.
+  - It requires an `Origin` header equal to the site's own address. `SameSite=Lax` keeps the cookies from other sites, but not from other subdomains of `pelvicsorcerer.com`.
+  - Someone who uses Apple goes through `/auth/apple`'s flow first, with `deletingUserId` in the flow cookie. That return never signs anyone in. It deletes only if the sign-in that comes back is that same user; for any other user it deletes nothing, except an unused user the sign-in just created.
+  - Supabase returns Apple's refresh token as `provider_refresh_token` when the code is exchanged. It is used at once, with the website's client ID, and never put in a cookie or a log.
+  - `apple=skip` deletes without Apple. The final page then links Apple's steps for removing the app.
+  - No Google token is held, so nothing is revoked there. The final page says where to remove access.
 - Any other trouble with Apple, including a missing key or code, never stops the deletion. The answer then tells the client to explain how to remove moviecal from the Apple Account by hand.
 - Apple's calls are signed with `APPLE_SIGN_IN_PRIVATE_KEY`, as a client secret made for each request that lasts five minutes. The code, tokens, key, client secret and email address are never logged; for a failed call, only the path, status and Apple's short error name are.
 

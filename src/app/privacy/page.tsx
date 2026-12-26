@@ -5,7 +5,7 @@ import { PageHeader, TextLink } from '../ui';
 
 export const metadata: Metadata = {
   title: 'Privacy policy',
-  description: 'What moviecal stores, who else handles it, and how to ask for a copy or deletion.',
+  description: 'What moviecal stores, who else handles it, and how to get a copy or delete your account.',
 };
 
 // Every statement on this page describes what the code and the production setup
@@ -116,7 +116,7 @@ export default function PrivacyPage() {
           <li>Two cookies keep you signed in. They last up to 30 days from when they are last renewed.</li>
           <li>
             A few short-lived cookies, lasting a day at most, carry you through signing in, creating an
-            account or resetting a password.
+            account, resetting a password or confirming with Apple that you want to delete your account.
           </li>
           <li>
             If you look up showtimes, your ZIP code is saved in your browser, or in the app until you sign
@@ -162,7 +162,7 @@ export default function PrivacyPage() {
 
       <Section title="How long we keep it">
         <p>
-          We keep your account and lists until you ask us to delete your account. A movie or list you
+          We keep your account and lists until you delete your account. A movie or list you
           remove is deleted from our database right away. The services above may keep copies in their logs
           or backups for a limited time.
         </p>
@@ -170,8 +170,13 @@ export default function PrivacyPage() {
 
       <Section title="Getting a copy or deleting your account">
         <p>
-          There is no delete button in moviecal yet. Email {contact} from your account’s email address to
-          ask for a copy of your information, a correction, or deletion of your account.
+          You can delete your account yourself on the{' '}
+          <TextLink href="/settings/account">Account page</TextLink> of this website, including an account
+          you use in the iPhone app. It is deleted right away and cannot be brought back.
+        </p>
+        <p>
+          If you cannot sign in, or want a copy of your information or a correction, email {contact} from
+          your account’s email address.
         </p>
         <p>
           Deleting your account also deletes your own list and any shared list you own that nobody else
@@ -182,6 +187,13 @@ export default function PrivacyPage() {
         <p>
           Movies you added to lists other people own stay there, with nothing recording that you added
           them.
+        </p>
+        <p>
+          If you use Sign in with Apple, Apple asks you to confirm once more. What Apple sends back is
+          used only to end moviecal’s access to your Apple account, and we do not keep it. You can also
+          delete your account without that step, and then remove moviecal in your Apple account settings
+          yourself. We keep nothing that gives us access to your Google account, but Google may still list
+          moviecal until you remove it there.
         </p>
         <p>
           Removing moviecal in your Google or Apple account settings does not delete your moviecal

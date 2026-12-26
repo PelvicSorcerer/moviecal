@@ -20,6 +20,8 @@ Key pages and API routes in the current web app. The shared-list operations belo
 - `/watchlist/import` — authenticated page for pasting a plain-text list, reviewing the matched movies, and saving them to an editable watchlist (`?list=` preselects one).
 - `/watchlist/invite/[token]` — authenticated preview and acceptance page for a valid shared-list invitation.
 - `/settings/calendar` — calendar token management and subscription URL.
+- `/settings/account` — authenticated page showing the account's email address and what deleting it does, naming each owned shared list and its next owner, with the delete button. Linked beside Sign out.
+- `/account-deleted` — public confirmation after deleting an account, with how to remove moviecal from an Apple or Google account when needed. Goes to `/settings/account` for someone signed in.
 
 ## Sign-in routes
 
@@ -31,7 +33,8 @@ Key pages and API routes in the current web app. The shared-list operations belo
 - `/auth/reset-password/resend` — form `POST` that sends it again.
 - `/auth/reset-password/finish` — form `POST` that uses the link, saves the password and signs in.
 - `/auth/apple`, `/auth/google` — form `POST` that starts signing in with that provider.
-- `/auth/apple/callback`, `/auth/google/callback` — `GET` that the provider returns to.
+- `/auth/apple/callback`, `/auth/google/callback` — `GET` that the provider returns to. Apple's also finishes deleting an account.
+- `/auth/delete-account` — same-origin form `POST` that deletes the signed-in account, by way of Apple when the account uses it. `apple=skip` leaves Apple out.
 - `/auth/apple/create`, `/auth/google/create` — form `POST` that keeps the new account and signs in.
 
 ## API routes

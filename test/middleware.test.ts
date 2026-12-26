@@ -235,11 +235,13 @@ describe('middleware matcher', () => {
     url: `https://moviecal.test${path}`,
   });
 
-  it('leaves the privacy policy public', () => {
+  it('leaves the privacy policy and the last page after deleting an account public', () => {
     expect(runsOn('/privacy')).toBe(false);
+    expect(runsOn('/account-deleted')).toBe(false);
   });
 
-  it('still guards the watchlists', () => {
+  it('still guards the watchlists and the account page', () => {
     expect(runsOn('/watchlist')).toBe(true);
+    expect(runsOn('/settings/account')).toBe(true);
   });
 });

@@ -14,7 +14,8 @@ async function expectHeaderFits(page: Page, signedIn: boolean) {
   const header = page.getByRole('banner');
   const controls = header.locator('a, button');
 
-  await expect(controls).toHaveCount(5);
+  // Signed in, Account sits beside Sign out.
+  await expect(controls).toHaveCount(signedIn ? 6 : 5);
   for (const control of await controls.all()) {
     await expect(control).toBeVisible();
     await expect(control).toBeInViewport({ ratio: 1 });

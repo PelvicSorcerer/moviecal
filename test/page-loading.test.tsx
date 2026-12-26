@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 import PageLoading from '../src/app/page-loading';
 import SearchLoading from '../src/app/search/loading';
+import AccountLoading from '../src/app/settings/account/loading';
 import CalendarLoading from '../src/app/settings/calendar/loading';
 import WatchlistsLoading from '../src/app/watchlist/(index)/loading';
 
@@ -48,6 +49,7 @@ describe('PageLoading', () => {
   it.each([
     ['Watchlists', WatchlistsLoading, 'Loading watchlists…'],
     ['Calendar', CalendarLoading, 'Loading calendar…'],
+    ['Account', AccountLoading, 'Loading account…'],
   ] as const)('wires the %s route fallback to its own announcement', (_name, Loading, label) => {
     render(<Loading />);
 
