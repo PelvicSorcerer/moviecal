@@ -63,7 +63,7 @@ Neither is proven to help here.
 
 ### Every set phrase needs a matching tool
 
-Apple says that any tool in the app makes **all** of its set phrases unavailable to Siri, though they stay in Spotlight, the Shortcuts app and on the Action button. `AddMovieByTitleIntent` covers the three "Add a movie…" phrases, asking for the title if it's missing. The other actions pair up in [What each action does](#what-each-action-does). The tool is marked as starting at iOS 27.3 in the built app, so older versions should keep the phrases. We infer that the phrases also keep working wherever Siri AI can't run tools: App Store builds during the preview, iPhones without Apple Intelligence, and regions without it. Apple doesn't say so, and none of this is tested.
+Apple says that any tool in the app makes **all** of its set phrases unavailable to Siri, though they stay in Spotlight, the Shortcuts app and on the Action button. `AddMovieByTitleIntent` covers the three "Add a movie…" phrases, asking for the title if it's missing. The other actions pair up in [What each action does](#what-each-action-does). The tool is marked as starting at iOS 27.3 in the built app, so older versions should keep the phrases. In App Store and external TestFlight builds, [Apple says](https://developer.apple.com/documentation/appintents/siri-ai-developer-preview) the system ignores tools during the preview and Siri works with the app as it would without them, so the phrases should work there too. We infer the same for iPhones without Apple Intelligence and regions without it: Apple says only that the preview isn't available there. None of this is tested.
 
 ## What each action does
 
@@ -74,19 +74,23 @@ Apple says that any tool in the app makes **all** of its set phrases unavailable
 | Find showtimes | `FindShowtimesIntent` | `FindShowtimesByTitleIntent` |
 | Create a list | `CreateWatchlistIntent` | The same intent, with a gated `ToolIntent` extension |
 | Open a movie's page | `OpenMovieIntent` | `OpenMovieByTitleIntent` |
+| What comes out next on a list | `WhatComesOutNextIntent` | The same intent, with a gated `ToolIntent` extension |
+| What's on a list | `WhatsOnListIntent` (Shortcuts only, no set phrase) | The same intent, likewise |
+| When a movie comes out | `MovieReleaseDateIntent` (Shortcuts only, no set phrase) | The same intent, likewise |
 
 - **Adding a movie** from its Shortcuts tile or a set phrase asks for the title as text (`requestValue` on a `String`), then searches. The tile gives a movie question nowhere to type, only its suggestions, and there is nothing useful to suggest: the movies on the lists are already added. A title that clearly fits one movie adds it. Otherwise the person picks from the matches (`requestDisambiguation`), even if there is only one. A shortcut with a movie or a title already filled in skips the first question. The title has to be in the action's `parameterSummary`: tried on iOS 27.0, Shortcuts ended the action with no question and no error while it was left out.
 - **Marking watched** looks only at movies on the person's lists. A mark belongs to the movie, so it shows on every list; a list name only narrows the search. Only the tool takes one. The tile and set phrases ask for the title as text, as adding does, so a loose match is never marked without asking.
 - **Showtimes** follow `ShowtimesRules`: movies outside the app's window are never looked up, and don't count when two share a title. Every result the search returns is checked, not only the first 10. The tile and set phrases ask for the title as text, as adding does. The ZIP code comes from the app. The card keeps the source's credit, which its terms ask for. Redrawing the card or showing choices makes no request, because one source has a small weekly limit. It needs an unlocked phone because the theaters give away roughly where the person lives.
 - **Creating a list** isn't safe to repeat. When the outcome is unknown, the answer says to check the app first.
 - **Opening a movie** looks on the person's lists first. One movie there with exactly that title opens, even if others share the title. Otherwise it searches too, and offers what it finds if no title clearly fits. Run from Shortcuts without a title, the action offers the movies on the lists (`suggestedEntities()`), since the Shortcuts tile has nowhere to type one. Both intents look in the background and finish with `OpenMoviePageIntent` (`opensIntent`), as does a tap on the card, so the app comes up only once there is a page to show. That intent moves the app through `AppNavigator`, which any later action that opens a screen should extend. Someone signed out gets the sign-in screen. A sheet the person is only reading closes; one they are typing in stays, with the page waiting behind it.
+- **Questions about lists and dates** (`SiriAnswerService`) change nothing, so they never ask which movie was meant: when several fit, the answer gives each one's date. Lists are `WatchlistEntity`, which Siri AI finds through `allEntities()`. They stay out of Spotlight, where a list could outlive the person's access, and every answer reads the list from the server again. Without a list, the answer is about the person's own. As in the app, movies already watched are left out. Siri says at most three titles from a list, and the card shows eight. Release dates stay plain `yyyy-MM-dd` text and are compared with the phone's own day, so a time zone can't shift them. `EnumerableEntityQuery` also gives Shortcuts a "Find" action for lists, which returns only their names and whether they're shared.
 
 ## Which route adding a movie uses
 
 | | Tool (in the app now) | Apple's `.video.addToWatchList` category |
 | --- | --- | --- |
 | App Store builds | No, during the preview | Yes |
-| Set phrases in Siri | Turned off | Kept |
+| Set phrases in Siri | Turned off where Siri AI can run tools: builds from Xcode or internal TestFlight | Kept |
 | Finds a movie by title | The app searches | Through our text search. Siri added the first of three exact matches without asking |
 | Builds with an iOS 18 target | Yes | Yes, without the category's playback part and without warnings |
 | Advisor | No findings | No findings |
@@ -115,3 +119,5 @@ The checks compile the iOS 27.3 code but never run it, because the hosted Mac is
 - [ ] Mark watched and showtimes: a title two movies share shows a list, and a tap marks the movie or shows its times in place of the list.
 - [ ] The link in the showtimes card's credit opens.
 - [ ] Open a movie: "Show Dune: Part Three in MovieCal" opens its page with the app closed, in the background and open on another tab. Apple doesn't say whether a tool may end with `opensIntent`, or whether a tap on a card may bring up the app, so check both.
+- [ ] The three questions: "What comes out next on MovieCal?", "What's on my MovieCal watchlist?" and "When does Dune: Part Three come out on MovieCal?" each get a short answer with the app closed, and a card with readable text in light and dark mode. The card is a plain view with its own background, not a `SnippetIntent`.
+- [ ] A shared list is found by its name: "What comes out next on my Horror list in MovieCal?"

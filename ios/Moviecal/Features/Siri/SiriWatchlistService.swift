@@ -9,7 +9,7 @@ enum SiriError: Error, Equatable, CustomLocalizedStringResourceConvertible {
     case noMatch
     case offline
     case serverTrouble
-    case notOnLists, notOnThatList, noSuchList
+    case notOnLists, notOnThatList, noSuchList, listUnavailable
     case noZipCode, notInTheaters, pastDay
     case listNameBlank, listNameTooLong, listUnconfirmed
 
@@ -22,6 +22,7 @@ enum SiriError: Error, Equatable, CustomLocalizedStringResourceConvertible {
         case .notOnLists: "I couldn't find that movie on your MovieCal lists."
         case .notOnThatList: "I couldn't find that movie on that list."
         case .noSuchList: "I couldn't find a MovieCal list with that name."
+        case .listUnavailable: "You can't open that list anymore. It was deleted, or you're no longer on it."
         case .noZipCode:
             "MovieCal needs your ZIP code first. In the app, tap Showtimes on a movie that's in theaters and enter it."
         case .notInTheaters:

@@ -44,10 +44,12 @@ private struct AppDependencies {
         let siriLists = SiriListService(apiClient: apiClient, watchlist: siriWatchlist)
         let siriShowtimes = SiriShowtimesService(apiClient: apiClient, watchlist: siriWatchlist)
         let siriOpener = SiriOpenService(watchlist: siriWatchlist, lists: siriLists, navigator: navigator)
+        let siriAnswers = SiriAnswerService(apiClient: apiClient, watchlist: siriWatchlist, opener: siriOpener)
         AppDependencyManager.shared.add(dependency: siriWatchlist)
         AppDependencyManager.shared.add(dependency: siriLists)
         AppDependencyManager.shared.add(dependency: siriShowtimes)
         AppDependencyManager.shared.add(dependency: siriOpener)
+        AppDependencyManager.shared.add(dependency: siriAnswers)
     }
 
     private static func makeAuthClient() throws -> any SupabaseAuthClientProtocol {
