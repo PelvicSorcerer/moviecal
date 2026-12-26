@@ -43,10 +43,10 @@ struct OpenListIntent: AppIntent {
 @available(iOS 27.3, *)
 extension OpenListIntent: ToolIntent {}
 
-/// What Spotlight runs when someone taps a list it found.
+/// What Spotlight runs when someone taps a list it found. Hiding it could keep
+/// Spotlight from using it, so Shortcuts shows it too.
 struct OpenFoundListIntent: OpenIntent {
-    static let title: LocalizedStringResource = "Open Found List"
-    static let isDiscoverable = false
+    static let title: LocalizedStringResource = "Open List from Search Results"
     static let authenticationPolicy: IntentAuthenticationPolicy = .requiresLocalDeviceAuthentication
 
     @Parameter(title: "List") var target: WatchlistEntity
@@ -62,8 +62,7 @@ struct OpenFoundListIntent: OpenIntent {
 
 /// What Spotlight runs when someone taps a movie it found.
 struct OpenFoundMovieIntent: OpenIntent {
-    static let title: LocalizedStringResource = "Open Found Movie"
-    static let isDiscoverable = false
+    static let title: LocalizedStringResource = "Open Movie from Search Results"
     static let authenticationPolicy: IntentAuthenticationPolicy = .requiresLocalDeviceAuthentication
 
     @Parameter(title: "Movie") var target: MovieEntity

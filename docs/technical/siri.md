@@ -95,6 +95,7 @@ Apple says that any tool in the app makes **all** of its set phrases unavailable
 - **Spotlight** holds the person's lists and the movies on them, by title, year, overview and list name only. A movie opens its page and a list opens itself, through the two `OpenIntent`s Apple asks for.
   - `SiriLibrary` keeps it matching the server: when the app opens, after a change to the lists, and when a list turns out to be lost. Until the app next opens, a list lost elsewhere can still show up, but opening it says it's unavailable.
   - It empties at sign-out, account deletion and before another account's lists go in. If it can't be sure what the index holds, it empties it first.
+  - The simulator's search screen (iOS 27.0) shows no app's entries, not even a plain test item, though the index holds them. Tapping a result needs an iPhone.
   - The index is locked while the phone is. iOS can ask for lost entries from 27.0 on; before that, a daily refresh puts them back.
 
 ## Which route adding a movie uses
