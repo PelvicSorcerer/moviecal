@@ -73,7 +73,7 @@ final class SiriListService {
     }
 
     /// Each movie once, those not watched yet first.
-    private static func movies(from items: [WatchlistItem]) -> [MovieSearchResult] {
+    static func movies(from items: [WatchlistItem]) -> [MovieSearchResult] {
         var seen: Set<Int> = []
         return (items.filter { $0.watchedAt == nil } + items.filter { $0.watchedAt != nil })
             .map(\.movie)

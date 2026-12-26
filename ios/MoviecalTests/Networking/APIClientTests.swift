@@ -409,7 +409,7 @@ final class APIClientTests: XCTestCase {
     }
 }
 
-private extension URLRequest {
+extension URLRequest {
     /// `httpBody` is nil for requests replayed through `URLProtocol`; the body
     /// is available on `httpBodyStream` instead.
     func httpBodyStreamData() -> Data? {

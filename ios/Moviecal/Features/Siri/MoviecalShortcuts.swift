@@ -16,6 +16,15 @@ struct MoviecalShortcuts: AppShortcutsProvider {
             systemImageName: "bookmark"
         )
         AppShortcut(
+            intent: RemoveMovieFromWatchlistIntent(),
+            phrases: [
+                "Remove a movie from \(.applicationName)",
+                "Remove a movie from my \(.applicationName) watchlist",
+            ],
+            shortTitle: "Remove Movie",
+            systemImageName: "bookmark.slash"
+        )
+        AppShortcut(
             intent: MarkMovieWatchedIntent(),
             phrases: [
                 "Mark a movie watched in \(.applicationName)",
