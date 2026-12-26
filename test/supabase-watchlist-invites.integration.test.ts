@@ -246,7 +246,7 @@ describe('createInvitesAggregate — findInviteLinkByTokenHash', () => {
     await expect(findInviteLinkByTokenHash('abc123hash')).resolves.toBeNull();
   });
 
-  it('throws WatchlistDataError when the invite lookup fails', async () => {
+  it('throws WatchlistDataError without logging when the invite lookup fails', async () => {
     const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
     const adminClient = mockClient({ data: null, error: SUPABASE_ERROR });
     const { findInviteLinkByTokenHash } = createInvitesAggregate({
@@ -257,6 +257,8 @@ describe('createInvitesAggregate — findInviteLinkByTokenHash', () => {
     await expect(findInviteLinkByTokenHash('abc123hash')).rejects.toThrow(
       WatchlistDataError,
     );
+    // The error could echo the hash that was looked up.
+    expect(consoleSpy).not.toHaveBeenCalled();
     consoleSpy.mockRestore();
   });
 

@@ -189,7 +189,36 @@ Bearer-only, owner-only (MOV-344). Calls the same shared-domain operations as th
   The raw token is embedded in `inviteUrl` and returned **only in this response** — it is hashed before it is persisted, is never logged, and cannot be re-read from `v1` afterward. Calling this again (an explicit "rotate") immediately invalidates the previous `inviteUrl`; that old token stops resolving.
 - `DELETE /api/v1/watchlists/{id}/invite` (owner only) revokes the live link, leaving no replacement. Response `200`: `{ "revoked": true }`. Idempotent: calling it again when there is nothing live still returns `200` `{ "revoked": true }`.
 - An accepted editor attempting either operation gets `403` and nothing changes. Outsiders and pending invitees get the same `404` `Watchlist not found.` as an unknown list. Invalid bearer returns `401` before repository construction, for both endpoints.
-- There is no bearer accept endpoint in `v1` yet; a recipient accepts the link through the existing cookie-session `/api/watchlist/invite/accept` flow regardless of which transport generated the URL.
+- A recipient opens the link on the website or in the app, regardless of which transport generated the URL. The app uses the two endpoints below.
+
+### Joining from an invite link
+
+Bearer-only, for any signed-in user who holds the link (MOV-345). Both endpoints take the same body, where `token` is the last path segment of `inviteUrl`:
+
+```json
+{ "token": "AbC123..." }
+```
+
+The token is a secret. Send it only in the body, never in a path or query string, and do not log or store it. The server never logs it, and neither endpoint returns it.
+
+- `POST /api/v1/invites/preview` shows what the caller would join. It changes nothing. Response `200`:
+
+  ```json
+  { "watchlist": { "name": "Friday movie night" }, "alreadyJoined": false, "addsToCalendar": true }
+  ```
+
+  `alreadyJoined` is `true` for the owner and accepted members. `addsToCalendar` is `true` when joining would add the list's movies to the caller's calendar feed, which is whenever they have not joined yet. The preview carries no list id, owner, member, email, or movie.
+- `POST /api/v1/invites/accept` joins the caller as an editor. Call it only after the user chooses to join. Response `200`:
+
+  ```json
+  {
+    "joined": true,
+    "watchlist": { "id": "...", "kind": "shared", "name": "...", "ownerUserId": "...", "canEdit": true }
+  }
+  ```
+
+  Safe to repeat: the owner or an accepted member gets `joined: false` and nothing changes. It calls the same `acceptWatchlistInvite` operation, and so the same `accept_watchlist_invite` transaction (MOV-332), as the cookie-session `/api/watchlist/invite/accept` route. A link revoked or replaced after the preview can no longer add anyone.
+- Both: a missing, malformed, unknown, replaced, revoked, or expired token, and a link to a deleted list, all return the same `404` `{ "error": "Invite link is invalid or expired." }`, even to someone who is already a member. A missing or invalid bearer returns `401` before the token is read, so the app can keep the link, sign the user in, and try again.
 
 ### New account from Sign in with Apple
 

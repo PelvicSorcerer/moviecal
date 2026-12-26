@@ -8,6 +8,7 @@ import type {
   DeletedSharedWatchlistResult,
   ResolvedWatchlistInvite,
   WatchlistInviteLink,
+  WatchlistInvitePreview,
   WatchlistMember,
   WatchlistMemberProfile,
   WatchlistRepository,
@@ -206,6 +207,42 @@ export async function resolveWatchlistInvite(args: {
   }
 
   return resolvedInvite;
+}
+
+/**
+ * What the authenticated actor would join, without joining. The calendar feed
+ * covers every list a user can access, so joining adds this list's movies to it
+ * unless the actor already has access. A preview promises nothing:
+ * `acceptWatchlistInvite` checks the link again when the actor joins.
+ */
+export async function previewWatchlistInvite(args: {
+  actorUserId: string;
+  repository: WatchlistRepository;
+  token: string;
+}): Promise<WatchlistInvitePreview> {
+  const resolvedInvite = await resolveWatchlistInvite(args);
+
+  if (!resolvedInvite) {
+    throw new WatchlistNotFoundError(INVITE_UNAVAILABLE_MESSAGE);
+  }
+
+  const access = await args.repository.getWatchlistAccess(
+    args.actorUserId,
+    resolvedInvite.watchlist.id,
+  );
+
+  // The list was deleted after its link was looked up.
+  if (access.status === 'not_found') {
+    throw new WatchlistNotFoundError(INVITE_UNAVAILABLE_MESSAGE);
+  }
+
+  const alreadyJoined = access.status === 'authorized';
+
+  return {
+    addsToCalendar: !alreadyJoined,
+    alreadyJoined,
+    watchlist: { name: resolvedInvite.watchlist.name },
+  };
 }
 
 /**
