@@ -1,3 +1,4 @@
+import { readImdbId } from '../imdb';
 import type { Json } from '../supabase/database';
 import { createTMDbCacheKey, TMDbResponseCache } from './cache';
 import { getServerTMDbEnv, TMDbEnvironmentError } from './env';
@@ -9,6 +10,9 @@ const RETRY_AFTER_CAP_MS = 2_000;
 const BACKOFF_BASE_MS = 250;
 export const TMDB_SEARCH_CACHE_TTL_MS = 60_000;
 export const TMDB_DETAILS_CACHE_TTL_MS = 10 * 60_000;
+
+const CAST_LIMIT = 15;
+const YOUTUBE_VIDEO_ID = /^[A-Za-z0-9_-]{11}$/;
 
 const defaultTMDbResponseCache = new TMDbResponseCache();
 
@@ -35,6 +39,22 @@ export interface NormalizedMovieSummary {
 
 export interface NormalizedMovieDetail extends NormalizedMovieSummary {
   rawJson: Json;
+}
+
+export interface MovieCastMember {
+  character: string | null;
+  name: string;
+  profilePath: string | null;
+}
+
+/** Everything the movie page shows about a movie. It is never stored. */
+export interface MoviePageDetails extends NormalizedMovieSummary {
+  cast: MovieCastMember[];
+  directors: string[];
+  genres: string[];
+  imdbId: string | null;
+  runtimeMinutes: number | null;
+  trailerUrl: string | null;
 }
 
 export interface MovieSearchPage {
@@ -292,6 +312,58 @@ function normalizeDetailResponse(payload: unknown): NormalizedMovieDetail {
   };
 }
 
+function readRecords(value: unknown): Record<string, unknown>[] {
+  return Array.isArray(value) ? value.filter(isJsonRecord) : [];
+}
+
+/** The names in a TMDb list, in its order, without blanks or repeats. */
+function readNames(records: Record<string, unknown>[]): string[] {
+  return [...new Set(records.flatMap(({ name }) => normalizeOptionalString(name) ?? []))];
+}
+
+/** The first YouTube trailer, preferring those TMDb marks as official. */
+function readTrailerUrl(videos: Record<string, unknown>[]): string | null {
+  const trailers = videos.filter(({ key, site, type }) => (
+    site === 'YouTube' && type === 'Trailer'
+      && typeof key === 'string' && YOUTUBE_VIDEO_ID.test(key)
+  ));
+  const trailer = trailers.find(({ official }) => official === true) ?? trailers[0];
+
+  return trailer ? `https://www.youtube.com/watch?v=${trailer.key}` : null;
+}
+
+function normalizeMoviePageResponse(payload: unknown): MoviePageDetails {
+  const movie = normalizeMovieSummary(payload);
+
+  if (!movie || !isJsonRecord(payload)) {
+    throw new TMDbRequestError('TMDb returned an invalid response.');
+  }
+
+  const { runtime } = payload;
+  const credits = isJsonRecord(payload.credits) ? payload.credits : {};
+  const videos = isJsonRecord(payload.videos) ? payload.videos : {};
+
+  return {
+    ...movie,
+    imdbId: readImdbId(payload.imdb_id) ?? null,
+    // TMDb answers 0 for a runtime it does not know.
+    runtimeMinutes: typeof runtime === 'number' && Number.isInteger(runtime) && runtime > 0
+      ? runtime : null,
+    genres: readNames(readRecords(payload.genres)),
+    directors: readNames(readRecords(credits.crew).filter(({ job }) => job === 'Director')),
+    cast: readRecords(credits.cast).flatMap((member): MovieCastMember[] => {
+      const name = normalizeOptionalString(member.name);
+
+      return name ? [{
+        name,
+        character: normalizeOptionalString(member.character),
+        profilePath: normalizeOptionalString(member.profile_path),
+      }] : [];
+    }).slice(0, CAST_LIMIT),
+    trailerUrl: readTrailerUrl(readRecords(videos.results)),
+  };
+}
+
 export async function searchMovies(
   query: string,
   fetchImpl: TMDbFetch = fetch,
@@ -393,6 +465,30 @@ export async function getMovieDetails(
   );
 
   return normalizeDetailResponse(payload);
+}
+
+/**
+ * A movie's details, credits and videos in one TMDb call, for the movie page.
+ * Kept apart from `getMovieDetails`, whose raw answer goes into the database.
+ */
+export async function getMoviePageDetails(
+  tmdbId: number,
+  fetchImpl: TMDbFetch = fetch,
+  options: TMDbRequestOptions = {},
+): Promise<MoviePageDetails> {
+  if (!Number.isInteger(tmdbId) || tmdbId <= 0) {
+    throw new TMDbRequestError('A valid TMDb movie id is required.', 400);
+  }
+
+  const payload = await fetchTMDbJson(
+    `/movie/${tmdbId}`,
+    { append_to_response: 'credits,videos' },
+    fetchImpl,
+    TMDB_DETAILS_CACHE_TTL_MS,
+    options,
+  );
+
+  return normalizeMoviePageResponse(payload);
 }
 
 export async function getFreshMovieDetails(
