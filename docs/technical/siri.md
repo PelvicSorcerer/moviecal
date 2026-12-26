@@ -134,6 +134,7 @@ The checks compile the iOS 27.3 code but never run it, because the hosted Mac is
 - [x] Remove a movie, from its Shortcuts tile on an iOS 27.0 simulator, 2026-12-26: a shared title asked which one, the question named the movie and year, Cancel sent no request to remove, and Remove took the movie off.
 - [ ] Remove a movie: "Remove Dune: Part Three from my MovieCal watchlist" asks first, with the year and a Remove button. Yes removes it. No, and walking away, change nothing.
 - [ ] Remove a movie: a title two movies share, or only part of a title, shows a list. One tap turns that row red, and only a second tap removes it.
+- [x] Shared lists, from the Shortcuts editor on an iOS 27.0 simulator with a pretend server, 2026-12-26: adding and removing named the list and asked first, and Cancel on the removal sent no request to remove. A shortcut whose list was gone said so and changed nothing.
 - [ ] Shared lists: "Add Dune: Part Three to our family list in MovieCal" names the list and asks first. Yes adds it, no changes nothing, and asking again says it's already there. Removing works the same way.
 - [ ] Shared lists: a name that fits two lists brings up a question, and an unknown name changes nothing, not even the personal watchlist.
 - [ ] The link in the showtimes card's credit opens.
