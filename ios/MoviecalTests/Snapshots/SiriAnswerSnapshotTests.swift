@@ -1,0 +1,21 @@
+import SwiftUI
+@testable import Moviecal
+
+/// The card under Siri's answers about lists. An extension, so the lane without a
+/// simulator skips it with the other snapshots.
+extension AppShellSnapshotTests {
+    func testSiriAnswerCardSnapshots() {
+        let answer = SiriAnswer(
+            spoken: "",
+            heading: "Coming out: My Watchlist",
+            lines: [
+                .init(title: "Dune: Part Three", detail: "Dec 31, 2026"),
+                .init(title: "The Lord of the Rings: The Hunt for Gollum", detail: "Dec 17, 2027"),
+            ],
+            hidden: 3
+        )
+        let size = CGSize(width: 360, height: 180)
+        assertSnapshot(of: AnswerCard(answer: answer), named: "Siri-Answer", size: size)
+        assertSnapshot(of: AnswerCard(answer: answer).preferredColorScheme(.dark), named: "Siri-Answer-Dark", size: size)
+    }
+}
