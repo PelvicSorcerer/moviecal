@@ -11,7 +11,7 @@ export const metadata: Metadata = {
 // Every statement on this page describes what the code and the production setup
 // do today. If you change what is stored, sent to another company or kept in the
 // browser, change this page and the date in the same pull request.
-const LAST_UPDATED = 'December 24, 2026';
+const LAST_UPDATED = 'December 26, 2026';
 const CONTACT_EMAIL = 'privacy@pelvicsorcerer.com';
 const GOOGLE_POLICY_URL = 'https://developers.google.com/terms/api-services-user-data-policy';
 
@@ -174,9 +174,14 @@ export default function PrivacyPage() {
           ask for a copy of your information, a correction, or deletion of your account.
         </p>
         <p>
-          Deleting your account also deletes the lists you own, including shared ones, for everyone on
-          them. Movies you added to lists other people own stay there, with nothing recording that you
-          added them.
+          Deleting your account also deletes your own list and any shared list you own that nobody else
+          has joined. A shared list that others have joined is not deleted. It passes to the member who
+          joined first. They become its owner and can then see the other members’ email addresses. If you
+          do not want a list passed on, delete the list before your account.
+        </p>
+        <p>
+          Movies you added to lists other people own stay there, with nothing recording that you added
+          them.
         </p>
         <p>
           Removing moviecal in your Google or Apple account settings does not delete your moviecal

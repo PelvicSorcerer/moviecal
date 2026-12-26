@@ -355,3 +355,36 @@ describe('atomic invite acceptance migration (MOV-332)', () => {
     );
   });
 });
+
+describe('shared list handover migration (MOV-613)', () => {
+  const sql = readFileSync(
+    'supabase/migrations/20261226160000_mov_613_shared_list_handover.sql',
+    'utf8',
+  );
+
+  it('runs before the foreign key cascades, which fire in trigger name order', () => {
+    const name = sql.match(/create trigger "([^"]+)"\s+after delete on auth\.users/)?.[1];
+
+    expect(name).toBeDefined();
+    expect(name! < 'RI_ConstraintTrigger_a_').toBe(true);
+  });
+
+  it('chooses the earliest accepted member, with the list locked first', () => {
+    const body = sql.slice(sql.indexOf('create function public.hand_over_shared_watchlists()'));
+    const listLock = body.search(/order by lists\.id\s+for update\s+loop/);
+    const choice = body.search(
+      /accepted_at is not null\s+order by memberships\.accepted_at, memberships\.id\s+limit 1\s+for key share of accounts;/,
+    );
+
+    expect(body).toMatch(/security definer\s+set search_path = ''/);
+    expect(listLock).toBeGreaterThan(0);
+    expect(choice).toBeGreaterThan(listLock);
+  });
+
+  it('allows a new owner only once the old one has no account, and exposes no function', () => {
+    expect(sql).toContain('or exists (select 1 from auth.users where id = old.owner_user_id)');
+    expect(sql).toMatch(
+      /revoke all on function public\.hand_over_shared_watchlists\(\)\s+from public, anon, authenticated, service_role;/,
+    );
+  });
+});
