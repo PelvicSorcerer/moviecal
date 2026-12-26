@@ -165,17 +165,11 @@ final class SiriWatchlistService {
 
     private static func siriError(for error: Error) -> SiriError {
         switch error {
-        case APIClientError.authenticationExpired:
+        case _ where error.needsSignIn:
             .signedOut
         case APIClientError.transportFailed, is URLError:
             // A `URLError` comes from refreshing an expired session.
             .offline
-        case AuthError.sessionMissing:
-            .signedOut
-        case let AuthError.api(_, _, _, response)
-            where (400..<500).contains(response.statusCode) && response.statusCode != 429:
-            // Supabase refused to refresh the session.
-            .signedOut
         default:
             .serverTrouble
         }

@@ -10,7 +10,17 @@ struct RootView: View {
     let appleSignIn: AppleSignInViewModel
     let siteLinks: SiteLinks
 
+    /// Kept here, above the sign-in screen, so an invite survives signing in.
+    @State private var joinList: JoinListViewModel
     @Environment(\.scenePhase) private var scenePhase
+
+    init(authStore: AuthStore, apiClient: APIClient, appleSignIn: AppleSignInViewModel, siteLinks: SiteLinks) {
+        self.authStore = authStore
+        self.apiClient = apiClient
+        self.appleSignIn = appleSignIn
+        self.siteLinks = siteLinks
+        _joinList = State(initialValue: JoinListViewModel(apiClient: apiClient))
+    }
 
     var body: some View {
         content
@@ -26,6 +36,14 @@ struct RootView: View {
             .onChange(of: scenePhase) { _, phase in
                 guard phase == .active else { return }
                 Task { await authStore.checkAppleCredential() }
+            }
+            .environment(joinList)
+            .sheet(isPresented: $joinList.isPresented) {
+                JoinListView(viewModel: joinList, onSignIn: { await authStore.endSession() })
+            }
+            .onChange(of: authStore.state) { _, state in
+                guard case .signedIn = state else { return }
+                Task { await joinList.resumeAfterSignIn() }
             }
     }
 

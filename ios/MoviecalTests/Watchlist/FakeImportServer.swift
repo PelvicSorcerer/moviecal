@@ -68,7 +68,7 @@ final class FakeImportServer {
     }
 
     /// `URLSession` hands a protocol the body as a stream.
-    private static func body(of request: URLRequest) -> Data {
+    static func body(of request: URLRequest) -> Data {
         guard let stream = request.httpBodyStream else { return request.httpBody ?? Data() }
         stream.open()
         defer { stream.close() }
