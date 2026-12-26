@@ -2,6 +2,7 @@ import type { NextResponse } from 'next/server';
 
 import { sanitizeNextPath, type CookieValueReader } from './cookies';
 import { getAuthOptions } from './options';
+import { createPkceAuthClient } from './pkce';
 import { isSocialProvider, type SocialProvider } from './providers';
 
 /**
@@ -21,6 +22,11 @@ export interface SocialFlow {
   connecting: boolean;
   /** Signing in proves which account to connect this other provider to. */
   thenConnect: SocialProvider | null;
+  /**
+   * Set only when the person went to Apple to confirm deleting this account. The
+   * return then deletes it, if it is the same account, and signs nobody in.
+   */
+  deletingUserId?: string;
   /** Set only when Google returns straight to this site (lib/auth/google.ts). */
   direct?: {
     state: string;
@@ -34,6 +40,26 @@ export interface SocialFlow {
 /** Whether to offer a provider. It works with new sign-ups on or off. */
 export async function isProviderAvailable(provider: SocialProvider): Promise<boolean> {
   return (await getAuthOptions()).providers.includes(provider);
+}
+
+/** Where to send the browser to sign in through Supabase, and the secret to keep. */
+export async function startProviderSignIn(
+  request: Request,
+  provider: SocialProvider,
+): Promise<{ url: string; verifier: string } | null> {
+  const { client, readVerifier } = createPkceAuthClient();
+  const { data, error } = await client.auth.signInWithOAuth({
+    provider,
+    options: {
+      redirectTo: new URL(callbackPath(provider), request.url).toString(),
+      skipBrowserRedirect: true,
+      // Otherwise Google may pick an account without asking.
+      queryParams: provider === 'google' ? { prompt: 'select_account' } : undefined,
+    },
+  });
+  const verifier = readVerifier();
+
+  return error || !data.url || !verifier ? null : { url: data.url, verifier };
 }
 
 function flowCookieOptions(provider: SocialProvider, maxAge: number) {
@@ -95,6 +121,9 @@ export function readFlow(
       nextPath: sanitizeNextPath(typeof flow.nextPath === 'string' ? flow.nextPath : null),
       connecting: flow.connecting === true,
       thenConnect: isSocialProvider(flow.thenConnect) ? flow.thenConnect : null,
+      ...(typeof flow.deletingUserId === 'string' && flow.deletingUserId
+        ? { deletingUserId: flow.deletingUserId }
+        : {}),
       ...(flow.direct ? { direct: readDirect(flow.direct) } : {}),
     };
   } catch {

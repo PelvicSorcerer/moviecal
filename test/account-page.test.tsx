@@ -1,0 +1,143 @@
+// @vitest-environment jsdom
+
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import AccountDeletedPage from '../src/app/account-deleted/page';
+import AccountPage from '../src/app/settings/account/page';
+import type { AccountDeletionPreview } from '../src/lib/auth/account-deletion';
+
+const mocks = vi.hoisted(() => ({ getAccountDeletionPreview: vi.fn(), getOptionalUser: vi.fn() }));
+
+vi.mock('next/headers', () => ({ cookies: async () => ({ get: () => undefined }) }));
+vi.mock('../src/lib/auth/account-deletion', () => ({
+  getAccountDeletionPreview: mocks.getAccountDeletionPreview,
+}));
+vi.mock('../src/lib/auth/session', () => ({
+  clearAuthCookies: vi.fn(),
+  getOptionalUser: mocks.getOptionalUser,
+  requireAuthenticatedPageSession: async () => ({ accessToken: 'access', user: { id: 'user-1' } }),
+}));
+vi.mock('../src/lib/supabase/server', () => ({ createServerSupabaseClient: () => ({}) }));
+
+const preview: AccountDeletionPreview = {
+  email: 'me@example.com',
+  usesApple: false,
+  ownedSharedLists: [],
+};
+
+async function open(changes: Partial<AccountDeletionPreview> = {}, params: Record<string, string> = {}) {
+  mocks.getAccountDeletionPreview.mockResolvedValue({ ...preview, ...changes });
+  render(await AccountPage({ searchParams: Promise.resolve(params) }));
+}
+
+const confirmStep = () => screen.queryByRole('group', { name: 'Delete your account for good?' });
+
+beforeEach(() => mocks.getOptionalUser.mockResolvedValue(null));
+afterEach(cleanup);
+
+describe('account page', () => {
+  it('shows the account and leaves shared lists out when there are none', async () => {
+    await open();
+
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Account');
+    expect(screen.getByText('me@example.com')).toBeTruthy();
+    expect(screen.queryByText('Shared lists you own')).toBeNull();
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('names each shared list and its next owner before confirming', async () => {
+    await open({
+      ownedSharedLists: [
+        { id: 'list-1', name: 'Family', otherMemberCount: 2, nextOwnerEmail: 'sam@example.com' },
+        { id: 'list-2', name: 'Just me', otherMemberCount: 0, nextOwnerEmail: null },
+      ],
+    });
+
+    const family = screen.getByRole('link', { name: 'Family' });
+
+    expect(family.getAttribute('href')).toBe('/watchlist/list-1');
+    expect(family.closest('li')!.textContent).toBe(
+      'Family passes to sam@example.com, who becomes its owner.',
+    );
+    expect(screen.getByRole('link', { name: 'Just me' }).closest('li')!.textContent).toContain('is deleted');
+    expect(screen.getByText(/see the email address of everyone.*delete it before you delete your account/s))
+      .toBeTruthy();
+    expect(confirmStep()).toBeNull();
+  });
+
+  it('does not talk about a new owner when every shared list is deleted', async () => {
+    await open({
+      ownedSharedLists: [{ id: 'list-2', name: 'Just me', otherMemberCount: 0, nextOwnerEmail: null }],
+    });
+
+    expect(screen.queryByText(/new owner/)).toBeNull();
+  });
+
+  it('confirms once, and can be cancelled', async () => {
+    await open();
+    fireEvent.click(screen.getByRole('button', { name: 'Delete account' }));
+
+    const form = screen.getByRole('button', { name: 'Yes, delete my account' }).closest('form')!;
+
+    expect(form.getAttribute('action')).toBe('/auth/delete-account');
+    expect(form.method).toBe('post');
+    expect(screen.queryByText(/Apple/)).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(confirmStep()).toBeNull();
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Delete account' }));
+  });
+
+  it('offers Apple, and a way without it, to someone who uses Apple', async () => {
+    await open({ usesApple: true });
+    fireEvent.click(screen.getByRole('button', { name: 'Delete account' }));
+
+    const fieldsOf = (name: string) =>
+      [...new FormData(screen.getByRole('button', { name }).closest('form')!)];
+
+    expect(fieldsOf('Confirm with Apple and delete')).toEqual([]);
+    expect(fieldsOf('Delete without Apple')).toEqual([['apple', 'skip']]);
+  });
+
+  it('explains why nothing was deleted, and ignores an unknown reason', async () => {
+    await open({}, { error: 'apple-different' });
+    expect(screen.getByRole('alert').textContent).toContain('nothing was deleted');
+    cleanup();
+
+    await open({}, { error: 'toString' });
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+});
+
+describe('account deleted page', () => {
+  const show = async (params: Record<string, string>) =>
+    render(await AccountDeletedPage({ searchParams: Promise.resolve(params) }));
+  const links = () => screen.getAllByRole('link').map((link) => link.getAttribute('href'));
+
+  it('links the steps for removing moviecal only where they are needed', async () => {
+    await show({ apple: 'manual', google: 'connected' });
+    expect(links()).toEqual([
+      'https://support.apple.com/en-us/102571',
+      'https://myaccount.google.com/connections',
+      '/',
+    ]);
+    cleanup();
+
+    await show({ apple: 'revoked' });
+    expect(screen.getByText('moviecal no longer has access to your Apple account.')).toBeTruthy();
+    expect(links()).toEqual(['/']);
+    cleanup();
+
+    await show({ apple: 'none' });
+    expect(screen.queryByText(/Apple|Google/)).toBeNull();
+  });
+
+  it('never tells someone who is signed in that their account is gone', async () => {
+    mocks.getOptionalUser.mockResolvedValue({ id: 'user-1' });
+
+    await expect(show({ apple: 'none' })).rejects.toMatchObject({
+      digest: expect.stringContaining('/settings/account'),
+    });
+  });
+});
