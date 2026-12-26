@@ -2,7 +2,7 @@ import Foundation
 import Observation
 
 /// One list, personal or shared: loads it from `GET /api/v1/watchlists/{id}`,
-/// removes items from it, marks them watched, and deletes the list itself.
+/// removes items from it, marks them watched, and deletes or leaves the list itself.
 @Observable
 @MainActor
 final class WatchlistDetailViewModel {
@@ -29,6 +29,10 @@ final class WatchlistDetailViewModel {
     /// True once the server has deleted the list at this person's request.
     private(set) var isListDeleted = false
     private(set) var deleteListErrorMessage: String?
+    private(set) var isLeavingList = false
+    /// True once the server has taken this person off the list, as they asked.
+    private(set) var hasLeftList = false
+    private(set) var leaveListErrorMessage: String?
 
     let watchlistId: String
     private let apiClient: APIClient
@@ -169,6 +173,30 @@ final class WatchlistDetailViewModel {
 
     func dismissDeleteListError() {
         deleteListErrorMessage = nil
+    }
+
+    /// Takes this person off the list, which stays for everyone else. A
+    /// failure is checked with a reload, as for `deleteList()`.
+    func leaveList() async {
+        guard !isLeavingList, !hasLeftList else { return }
+        leaveListErrorMessage = nil
+        isLeavingList = true
+        defer { isLeavingList = false }
+
+        do {
+            try await apiClient.leaveSharedWatchlist(id: watchlistId)
+            latestLoad += 1
+            hasLeftList = true
+        } catch {
+            await fetch(keepingListOnFailure: true)
+            if state != .unavailable {
+                leaveListErrorMessage = "We couldn’t take you off this list. Try again."
+            }
+        }
+    }
+
+    func dismissLeaveListError() {
+        leaveListErrorMessage = nil
     }
 
     private func finishMark(_ itemId: String) {
