@@ -108,11 +108,16 @@ struct MovieChoiceList<Tap: AppIntent>: View {
 
 @available(iOS 27.3, *)
 extension MovieChoiceList where Tap == AddChosenMovieIntent {
-    init(movies: [MovieEntity], outcomes: [Int: MovieChoiceOutcome], posters: MoviePosterStore = .caches) {
+    /// Without a list, a tap adds to the person's own watchlist.
+    init(
+        movies: [MovieEntity], outcomes: [Int: MovieChoiceOutcome], posters: MoviePosterStore = .caches,
+        listID: String? = nil, listName: String? = nil
+    ) {
         self.init(
             movies: movies, outcomes: outcomes, posters: posters,
-            symbol: "plus.circle", hint: "Adds it to your watchlist", doneLabel: "On your watchlist",
-            tap: AddChosenMovieIntent.init(movieID:)
+            symbol: "plus.circle", hint: "Adds it to \(listName ?? "your watchlist")",
+            doneLabel: "On \(listName ?? "your watchlist")",
+            tap: { AddChosenMovieIntent(movieID: $0, listID: listID) }
         )
     }
 }

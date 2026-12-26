@@ -4,8 +4,8 @@ import Foundation
 /// a list. `SiriWatchlistService` holds what all of Siri's actions share.
 @MainActor
 final class SiriListService {
-    private let apiClient: APIClient
-    private let watchlist: SiriWatchlistService
+    let apiClient: APIClient
+    let watchlist: SiriWatchlistService
     /// For the list of choices on screen, by TMDb ID.
     private(set) var choiceOutcomes: [Int: MovieChoiceOutcome] = [:]
 
@@ -136,15 +136,29 @@ final class SiriListService {
     /// The lists a spoken name could mean. The app calls the personal list "My
     /// Watchlist", whatever its stored name.
     nonisolated static func lists(named spoken: String, in lists: [WatchlistSummary]) -> [WatchlistSummary] {
+        // The name to the letter comes first. It also tells apart names that differ
+        // only in what `comparable` drops, such as an emoji.
+        let said = spoken.trimmingCharacters(in: .whitespacesAndNewlines)
+        let same = lists.filter { $0.shownName == said }
+        if !same.isEmpty { return same }
         let wanted = SiriWatchlistService.comparable(spoken)
+        guard !wanted.isEmpty else { return [] }
         let exact = lists.filter { list in
             let names = list.kind == .personal ? [list.name, "My Watchlist", "Watchlist", "Personal"] : [list.name]
             return names.contains { SiriWatchlistService.comparable($0) == wanted }
         }
         if !exact.isEmpty { return exact }
         // "my horror list" is the list called "Horror".
-        let filler: Set = ["my", "our", "the", "list", "watchlist"]
+        let filler: Set = ["my", "our", "the", "list", "watchlist", "moviecal"]
         let words = SiriWatchlistService.words(spoken).subtracting(filler)
+        // "my MovieCal watchlist" is the person's own, but "our list" isn't, and
+        // neither is a name with a part that can't be compared.
+        let own = filler.subtracting(["our"]).union(["own", "personal"])
+        if said.split(whereSeparator: \.isWhitespace).allSatisfy({
+            own.contains(SiriWatchlistService.comparable(String($0)))
+        }) {
+            return lists.filter { $0.kind == .personal }
+        }
         guard !words.isEmpty else { return [] }
         return lists.filter { words.isSubset(of: SiriWatchlistService.words($0.name)) }
     }
