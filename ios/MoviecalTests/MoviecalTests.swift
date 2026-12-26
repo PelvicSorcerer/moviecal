@@ -14,7 +14,7 @@ final class MoviecalTests: XCTestCase {
             tokenProvider: StubTokenProvider(),
             session: MockURLProtocol.makeSession()
         )
-        let appleSignIn = AppleSignInViewModel(
+        let socialSignIn = SocialSignInViewModel(
             authStore: authStore,
             unsavedClient: MockUnsavedAuthClient(),
             makeAPIClient: { _ in apiClient }
@@ -22,7 +22,7 @@ final class MoviecalTests: XCTestCase {
         let view = RootView(
             authStore: authStore,
             apiClient: apiClient,
-            appleSignIn: appleSignIn,
+            socialSignIn: socialSignIn,
             siteLinks: SiteLinks(environment: APIEnvironment(baseURL: URL(string: "https://api.moviecal.test")!)),
             navigator: AppNavigator()
         )

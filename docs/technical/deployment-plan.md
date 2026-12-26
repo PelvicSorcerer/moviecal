@@ -100,6 +100,13 @@ Until Google verifies the app's branding, its page names the domain it returns t
 
 Removing either variable and redeploying returns Google sign-in to the route through Supabase.
 
+### Google in the iOS app
+
+1. Google Cloud, the same project as the website's client: create an OAuth client of type **iOS** with the bundle ID `com.pelvicsorcerer.moviecal`, the team ID `6KP4VA8F3S`, and, once the app is on the App Store, its App Store ID. It has no secret.
+2. Put the part of its client ID before `.apps.googleusercontent.com` in the `MOVIECAL_GOOGLE_IOS_CLIENT` build setting, for Debug and Release. It is public.
+
+`MOVIECAL_GOOGLE_WEB_CLIENT` is the website's client, the same one as in Supabase and `GOOGLE_CLIENT_ID`. If that client is ever replaced, change it here too and ship a new build; until people update, keep the old ID in Supabase's client IDs.
+
 To turn Google sign-in off, disable the provider. If the public hostname changes, add its callback URL in step 3 above and, while these variables are set, on the Google client.
 
 ## Turning on new accounts

@@ -9,6 +9,7 @@
 /* Begin PBXBuildFile section */
 		4AE8771D25B47D980F2EFA79 /* Auth in Frameworks */ = {isa = PBXBuildFile; productRef = CF0CE987D5A42D231A395707 /* Auth */; };
 		BC6BF4F0A155D4972DFB67EA /* Auth in Frameworks */ = {isa = PBXBuildFile; productRef = 4CCBA85CF945B815A85F2E7D /* Auth */; };
+		5940000000000000000000A1 /* GoogleSignIn in Frameworks */ = {isa = PBXBuildFile; productRef = 5940000000000000000000A2 /* GoogleSignIn */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -72,6 +73,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				4AE8771D25B47D980F2EFA79 /* Auth in Frameworks */,
+				5940000000000000000000A1 /* GoogleSignIn in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -134,6 +136,7 @@
 			name = Moviecal;
 			packageProductDependencies = (
 				CF0CE987D5A42D231A395707 /* Auth */,
+				5940000000000000000000A2 /* GoogleSignIn */,
 			);
 			productName = Moviecal;
 			productReference = CAFEF00D0000000000000023 /* Moviecal.app */;
@@ -218,6 +221,7 @@
 			mainGroup = CAFEF00D0000000000000013;
 			packageReferences = (
 				B21B3D657B5505C26F549A23 /* XCRemoteSwiftPackageReference "supabase-swift" */,
+				5940000000000000000000A3 /* XCRemoteSwiftPackageReference "GoogleSignIn-iOS" */,
 			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = CAFEF00D0000000000000014 /* Products */;
@@ -351,6 +355,8 @@
 				MTL_FAST_MATH = YES;
 				ONLY_ACTIVE_ARCH = YES;
 				SDKROOT = iphoneos;
+				MOVIECAL_GOOGLE_IOS_CLIENT = "111751507196-8bqeh1una2667gfuv1g5da5c8ror1v3g";
+				MOVIECAL_GOOGLE_WEB_CLIENT = "111751507196-018s8ko7f6trdvbisqdgjnun2q1hj49d";
 				MOVIECAL_SUPABASE_ANON_KEY = "your-supabase-anon-key";
 				MOVIECAL_SUPABASE_URL_AUTHORITY_AND_PATH = "your-project-ref.supabase.co";
 				MOVIECAL_SUPABASE_URL_SCHEME = https;
@@ -411,6 +417,8 @@
 				MTL_FAST_MATH = YES;
 				ONLY_ACTIVE_ARCH = NO;
 				SDKROOT = iphoneos;
+				MOVIECAL_GOOGLE_IOS_CLIENT = "111751507196-8bqeh1una2667gfuv1g5da5c8ror1v3g";
+				MOVIECAL_GOOGLE_WEB_CLIENT = "111751507196-018s8ko7f6trdvbisqdgjnun2q1hj49d";
 				MOVIECAL_SUPABASE_ANON_KEY = "sb_publishable_NhSYeB6zmyYWA_BlXItSzw_3mmve98e";
 				MOVIECAL_SUPABASE_URL_AUTHORITY_AND_PATH = "qcolvrlqdsmitdsrlhsk.supabase.co";
 				MOVIECAL_SUPABASE_URL_SCHEME = https;
@@ -593,6 +601,14 @@
 				minimumVersion = 2.55.2;
 			};
 		};
+		5940000000000000000000A3 /* XCRemoteSwiftPackageReference "GoogleSignIn-iOS" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/google/GoogleSignIn-iOS";
+			requirement = {
+				kind = upToNextMajorVersion;
+				minimumVersion = 10.1.0;
+			};
+		};
 /* End XCRemoteSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
@@ -605,6 +621,11 @@
 			isa = XCSwiftPackageProductDependency;
 			package = B21B3D657B5505C26F549A23 /* XCRemoteSwiftPackageReference "supabase-swift" */;
 			productName = Auth;
+		};
+		5940000000000000000000A2 /* GoogleSignIn */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 5940000000000000000000A3 /* XCRemoteSwiftPackageReference "GoogleSignIn-iOS" */;
+			productName = GoogleSignIn;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};

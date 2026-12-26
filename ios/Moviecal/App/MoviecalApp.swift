@@ -1,5 +1,6 @@
 import AppIntents
 import Foundation
+import GoogleSignIn
 import SwiftUI
 
 /// `authStore`/`apiClient` depend on parsing the app's Info.plist
@@ -12,7 +13,7 @@ import SwiftUI
 private struct AppDependencies {
     let authStore: AuthStore
     let apiClient: APIClient
-    let appleSignIn: AppleSignInViewModel
+    let socialSignIn: SocialSignInViewModel
     let siteLinks: SiteLinks
     let navigator = AppNavigator()
 
@@ -26,9 +27,10 @@ private struct AppDependencies {
             environment: environment,
             tokenProvider: SupabaseAuthTokenProvider(authClient: authClient)
         )
-        appleSignIn = AppleSignInViewModel(
+        socialSignIn = SocialSignInViewModel(
             authStore: store,
             unsavedClient: LiveUnsavedAuthClient(configuration: try SupabaseAuthConfiguration.fromInfoPlist()),
+            requestGoogle: systemGoogleSignIn(),
             makeAPIClient: { accessToken in
                 APIClient(
                     environment: environment,
@@ -73,10 +75,11 @@ struct MoviecalApp: App {
                 RootView(
                     authStore: dependencies.authStore,
                     apiClient: dependencies.apiClient,
-                    appleSignIn: dependencies.appleSignIn,
+                    socialSignIn: dependencies.socialSignIn,
                     siteLinks: dependencies.siteLinks,
                     navigator: dependencies.navigator
                 )
+                .onOpenURL { GIDSignIn.sharedInstance.handle($0) }
             case .failure(let error):
                 ConfigurationErrorView(error: error)
             }

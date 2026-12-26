@@ -7,7 +7,7 @@ import SwiftUI
 struct RootView: View {
     let authStore: AuthStore
     let apiClient: APIClient
-    let appleSignIn: AppleSignInViewModel
+    let socialSignIn: SocialSignInViewModel
     let siteLinks: SiteLinks
     let navigator: AppNavigator
 
@@ -18,13 +18,13 @@ struct RootView: View {
     init(
         authStore: AuthStore,
         apiClient: APIClient,
-        appleSignIn: AppleSignInViewModel,
+        socialSignIn: SocialSignInViewModel,
         siteLinks: SiteLinks,
         navigator: AppNavigator
     ) {
         self.authStore = authStore
         self.apiClient = apiClient
-        self.appleSignIn = appleSignIn
+        self.socialSignIn = socialSignIn
         self.siteLinks = siteLinks
         self.navigator = navigator
         _joinList = State(initialValue: JoinListViewModel(apiClient: apiClient))
@@ -64,7 +64,7 @@ struct RootView: View {
         case .unknown:
             ProgressView()
         case .signedOut:
-            SignInView(authStore: authStore, appleSignIn: appleSignIn, links: siteLinks)
+            SignInView(authStore: authStore, socialSignIn: socialSignIn, links: siteLinks)
         case .signedIn:
             MainTabView(apiClient: apiClient, authStore: authStore, siteLinks: siteLinks, navigator: navigator)
         }

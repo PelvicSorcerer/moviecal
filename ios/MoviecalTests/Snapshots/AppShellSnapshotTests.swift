@@ -25,12 +25,13 @@ final class AppShellSnapshotTests: XCTestCase {
 
     func testSignInSnapshot() {
         let authStore = AuthStore(authClient: MockSupabaseAuthClient())
-        let appleSignIn = AppleSignInViewModel(
+        let socialSignIn = SocialSignInViewModel(
             authStore: authStore,
             unsavedClient: MockUnsavedAuthClient(),
+            requestGoogle: { _ in nil },
             makeAPIClient: { _ in self.makeAPIClient() }
         )
-        let view = SignInView(authStore: authStore, appleSignIn: appleSignIn, links: siteLinks)
+        let view = SignInView(authStore: authStore, socialSignIn: socialSignIn, links: siteLinks)
         assertSnapshot(of: view, named: "SignIn")
         assertSnapshot(of: view.environment(\.colorScheme, .dark), named: "SignIn-Dark")
         assertSnapshot(of: view.dynamicTypeSize(.accessibility3), named: "SignIn-LargeText")
@@ -41,7 +42,7 @@ final class AppShellSnapshotTests: XCTestCase {
         assertSnapshot(
             of: SignInView(
                 authStore: authStore,
-                appleSignIn: appleSignIn,
+                socialSignIn: socialSignIn,
                 links: siteLinks,
                 viewModel: viewModel,
                 isPasswordShown: true
@@ -50,10 +51,11 @@ final class AppShellSnapshotTests: XCTestCase {
         )
     }
 
-    func testNewAppleAccountSnapshots() {
+    func testNewSocialAccountSnapshots() {
         assertSnapshot(
             of: NavigationStack {
-                NewAppleAccountQuestionView(
+                NewSocialAccountQuestionView(
+                    provider: .apple,
                     isWorking: false,
                     errorMessage: nil,
                     onCreate: {},
@@ -64,13 +66,14 @@ final class AppShellSnapshotTests: XCTestCase {
         )
         assertSnapshot(
             of: NavigationStack {
-                ConnectAppleAccountView(
+                ConnectSocialAccountView(
+                    provider: .google,
                     isWorking: false,
                     errorMessage: "Check your email and password and try again.",
                     onConnect: { _, _ in }
                 )
             },
-            named: "AppleAccount-Connect"
+            named: "GoogleAccount-Connect"
         )
     }
 
