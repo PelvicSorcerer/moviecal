@@ -63,11 +63,11 @@ struct AddMovieByTitleIntent {
     }
 
     /// Names the movies, for someone who hears the question without seeing the list.
-    static func question(for choices: [MovieEntity]) -> String {
+    static func question(for choices: [MovieEntity], toDo action: String = "add it") -> String {
         if choices.count == 1 {
-            return "Do you mean \(choices[0].titleAndYear)? Tap it to add it."
+            return "Do you mean \(choices[0].titleAndYear)? Tap it to \(action)."
         }
-        return "Which movie: \(choices.map(\.titleAndYear).formatted(.list(type: .or)))? Tap one to add it."
+        return "Which movie: \(choices.map(\.titleAndYear).formatted(.list(type: .or)))? Tap one to \(action)."
     }
 }
 

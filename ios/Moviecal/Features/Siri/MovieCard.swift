@@ -46,23 +46,27 @@ struct MovieCard: View {
     }
 }
 
-/// The movies a title could mean, each a button that adds it. Apple's limit for a
+/// The movies a title could mean, each a button that runs `tap`. Apple's limit for a
 /// view in Siri is 400 points tall, so it holds `SiriWatchlistService.choiceLimit`
 /// movies in short rows.
 @available(iOS 27.3, *)
-struct MovieChoiceList: View {
+struct MovieChoiceList<Tap: AppIntent>: View {
     let movies: [MovieEntity]
     let outcomes: [Int: MovieChoiceOutcome]
     var posters: MoviePosterStore = .caches
+    let symbol: String
+    let hint: String
+    let doneLabel: String
+    let tap: (Int) -> Tap
 
     var body: some View {
         VStack(spacing: 0) {
             ForEach(movies) { movie in
                 switch outcomes[movie.id] {
-                case .added:
+                case .done:
                     row(movie, symbol: "checkmark.circle.fill")
                         .accessibilityElement(children: .combine)
-                        .accessibilityValue("Added")
+                        .accessibilityValue(doneLabel)
                 case .failed(let error):
                     button(movie)
                     Text(error.localizedStringResource)
@@ -78,11 +82,11 @@ struct MovieChoiceList: View {
     }
 
     private func button(_ movie: MovieEntity) -> some View {
-        Button(intent: AddChosenMovieIntent(movieID: movie.id)) {
-            row(movie, symbol: "plus.circle")
+        Button(intent: tap(movie.id)) {
+            row(movie, symbol: symbol)
         }
         .buttonStyle(.plain)
-        .accessibilityHint("Adds it to your watchlist")
+        .accessibilityHint(hint)
     }
 
     private func row(_ movie: MovieEntity, symbol: String) -> some View {
@@ -94,5 +98,16 @@ struct MovieChoiceList: View {
                 .accessibilityHidden(true)
         }
         .contentShape(.rect)
+    }
+}
+
+@available(iOS 27.3, *)
+extension MovieChoiceList where Tap == AddChosenMovieIntent {
+    init(movies: [MovieEntity], outcomes: [Int: MovieChoiceOutcome], posters: MoviePosterStore = .caches) {
+        self.init(
+            movies: movies, outcomes: outcomes, posters: posters,
+            symbol: "plus.circle", hint: "Adds it to your watchlist", doneLabel: "Added",
+            tap: AddChosenMovieIntent.init(movieID:)
+        )
     }
 }

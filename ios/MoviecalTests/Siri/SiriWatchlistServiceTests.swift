@@ -168,7 +168,7 @@ final class SiriWatchlistServiceTests: XCTestCase {
         {"id":1,"tmdbId":2,"title":"Dune","releaseDate":"2021-09-15","posterPath":null,"overview":null}}}
         """)
         await service.addChoice(tmdbId: 2)
-        XCTAssertEqual(service.choiceOutcomes, [2: .added])
+        XCTAssertEqual(service.choiceOutcomes, [2: .done])
         XCTAssertEqual(requests.map(\.httpMethod), ["POST"])
 
         _ = await service.choices(from: [movie(3, "Halloween", nil)])
@@ -185,7 +185,7 @@ final class SiriWatchlistServiceTests: XCTestCase {
         {"id":1,"tmdbId":2,"title":"Dune","releaseDate":"2021-09-15","posterPath":null,"overview":null}}}
         """)
         await service.addChoice(tmdbId: 2)
-        XCTAssertEqual(service.choiceOutcomes, [2: .added])
+        XCTAssertEqual(service.choiceOutcomes, [2: .done])
     }
 
     func testAnsweringWithTheYearIsClear() {

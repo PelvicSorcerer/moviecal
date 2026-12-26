@@ -38,7 +38,11 @@ private struct AppDependencies {
 
         // Siri's actions run in this process and share its one auth client.
         let siriWatchlist = SiriWatchlistService(apiClient: apiClient, authClient: authClient)
+        let siriLists = SiriListService(apiClient: apiClient, watchlist: siriWatchlist)
+        let siriShowtimes = SiriShowtimesService(apiClient: apiClient, watchlist: siriWatchlist)
         AppDependencyManager.shared.add(dependency: siriWatchlist)
+        AppDependencyManager.shared.add(dependency: siriLists)
+        AppDependencyManager.shared.add(dependency: siriShowtimes)
     }
 
     private static func makeAuthClient() throws -> any SupabaseAuthClientProtocol {

@@ -54,7 +54,20 @@ The guidance inside Xcode 27.3 (`siri-app-integration`, tool intents) says that 
 
 ### Every set phrase needs a matching tool
 
-Apple says that any tool in the app makes **all** of its set phrases unavailable to Siri, though they stay in Spotlight, the Shortcuts app and on the Action button. `AddMovieByTitleIntent` covers the three "Add a movie…" phrases, asking for the title if it's missing. The tool is marked as starting at iOS 27.3 in the built app, so older versions should keep the phrases. We infer that the phrases also keep working wherever Siri AI can't run tools: App Store builds during the preview, iPhones without Apple Intelligence, and regions without it. Apple doesn't say so, and none of this is tested.
+Apple says that any tool in the app makes **all** of its set phrases unavailable to Siri, though they stay in Spotlight, the Shortcuts app and on the Action button. `AddMovieByTitleIntent` covers the three "Add a movie…" phrases, asking for the title if it's missing. The other actions pair up in [What each action does](#what-each-action-does). The tool is marked as starting at iOS 27.3 in the built app, so older versions should keep the phrases. We infer that the phrases also keep working wherever Siri AI can't run tools: App Store builds during the preview, iPhones without Apple Intelligence, and regions without it. Apple doesn't say so, and none of this is tested.
+
+## What each action does
+
+| Action | Set phrases and Shortcuts | Siri AI tool |
+| --- | --- | --- |
+| Add a movie | `AddMovieToWatchlistIntent` | `AddMovieByTitleIntent` |
+| Mark a movie watched | `MarkMovieWatchedIntent` | `MarkMovieWatchedByTitleIntent` |
+| Find showtimes | `FindShowtimesIntent` | `FindShowtimesByTitleIntent` |
+| Create a list | `CreateWatchlistIntent` | The same intent, with a gated `ToolIntent` extension |
+
+- **Marking watched** looks only at movies on the person's lists. A mark belongs to the movie, so it shows on every list; a list name only narrows the search. Only the tool takes one.
+- **Showtimes** follow `ShowtimesRules`: movies outside the app's window are never looked up, and don't count when two share a title. The ZIP code comes from the app. The card keeps the source's credit, which its terms ask for. Redrawing the card or showing choices makes no request, because one source has a small weekly limit. It needs an unlocked phone because the theaters give away roughly where the person lives.
+- **Creating a list** isn't safe to repeat. When the outcome is unknown, the answer says to check the app first.
 
 ## Which route adding a movie uses
 
@@ -83,3 +96,6 @@ The checks compile the iOS 27.3 code but never run it, because the hosted Mac is
 - [ ] Tool: two adds in one conversation add two different movies.
 - [ ] Tool: the card after an add has a poster and readable text, in light and dark mode.
 - [ ] The set phrases still work on iOS 18 to 27.2, and on a 27.3 iPhone without Apple Intelligence. Apple doesn't say what happens on the second.
+- [ ] Mark watched, showtimes and create a list: each works by voice with Siri AI, and by set phrase on an iPhone without it.
+- [ ] Mark watched and showtimes: a title two movies share shows a list, and a tap marks the movie or shows its times in place of the list.
+- [ ] The link in the showtimes card's credit opens.

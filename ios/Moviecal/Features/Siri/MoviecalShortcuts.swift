@@ -15,5 +15,32 @@ struct MoviecalShortcuts: AppShortcutsProvider {
             shortTitle: "Add Movie",
             systemImageName: "bookmark"
         )
+        AppShortcut(
+            intent: MarkMovieWatchedIntent(),
+            phrases: [
+                "Mark a movie watched in \(.applicationName)",
+                "Mark a movie as watched in \(.applicationName)",
+            ],
+            shortTitle: "Mark Watched",
+            systemImageName: "checkmark.circle"
+        )
+        AppShortcut(
+            intent: FindShowtimesIntent(),
+            phrases: [
+                "Find showtimes in \(.applicationName)",
+                "Get showtimes from \(.applicationName)",
+            ],
+            shortTitle: "Find Showtimes",
+            systemImageName: "ticket"
+        )
+        AppShortcut(
+            intent: CreateWatchlistIntent(),
+            phrases: [
+                "Create a list in \(.applicationName)",
+                "Make a new \(.applicationName) list",
+            ],
+            shortTitle: "Create List",
+            systemImageName: "list.bullet"
+        )
     }
 }
