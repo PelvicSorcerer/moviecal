@@ -27,7 +27,7 @@ Both providers share the routes under `src/app/auth/[provider]` (the list is in 
   - `POST /auth/google` sends the browser to Google with `state`, PKCE and a hashed nonce. All three originals wait in the `moviecal-google-flow` cookie, and the return address is on whichever host was asked.
   - The callback requires the same `state`, exchanges the code on the server, checks the ID token's nonce and gives the token to Supabase (`signInWithIdToken`), which checks its signature and audience. Leave "Skip nonce checks" off in Supabase.
   - Connecting Google uses `linkIdentity` with the ID token. It happens at the return, so the flow cookie holds a refresh token of the account being connected to (HTTP-only, `/auth/google`, 10 minutes). The browser gets that account's session only once Google is connected.
-- Apple's client secret lives only in the Supabase project's auth settings. Google's is there too and, for the direct return, in Vercel's server environment as a second secret on the same client. Neither is ever in this repository. See `docs/technical/deployment-plan.md` for the setup.
+- The Apple client secret used for signing in lives only in the Supabase project's auth settings. Google's is there too and, for the direct return, in Vercel's server environment as a second secret on the same client. Neither is ever in this repository. See `docs/technical/deployment-plan.md` for the setup.
 
 ## Creating an account (website)
 
@@ -64,7 +64,20 @@ The server half is `MOV-566` and the app half `MOV-565`.
   - Someone whose only other sign-in is Google has to connect Apple on the website.
 - With new sign-ups off, an unknown Apple account goes straight to connecting.
 - The app keeps Apple's user identifier in the Keychain, paired with the moviecal account it signed in to. At launch, on returning to the app and when Apple reports a revoked credential, it asks the system whether that identifier is still in use, and if not signs out on that device only.
-- Apple's authorization code is not used or stored, so there is no Apple refresh token to revoke when an account is deleted.
+- Apple's authorization code is not used at sign-in, and no Apple token is ever stored. Deleting an account asks for a new code (see below).
+
+## Deleting an account
+
+- `src/lib/auth/account-deletion.ts` is the single operation, for every transport. `DELETE /api/v1/account` is bearer-only, so another site cannot cause a deletion with someone's cookies.
+- The account deleted is always the caller's, as the auth server returned them. It is one service-role `auth.admin.deleteUser`; every table cascades from `auth.users`, so there is no half-finished deletion.
+- `getAccountDeletionPreview` finds the caller's own lists through the RLS-scoped client before it reads the next owner's email address with the service role. Owners can already see their members' addresses.
+- **Apple access is revoked without storing Apple tokens.** The person approves Apple's sheet again just before deleting. The server (`src/lib/auth/apple-tokens.ts`):
+  1. trades the code for a refresh token, which also says whose Apple account it is;
+  2. refuses, deleting nothing, if that Apple account is not connected to the caller's;
+  3. deletes the account;
+  4. revokes the token, so a failed deletion leaves Apple sign-in working.
+- Any other trouble with Apple, including a missing key or code, never stops the deletion. The answer then tells the client to explain how to remove moviecal from the Apple Account by hand.
+- Apple's calls are signed with `APPLE_SIGN_IN_PRIVATE_KEY`, as a client secret made for each request that lasts five minutes. The code, tokens, key, client secret and email address are never logged; for a failed call, only the path, status and Apple's short error name are.
 
 ## Watchlist authorization
 
@@ -73,7 +86,8 @@ The server half is `MOV-566` and the app half `MOV-565`.
 - Accepted membership rows are the RLS boundary for reading and editing watchlist items.
 - Ownership remains explicit on `watchlists.owner_user_id`; non-owner memberships can edit only when their membership role allows it.
 - The current personal-watchlist app path may continue to use the compatibility `watchlist_items.user_id` bridge during migration, but new schema assumptions should treat `watchlist_items.watchlist_id` as the real ownership link.
-- The ownership invariants themselves are enforced in the database, not only in route handlers: owner and kind are immutable, personal watchlists are undeletable while their owner exists, the owner's membership row cannot be removed, demoted, un-accepted, or reassigned, and an accepted editor may change only a shared watchlist's name. See `docs/technical/data-model.md` for the full list and `supabase/migrations/20260924000000_mov_330_watchlist_ownership_invariants.sql` for the implementation.
+- The ownership invariants themselves are enforced in the database, not only in route handlers: kind is immutable, the owner changes only when the owner's account is deleted, personal watchlists are undeletable while their owner exists, the owner's membership row cannot be removed, demoted, un-accepted, or reassigned, and an accepted editor may change only a shared watchlist's name. See `docs/technical/data-model.md` for the full list and `supabase/migrations/20260924000000_mov_330_watchlist_ownership_invariants.sql` for the implementation.
+- Deleting an account passes each shared list it owned to the member who joined first (MOV-613). That person gains the owner's controls and can then see the other members' email addresses. The trigger function is `SECURITY DEFINER` and no API role may execute it; the rule and its safeguards are in `docs/technical/data-model.md`.
 - `removeSharedWatchlistMember` refuses the owner's membership before it reaches Supabase, and `listSharedWatchlistMembers` renders the owner row under a synthetic `owner:<user-id>` id so the real owner membership id never reaches a client that could aim a removal request at it. The database trigger is the authority; these are the fast, legible refusals in front of it.
 - `deleteSharedWatchlist` is the single owner-only permanent-deletion operation, shared by every transport. It refuses an accepted editor, an outsider, and any personal-list target before attempting a write, and its refusals carry a fixed message with no list, member, or item metadata. The delete itself goes through the **RLS-scoped user client** — not the service-role client — so the `owners can delete shared watchlists` policy is an independent refusal behind the application check, and the statement additionally pins the owner and `kind = 'shared'`. Items, memberships, and stored invite-token hashes go with the list in one transaction, so a removed member has no residual access and a leaked invite token for a deleted list resolves to nothing. See `docs/technical/data-model.md` for the persistence contract.
 - Membership exit is one shared contract, not a per-surface rule: `leaveSharedWatchlist` lets an accepted editor remove only their own membership, `removeSharedWatchlistMember` stays owner-only, and both refuse any row that is (or claims to be) the owner's. `removeSharedWatchlistMember` resolves the target membership scoped to the watchlist before deleting anything, so an id crafted from another list, or the non-uuid synthetic `owner:<user-id>` id above, reads as "not found" rather than reaching the delete or surfacing a database error. Cookie and bearer routes are expected to call these operations rather than re-deriving the rules; access loss is recomputed per request, so a removed or departed member loses list detail, mutation, watchlist targeting, and their list-only calendar contributions on their next request, and rejoining needs a still-valid invite.
@@ -111,6 +125,7 @@ Server-only secrets include:
 - `AMC_API_KEY`
 - `API_CINEMA_KEY`
 - `CRON_SECRET`
+- `APPLE_SIGN_IN_PRIVATE_KEY`
 
 ## Protecting scheduled jobs
 

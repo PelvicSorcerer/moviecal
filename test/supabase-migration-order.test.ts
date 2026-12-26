@@ -37,6 +37,10 @@ describe('Supabase migration ordering', () => {
     expect(migrations.indexOf(
       '20260928183342_mov_407_watchlist_insert_returning.sql',
     )).toBeGreaterThan(invariants);
+    // Replaces the update guard that the invariants migration creates.
+    expect(migrations.indexOf(
+      '20261226160000_mov_613_shared_list_handover.sql',
+    )).toBeGreaterThan(invariants);
     expect(new Set(timestamps).size).toBe(timestamps.length);
   });
 });
