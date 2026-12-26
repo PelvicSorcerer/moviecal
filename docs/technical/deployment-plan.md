@@ -31,6 +31,7 @@ Use `.env.example` as the canonical placeholder list. Replace placeholders with 
 | `TMDB_API_KEY` | required | required | server-only TMDb search and refresh access |
 | `AMC_API_KEY` | optional | optional | server-only AMC showtimes; the Showtimes button is hidden without this or `API_CINEMA_KEY`. A new or changed value applies from the next deployment |
 | `API_CINEMA_KEY` | optional | optional | server-only showtimes of theaters other than AMC, from API Cinéma. Preview and production share one weekly limit of 100 requests |
+| `APPLE_SIGN_IN_PRIVATE_KEY` | optional | optional, production only | server-only key that revokes Apple access when an account is deleted; see [Revoking Apple access](#revoking-apple-access-when-an-account-is-deleted) |
 | `CRON_SECRET` | required | required | protects `/api/cron/refresh-releases` and authorizes Vercel Cron |
 
 Notes:
@@ -69,6 +70,15 @@ The client secret is a signed token that Apple limits to six months. Generate it
 The iOS app signs in with an Apple identity token issued to its bundle ID, so the Apple provider's Client IDs must be `com.pelvicsorcerer.moviecal.web,com.pelvicsorcerer.moviecal`. Keep the Services ID first: Supabase uses the first entry for the website. The app needs no client secret.
 
 To turn Apple sign-in off, disable the provider. If the public hostname changes, add its callback URL in step 1 and register the new domain on the Services ID.
+
+### Revoking Apple access when an account is deleted
+
+Deleting an account also ends moviecal's access to the person's Apple Account, once the server has the `.p8` key (key ID `X35MLCNDCW`). Until then accounts are still deleted, and people are told how to remove the access themselves.
+
+1. In the Vercel project's environment variables, add `APPLE_SIGN_IN_PRIVATE_KEY` for **Production** only, marked Sensitive, with the whole contents of the `.p8` file. Never paste the key into a chat, issue, pull request or terminal.
+2. Redeploy. The new value applies from that deployment.
+
+The BEGIN and END lines and the line breaks may be missing or written as `\n`; the server copes. If the logs say the key "could not be read as an Apple key", copy it again. The key does not expire, unlike the client secret above. If it is ever replaced at Apple, change the key ID in `src/lib/auth/apple-tokens.ts` too.
 
 ## Turning on Sign in with Google
 

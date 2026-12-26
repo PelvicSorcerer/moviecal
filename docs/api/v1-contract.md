@@ -232,6 +232,35 @@ Supabase makes a user as soon as an unknown Apple account signs in. Before savin
   - `410` `{ "error": "The new account sign-in has expired." }` if the token is no longer valid.
 - All: `401` for a missing or invalid bearer, `500` if the check or change fails.
 
+### Deleting the account
+
+`/api/v1/account` deletes the caller's own account, permanently and at once. The account is always the one the bearer token belongs to; nothing in the request can name another.
+
+- `GET` returns what to show before the person confirms, and changes nothing. Response `200`:
+
+  ```json
+  {
+    "email": "person@example.com",
+    "usesApple": true,
+    "ownedSharedLists": [
+      { "id": "...", "name": "Family", "otherMemberCount": 2, "nextOwnerEmail": "member@example.com" }
+    ]
+  }
+  ```
+
+  - `email` can be `null`.
+  - `usesApple` is whether Sign in with Apple is connected. If so, ask the person to approve Apple's sheet again and send the code it gives.
+  - `ownedSharedLists` holds every shared list the person owns, by name, and never one they only joined. `otherMemberCount` leaves out people who have not accepted their invite.
+  - `nextOwnerEmail` is the member who joined first, who the list passes to. `null` means nobody else is on the list, so it is deleted. If the address cannot be read, the request fails with `500` and never returns `null` instead.
+- `DELETE` deletes the account. The body is optional: `{ "appleAuthorizationCode": string }`, the one-time code from Apple's sheet in the app. Apple's codes last five minutes, so send it straight away. Response `200`: `{ "appleAccess": "revoked" | "manual" | "none" }`.
+  - `revoked`: moviecal no longer has access to the Apple Account.
+  - `manual`: the account is deleted, but Apple access was not revoked, because there was no code or Apple's part failed. Tell the person how to [remove moviecal from their Apple Account](https://support.apple.com/en-us/102571).
+  - `none`: the account had no Apple sign-in. A code sent anyway is ignored.
+  - `400` for a body that is not JSON or a code that is not a string, and `409` `{ "error": "That Apple Account is not connected to this moviecal account." }` when the code belongs to a different Apple account. Nothing is deleted.
+  - `500` if the deletion fails. Nothing is revoked, and it can be tried again with a new code.
+- Afterwards the old bearer token gets `401` everywhere and the old calendar link returns `404`.
+- Both: `401` for a missing or invalid bearer. Cookies are never read.
+
 ### Calendar
 
 ### `GET /api/v1/calendar-token`
@@ -387,4 +416,4 @@ Matches one line of a pasted movie list, the way the website's **Import a list**
 ## Compatibility notes
 
 - The `v1` prefix is a stability boundary. Breaking changes to request/response shapes must be introduced under a new version prefix (`v2`), leaving `v1` intact for already-shipped mobile clients.
-- No new environment variables or secrets are introduced by this surface.
+- The only environment variable of its own is the optional `APPLE_SIGN_IN_PRIVATE_KEY`, for deleting an account.
