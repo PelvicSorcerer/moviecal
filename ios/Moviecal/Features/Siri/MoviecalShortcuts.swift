@@ -70,5 +70,14 @@ struct MoviecalShortcuts: AppShortcutsProvider {
             shortTitle: "What’s Next",
             systemImageName: "calendar"
         )
+        AppShortcut(
+            intent: OpenListIntent(),
+            phrases: [
+                "Open my lists in \(.applicationName)",
+                "Show my \(.applicationName) lists",
+            ],
+            shortTitle: "Open Lists",
+            systemImageName: "list.and.film"
+        )
     }
 }

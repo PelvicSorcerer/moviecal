@@ -20,6 +20,7 @@ struct MoviePageScreen: View {
             websiteURL: apiClient.websiteURL,
             onShowtimes: { isShowingShowtimes = true }
         )
+        .showsToSiri(viewModel.movie)
         // Named for the system, while the page shows the title itself.
         .navigationTitle(viewModel.movie.title)
         .navigationBarTitleDisplayMode(.inline)

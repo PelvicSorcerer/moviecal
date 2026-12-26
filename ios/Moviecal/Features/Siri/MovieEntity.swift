@@ -1,8 +1,9 @@
 import AppIntents
+import CoreSpotlight
 import Foundation
 
 /// A movie as Siri and Shortcuts know it, identified by its TMDb ID.
-struct MovieEntity: AppEntity {
+struct MovieEntity: IndexedEntity {
     static let typeDisplayRepresentation: TypeDisplayRepresentation = "Movie"
     static let defaultQuery = MovieEntityQuery()
 
@@ -47,6 +48,15 @@ struct MovieEntity: AppEntity {
         )
     }
 
+    /// `@Property(indexingKey:)` needs iOS 18.4, so the keys are set here.
+    var attributeSet: CSSearchableItemAttributeSet {
+        let attributes = defaultAttributeSet
+        attributes.title = title
+        attributes.displayName = title
+        attributes.contentDescription = [year, overview].compactMap(\.self).joined(separator: " · ")
+        return attributes
+    }
+
     /// TMDb sends a calendar day (`yyyy-MM-dd`), so it is read in the device's
     /// time zone to stay on that day.
     private static func date(from day: String) -> Date? {
@@ -60,6 +70,7 @@ struct MovieEntity: AppEntity {
 
 struct MovieEntityQuery: EntityStringQuery {
     @Dependency private var watchlist: SiriWatchlistService
+    @Dependency private var library: SiriLibrary
 
     @MainActor
     func entities(matching string: String) async throws -> [MovieEntity] {
@@ -68,6 +79,23 @@ struct MovieEntityQuery: EntityStringQuery {
 
     @MainActor
     func entities(for identifiers: [Int]) async throws -> [MovieEntity] {
-        watchlist.movies(ids: identifiers).map(MovieEntity.init)
+        // iOS may have cleared the app's caches but not Spotlight.
+        if library.contents == nil { await library.sync() }
+        return watchlist.movies(ids: identifiers).map(MovieEntity.init)
+    }
+}
+
+/// Lets iOS ask for entries it has lost. Older versions get them back with the
+/// daily refresh in `SiriLibrary`.
+@available(iOS 27.0, *)
+extension MovieEntityQuery: IndexedEntityQuery {
+    @MainActor
+    func reindexEntities(for identifiers: [Int], indexDescription: CSSearchableIndexDescription) async throws {
+        await library.reindex(movieIDs: Set(identifiers), listIDs: [])
+    }
+
+    @MainActor
+    func reindexAllEntities(indexDescription: CSSearchableIndexDescription) async throws {
+        await library.reindex(listIDs: [])
     }
 }

@@ -207,6 +207,42 @@ final class SiriOpenServiceTests: XCTestCase {
         XCTAssertEqual(navigator.arrivals, 0)
     }
 
+    // MARK: - Lists and searching
+
+    func testOpensAListOnTheWatchlistTab() async throws {
+        stub(listed: [], found: [])
+        try await opener.open(listID: "p")
+        XCTAssertEqual(navigator.tab, .watchlist)
+        XCTAssertEqual(navigator.watchlistPath.count, 1)
+
+        opener.openLists()
+        XCTAssertTrue(navigator.watchlistPath.isEmpty)
+        XCTAssertEqual(navigator.arrivals, 2)
+        do {
+            try await opener.open(listID: "gone")
+            XCTFail("Expected an error")
+        } catch { XCTAssertEqual(error as? SiriError, .listUnavailable) }
+    }
+
+    func testSearchingFillsTheSearchTabInPlaceOfAPage() {
+        navigator.open(MovieSearchResult(tmdbId: 1, title: "Heat", releaseDate: nil, posterPath: nil, overview: nil))
+        opener.search(for: "Dune")
+
+        XCTAssertEqual(navigator.tab, .search)
+        XCTAssertEqual(navigator.searchTerm, "Dune")
+        XCTAssertTrue(navigator.searchPath.isEmpty)
+    }
+
+    func testSignedOutListsAndSearchesStayOnTheSignInScreen() async throws {
+        authClient.emit(.signedOut, session: nil)
+        try await opener.open(listID: "p")
+        opener.openLists()
+        opener.search(for: "Dune")
+
+        XCTAssertEqual(navigator.arrivals, 0)
+        XCTAssertNil(navigator.searchTerm)
+    }
+
     // MARK: - The navigation object
 
     func testAnotherMovieReplacesThePageAndSigningOutClearsIt() {
@@ -221,9 +257,12 @@ final class SiriOpenServiceTests: XCTestCase {
         XCTAssertEqual(navigator.tab, .search)
         XCTAssertEqual(navigator.arrivals, 2)
 
-        navigator.tab = .settings
+        navigator.search(for: "Dune")
+        navigator.open(WatchlistSummary(id: "p", kind: .personal, name: "P", ownerUserId: "u", role: .owner, canEdit: true))
         navigator.reset()
         XCTAssertTrue(navigator.searchPath.isEmpty)
+        XCTAssertNil(navigator.searchTerm)
+        XCTAssertTrue(navigator.watchlistPath.isEmpty)
         XCTAssertEqual(navigator.tab, .search)
     }
 }

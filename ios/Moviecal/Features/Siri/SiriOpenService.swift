@@ -1,16 +1,18 @@
 import Foundation
 
-/// The work behind Siri's action that opens a movie's page.
+/// The work behind the actions that open a movie, a list or a search.
 @MainActor
 final class SiriOpenService {
     private let watchlist: SiriWatchlistService
     private let lists: SiriListService
     private let navigator: AppNavigator
+    private let library: SiriLibrary?
 
-    init(watchlist: SiriWatchlistService, lists: SiriListService, navigator: AppNavigator) {
+    init(watchlist: SiriWatchlistService, lists: SiriListService, navigator: AppNavigator, library: SiriLibrary? = nil) {
         self.watchlist = watchlist
         self.lists = lists
         self.navigator = navigator
+        self.library = library
     }
 
     var isSignedIn: Bool { (try? watchlist.requireSignedIn()) != nil }
@@ -54,5 +56,21 @@ final class SiriOpenService {
     func open(tmdbId: Int?) {
         guard isSignedIn, let tmdbId, let movie = watchlist.movies(ids: [tmdbId]).first else { return }
         navigator.open(movie)
+    }
+
+    /// Goes straight to a list the app knows, which reloads itself. Signed out,
+    /// the app stays on its sign-in screen.
+    func open(listID: String) async throws {
+        guard isSignedIn else { return }
+        if let list = library?.list(id: listID) { return navigator.open(list) }
+        navigator.open(try await lists.list(id: listID))
+    }
+
+    func openLists() {
+        if isSignedIn { navigator.open(nil as WatchlistSummary?) }
+    }
+
+    func search(for term: String) {
+        if isSignedIn { navigator.search(for: term) }
     }
 }

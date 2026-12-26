@@ -9,6 +9,7 @@ struct WatchlistDetailScreen: View {
     @State private var viewModel: WatchlistDetailViewModel
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.dismiss) private var dismiss
+    @Environment(SiriLibrary.self) private var siriLibrary: SiriLibrary?
     @State private var isRenaming = false
     @State private var showtimesMovie: Movie?
     @State private var isInviting = false
@@ -239,6 +240,7 @@ struct WatchlistDetailScreen: View {
             // The screen stays, to say why the list is gone.
             if newState == .unavailable {
                 AccessibilityNotification.ScreenChanged().post()
+                siriLibrary?.scheduleSync()
                 Task { await onListChanged() }
             }
         }

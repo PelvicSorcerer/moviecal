@@ -12,6 +12,8 @@ public final class APIClient {
     private let uncachedSession: URLSession
     private let decoder: JSONDecoder
     private let encoder: JSONEncoder
+    /// Called after a request that changed the person's lists or what is on them.
+    var onListsChanged: (() -> Void)?
 
     public init(
         environment: APIEnvironment,
@@ -428,10 +430,21 @@ public final class APIClient {
 
     private func performRequest(_ request: URLRequest, on session: URLSession) async throws -> (Data, URLResponse) {
         do {
-            return try await session.data(for: request)
+            let reply = try await session.data(for: request)
+            if Self.changesLists(request, reply.1) { onListsChanged?() }
+            return reply
         } catch {
             throw APIClientError.transportFailed(message: error.localizedDescription)
         }
+    }
+
+    /// Marking a movie watched and making an invite link change neither.
+    static func changesLists(_ request: URLRequest, _ response: URLResponse) -> Bool {
+        guard let path = request.url?.path, request.httpMethod != "GET",
+              let status = (response as? HTTPURLResponse)?.statusCode, 200..<300 ~= status
+        else { return false }
+        if path.hasSuffix("/watched") || path.hasSuffix("/invite") || path.contains("/members/") { return false }
+        return path.contains("/v1/watchlist") || path.hasSuffix("/invites/accept")
     }
 
     private func validate(response: URLResponse, data: Data) throws {
