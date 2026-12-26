@@ -24,7 +24,9 @@ test('someone can read what happens, cancel, and then delete their account', asy
     },
   });
 
-  await page.goto('/');
+  // Invite pages hide their address, which must not carry over and make the
+  // delete form look like it came from somewhere else.
+  await page.goto('/watchlist/invite/invalid-invite');
   await page.getByRole('banner').getByRole('link', { name: 'Account' }).click();
   await expect(page).toHaveURL('/settings/account');
   await expect(page.getByRole('main').getByText('e2e@example.com')).toBeVisible();

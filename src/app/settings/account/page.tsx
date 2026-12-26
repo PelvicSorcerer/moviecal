@@ -17,6 +17,9 @@ import DeleteAccount from './delete-account';
 export const metadata: Metadata = {
   title: 'Account',
   description: 'See which account you are signed in to, or delete it.',
+  // Someone can arrive from an invite page, whose no-referrer policy would stay
+  // in force and blank the Origin that deleting requires.
+  referrer: 'strict-origin-when-cross-origin',
 };
 
 const problems: Record<AccountDeletionProblem, string> = {
