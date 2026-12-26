@@ -20,12 +20,23 @@ struct FindShowtimesIntent: AppIntent {
     )
     var movie: MovieEntity?
 
+    /// Asked for only when there is no movie, as in `AddMovieToWatchlistIntent`.
+    @Parameter(title: "Title", description: "The title to look for when no movie is chosen.")
+    var movieTitle: String?
+
     @Parameter(title: "Day", description: "The day to look up. Leave empty for the first day it plays.", kind: .date)
     var day: Date?
 
     static var parameterSummary: some ParameterSummary {
-        Summary("Find showtimes for \(\.$movie)") {
-            \.$day
+        When(\.$movie, .hasAnyValue) {
+            Summary("Find showtimes for \(\.$movie)") {
+                \.$day
+            }
+        } otherwise: {
+            Summary("Find showtimes for \(\.$movie)") {
+                \.$movieTitle
+                \.$day
+            }
         }
     }
 
@@ -34,12 +45,23 @@ struct FindShowtimesIntent: AppIntent {
     @MainActor
     func perform() async throws -> some IntentResult & ProvidesDialog & ShowsSnippetView {
         try showtimes.requireReady()
-        guard let movie else { throw $movie.needsValueError("Which movie?") }
+        let movie = if let movie { movie } else { try await askForMovie() }
         let answer = try await showtimes.showtimes(for: movie, on: day)
         return .result(
             dialog: "\(answer.spoken)",
             view: ShowtimesCard(showtimes: answer).background(Color(.systemBackground))
         )
+    }
+
+    @MainActor
+    private func askForMovie() async throws -> MovieEntity {
+        // A saved shortcut can already have the title filled in.
+        let title = if let movieTitle { movieTitle } else {
+            try await $movieTitle.requestValue("Which movie?")
+        }
+        return try await showtimes.movie(titled: title) { matches in
+            try await $movie.requestDisambiguation(among: matches, dialog: "Which one do you mean?")
+        }
     }
 }
 
@@ -50,7 +72,8 @@ struct TheaterMovieQuery: EntityStringQuery {
 
     @MainActor
     func entities(matching string: String) async throws -> [MovieEntity] {
-        await watchlist.withPosters(try await showtimes.movies(matching: string))
+        let matches = try await showtimes.movies(matching: string)
+        return await watchlist.withPosters(Array(matches.prefix(SiriWatchlistService.matchLimit)))
     }
 
     @MainActor

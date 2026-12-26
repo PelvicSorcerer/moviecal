@@ -92,10 +92,20 @@ final class SiriShowtimesService {
         SiriWatchlistService.match(for: title, year: year, in: try await movies(matching: title))
     }
 
+    /// The movie a typed or spoken title means, asking as `SiriWatchlistService.movie(for:choose:)` does.
+    func movie(
+        titled title: String,
+        choose: ([MovieEntity]) async throws -> MovieEntity
+    ) async throws -> MovieEntity {
+        try await watchlist.movie(for: movies(titled: title, year: nil), choose: choose)
+    }
+
+    /// Every search result is checked, because older movies with similar titles can
+    /// come before the one in theaters.
     func movies(matching title: String) async throws -> [MovieSearchResult] {
         try requireReady()
         let day = today()
-        let playing = try await watchlist.movies(matching: title)
+        let playing = try await watchlist.movies(matching: title, limit: nil)
             .filter { ShowtimesRules.mayBeInTheaters($0.releaseDate, today: day) }
         guard !playing.isEmpty else { throw SiriError.notInTheaters }
         return playing
