@@ -63,7 +63,7 @@ export {
   resolveWatchlistInvite,
 } from './shared';
 export { listWatchlistOverviewSummaries, summarizeWatchlistItems } from './overview';
-export { listWatchlistsWithSavedMovies } from './saved-movies';
+export { getMovieListState, listWatchlistsWithSavedMovies } from './saved-movies';
 export { listWatchedMovies, setWatchlistItemWatched } from './watched';
 export type {
   AcceptedWatchlistInviteResult,
@@ -73,6 +73,7 @@ export type {
   CalendarWatchlistItemCandidate,
   CreatedWatchlistInviteLinkResult,
   DeletedSharedWatchlistResult,
+  MovieListState,
   ResolvedWatchlistInvite,
   SavedMovies,
   WatchedMovies,

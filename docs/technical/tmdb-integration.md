@@ -12,6 +12,13 @@ Near-miss titles
 - `GET /api/movies/search` uses them on page 1 when the typed text finds at most one page and no film with that title. Added films count in `totalResults`. A failed looser search leaves the typed results as they are.
 - `GET /api/watchlist/import/match` and `GET /api/v1/movies/match` use them when no result is clearly meant (both through `src/lib/watchlist/import-match.ts`). `/api/v1/movies/search` does not use them.
 
+Movie page
+- `GET /api/v1/movies/{tmdbId}` uses `getMoviePageDetails`: details, credits and videos in one call (`append_to_response=credits,videos`), with the same cache, retries and time budget as the other requests.
+- Its answer is never stored. `getMovieDetails`, whose raw answer goes into the `movies` table, does not ask for credits or videos.
+- Directors are the `credits.crew` entries whose `job` is `Director`. The cast is the first 15 named entries of `credits.cast`.
+- The trailer is the first entry in `videos.results` with `site` `YouTube`, `type` `Trailer` and an 11-character video `key`, preferring those with `official` set. The server builds the link itself.
+- TMDb sends `0` or an empty string for some values it does not know; both become `null`.
+
 Caching and rate limits
 - Cache search results and movie details in the local movies table (raw_json + release_date) to limit TMDb calls.
 - Refresh cached release_date with the refresh job (Vercel Cron) rather than on every calendar request.
