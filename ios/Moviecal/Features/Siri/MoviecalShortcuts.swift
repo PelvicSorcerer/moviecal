@@ -60,5 +60,15 @@ struct MoviecalShortcuts: AppShortcutsProvider {
             shortTitle: "Open Movie",
             systemImageName: "film"
         )
+        AppShortcut(
+            intent: WhatComesOutNextIntent(),
+            phrases: [
+                "What comes out next on \(.applicationName)",
+                "What comes out next in \(.applicationName)",
+                "What's coming out next on \(.applicationName)",
+            ],
+            shortTitle: "What’s Next",
+            systemImageName: "calendar"
+        )
     }
 }
