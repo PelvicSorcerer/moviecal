@@ -56,10 +56,15 @@ struct AddMovieByTitleIntent {
             // posters, so the app shows one instead.
             let choices = await watchlist.choices(from: matches)
             return .result(
-                dialog: "\(Self.question(for: choices))",
+                dialog: "\(Self.answer(for: choices, listed: Set(watchlist.choiceOutcomes.keys)))",
                 snippetIntent: ShowMoviesIntent(movieIDs: choices.map(\.id), areChoices: true)
             )
         }
+    }
+
+    static func answer(for choices: [MovieEntity], listed: Set<Int>) -> String {
+        guard choices.allSatisfy({ listed.contains($0.id) }) else { return question(for: choices) }
+        return "Already on your MovieCal watchlist: \(choices.map(\.titleAndYear).formatted(.list(type: .and)))."
     }
 
     /// Names the movies, for someone who hears the question without seeing the list.

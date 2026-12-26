@@ -85,7 +85,7 @@ final class MoviePosterStoreTests: XCTestCase {
             ))
         }
         await store.load(movies.map(\.posterURL))
-        let list = MovieChoiceList(movies: movies, outcomes: [:], posters: store)
+        let list = MovieChoiceList(movies: movies, outcomes: [movies[0].id: .done], posters: store)
             .frame(width: 340)
 
         let size = try XCTUnwrap(ImageRenderer(content: list).uiImage).size

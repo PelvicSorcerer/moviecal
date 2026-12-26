@@ -157,9 +157,42 @@ final class SiriWatchlistServiceTests: XCTestCase {
     }
 
     func testAtMostFourMoviesAreOffered() async {
+        respond(#"{"items":[]}"#)
         let choices = await service.choices(from: (1...10).map { movie($0, "Dune \($0)", nil) })
 
         XCTAssertEqual(choices.map(\.id), [1, 2, 3, 4])
+    }
+
+    func testChoicesAlreadyOnTheWatchlistStartOutDone() async {
+        respond("""
+        {"items":[{"id":"i1","addedAt":"2026-12-24T00:00:00Z","movie":
+        {"id":1,"tmdbId":2,"title":"Dune: Part Three","releaseDate":"2026-12-15","posterPath":null,"overview":null}},
+        {"id":"i2","addedAt":"2026-12-24T00:00:00Z","movie":
+        {"id":2,"tmdbId":9,"title":"Heat","releaseDate":"1995-12-15","posterPath":null,"overview":null}}]}
+        """)
+
+        _ = await service.choices(from: [movie(1, "Dune", "2021-09-15"), movie(2, "Dune: Part Three", "2026-12-15")])
+
+        XCTAssertEqual(service.choiceOutcomes, [2: .done])
+        XCTAssertEqual(requests.map(\.httpMethod), ["GET"])
+        XCTAssertEqual(requests.first?.url?.path, "/api/v1/watchlist")
+    }
+
+    func testChoicesAreOfferedWhenTheWatchlistCannotBeRead() async {
+        MockURLProtocol.requestHandler = { _ in throw URLError(.notConnectedToInternet) }
+
+        let choices = await service.choices(from: [movie(1, "Dune", "2021-09-15")])
+
+        XCTAssertEqual(choices.map(\.id), [1])
+        XCTAssertEqual(service.choiceOutcomes, [:])
+    }
+
+    func testTheAnswerSaysWhenEverythingIsAlreadyListed() throws {
+        guard #available(iOS 27.3, macCatalyst 27.3, *) else { throw XCTSkip("Needs iOS 27.3") }
+        let movies = [movie(1, "Dune", "2021-09-15"), movie(2, "Dune", "1984-12-14")].map(MovieEntity.init)
+
+        XCTAssertTrue(AddMovieByTitleIntent.answer(for: movies, listed: [2]).hasPrefix("Which movie:"))
+        XCTAssertTrue(AddMovieByTitleIntent.answer(for: movies, listed: [1, 2]).hasPrefix("Already on your"))
     }
 
     func testTappingAChoiceAddsItAndANewListStartsOver() async {
