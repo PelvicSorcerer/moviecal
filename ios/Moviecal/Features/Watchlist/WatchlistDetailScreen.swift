@@ -10,6 +10,7 @@ struct WatchlistDetailScreen: View {
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.dismiss) private var dismiss
     @State private var isRenaming = false
+    @State private var isInviting = false
     @State private var isConfirmingDelete: Bool
     @State private var currentName: String?
     private let apiClient: APIClient
@@ -59,6 +60,17 @@ struct WatchlistDetailScreen: View {
                         .disabled(viewModel.isDeletingList)
                 }
             }
+            if summary.canInvite && viewModel.state != .unavailable {
+                ToolbarItem(placement: .secondaryAction) {
+                    Button {
+                        isInviting = true
+                    } label: {
+                        Label("Invite People", systemImage: "person.badge.plus")
+                    }
+                    .accessibilityIdentifier("invite-people-button")
+                    .disabled(viewModel.isDeletingList)
+                }
+            }
             if summary.canDelete && viewModel.state != .unavailable {
                 // Kept in the More menu, away from Rename.
                 ToolbarItem(placement: .secondaryAction) {
@@ -104,6 +116,14 @@ struct WatchlistDetailScreen: View {
         // went back is not taken out of another list.
         .onChange(of: viewModel.isListDeleted) { _, isDeleted in
             if isDeleted { dismiss() }
+        }
+        .sheet(isPresented: $isInviting) {
+            InviteLinkView(
+                viewModel: InviteLinkViewModel(
+                    watchlistId: summary.id, listName: displayName, apiClient: apiClient
+                ),
+                onUnavailable: { await viewModel.load() }
+            )
         }
         .sheet(isPresented: $isRenaming) {
             WatchlistNameEditorView(
