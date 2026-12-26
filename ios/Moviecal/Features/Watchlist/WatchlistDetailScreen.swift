@@ -3,19 +3,27 @@ import SwiftUI
 /// The screen for one list, personal or shared.
 struct WatchlistDetailScreen: View {
     let summary: WatchlistSummary
-    /// Asks the index to reload after a rename or a lost list.
+    /// Asks the index to reload after a rename, or a deleted or lost list.
     let onListChanged: () async -> Void
 
     @State private var viewModel: WatchlistDetailViewModel
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.dismiss) private var dismiss
     @State private var isRenaming = false
+    @State private var isConfirmingDelete: Bool
     @State private var currentName: String?
     private let apiClient: APIClient
 
-    init(summary: WatchlistSummary, apiClient: APIClient, onListChanged: @escaping () async -> Void) {
+    init(
+        summary: WatchlistSummary,
+        apiClient: APIClient,
+        isConfirmingDelete: Bool = false,
+        onListChanged: @escaping () async -> Void
+    ) {
         self.summary = summary
         self.onListChanged = onListChanged
         self.apiClient = apiClient
+        _isConfirmingDelete = State(initialValue: isConfirmingDelete)
         _viewModel = State(
             initialValue: WatchlistDetailViewModel(watchlistId: summary.id, apiClient: apiClient)
         )
@@ -48,8 +56,54 @@ struct WatchlistDetailScreen: View {
                 ToolbarItem(placement: .primaryAction) {
                     Button("Rename") { isRenaming = true }
                         .accessibilityIdentifier("rename-shared-list-button")
+                        .disabled(viewModel.isDeletingList)
                 }
             }
+            if summary.canDelete && viewModel.state != .unavailable {
+                // Kept in the More menu, away from Rename.
+                ToolbarItem(placement: .secondaryAction) {
+                    Button(role: .destructive) {
+                        isConfirmingDelete = true
+                    } label: {
+                        Label("Delete List", systemImage: "trash")
+                    }
+                    .accessibilityIdentifier("delete-shared-list-button")
+                    .disabled(viewModel.isDeletingList)
+                }
+            }
+        }
+        .disabled(viewModel.isDeletingList)
+        .overlay {
+            if viewModel.isDeletingList {
+                ProgressView("Deleting…")
+                    .padding(24)
+                    .background(.regularMaterial, in: .rect(cornerRadius: 16))
+            }
+        }
+        .alert("Permanently Delete “\(displayName)”?", isPresented: $isConfirmingDelete) {
+            Button("Delete List", role: .destructive) {
+                Task {
+                    await viewModel.deleteList()
+                    if viewModel.isListDeleted { await onListChanged() }
+                }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text(WatchlistSummary.deletionConsequences(name: displayName))
+        }
+        .alert(
+            "Couldn’t Delete List",
+            isPresented: Binding(
+                get: { viewModel.deleteListErrorMessage != nil },
+                set: { if !$0 { viewModel.dismissDeleteListError() } }
+            ),
+            actions: { Button("OK", role: .cancel) {} },
+            message: { Text(viewModel.deleteListErrorMessage ?? "") }
+        )
+        // Runs only while this screen is still open, so a person who already
+        // went back is not taken out of another list.
+        .onChange(of: viewModel.isListDeleted) { _, isDeleted in
+            if isDeleted { dismiss() }
         }
         .sheet(isPresented: $isRenaming) {
             WatchlistNameEditorView(
