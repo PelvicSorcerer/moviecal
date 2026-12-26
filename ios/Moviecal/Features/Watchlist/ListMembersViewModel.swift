@@ -26,6 +26,9 @@ final class ListMembersViewModel {
     let listName: String
     private let apiClient: APIClient
     private var latestLoad = 0
+    /// Someone whose removal failed. The next loaded list settles whether they
+    /// are gone after all.
+    private var unsettledRemoval: WatchlistMember?
 
     init(watchlistId: String, listName: String, apiClient: APIClient) {
         self.watchlistId = watchlistId
@@ -41,11 +44,13 @@ final class ListMembersViewModel {
 
     /// Takes an editor off the list. If the request fails, a reload tells
     /// someone who is gone after all (removed elsewhere, or the reply was
-    /// lost) from someone who is still there and can be tried again.
+    /// lost) from someone who is still there and can be tried again. Without a
+    /// loaded list to go by, the removal counts as failed until one arrives.
     func remove(_ member: WatchlistMember) async {
         guard removingId == nil, !member.isOwner, isListed(member) else { return }
         notice = nil
         errorMessage = nil
+        unsettledRemoval = nil
         removingId = member.id
         defer { removingId = nil }
 
@@ -55,18 +60,43 @@ final class ListMembersViewModel {
             latestLoad += 1
             if case .loaded(let members) = state {
                 state = .loaded(members.filter { $0.id != member.id })
+            } else if state != .unavailable {
+                // A refresh failed meanwhile, or its retry was just discarded.
+                await fetch(keepingMembersOnFailure: false)
             }
+            if state == .unavailable { return }
+            reportRemoved(member)
         } catch {
+            unsettledRemoval = member
             await fetch(keepingMembersOnFailure: true)
+            if state == .unavailable { return }
+            settleRemoval()
+            // Already gone, or already reported by the reload.
+            guard notice == nil else { return }
+            let message = "We couldn’t remove \(name(of: member)). Try again."
+            errorMessage = message
+            // The list, which shows `errorMessage`, isn't on screen.
+            if case .failed(let loadMessage) = state {
+                state = .failed("\(message) \(loadMessage)")
+            }
         }
+    }
 
-        if state == .unavailable { return }
-        let name = member.email ?? "this member"
-        if isListed(member) {
-            errorMessage = "We couldn’t remove \(name). Try again."
-        } else {
-            notice = "Removed \(name) from \(listName)."
-        }
+    private func reportRemoved(_ member: WatchlistMember) {
+        errorMessage = nil
+        notice = "Removed \(name(of: member)) from \(listName)."
+    }
+
+    /// Reports a failed removal as done if the loaded list no longer has the
+    /// person.
+    private func settleRemoval() {
+        guard let member = unsettledRemoval, case .loaded = state, !isListed(member) else { return }
+        unsettledRemoval = nil
+        reportRemoved(member)
+    }
+
+    private func name(of member: WatchlistMember) -> String {
+        member.email ?? "this member"
     }
 
     private func isListed(_ member: WatchlistMember) -> Bool {
@@ -81,13 +111,15 @@ final class ListMembersViewModel {
             let members = try await apiClient.fetchMembers(watchlistId: watchlistId)
             guard load == latestLoad else { return }
             state = .loaded(members.filter(\.hasAccess))
+            settleRemoval()
         } catch APIClientError.notFound, APIClientError.accessDenied {
             guard load == latestLoad else { return }
             notice = nil
             errorMessage = nil
             state = .unavailable
         } catch {
-            guard load == latestLoad, !Task.isCancelled, !keepingMembersOnFailure else { return }
+            guard load == latestLoad, !Task.isCancelled else { return }
+            if keepingMembersOnFailure, case .loaded = state { return }
             state = .failed("Unable to load the people on this list. Please try again.")
         }
     }

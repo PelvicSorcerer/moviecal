@@ -5,14 +5,24 @@ import XCTest
 @MainActor
 final class ListMembersViewModelTests: XCTestCase {
     private var requests: [String] = []
+    private let token = Token()
 
     override func tearDown() {
         MockURLProtocol.requestHandler = nil
         super.tearDown()
     }
 
-    private struct Token: AuthTokenProviding {
-        func currentAccessToken() async throws -> String { "token" }
+    @MainActor
+    private final class Token: AuthTokenProviding {
+        /// Runs once, before the next request goes out, and holds it until done.
+        var beforeNextRequest: (() async -> Void)?
+
+        func currentAccessToken() async throws -> String {
+            let hook = beforeNextRequest
+            beforeNextRequest = nil
+            await hook?()
+            return "token"
+        }
     }
 
     private func makeViewModel() -> ListMembersViewModel {
@@ -21,7 +31,7 @@ final class ListMembersViewModelTests: XCTestCase {
             listName: "Movie Night",
             apiClient: APIClient(
                 environment: APIEnvironment(baseURL: URL(string: "https://api.moviecal.test")!),
-                tokenProvider: Token(),
+                tokenProvider: token,
                 session: MockURLProtocol.makeSession()
             )
         )
@@ -121,6 +131,109 @@ final class ListMembersViewModelTests: XCTestCase {
             XCTAssertEqual(viewModel.errorMessage, "We couldn’t remove this member. Try again.")
             XCTAssertNil(viewModel.notice)
             XCTAssertNil(viewModel.removingId)
+        }
+    }
+
+    func testARefreshAndRemovalThatBothFailDoNotSayRemoved() async {
+        let (viewModel, members) = await loaded(["pat", "sam"])
+        answer(status: 0, removal: 0)
+        token.beforeNextRequest = { await viewModel.load() }
+
+        await viewModel.remove(members[1])
+
+        let failed = "We couldn’t remove pat@example.com. Try again."
+        XCTAssertNil(viewModel.notice)
+        XCTAssertEqual(viewModel.errorMessage, failed)
+        XCTAssertEqual(
+            viewModel.state,
+            .failed("\(failed) Unable to load the people on this list. Please try again.")
+        )
+
+        // Still listed after Retry, so the error stays and they can be removed.
+        answer(["pat", "sam"])
+        await viewModel.load()
+        XCTAssertEqual(ids(viewModel), ["owner:u1", "pat", "sam"])
+        XCTAssertNil(viewModel.notice)
+        XCTAssertEqual(viewModel.errorMessage, failed)
+
+        await viewModel.remove(members[1])
+        XCTAssertEqual(viewModel.notice, "Removed pat@example.com from Movie Night.")
+        XCTAssertNil(viewModel.errorMessage)
+    }
+
+    func testAReloadThatShowsThePersonGoneTurnsTheFailureIntoRemoved() async {
+        // The refresh fails during the removal, or only after it.
+        for refreshesMeanwhile in [true, false] {
+            let (viewModel, members) = await loaded(["pat", "sam"])
+            answer(status: 0, removal: 0)
+            if refreshesMeanwhile {
+                token.beforeNextRequest = { await viewModel.load() }
+            }
+            await viewModel.remove(members[1])
+            XCTAssertNil(viewModel.notice)
+            XCTAssertNotNil(viewModel.errorMessage)
+
+            answer(["sam"])
+            await viewModel.load()
+
+            XCTAssertEqual(ids(viewModel), ["owner:u1", "sam"])
+            XCTAssertEqual(viewModel.notice, "Removed pat@example.com from Movie Night.")
+            XCTAssertNil(viewModel.errorMessage)
+        }
+    }
+
+    func testAConfirmedRemovalSaysSoWhenARefreshFailedMeanwhile() async {
+        // The reload after the removal works, or fails as well.
+        for status in [200, 500] {
+            let (viewModel, members) = await loaded(["pat", "sam"])
+            answer(status: 500)
+            token.beforeNextRequest = {
+                await viewModel.load()
+                self.answer(["sam"], status: status)
+            }
+
+            await viewModel.remove(members[1])
+
+            XCTAssertEqual(viewModel.notice, "Removed pat@example.com from Movie Night.")
+            XCTAssertNil(viewModel.errorMessage)
+            XCTAssertEqual(ids(viewModel), status == 200 ? ["owner:u1", "sam"] : nil)
+
+            answer(["sam"])
+            await viewModel.load()
+            XCTAssertEqual(ids(viewModel), ["owner:u1", "sam"])
+            XCTAssertEqual(viewModel.notice, "Removed pat@example.com from Movie Night.")
+        }
+    }
+
+    func testARetryStillRunningWhenTheRemovalEndsDoesNotLoadForever() async {
+        for removal in [200, 500] {
+            let (viewModel, members) = await loaded(["pat", "sam"])
+            answer(status: 500, removal: removal)
+            let (gate, openGate) = AsyncStream<Void>.makeStream()
+            var retry: Task<Void, Never>?
+            token.beforeNextRequest = {
+                await viewModel.load()
+                let (started, start) = AsyncStream<Void>.makeStream()
+                self.token.beforeNextRequest = {
+                    start.finish()
+                    for await _ in gate {}
+                }
+                retry = Task { await viewModel.load() }
+                for await _ in started {}
+                XCTAssertEqual(viewModel.state, .loading)
+            }
+
+            await viewModel.remove(members[1])
+
+            guard case .failed = viewModel.state else {
+                XCTFail("Not failed: \(viewModel.state)")
+                openGate.finish()
+                return
+            }
+            XCTAssertEqual(viewModel.notice != nil, removal == 200)
+            XCTAssertEqual(viewModel.errorMessage != nil, removal == 500)
+            openGate.finish()
+            await retry?.value
         }
     }
 
