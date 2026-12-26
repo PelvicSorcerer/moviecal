@@ -169,6 +169,23 @@ public final class APIClient {
         try await sendExpectingNoContent(makeRequest(path: "/api/v1/watchlists/\(id)", method: "DELETE"))
     }
 
+    // MARK: - Joining a list
+
+    /// What the caller would join. Changes nothing. A `404` covers every link
+    /// that can't be used.
+    func previewInvite(_ token: InviteToken) async throws -> InvitePreview {
+        var request = try await makeRequest(path: "/api/v1/invites/preview", method: "POST")
+        request.httpBody = try encoder.encode(["token": token.value])
+        return try await send(request)
+    }
+
+    /// Joins the caller to the list as an editor. Safe to repeat.
+    func acceptInvite(_ token: InviteToken) async throws -> AcceptedInvite {
+        var request = try await makeRequest(path: "/api/v1/invites/accept", method: "POST")
+        request.httpBody = try encoder.encode(["token": token.value])
+        return try await send(request)
+    }
+
     // MARK: - Invite links
 
     /// Makes the list's one invite link, turning off any earlier one. The
