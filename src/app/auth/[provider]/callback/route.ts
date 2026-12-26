@@ -2,6 +2,7 @@ import type { Session } from '@supabase/supabase-js';
 import { notFound } from 'next/navigation';
 import { NextResponse, type NextRequest } from 'next/server';
 
+import { finishDeletionWithApple } from '../../../../lib/auth/account-deletion-web';
 import { connectProvider } from '../../../../lib/auth/connect-provider';
 import { sanitizeNextPath } from '../../../../lib/auth/cookies';
 import { exchangeGoogleCode, getGoogleClient } from '../../../../lib/auth/google';
@@ -205,7 +206,10 @@ export async function GET(
     notFound();
   }
 
-  const response = await finishSignIn(request, provider, readFlow(request.cookies, provider));
+  const flow = readFlow(request.cookies, provider);
+  const response = provider === 'apple' && flow?.deletingUserId
+    ? await finishDeletionWithApple(request, flow, flow.deletingUserId)
+    : await finishSignIn(request, provider, flow);
 
   clearFlowCookie(response, provider);
 

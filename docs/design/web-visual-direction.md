@@ -66,8 +66,8 @@ every page. Pages do not render their own.
 
 - **Header:** white, one bottom border. The "moviecal" wordmark is a link to
   the home page and is **not** a heading. Then Search, Watchlists, Calendar,
-  then Sign in or Sign out. No tagline and no "Home" item. On phones the
-  wordmark and Sign in/out share the first row, the three links wrap to a
+  then Sign in, or Account and Sign out. No tagline and no "Home" item. On phones the
+  wordmark, Account and Sign in/out share the first row, the three links wrap to a
   second row, and the email is hidden. The current section has
   `aria-current="page"` and the soft accent fill.
 - **Footer:** one quiet line, the TMDb attribution and one link, to the privacy

@@ -3,10 +3,9 @@ import { NextResponse } from 'next/server';
 
 import { sanitizeNextPath } from '../../../lib/auth/cookies';
 import { getGoogleClient, redirectToGoogle } from '../../../lib/auth/google';
-import { createPkceAuthClient } from '../../../lib/auth/pkce';
 import { isSocialProvider } from '../../../lib/auth/providers';
 import { redirectWithSignInError, seeOther } from '../../../lib/auth/redirects';
-import { callbackPath, isProviderAvailable, setFlowCookie } from '../../../lib/auth/social-flow';
+import { isProviderAvailable, setFlowCookie, startProviderSignIn } from '../../../lib/auth/social-flow';
 import { E2E_USER, isE2ETestModeEnabled, setE2EAuthCookie } from '../../../lib/e2e/fixtures';
 
 /**
@@ -47,25 +46,15 @@ export async function POST(
     return redirectToGoogle(request, google, { nextPath, thenConnect });
   }
 
-  const { client, readVerifier } = createPkceAuthClient();
-  const { data, error } = await client.auth.signInWithOAuth({
-    provider,
-    options: {
-      redirectTo: new URL(callbackPath(provider), request.url).toString(),
-      skipBrowserRedirect: true,
-      // Otherwise Google may pick an account without asking.
-      queryParams: provider === 'google' ? { prompt: 'select_account' } : undefined,
-    },
-  });
-  const verifier = readVerifier();
+  const started = await startProviderSignIn(request, provider);
 
-  if (error || !data.url || !verifier) {
+  if (!started) {
     return redirectWithSignInError(request, `${provider}-failed`, nextPath, { connect: thenConnect });
   }
 
-  const response = NextResponse.redirect(data.url, 303);
+  const response = NextResponse.redirect(started.url, 303);
 
-  setFlowCookie(response, provider, { verifier, nextPath, connecting: false, thenConnect });
+  setFlowCookie(response, provider, { verifier: started.verifier, nextPath, connecting: false, thenConnect });
 
   return response;
 }
