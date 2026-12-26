@@ -24,6 +24,9 @@ struct WatchlistsIndexScreen: View {
     @Environment(\.scenePhase) private var scenePhase
     @State private var isCreating = false
     @State private var isImporting = false
+    /// A list that was just joined, opened once it has loaded.
+    @State private var openedList: WatchlistSummary?
+    @Environment(JoinListViewModel.self) private var joinList: JoinListViewModel?
     private let apiClient: APIClient
 
     init(apiClient: APIClient) {
@@ -55,6 +58,14 @@ struct WatchlistsIndexScreen: View {
                 }
                 .accessibilityIdentifier("import-list-button")
             }
+            ToolbarItem(placement: .primaryAction) {
+                Button {
+                    joinList?.start()
+                } label: {
+                    Label("Join with an Invite Link", systemImage: "link")
+                }
+                .accessibilityIdentifier("join-list-button")
+            }
         }
         .sheet(isPresented: $isCreating) {
             WatchlistNameEditorView(
@@ -65,18 +76,30 @@ struct WatchlistsIndexScreen: View {
         .sheet(isPresented: $isImporting, onDismiss: { Task { await viewModel.load() } }) {
             ImportListView(apiClient: apiClient)
         }
-        .navigationDestination(for: WatchlistSummary.self) { summary in
-            WatchlistDetailScreen(
-                summary: summary,
-                apiClient: apiClient,
-                onListChanged: { await viewModel.load() }
-            )
+        .navigationDestination(for: WatchlistSummary.self) { detail($0) }
+        .navigationDestination(item: $openedList) { detail($0) }
+        .task(id: joinList?.joined) {
+            guard let joined = joinList?.joined else { return }
+            await viewModel.load()
+            guard !Task.isCancelled else { return }
+            joinList?.clearJoined()
+            if case .loaded(let lists) = viewModel.state {
+                openedList = lists.first { $0.id == joined.watchlist.id }
+            }
         }
         .task(id: scenePhase) {
             if scenePhase == .active {
                 await viewModel.load()
             }
         }
+    }
+
+    private func detail(_ summary: WatchlistSummary) -> some View {
+        WatchlistDetailScreen(
+            summary: summary,
+            apiClient: apiClient,
+            onListChanged: { await viewModel.load() }
+        )
     }
 }
 
