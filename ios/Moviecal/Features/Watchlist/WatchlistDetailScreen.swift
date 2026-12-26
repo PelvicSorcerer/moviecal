@@ -181,6 +181,7 @@ struct WatchlistDetailScreen: View {
                 ),
                 onUnavailable: { await viewModel.load() }
             )
+            .closesWhenNavigating()
         }
         .sheet(isPresented: $isInviting) {
             InviteLinkView(
@@ -189,6 +190,7 @@ struct WatchlistDetailScreen: View {
                 ),
                 onUnavailable: { await viewModel.load() }
             )
+            .closesWhenNavigating()
         }
         .sheet(isPresented: $isRenaming) {
             WatchlistNameEditorView(
@@ -208,6 +210,7 @@ struct WatchlistDetailScreen: View {
         }
         .sheet(item: $showtimesMovie) { movie in
             ShowtimesView(viewModel: ShowtimesViewModel(movie: movie, apiClient: apiClient))
+                .closesWhenNavigating()
         }
         .alert(
             "Couldn't Remove Movie",

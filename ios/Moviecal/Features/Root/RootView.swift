@@ -9,16 +9,24 @@ struct RootView: View {
     let apiClient: APIClient
     let socialSignIn: SocialSignInViewModel
     let siteLinks: SiteLinks
+    let navigator: AppNavigator
 
     /// Kept here, above the sign-in screen, so an invite survives signing in.
     @State private var joinList: JoinListViewModel
     @Environment(\.scenePhase) private var scenePhase
 
-    init(authStore: AuthStore, apiClient: APIClient, socialSignIn: SocialSignInViewModel, siteLinks: SiteLinks) {
+    init(
+        authStore: AuthStore,
+        apiClient: APIClient,
+        socialSignIn: SocialSignInViewModel,
+        siteLinks: SiteLinks,
+        navigator: AppNavigator
+    ) {
         self.authStore = authStore
         self.apiClient = apiClient
         self.socialSignIn = socialSignIn
         self.siteLinks = siteLinks
+        self.navigator = navigator
         _joinList = State(initialValue: JoinListViewModel(apiClient: apiClient))
     }
 
@@ -38,12 +46,16 @@ struct RootView: View {
                 Task { await authStore.checkAppleCredential() }
             }
             .environment(joinList)
+            .environment(navigator)
             .sheet(isPresented: $joinList.isPresented) {
                 JoinListView(viewModel: joinList, onSignIn: { await authStore.endSession() })
             }
             .onChange(of: authStore.state) { _, state in
-                guard case .signedIn = state else { return }
-                Task { await joinList.resumeAfterSignIn() }
+                switch state {
+                case .signedIn: Task { await joinList.resumeAfterSignIn() }
+                case .signedOut: navigator.reset()
+                case .unknown: break
+                }
             }
     }
 
@@ -54,7 +66,7 @@ struct RootView: View {
         case .signedOut:
             SignInView(authStore: authStore, socialSignIn: socialSignIn, links: siteLinks)
         case .signedIn:
-            MainTabView(apiClient: apiClient, authStore: authStore, siteLinks: siteLinks)
+            MainTabView(apiClient: apiClient, authStore: authStore, siteLinks: siteLinks, navigator: navigator)
         }
     }
 }

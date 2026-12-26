@@ -15,6 +15,7 @@ private struct AppDependencies {
     let apiClient: APIClient
     let socialSignIn: SocialSignInViewModel
     let siteLinks: SiteLinks
+    let navigator = AppNavigator()
 
     init() throws {
         let environment = try APIEnvironment.fromInfoPlist()
@@ -42,9 +43,11 @@ private struct AppDependencies {
         let siriWatchlist = SiriWatchlistService(apiClient: apiClient, authClient: authClient)
         let siriLists = SiriListService(apiClient: apiClient, watchlist: siriWatchlist)
         let siriShowtimes = SiriShowtimesService(apiClient: apiClient, watchlist: siriWatchlist)
+        let siriOpener = SiriOpenService(watchlist: siriWatchlist, lists: siriLists, navigator: navigator)
         AppDependencyManager.shared.add(dependency: siriWatchlist)
         AppDependencyManager.shared.add(dependency: siriLists)
         AppDependencyManager.shared.add(dependency: siriShowtimes)
+        AppDependencyManager.shared.add(dependency: siriOpener)
     }
 
     private static func makeAuthClient() throws -> any SupabaseAuthClientProtocol {
@@ -73,7 +76,8 @@ struct MoviecalApp: App {
                     authStore: dependencies.authStore,
                     apiClient: dependencies.apiClient,
                     socialSignIn: dependencies.socialSignIn,
-                    siteLinks: dependencies.siteLinks
+                    siteLinks: dependencies.siteLinks,
+                    navigator: dependencies.navigator
                 )
                 .onOpenURL { GIDSignIn.sharedInstance.handle($0) }
             case .failure(let error):
