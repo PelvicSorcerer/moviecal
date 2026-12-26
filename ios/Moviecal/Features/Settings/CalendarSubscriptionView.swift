@@ -217,13 +217,18 @@ enum OtherCalendarApp: String, CaseIterable {
 
 struct CalendarAppStepsView: View {
     let app: OtherCalendarApp
-    let didCopyLink: Bool
+    /// This page's own copy: an open page is not redrawn when the page that
+    /// opened it changes.
+    @State var didCopyLink: Bool
     let onCopyLink: () -> Void
 
     var body: some View {
         Form {
             Section {
-                CopyCalendarLinkButton(didCopy: didCopyLink, action: onCopyLink)
+                CopyCalendarLinkButton(didCopy: didCopyLink) {
+                    onCopyLink()
+                    didCopyLink = true
+                }
             } footer: {
                 Text("Keep this link private. Anyone who has it can see your calendar until you reset it.")
             }
