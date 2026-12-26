@@ -19,12 +19,14 @@ final class MoviecalTests: XCTestCase {
             unsavedClient: MockUnsavedAuthClient(),
             makeAPIClient: { _ in apiClient }
         )
+        let navigator = AppNavigator()
         let view = RootView(
             authStore: authStore,
             apiClient: apiClient,
             socialSignIn: socialSignIn,
             siteLinks: SiteLinks(environment: APIEnvironment(baseURL: URL(string: "https://api.moviecal.test")!)),
-            navigator: AppNavigator()
+            navigator: navigator,
+            openingPage: OpeningPageSetting(navigator: navigator, apiClient: apiClient)
         )
         XCTAssertNotNil(view.body)
     }
