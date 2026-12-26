@@ -145,6 +145,24 @@ final class SiriMoreActionsTests: XCTestCase {
         await assertThrows(.notOnLists) { _ = try await self.lists.listedMovies(titled: "Alien") }
     }
 
+    func testTheTileAsksUnlessATitleOnTheListsIsClear() async throws {
+        stubLists(personal: [
+            item(1, "Dune: Part Two", "2024-02-27"), item(2, "Halloween", "1978-10-25"),
+            item(3, "Halloween", "2018-10-19"),
+        ])
+
+        for (title, choices, expected) in [("dune part two", [], 1), ("Dune", [1], 1), ("Halloween", [2, 3], 3)] {
+            var offered: [Int] = []
+            let found = try await lists.movie(titled: title) { movies in
+                offered = movies.map(\.id)
+                return try XCTUnwrap(movies.last)
+            }
+            XCTAssertEqual(offered, choices, title)
+            XCTAssertEqual(found.id, expected, title)
+        }
+        XCTAssertFalse(requests.contains { $0.hasPrefix("PUT") }, "Finding a movie marks nothing")
+    }
+
     func testAListNameNarrowsTheSearch() async throws {
         stubLists(personal: [item(1, "Halloween", "1978-10-25")], horror: [item(2, "Halloween", "2018-10-19")])
 
@@ -223,6 +241,32 @@ final class SiriMoreActionsTests: XCTestCase {
         await showtimes.choose(tmdbId: 2, on: nil)
         XCTAssertEqual(showtimes.chosenAnswer(among: match.ids)?.title, "The Debut")
         XCTAssertEqual(showtimes.choiceOutcomes, [2: .done])
+    }
+
+    func testAMovieInTheatersIsFoundBehindManyOlderOnes() async throws {
+        let older = (1...15).map { (id: $0, title: "Halloween \($0)", date: "1998-08-05") }
+        stubSearch(older + [(16, "Halloween", "2026-12-18")])
+
+        let match = ids(try await showtimes.movies(titled: "Halloween", year: nil))
+
+        XCTAssertTrue(match.clear)
+        XCTAssertEqual(match.ids, [16])
+        XCTAssertEqual(watchlist.movies(ids: [16]).map(\.title), ["Halloween"])
+    }
+
+    func testTheTileAsksUnlessATitleInTheatersIsClear() async throws {
+        stubSearch([(1, "Avatar", "2009-12-18"), (2, "Avatar: Fire and Ash", "2026-12-18")])
+
+        for (title, choices) in [("avatar fire and ash", []), ("Avatar", [2])] {
+            var offered: [Int] = []
+            let found = try await showtimes.movie(titled: title) { movies in
+                offered = movies.map(\.id)
+                return movies[0]
+            }
+            XCTAssertEqual(offered, choices, title)
+            XCTAssertEqual(found.id, 2, title)
+        }
+        XCTAssertFalse(requests.contains("GET showtimes"), "Finding a movie looks up no showtimes")
     }
 
     func testMoviesOutOfTheatersAndPastDaysAreNotLookedUp() async throws {

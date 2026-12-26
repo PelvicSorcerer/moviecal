@@ -26,6 +26,14 @@ final class SiriListService {
         return SiriWatchlistService.match(for: title, year: year, in: similar)
     }
 
+    /// The movie a typed or spoken title means, asking as `SiriWatchlistService.movie(for:choose:)` does.
+    func movie(
+        titled title: String,
+        choose: ([MovieEntity]) async throws -> MovieEntity
+    ) async throws -> MovieEntity {
+        try await watchlist.movie(for: listedMovies(titled: title), choose: choose)
+    }
+
     /// Movies not watched yet come first.
     func listedMovies(matching title: String, onListNamed listName: String? = nil) async throws -> [MovieSearchResult] {
         try watchlist.requireSignedIn()
