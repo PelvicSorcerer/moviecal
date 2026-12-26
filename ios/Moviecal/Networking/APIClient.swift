@@ -169,6 +169,24 @@ public final class APIClient {
         try await sendExpectingNoContent(makeRequest(path: "/api/v1/watchlists/\(id)", method: "DELETE"))
     }
 
+    // MARK: - Invite links
+
+    /// Makes the list's one invite link, turning off any earlier one. The
+    /// server returns the link only in this reply. Anyone who has it can join
+    /// the list, so never log or save it.
+    func createInviteLink(watchlistId: String) async throws -> URL {
+        let request = try await makeRequest(path: "/api/v1/watchlists/\(watchlistId)/invite", method: "POST")
+        let body: InviteLinkResponseBody = try await send(request)
+        return body.inviteUrl
+    }
+
+    /// Turns the list's invite link off. Succeeds when there was none.
+    func revokeInviteLink(watchlistId: String) async throws {
+        try await sendExpectingNoContent(
+            makeRequest(path: "/api/v1/watchlists/\(watchlistId)/invite", method: "DELETE")
+        )
+    }
+
     // MARK: - Movie search
 
     public func searchMovies(query: String) async throws -> [MovieSearchResult] {
@@ -353,6 +371,10 @@ private struct WatchlistNameRequestBody: Encodable {
 
 private struct WatchlistSummaryResponseBody: Decodable {
     let watchlist: WatchlistSummary
+}
+
+private struct InviteLinkResponseBody: Decodable {
+    let inviteUrl: URL
 }
 
 private struct WatchedResponseBody: Decodable {
