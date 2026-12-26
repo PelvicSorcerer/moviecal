@@ -4,8 +4,8 @@ import XCTest
 @testable import Moviecal
 
 @MainActor
-final class AppleSignInViewModelTests: XCTestCase {
-    private let credential = AppleCredential(idToken: "apple-token", nonce: "nonce", userID: "apple-user")
+final class SocialSignInViewModelTests: XCTestCase {
+    private let credential = SocialCredential(idToken: "apple-token", nonce: "nonce", source: .apple(userID: "apple-user"))
     private let newSession = MockSupabaseAuthClient.makeSession(email: "new@example.com", accessToken: "new")
     private let existingSession = MockSupabaseAuthClient.makeSession(accessToken: "existing")
     private var connectedSession: Session!
@@ -13,13 +13,18 @@ final class AppleSignInViewModelTests: XCTestCase {
     private var mockClient: MockSupabaseAuthClient!
     private var unsavedClient: MockUnsavedAuthClient!
     private var authStore: AuthStore!
-    private var viewModel: AppleSignInViewModel!
+    private var viewModel: SocialSignInViewModel!
 
     /// Requests to moviecal's server, as "METHOD token".
     private var requests: [String] = []
     private var discardedTokens: [String] = []
     private var statuses: [String: Int] = [:]
     private var isNew = true
+    private var googleResult: Result<GoogleTokens?, Error> = .success(
+        GoogleTokens(idToken: "google-token", accessToken: "google-access")
+    )
+    /// What Google was given, which must be the hashes.
+    private var googleNonces: [String] = []
 
     override func setUp() {
         super.setUp()
@@ -27,13 +32,17 @@ final class AppleSignInViewModelTests: XCTestCase {
         connectedSession.accessToken = "connected"
         mockClient = MockSupabaseAuthClient()
         unsavedClient = MockUnsavedAuthClient()
-        unsavedClient.appleResult = .success(newSession)
+        unsavedClient.credentialResult = .success(newSession)
         unsavedClient.passwordResult = .success(existingSession)
         unsavedClient.connectResult = .success(connectedSession)
         authStore = AuthStore(authClient: mockClient, appleCredentialState: { _ in .authorized })
-        viewModel = AppleSignInViewModel(
+        viewModel = SocialSignInViewModel(
             authStore: authStore,
             unsavedClient: unsavedClient,
+            requestGoogle: { [unowned self] in
+                googleNonces.append($0)
+                return try googleResult.get()
+            },
             makeAPIClient: {
                 APIClient(
                     environment: APIEnvironment(baseURL: URL(string: "https://api.moviecal.test")!),
@@ -106,7 +115,7 @@ final class AppleSignInViewModelTests: XCTestCase {
 
     func testNonceIsHashedAsSHA256Hex() {
         XCTAssertEqual(
-            AppleNonce(value: "abc").sha256,
+            SignInNonce(value: "abc").sha256,
             "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
         )
     }
@@ -119,6 +128,95 @@ final class AppleSignInViewModelTests: XCTestCase {
         XCTAssertNotNil(viewModel.errorMessage)
     }
 
+    // MARK: - Google
+
+    func testKnownGoogleAccountSignsInWithoutAQuestion() async throws {
+        isNew = false
+
+        await viewModel.continueWithGoogle()
+        await viewModel.continueWithGoogle()
+
+        XCTAssertEqual(mockClient.currentSession, newSession)
+        XCTAssertNil(viewModel.question)
+        XCTAssertNil(viewModel.errorMessage)
+        let credential = try XCTUnwrap(unsavedClient.credentials.first)
+        XCTAssertEqual(credential.idToken, "google-token")
+        XCTAssertEqual(credential.source, .google(accessToken: "google-access"))
+        XCTAssertEqual(googleNonces, unsavedClient.credentials.map { SignInNonce(value: $0.nonce).sha256 })
+        XCTAssertEqual(Set(googleNonces).count, 2, "every request needs its own nonce")
+    }
+
+    func testClosingGooglesPageShowsNoErrorAndAFailureDoes() async {
+        googleResult = .success(nil)
+        await viewModel.continueWithGoogle()
+        XCTAssertNil(viewModel.errorMessage)
+        XCTAssertFalse(viewModel.isWorking)
+
+        googleResult = .failure(URLError(.notConnectedToInternet))
+        await viewModel.continueWithGoogle()
+        XCTAssertEqual(viewModel.errorMessage, "Unable to sign in with Google. Try again.")
+        XCTAssertEqual(unsavedClient.credentials, [])
+        XCTAssertEqual(requests, [])
+        assertNothingSaved()
+    }
+
+    func testNewGoogleAccountIsAskedAboutThenCreated() async {
+        await viewModel.continueWithGoogle()
+        XCTAssertEqual(viewModel.question, .createOrConnect)
+        XCTAssertEqual(viewModel.provider, .google)
+        assertNothingSaved()
+
+        await viewModel.createAccount()
+        XCTAssertEqual(requests, ["GET new", "POST new"])
+        XCTAssertEqual(mockClient.currentSession, newSession)
+    }
+
+    func testConnectingGoogleRemovesTheUnusedAccountFirst() async {
+        await viewModel.continueWithGoogle()
+        await viewModel.connect(email: "person@example.com", password: "secret")
+
+        XCTAssertEqual(requests, ["GET new", "DELETE existing"])
+        XCTAssertEqual(unsavedClient.connections, [existingSession])
+        XCTAssertEqual(mockClient.currentSession, connectedSession)
+        XCTAssertNil(viewModel.question)
+    }
+
+    func testGoogleSessionIsNotTiedToAnAppleAccount() async throws {
+        isNew = false
+        await viewModel.continueWithGoogle()
+
+        let deadline = Date().addingTimeInterval(30)
+        while authStore.state != .signedIn(email: "new@example.com") && Date() < deadline { await Task.yield() }
+        XCTAssertEqual(authStore.state, .signedIn(email: "new@example.com"))
+        XCTAssertNil(authStore.appleUserID)
+    }
+
+    func testCredentialsReachSupabaseWithWhatItChecks() {
+        let google = SocialCredential(idToken: "id", nonce: "raw", source: .google(accessToken: "access"))
+            .supabaseCredentials
+        XCTAssertEqual(google.provider, .google)
+        XCTAssertEqual(google.accessToken, "access")
+        XCTAssertEqual(google.nonce, "raw")
+
+        XCTAssertEqual(credential.supabaseCredentials.provider, .apple)
+        XCTAssertNil(credential.supabaseCredentials.accessToken)
+    }
+
+    /// Google's library raises an exception when the app doesn't handle the
+    /// client ID's own address, and with no client ID.
+    func testGoogleIsOfferedOnlyWithAClientID() throws {
+        let clientID = try XCTUnwrap(Bundle.main.object(forInfoDictionaryKey: "GIDClientID") as? String)
+        let types = try XCTUnwrap(Bundle.main.object(forInfoDictionaryKey: "CFBundleURLTypes") as? [[String: Any]])
+        let schemes = types.flatMap { $0["CFBundleURLSchemes"] as? [String] ?? [] }
+
+        XCTAssertTrue(schemes.contains(clientID.split(separator: ".").reversed().joined(separator: "."))
+            || clientID.hasPrefix("."))
+        XCTAssertEqual(systemGoogleSignIn() == nil, clientID.hasPrefix("."))
+        XCTAssertNil(systemGoogleSignIn(bundle: Bundle(for: Self.self)))
+    }
+
+    // MARK: - The question, for either
+
     func testKnownAccountSignsInWithoutAQuestion() async {
         isNew = false
 
@@ -126,7 +224,7 @@ final class AppleSignInViewModelTests: XCTestCase {
 
         XCTAssertEqual(mockClient.currentSession, newSession)
         XCTAssertNil(viewModel.question)
-        XCTAssertEqual(unsavedClient.appleCredentials, [credential])
+        XCTAssertEqual(unsavedClient.credentials, [credential])
         XCTAssertEqual(requests, ["GET new"])
     }
 
@@ -149,7 +247,7 @@ final class AppleSignInViewModelTests: XCTestCase {
     }
 
     func testOnlyOffersConnectingWhenSignUpsAreOff() async {
-        unsavedClient.appleResult = .failure(authError(.signupDisabled))
+        unsavedClient.credentialResult = .failure(authError(.signupDisabled))
 
         await viewModel.signIn(with: credential)
         XCTAssertEqual(viewModel.question, .connectOnly)
@@ -242,22 +340,22 @@ final class AppleSignInViewModelTests: XCTestCase {
 }
 
 final class MockUnsavedAuthClient: UnsavedAuthClientProtocol, @unchecked Sendable {
-    var appleResult: Result<Session, Error> = .failure(MockSupabaseAuthClient.MockError.notConfigured)
+    var credentialResult: Result<Session, Error> = .failure(MockSupabaseAuthClient.MockError.notConfigured)
     var passwordResult: Result<Session, Error> = .failure(MockSupabaseAuthClient.MockError.notConfigured)
     var connectResult: Result<Session, Error> = .failure(MockSupabaseAuthClient.MockError.notConfigured)
-    private(set) var appleCredentials: [AppleCredential] = []
+    private(set) var credentials: [SocialCredential] = []
     private(set) var connections: [Session] = []
 
-    func session(for credential: AppleCredential) async throws -> Session {
-        appleCredentials.append(credential)
-        return try appleResult.get()
+    func session(for credential: SocialCredential) async throws -> Session {
+        credentials.append(credential)
+        return try credentialResult.get()
     }
 
     func session(email: String, password: String) async throws -> Session {
         try passwordResult.get()
     }
 
-    func connect(_ credential: AppleCredential, to session: Session) async throws -> Session {
+    func connect(_ credential: SocialCredential, to session: Session) async throws -> Session {
         connections.append(session)
         return try connectResult.get()
     }

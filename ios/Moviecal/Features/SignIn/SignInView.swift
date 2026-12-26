@@ -8,12 +8,12 @@ struct SignInView: View {
     @State private var isPasswordShown: Bool
     @State private var openPage: SitePage?
     private let authStore: AuthStore
-    private let appleSignIn: AppleSignInViewModel
+    private let socialSignIn: SocialSignInViewModel
     private let links: SiteLinks
 
     init(
         authStore: AuthStore,
-        appleSignIn: AppleSignInViewModel,
+        socialSignIn: SocialSignInViewModel,
         links: SiteLinks,
         viewModel: SignInViewModel? = nil,
         isPasswordShown: Bool = false
@@ -21,7 +21,7 @@ struct SignInView: View {
         _viewModel = State(initialValue: viewModel ?? SignInViewModel(authStore: authStore))
         _isPasswordShown = State(initialValue: isPasswordShown)
         self.authStore = authStore
-        self.appleSignIn = appleSignIn
+        self.socialSignIn = socialSignIn
         self.links = links
     }
 
@@ -33,16 +33,21 @@ struct SignInView: View {
                 }
 
                 Section {
-                    AppleSignInButton(viewModel: appleSignIn)
-                        .listRowInsets(EdgeInsets())
-                        .listRowBackground(Color.clear)
+                    VStack(spacing: 12) {
+                        AppleSignInButton(viewModel: socialSignIn)
+                        if socialSignIn.offersGoogle {
+                            GoogleSignInButton(viewModel: socialSignIn)
+                        }
+                    }
+                    .listRowInsets(EdgeInsets())
+                    .listRowBackground(Color.clear)
                 } header: {
                     Text("Sign in to keep your watchlist and release calendar on all your devices.")
                         .font(.subheadline)
                         .textCase(nil)
                         .padding(.bottom, 8)
                 } footer: {
-                    if appleSignIn.question == nil, let errorMessage = appleSignIn.errorMessage {
+                    if socialSignIn.question == nil, let errorMessage = socialSignIn.errorMessage {
                         Text(errorMessage)
                             .foregroundStyle(.red)
                     }
@@ -75,7 +80,7 @@ struct SignInView: View {
                             Text("Sign In")
                         }
                     }
-                    .disabled(!viewModel.canSubmit || appleSignIn.isWorking)
+                    .disabled(!viewModel.canSubmit || socialSignIn.isWorking)
                     .accessibilityIdentifier("signIn.submit")
                 }
 
@@ -94,15 +99,15 @@ struct SignInView: View {
             .sitePageSheet($openPage)
             .navigationTitle("Moviecal")
             .sheet(isPresented: isAskingAboutAccount) {
-                NewAppleAccountView(viewModel: appleSignIn)
+                NewSocialAccountView(viewModel: socialSignIn)
             }
         }
     }
 
     private var isAskingAboutAccount: Binding<Bool> {
         Binding(
-            get: { appleSignIn.question != nil },
-            set: { if !$0 { appleSignIn.cancel() } }
+            get: { socialSignIn.question != nil },
+            set: { if !$0 { socialSignIn.cancel() } }
         )
     }
 }
@@ -176,7 +181,7 @@ private struct PasswordField: View {
 /// Apple's own button, so its logo, title, translation and VoiceOver label are
 /// always correct. Black on light backgrounds and white on dark ones.
 private struct AppleSignInButton: View {
-    let viewModel: AppleSignInViewModel
+    let viewModel: SocialSignInViewModel
     @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
@@ -196,5 +201,39 @@ private struct AppleSignInButton: View {
         }
         .disabled(viewModel.isWorking)
         .accessibilityIdentifier("signIn.apple")
+    }
+}
+
+/// Drawn to Google's branding guidelines, because the button in its library
+/// can't be shaped or worded to match Apple's. They ask for the logo in its own
+/// colors on white, so the button is white on dark backgrounds too.
+private struct GoogleSignInButton: View {
+    let viewModel: SocialSignInViewModel
+
+    var body: some View {
+        Button {
+            Task { await viewModel.continueWithGoogle() }
+        } label: {
+            HStack(spacing: 8) {
+                Image(.googleLogo)
+                    .accessibilityHidden(true)
+                Text("Continue with Google")
+                    // A fixed size, like Apple's button above it.
+                    .font(.system(size: 19, weight: .medium))
+                    .foregroundStyle(Color(red: 31 / 255, green: 31 / 255, blue: 31 / 255))
+            }
+            .frame(maxWidth: .infinity)
+            .frame(height: 50)
+            .background(.white, in: Capsule())
+            .overlay {
+                Capsule().strokeBorder(Color(red: 116 / 255, green: 119 / 255, blue: 117 / 255), lineWidth: 1)
+            }
+            .contentShape(Capsule())
+        }
+        // Without this a tap anywhere in the row presses both buttons.
+        .buttonStyle(.borderless)
+        .opacity(viewModel.isWorking ? 0.5 : 1)
+        .disabled(viewModel.isWorking)
+        .accessibilityIdentifier("signIn.google")
     }
 }

@@ -52,16 +52,17 @@ extension AppShellSnapshotTests {
             let authStore = AuthStore(authClient: MockSupabaseAuthClient())
             await authStore.finishDeletingAccount(appleAccessRemains: appleAccessRemains)
             let environment = APIEnvironment(baseURL: URL(string: "https://api.moviecal.test")!)
-            let appleSignIn = AppleSignInViewModel(
+            let socialSignIn = SocialSignInViewModel(
                 authStore: authStore,
                 unsavedClient: MockUnsavedAuthClient(),
+                requestGoogle: { _ in nil },
                 makeAPIClient: {
                     APIClient(environment: environment, tokenProvider: FixedAuthTokenProvider(accessToken: $0))
                 }
             )
             assertSnapshot(
                 of: SignInView(
-                    authStore: authStore, appleSignIn: appleSignIn, links: SiteLinks(environment: environment)
+                    authStore: authStore, socialSignIn: socialSignIn, links: SiteLinks(environment: environment)
                 ),
                 named: name
             )

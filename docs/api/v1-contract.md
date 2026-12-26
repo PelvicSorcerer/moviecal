@@ -220,9 +220,9 @@ The token is a secret. Send it only in the body, never in a path or query string
   Safe to repeat: the owner or an accepted member gets `joined: false` and nothing changes. It calls the same `acceptWatchlistInvite` operation, and so the same `accept_watchlist_invite` transaction (MOV-332), as the cookie-session `/api/watchlist/invite/accept` route. A link revoked or replaced after the preview can no longer add anyone.
 - Both: a missing, malformed, unknown, replaced, revoked, or expired token, and a link to a deleted list, all return the same `404` `{ "error": "Invite link is invalid or expired." }`, even to someone who is already a member. A missing or invalid bearer returns `401` before the token is read, so the app can keep the link, sign the user in, and try again.
 
-### New account from Sign in with Apple
+### New account from Sign in with Apple or Google
 
-Supabase makes a user as soon as an unknown Apple account signs in. Before saving that session, the app checks `/api/v1/new-account` and asks the person whether they already have an account. See `docs/technical/auth-and-security.md`.
+Supabase makes a user as soon as an unknown Apple or Google account signs in. Before saving that session, the app checks `/api/v1/new-account` and asks the person whether they already have an account. See `docs/technical/auth-and-security.md`.
 
 - `GET` returns `200` `{ "isNew": boolean }`: whether nobody has chosen to keep the caller's account. It is new when Apple and Google are its only sign-ins and it owns or belongs to no watchlist.
 - `POST` (no body) keeps the caller's account by creating its personal watchlist, and returns `204`. Safe to repeat.

@@ -5,14 +5,14 @@ import Security
 
 /// Signs in to Supabase without saving the session or telling the app.
 ///
-/// Supabase makes a user as soon as an unknown Apple account signs in. Until
+/// Supabase makes a user as soon as an unknown Apple or Google account signs in. Until
 /// the person says whether they already have an account, that session must not
 /// become the app's session, so these calls only return it.
 protocol UnsavedAuthClientProtocol: Sendable {
-    func session(for credential: AppleCredential) async throws -> Session
+    func session(for credential: SocialCredential) async throws -> Session
     func session(email: String, password: String) async throws -> Session
-    /// Connects the Apple account to the account `session` is signed in to.
-    func connect(_ credential: AppleCredential, to session: Session) async throws -> Session
+    /// Connects the Apple or Google account to the account `session` is signed in to.
+    func connect(_ credential: SocialCredential, to session: Session) async throws -> Session
 }
 
 struct LiveUnsavedAuthClient: UnsavedAuthClientProtocol {
@@ -28,7 +28,7 @@ struct LiveUnsavedAuthClient: UnsavedAuthClientProtocol {
         )
     }
 
-    func session(for credential: AppleCredential) async throws -> Session {
+    func session(for credential: SocialCredential) async throws -> Session {
         try await makeClient().signInWithIdToken(credentials: credential.supabaseCredentials)
     }
 
@@ -36,16 +36,21 @@ struct LiveUnsavedAuthClient: UnsavedAuthClientProtocol {
         try await makeClient().signIn(email: email, password: password)
     }
 
-    func connect(_ credential: AppleCredential, to session: Session) async throws -> Session {
+    func connect(_ credential: SocialCredential, to session: Session) async throws -> Session {
         let client = makeClient()
         try await client.setSession(accessToken: session.accessToken, refreshToken: session.refreshToken)
         return try await client.linkIdentityWithIdToken(credentials: credential.supabaseCredentials)
     }
 }
 
-private extension AppleCredential {
+extension SocialCredential {
     var supabaseCredentials: OpenIDConnectCredentials {
-        OpenIDConnectCredentials(provider: .apple, idToken: idToken, nonce: nonce)
+        switch source {
+        case .apple:
+            OpenIDConnectCredentials(provider: .apple, idToken: idToken, nonce: nonce)
+        case .google(let accessToken):
+            OpenIDConnectCredentials(provider: .google, idToken: idToken, accessToken: accessToken, nonce: nonce)
+        }
     }
 }
 
@@ -67,20 +72,45 @@ final class InMemoryAuthStorage: AuthLocalStorage, @unchecked Sendable {
     }
 }
 
-/// What Apple hands back after a person approves Sign in with Apple.
-struct AppleCredential: Equatable, Sendable {
+enum SocialProvider: String, Sendable {
+    case apple = "Apple"
+    case google = "Google"
+
+    var name: String { rawValue }
+}
+
+/// What Apple or Google hands back after a person approves signing in.
+struct SocialCredential: Equatable, Sendable {
+    enum Source: Equatable, Sendable {
+        /// Apple's stable identifier for this person, used only to ask the
+        /// system whether they still use Apple with this app.
+        case apple(userID: String)
+        /// The access token that Google issued with the identity token.
+        case google(accessToken: String)
+    }
+
     /// The identity token Supabase verifies. Never logged or stored.
     let idToken: String
     /// The unhashed nonce the token was requested with.
     let nonce: String
-    /// Apple's stable identifier for this person, used only to ask the system
-    /// whether they still use Apple with this app.
-    let userID: String
+    let source: Source
+
+    var provider: SocialProvider {
+        switch source {
+        case .apple: .apple
+        case .google: .google
+        }
+    }
+
+    var appleUserID: String? {
+        if case .apple(let userID) = source { userID } else { nil }
+    }
 }
 
 /// A one-time value that ties an identity token to one request, so a stolen
-/// token cannot be replayed. Apple receives the hash and Supabase the original.
-struct AppleNonce: Equatable, Sendable {
+/// token cannot be replayed. Apple or Google receives the hash and Supabase the
+/// original.
+struct SignInNonce: Equatable, Sendable {
     let value: String
 
     init() {

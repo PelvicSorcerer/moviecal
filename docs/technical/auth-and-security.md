@@ -61,10 +61,21 @@ The server half is `MOV-566` and the app half `MOV-565`.
 - **It never silently creates a second account**, following the website's rule. The new session stays in memory (`UnsavedAuthClient`) while `GET /api/v1/new-account` says whether the account is new. If that check fails, nobody is signed in. If it is new, the app asks.
   - Creating the account calls `POST /api/v1/new-account`, then saves the session.
   - Connecting signs in with the existing account's email and password, removes the unused user with `DELETE /api/v1/new-account`, then links Apple to the existing account with the same identity token. Both accounts are proved by their own access token, and the website's rules on which users may be deleted apply.
-  - Someone whose only other sign-in is Google has to connect Apple on the website.
+  - Someone whose existing account has no password has to connect Apple or Google on the website.
 - With new sign-ups off, an unknown Apple account goes straight to connecting.
 - The app keeps Apple's user identifier in the Keychain, paired with the moviecal account it signed in to. At launch, on returning to the app and when Apple reports a revoked credential, it asks the system whether that identifier is still in use, and if not signs out on that device only.
 - Apple's authorization code is not used at sign-in, and no Apple token is ever stored. Deleting an account asks for a new code (see below).
+
+### Sign in with Google (iOS)
+
+The question about a new account, and creating or connecting one, are the same code as for Apple above (`SocialSignInViewModel`).
+
+- Google's own library, [GoogleSignIn-iOS](https://github.com/google/GoogleSignIn-iOS), shows Google's page. The app asks for nothing beyond the library's default of email address and basic profile.
+- **The identity token is issued to the website's client.** The app has its own iOS client (`GIDClientID`) and names the website's as its server (`GIDServerClientID`), which becomes the token's audience. Supabase already accepts that client, so its Google settings need no entry for the app.
+- Google gets the SHA-256 hash of a random nonce and Supabase the original. Leave "Skip nonce checks" off.
+- Both client IDs are public. An iOS client has no secret, and the app holds none.
+- The library saves Google's tokens in the Keychain, so the app signs out of it as soon as it has them. moviecal keeps no Google token.
+- A build with no iOS client ID doesn't show the button.
 
 ## Deleting an account
 

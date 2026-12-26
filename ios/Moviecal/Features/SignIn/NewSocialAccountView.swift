@@ -1,10 +1,10 @@
 import SwiftUI
 
-/// Shown when no moviecal account uses this Apple Account yet. Apple asks apps
-/// to say that they are about to create an account, and to offer to link an
-/// existing one, so that people do not end up with two.
-struct NewAppleAccountView: View {
-    let viewModel: AppleSignInViewModel
+/// Shown when no moviecal account uses this Apple or Google Account yet. Apple
+/// asks apps to say that they are about to create an account, and to offer to link
+/// an existing one, so that people do not end up with two.
+struct NewSocialAccountView: View {
+    let viewModel: SocialSignInViewModel
 
     var body: some View {
         NavigationStack {
@@ -12,7 +12,8 @@ struct NewAppleAccountView: View {
                 if viewModel.question == .connectOnly {
                     connectForm
                 } else {
-                    NewAppleAccountQuestionView(
+                    NewSocialAccountQuestionView(
+                        provider: viewModel.provider,
                         isWorking: viewModel.isWorking,
                         errorMessage: viewModel.errorMessage,
                         onCreate: { await viewModel.createAccount() },
@@ -24,7 +25,7 @@ struct NewAppleAccountView: View {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel") { viewModel.cancel() }
                         .disabled(viewModel.isWorking)
-                        .accessibilityIdentifier("appleAccount.cancel")
+                        .accessibilityIdentifier("newAccount.cancel")
                 }
             }
         }
@@ -32,7 +33,8 @@ struct NewAppleAccountView: View {
     }
 
     private var connectForm: some View {
-        ConnectAppleAccountView(
+        ConnectSocialAccountView(
+            provider: viewModel.provider,
             isWorking: viewModel.isWorking,
             errorMessage: viewModel.errorMessage,
             onConnect: { await viewModel.connect(email: $0, password: $1) }
@@ -41,7 +43,8 @@ struct NewAppleAccountView: View {
     }
 }
 
-struct NewAppleAccountQuestionView<ConnectForm: View>: View {
+struct NewSocialAccountQuestionView<ConnectForm: View>: View {
+    let provider: SocialProvider
     let isWorking: Bool
     let errorMessage: String?
     let onCreate: () async -> Void
@@ -54,14 +57,14 @@ struct NewAppleAccountQuestionView<ConnectForm: View>: View {
                     Task { await onCreate() }
                 }
                 .disabled(isWorking)
-                .accessibilityIdentifier("appleAccount.create")
+                .accessibilityIdentifier("newAccount.create")
             } header: {
                 VStack(alignment: .leading, spacing: 8) {
                     Text("Is this your first time here?")
                         .font(.title2.bold())
                         .foregroundStyle(.primary)
                         .accessibilityAddTraits(.isHeader)
-                    Text("No MovieCal account uses this Apple Account yet.")
+                    Text("No MovieCal account uses this \(provider.name) Account yet.")
                         .font(.subheadline)
                 }
                 .textCase(nil)
@@ -71,11 +74,11 @@ struct NewAppleAccountQuestionView<ConnectForm: View>: View {
             Section {
                 NavigationLink("Connect My Existing Account", destination: connectForm)
                     .disabled(isWorking)
-                    .accessibilityIdentifier("appleAccount.connect")
+                    .accessibilityIdentifier("newAccount.connect")
             } header: {
                 Text("Already have an account?")
             } footer: {
-                Text("Connect Apple to it, so your lists stay in one place.")
+                Text("Connect \(provider.name) to it, so your lists stay in one place.")
             }
 
             if let errorMessage {
@@ -85,7 +88,8 @@ struct NewAppleAccountQuestionView<ConnectForm: View>: View {
     }
 }
 
-struct ConnectAppleAccountView: View {
+struct ConnectSocialAccountView: View {
+    let provider: SocialProvider
     let isWorking: Bool
     let errorMessage: String?
     let onConnect: (_ email: String, _ password: String) async -> Void
@@ -101,15 +105,15 @@ struct ConnectAppleAccountView: View {
                     .keyboardType(.emailAddress)
                     .autocorrectionDisabled()
                     .textInputAutocapitalization(.never)
-                    .accessibilityIdentifier("connectApple.email")
+                    .accessibilityIdentifier("connectAccount.email")
                 SecureField("Password", text: $password)
                     .textContentType(.password)
-                    .accessibilityIdentifier("connectApple.password")
+                    .accessibilityIdentifier("connectAccount.password")
             } header: {
-                Text("Sign in to your MovieCal account once. After that, Apple signs you in to it.")
+                Text("Sign in to your MovieCal account once. After that, \(provider.name) signs you in to it.")
                     .textCase(nil)
             } footer: {
-                Text("No password? Continue with Apple on the MovieCal website to connect it there.")
+                Text("No password? Continue with \(provider.name) on the MovieCal website to connect it there.")
             }
 
             if let errorMessage {
@@ -117,11 +121,11 @@ struct ConnectAppleAccountView: View {
             }
 
             Section {
-                Button(isWorking ? "Connecting…" : "Connect Apple") {
+                Button(isWorking ? "Connecting…" : "Connect \(provider.name)") {
                     Task { await onConnect(email, password) }
                 }
                 .disabled(isWorking || email.isEmpty || password.isEmpty)
-                .accessibilityIdentifier("connectApple.submit")
+                .accessibilityIdentifier("connectAccount.submit")
             }
         }
         .navigationTitle("Connect Account")

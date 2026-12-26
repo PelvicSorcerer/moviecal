@@ -74,9 +74,12 @@ public final class AuthStore {
         try await authClient.signIn(email: email, password: password)
     }
 
-    /// Makes a session from Sign in with Apple the app's session.
-    func adopt(_ session: Session, appleUserID: String) async throws {
-        try appleUsers.save(appleUserID: appleUserID, accountID: session.user.id)
+    /// Makes a session from Apple or Google the app's session. `appleUserID` is
+    /// `nil` for Google.
+    func adopt(_ session: Session, appleUserID: String?) async throws {
+        if let appleUserID {
+            try appleUsers.save(appleUserID: appleUserID, accountID: session.user.id)
+        }
         try await authClient.adopt(session)
     }
 

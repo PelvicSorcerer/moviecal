@@ -7,17 +7,17 @@ import SwiftUI
 struct RootView: View {
     let authStore: AuthStore
     let apiClient: APIClient
-    let appleSignIn: AppleSignInViewModel
+    let socialSignIn: SocialSignInViewModel
     let siteLinks: SiteLinks
 
     /// Kept here, above the sign-in screen, so an invite survives signing in.
     @State private var joinList: JoinListViewModel
     @Environment(\.scenePhase) private var scenePhase
 
-    init(authStore: AuthStore, apiClient: APIClient, appleSignIn: AppleSignInViewModel, siteLinks: SiteLinks) {
+    init(authStore: AuthStore, apiClient: APIClient, socialSignIn: SocialSignInViewModel, siteLinks: SiteLinks) {
         self.authStore = authStore
         self.apiClient = apiClient
-        self.appleSignIn = appleSignIn
+        self.socialSignIn = socialSignIn
         self.siteLinks = siteLinks
         _joinList = State(initialValue: JoinListViewModel(apiClient: apiClient))
     }
@@ -52,7 +52,7 @@ struct RootView: View {
         case .unknown:
             ProgressView()
         case .signedOut:
-            SignInView(authStore: authStore, appleSignIn: appleSignIn, links: siteLinks)
+            SignInView(authStore: authStore, socialSignIn: socialSignIn, links: siteLinks)
         case .signedIn:
             MainTabView(apiClient: apiClient, authStore: authStore, siteLinks: siteLinks)
         }
