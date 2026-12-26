@@ -73,17 +73,12 @@ final class SiriListService {
     }
 
     /// Each movie once, those not watched yet first.
-    private static func movies(from items: [WatchlistItem]) -> [MovieSearchResult] {
+    static func movies(from items: [WatchlistItem]) -> [MovieSearchResult] {
         var seen: Set<Int> = []
         return (items.filter { $0.watchedAt == nil } + items.filter { $0.watchedAt != nil })
             .map(\.movie)
             .filter { seen.insert($0.tmdbId).inserted }
-            .map { movie in
-                MovieSearchResult(
-                    tmdbId: movie.tmdbId, title: movie.title, releaseDate: movie.releaseDate,
-                    posterPath: movie.posterPath, overview: movie.overview
-                )
-            }
+            .map(MovieSearchResult.init)
     }
 
     /// Marks the movie through any of the person's lists that has it.
@@ -152,6 +147,19 @@ final class SiriListService {
         let words = SiriWatchlistService.words(spoken).subtracting(filler)
         guard !words.isEmpty else { return [] }
         return lists.filter { words.isSubset(of: SiriWatchlistService.words($0.name)) }
+    }
+
+    func list(id: String) async throws -> WatchlistSummary {
+        do {
+            guard let list = try await apiClient.fetchWatchlists().first(where: { $0.id == id }) else {
+                throw SiriError.listUnavailable
+            }
+            return list
+        } catch let error as SiriError {
+            throw error
+        } catch {
+            throw SiriWatchlistService.siriError(for: error)
+        }
     }
 
     // MARK: - Making a list

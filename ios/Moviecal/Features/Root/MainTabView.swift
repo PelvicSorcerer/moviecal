@@ -12,13 +12,13 @@ struct MainTabView: View {
 
     var body: some View {
         TabView(selection: $navigator.tab) {
-            SearchView(apiClient: apiClient, path: $navigator.searchPath)
+            SearchView(apiClient: apiClient, path: $navigator.searchPath, term: $navigator.searchTerm)
                 .tabItem {
                     Label("Search", systemImage: "magnifyingglass")
                 }
                 .tag(AppNavigator.Tab.search)
 
-            WatchlistView(apiClient: apiClient)
+            WatchlistView(apiClient: apiClient, path: $navigator.watchlistPath)
                 .tabItem {
                     Label("Watchlist", systemImage: "bookmark")
                 }

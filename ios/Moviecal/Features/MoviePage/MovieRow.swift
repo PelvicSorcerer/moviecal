@@ -11,6 +11,10 @@ struct MovieRow<Details: View, Control: View>: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
+        layout.showsToSiri(movie)
+    }
+
+    @ViewBuilder private var layout: some View {
         if dynamicTypeSize.isAccessibilitySize {
             VStack(alignment: .leading, spacing: 8) {
                 HStack {

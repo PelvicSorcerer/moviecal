@@ -61,6 +61,7 @@ final class SiriWatchlistService {
     private let authClient: any SupabaseAuthClientProtocol
     private let recentMovies: RecentMovieStore
     private let posters: MoviePosterStore
+    private let library: SiriLibrary?
     /// For the list on screen, by TMDb ID.
     private(set) var choiceOutcomes: [Int: MovieChoiceOutcome] = [:]
 
@@ -68,12 +69,14 @@ final class SiriWatchlistService {
         apiClient: APIClient,
         authClient: any SupabaseAuthClientProtocol,
         recentMovies: RecentMovieStore = .caches,
-        posters: MoviePosterStore = .caches
+        posters: MoviePosterStore = .caches,
+        library: SiriLibrary? = nil
     ) {
         self.apiClient = apiClient
         self.authClient = authClient
         self.recentMovies = recentMovies
         self.posters = posters
+        self.library = library
     }
 
     /// A sign-in still waiting on the Apple new-account question is never saved
@@ -165,10 +168,11 @@ final class SiriWatchlistService {
             .subtracting([""])
     }
 
-    /// Movies an earlier search returned. The `v1` API has no lookup by TMDb
+    /// Movies an earlier search returned, on screen or on a list. The `v1` API has no lookup by TMDb
     /// ID, and Siri and saved shortcuts refer to a movie by ID only.
     func movies(ids: [Int]) -> [MovieSearchResult] {
-        recentMovies.movies(ids: ids)
+        let recent = recentMovies.movies(ids: ids)
+        return ids.compactMap { id in recent.first { $0.tmdbId == id } ?? library?.movie(id: id) }
     }
 
     /// The movies to offer when a title isn't clear, with their posters ready.

@@ -14,6 +14,10 @@ final class AppNavigator {
     var tab = Tab.search
     /// The movie pages open on the Search tab.
     var searchPath: [MovieOpening] = []
+    /// What to put in the search field. The Search tab takes it and clears it.
+    var searchTerm: String?
+    /// The list open on the Watchlist tab, and what was opened from it.
+    var watchlistPath = NavigationPath()
     /// Counts the requests to open something, so that a sheet can get out of the way.
     private(set) var arrivals = 0
 
@@ -25,10 +29,27 @@ final class AppNavigator {
         arrivals += 1
     }
 
+    func search(for term: String) {
+        searchPath = []
+        searchTerm = term
+        tab = .search
+        arrivals += 1
+    }
+
+    /// Opens the list on the Watchlist tab, or the index of lists without one.
+    /// The list's own screen says so if the person can't open it anymore.
+    func open(_ list: WatchlistSummary?) {
+        watchlistPath = NavigationPath(list.map { [$0] } ?? [])
+        tab = .watchlist
+        arrivals += 1
+    }
+
     /// The next person to sign in starts fresh.
     func reset() {
         tab = .search
         searchPath = []
+        searchTerm = nil
+        watchlistPath = NavigationPath()
     }
 }
 

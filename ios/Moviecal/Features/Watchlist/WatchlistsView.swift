@@ -24,12 +24,12 @@ struct WatchlistsIndexScreen: View {
     @Environment(\.scenePhase) private var scenePhase
     @State private var isCreating = false
     @State private var isImporting = false
-    /// A list that was just joined, opened once it has loaded.
-    @State private var openedList: WatchlistSummary?
+    @Binding private var path: NavigationPath
     @Environment(JoinListViewModel.self) private var joinList: JoinListViewModel?
     private let apiClient: APIClient
 
-    init(apiClient: APIClient) {
+    init(apiClient: APIClient, path: Binding<NavigationPath>) {
+        _path = path
         self.apiClient = apiClient
         _viewModel = State(initialValue: WatchlistsViewModel(apiClient: apiClient))
     }
@@ -76,15 +76,16 @@ struct WatchlistsIndexScreen: View {
         .sheet(isPresented: $isImporting, onDismiss: { Task { await viewModel.load() } }) {
             ImportListView(apiClient: apiClient)
         }
-        .navigationDestination(for: WatchlistSummary.self) { detail($0) }
-        .navigationDestination(item: $openedList) { detail($0) }
+        // Siri can put another list in this one's place.
+        .navigationDestination(for: WatchlistSummary.self) { detail($0).id($0.id) }
         .task(id: joinList?.joined) {
             guard let joined = joinList?.joined else { return }
             await viewModel.load()
             guard !Task.isCancelled else { return }
             joinList?.clearJoined()
-            if case .loaded(let lists) = viewModel.state {
-                openedList = lists.first { $0.id == joined.watchlist.id }
+            if case .loaded(let lists) = viewModel.state,
+               let list = lists.first(where: { $0.id == joined.watchlist.id }) {
+                path = NavigationPath([list])
             }
         }
         .task(id: scenePhase) {
@@ -125,6 +126,7 @@ struct WatchlistsContentView: View {
                 List(lists) { summary in
                     NavigationLink(value: summary) {
                         WatchlistSummaryRow(summary: summary, overview: overviews[summary.id], today: today)
+                            .showsToSiri(summary)
                     }
                 }
                 .listStyle(.insetGrouped)
