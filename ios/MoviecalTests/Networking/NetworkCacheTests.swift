@@ -63,12 +63,22 @@ final class NetworkCacheTests: XCTestCase {
         let request = URLRequest(url: URL(string: "https://api.moviecal.test/api/v1/watchlists/s1/members")!)
         let cleanup = NetworkCacheCleanup(cache: cache, defaults: defaults, settlingTime: .zero)
 
+        // On disk first, like a reply saved before the update.
         save(request)
+        try await waitForEmailOnDisk(true)
+
+        // iOS empties the cache a moment later. A lookup before the files are
+        // gone reads the reply back into memory, so check the files first.
         await cleanup.runIfNeeded()
+        try await waitForEmailOnDisk(false)
         XCTAssertNil(cache.cachedResponse(for: request))
 
+        // A second run leaves the cache alone.
         save(request)
+        try await waitForEmailOnDisk(true)
         await cleanup.runIfNeeded()
+        try await Task.sleep(for: .seconds(1))
+        XCTAssertTrue(emailIsOnDisk())
         XCTAssertNotNil(cache.cachedResponse(for: request))
     }
 
@@ -78,6 +88,23 @@ final class NetworkCacheTests: XCTestCase {
         run.cancel()
         await run.value
         XCTAssertFalse(defaults.bool(forKey: NetworkCacheCleanup.doneKey))
+    }
+
+    /// Allows as long as the app waits before it calls the clean-up done.
+    private func waitForEmailOnDisk(_ expected: Bool, line: UInt = #line) async throws {
+        let deadline = ContinuousClock.now + NetworkCacheCleanup().settlingTime
+        while emailIsOnDisk() != expected, ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        XCTAssertEqual(emailIsOnDisk(), expected, line: line)
+    }
+
+    private func emailIsOnDisk() -> Bool {
+        let files = FileManager.default.enumerator(at: directory, includingPropertiesForKeys: nil)
+        while let file = files?.nextObject() as? URL {
+            if let data = try? Data(contentsOf: file), data.range(of: Data("sam@example.com".utf8)) != nil { return true }
+        }
+        return false
     }
 
     private func save(_ request: URLRequest) {
