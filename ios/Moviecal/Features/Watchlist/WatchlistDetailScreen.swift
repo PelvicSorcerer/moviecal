@@ -38,7 +38,6 @@ struct WatchlistDetailScreen: View {
     var body: some View {
         WatchlistDetailContentView(
             state: viewModel.state,
-            websiteURL: apiClient.websiteURL,
             onRetry: { await viewModel.load() },
             onRemove: { item in await viewModel.remove(item: item) },
             show: viewModel.show,
@@ -258,7 +257,6 @@ struct WatchlistDetailScreen: View {
 /// can be snapshot-tested without a network round trip.
 struct WatchlistDetailContentView: View {
     let state: WatchlistDetailViewModel.LoadState
-    let websiteURL: URL
     let onRetry: () async -> Void
     var onRemove: (WatchlistItem) async -> Void = { _ in }
     var show = WatchlistShow.toWatch
@@ -394,10 +392,12 @@ struct WatchlistDetailContentView: View {
             && ShowtimesRules.mayBeInTheaters(item.movie.releaseDate, today: today)
         let row = WatchlistMovieRow(
             movie: item.movie,
-            websiteURL: websiteURL,
             isWatched: item.watchedAt != nil,
-            isSaving: savingIds.contains(item.id),
-            onSetWatched: { watched in Task { await onSetWatched(item, watched) } },
+            onSetWatched: { watched in
+                // An undone mark may still be saving.
+                guard !savingIds.contains(item.id) else { return }
+                Task { await onSetWatched(item, watched) }
+            },
             onShowtimes: hasShowtimes ? { onShowtimes(item.movie) } : nil
         )
         .opensPage(for: item)
