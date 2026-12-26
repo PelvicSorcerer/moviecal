@@ -52,10 +52,16 @@ final class SearchViewModel {
     private(set) var searchTask: Task<Void, Never>?
 
     private let apiClient: APIClient
+    private let siriDonations: SiriAddDonations
     private let debounceInterval: Duration
 
-    init(apiClient: APIClient, debounceInterval: Duration = .milliseconds(300)) {
+    init(
+        apiClient: APIClient,
+        siriDonations: SiriAddDonations = SiriAddDonations(),
+        debounceInterval: Duration = .milliseconds(300)
+    ) {
         self.apiClient = apiClient
+        self.siriDonations = siriDonations
         self.debounceInterval = debounceInterval
     }
 
@@ -162,6 +168,10 @@ final class SearchViewModel {
             if onList {
                 let item = try await apiClient.addItem(tmdbId: tmdbId, toWatchlist: list.id)
                 record(item.id, at: placement)
+                // Siri's action adds only to the person's own list.
+                if list.kind == .personal {
+                    siriDonations.added(tmdbId: tmdbId, title: item.movie.title)
+                }
                 return "Added to \(list.name)."
             }
             guard let itemId = savedMovies[tmdbId]?[list.id] else { return nil }
@@ -177,6 +187,7 @@ final class SearchViewModel {
                 }
             }
             record(nil, at: placement)
+            if list.kind == .personal { siriDonations.removed(tmdbId: tmdbId) }
             return "Removed from \(list.name)."
         } catch APIClientError.notFound, APIClientError.accessDenied {
             await refreshLists()

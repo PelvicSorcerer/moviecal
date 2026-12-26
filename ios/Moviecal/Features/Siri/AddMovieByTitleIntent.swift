@@ -8,22 +8,26 @@ import SwiftUI
 @available(iOS 27.3, *)
 @AppIntent(.tool)
 struct AddMovieByTitleIntent {
-    static let title: LocalizedStringResource = "Add Movie by Title"
+    static let title: LocalizedStringResource = "Add Movie to MovieCal"
     static let description = IntentDescription(
         """
-        Adds a movie to the person's own MovieCal watchlist, which tracks movies and their \
-        release dates. If no movie clearly fits the title, it adds nothing and shows the movies \
+        Adds a movie to the person's own MovieCal watchlist. MovieCal tracks movies and their \
+        release dates, so when someone asks to add a title to MovieCal, such as "Add Dune to \
+        MovieCal", they mean a movie. It may be one that isn't out yet or isn't well known. If no movie clearly fits the title, it adds nothing and shows the movies \
         it could be. Then wait for the person to choose. Never choose for them. If they answer in \
         words, run this again with that movie's exact title and year.
         """,
-        searchKeywords: ["film", "save", "track", "watch later", "want to see"]
+        searchKeywords: [
+            "film", "save", "track", "put", "remember", "watch later", "want to see", "want to watch",
+            "upcoming", "coming soon", "release date", "my list",
+        ]
     )
     static let supportedModes: IntentModes = .background
     static let authenticationPolicy: IntentAuthenticationPolicy = .requiresLocalDeviceAuthentication
 
     @Parameter(
         title: "Title",
-        description: "The movie's full title without the year, such as Dune: Part Three.",
+        description: "The movie's full title without the year, such as Dune: Part Three. Pass on a title you don't recognize.",
         requestValueDialog: "Which movie?"
     )
     var movieTitle: String
