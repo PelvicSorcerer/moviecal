@@ -225,8 +225,8 @@ Use it in place of a list that has nothing in it. `headingLevel` defaults to 2.
     as="li"
     title={movie.title}
     posterPath={movie.posterPath}
+    href={moviePageHref(movie.tmdbId, listHref)}
     releaseDate={formatReleaseDate(movie.releaseDate)}
-    overview={movie.overview}
     badges={<Badge tone="accent">Upcoming</Badge>}
     actions={<Button fullWidth onClick={openLists}>Add to a list</Button>}
   >
@@ -238,6 +238,9 @@ Use it in place of a list that has nothing in it. `headingLevel` defaults to 2.
 - Only `title` and `posterPath` are required. The poster comes from
   `MoviePoster` (`src/app/movie-poster.tsx`), which also draws the "No poster"
   placeholder.
+- `href` makes the whole card a link to the movie's page, apart from `actions`
+  and `children`. In lists and Search, leave the overview and the links to other
+  sites to that page.
 - `overview` is clamped to three lines. Leave it out rather than passing
   filler text when there is none.
 - `actions` sit beside the text from 640px up and under it on phones.
@@ -254,7 +257,7 @@ state separately, as `src/app/page-loading.tsx` does.
 
 ## Choosing lists for a movie
 
-The Search page (`src/app/search/search-result.tsx`) sets the pattern:
+The Search page and the movie page share `src/app/search/list-picker.tsx`:
 
 - The choice of list belongs to the movie, never to a page-wide setting.
   **Add to a list** opens one checkbox per list inside that movie's card. A tick
@@ -263,6 +266,14 @@ The Search page (`src/app/search/search-result.tsx`) sets the pattern:
   including lists it was on before this visit.
 - With only one list to add to, the button names it and adds in one press
   ("Add to My watchlist"), then becomes **Remove**.
+
+## The movie page
+
+`src/app/movies/[tmdbId]` shows everything about one movie. What is not known is
+left out, except the overview. Its one primary button is the most useful next
+step: Showtimes while it may be in theaters, Rate on Letterboxd once watched, or
+adding it when it is on no list. Link to it with `moviePageHref`, passing the
+page the person is on so the back link returns there.
 
 ## Lists and their movies
 
@@ -279,6 +290,6 @@ The Search page (`src/app/search/search-result.tsx`) sets the pattern:
   `page="search" | "watchlists" | "watchlist" | "calendar"`. A route
   whose page can call `notFound()` gets no `loading.tsx`, which would turn the
   404 into a 200; show the pending state on the link instead
-  (`src/app/watchlist/opening-list-indicator.tsx`).
+  (`OpeningIndicator`, which `MovieCard` includes).
 - **Error:** `src/app/error.tsx`. **Not found:** `src/app/not-found.tsx`. Both
   use `PageHeader` and buttons, and are the pattern for a full-page message.

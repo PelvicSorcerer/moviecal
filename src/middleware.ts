@@ -17,6 +17,7 @@ import { SupabaseEnvironmentError } from './lib/supabase/env';
 // Routes where expired tokens should be refreshed but unauthenticated visitors
 // must NOT be redirected to sign-in (the page is publicly accessible).
 const PUBLIC_REFRESH_PATHNAMES = new Set(['/search']);
+const MOVIE_PAGE_PREFIX = '/movies/';
 
 // Invite pages carry a bearer secret in their path. No cache may keep the page
 // or its sign-in redirect, and the browser must not send the URL as a Referer
@@ -45,7 +46,8 @@ async function authenticate(request: NextRequest): Promise<NextResponse> {
     return NextResponse.next();
   }
 
-  const isPublicRoute = PUBLIC_REFRESH_PATHNAMES.has(request.nextUrl.pathname);
+  const isPublicRoute = PUBLIC_REFRESH_PATHNAMES.has(request.nextUrl.pathname)
+    || request.nextUrl.pathname.startsWith(MOVIE_PAGE_PREFIX);
 
   try {
     const auth = await resolveAuthTokens(readAuthTokens(request.cookies));
@@ -85,5 +87,5 @@ async function authenticate(request: NextRequest): Promise<NextResponse> {
 }
 
 export const config = {
-  matcher: ['/watchlist/:path*', '/settings/account/:path*', '/settings/calendar/:path*', '/search'],
+  matcher: ['/watchlist/:path*', '/settings/account/:path*', '/settings/calendar/:path*', '/search', '/movies/:path+'],
 };

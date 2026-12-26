@@ -170,7 +170,8 @@ describe('SearchPageClient', () => {
     expect(screen.getByText('1 match for')).toBeTruthy();
     expect(screen.getByRole('heading', { name: 'The Matrix' })).toBeTruthy();
     expect(screen.getByText('Mar 31, 1999')).toBeTruthy();
-    expect(screen.getByText('A hacker discovers the truth.')).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'The Matrix' }).getAttribute('href'))
+      .toBe('/movies/603?from=%2Fsearch%3Fq%3Dmatrix');
   });
 
   it.each([
@@ -369,7 +370,7 @@ describe('SearchPageClient', () => {
       fireEvent.click(choice('My watchlist'));
       await waitFor(() => expect(screen.queryByText('On My watchlist')).toBeNull());
       expect(screen.getByText('On Movie Watch List')).toBeTruthy();
-      expect(screen.getByRole('status').textContent).toBe('Removed from My watchlist.');
+      expect(screen.getByText('Removed from My watchlist.').getAttribute('role')).toBe('status');
       expect(fetch).toHaveBeenLastCalledWith(
         '/api/watchlist/item-a?watchlist_id=personal-watchlist-1', { method: 'DELETE' },
       );
