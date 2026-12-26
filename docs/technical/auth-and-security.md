@@ -27,7 +27,7 @@ Both providers share the routes under `src/app/auth/[provider]` (the list is in 
   - `POST /auth/google` sends the browser to Google with `state`, PKCE and a hashed nonce. All three originals wait in the `moviecal-google-flow` cookie, and the return address is on whichever host was asked.
   - The callback requires the same `state`, exchanges the code on the server, checks the ID token's nonce and gives the token to Supabase (`signInWithIdToken`), which checks its signature and audience. Leave "Skip nonce checks" off in Supabase.
   - Connecting Google uses `linkIdentity` with the ID token. It happens at the return, so the flow cookie holds a refresh token of the account being connected to (HTTP-only, `/auth/google`, 10 minutes). The browser gets that account's session only once Google is connected.
-- Apple's client secret lives only in the Supabase project's auth settings. Google's is there too and, for the direct return, in Vercel's server environment as a second secret on the same client. Neither is ever in this repository. See `docs/technical/deployment-plan.md` for the setup.
+- The Apple client secret used for signing in lives only in the Supabase project's auth settings. Google's is there too and, for the direct return, in Vercel's server environment as a second secret on the same client. Neither is ever in this repository. See `docs/technical/deployment-plan.md` for the setup.
 
 ## Creating an account (website)
 
@@ -64,7 +64,20 @@ The server half is `MOV-566` and the app half `MOV-565`.
   - Someone whose only other sign-in is Google has to connect Apple on the website.
 - With new sign-ups off, an unknown Apple account goes straight to connecting.
 - The app keeps Apple's user identifier in the Keychain, paired with the moviecal account it signed in to. At launch, on returning to the app and when Apple reports a revoked credential, it asks the system whether that identifier is still in use, and if not signs out on that device only.
-- Apple's authorization code is not used or stored, so there is no Apple refresh token to revoke when an account is deleted.
+- Apple's authorization code is not used at sign-in, and no Apple token is ever stored. Deleting an account asks for a new code (see below).
+
+## Deleting an account
+
+- `src/lib/auth/account-deletion.ts` is the single operation, for every transport. `DELETE /api/v1/account` is bearer-only, so another site cannot cause a deletion with someone's cookies.
+- The account deleted is always the caller's, as the auth server returned them. It is one service-role `auth.admin.deleteUser`; every table cascades from `auth.users`, so there is no half-finished deletion.
+- `getAccountDeletionPreview` finds the caller's own lists through the RLS-scoped client before it reads the next owner's email address with the service role. Owners can already see their members' addresses.
+- **Apple access is revoked without storing Apple tokens.** The person approves Apple's sheet again just before deleting. The server (`src/lib/auth/apple-tokens.ts`):
+  1. trades the code for a refresh token, which also says whose Apple account it is;
+  2. refuses, deleting nothing, if that Apple account is not connected to the caller's;
+  3. deletes the account;
+  4. revokes the token, so a failed deletion leaves Apple sign-in working.
+- Any other trouble with Apple, including a missing key or code, never stops the deletion. The answer then tells the client to explain how to remove moviecal from the Apple Account by hand.
+- Apple's calls are signed with `APPLE_SIGN_IN_PRIVATE_KEY`, as a client secret made for each request that lasts five minutes. The code, tokens, key, client secret and email address are never logged; for a failed call, only the path, status and Apple's short error name are.
 
 ## Watchlist authorization
 
@@ -111,6 +124,7 @@ Server-only secrets include:
 - `AMC_API_KEY`
 - `API_CINEMA_KEY`
 - `CRON_SECRET`
+- `APPLE_SIGN_IN_PRIVATE_KEY`
 
 ## Protecting scheduled jobs
 
