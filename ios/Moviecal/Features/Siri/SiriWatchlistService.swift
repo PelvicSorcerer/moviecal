@@ -9,6 +9,9 @@ enum SiriError: Error, Equatable, CustomLocalizedStringResourceConvertible {
     case noMatch
     case offline
     case serverTrouble
+    case notOnLists, notOnThatList, noSuchList
+    case noZipCode, notInTheaters, pastDay
+    case listNameBlank, listNameTooLong, listUnconfirmed
 
     var localizedStringResource: LocalizedStringResource {
         switch self {
@@ -16,6 +19,17 @@ enum SiriError: Error, Equatable, CustomLocalizedStringResourceConvertible {
         case .noMatch: "I couldn't find a movie with that title."
         case .offline: "MovieCal can't connect. Check your internet connection and try again."
         case .serverTrouble: "MovieCal is having trouble right now. Try again later."
+        case .notOnLists: "I couldn't find that movie on your MovieCal lists."
+        case .notOnThatList: "I couldn't find that movie on that list."
+        case .noSuchList: "I couldn't find a MovieCal list with that name."
+        case .noZipCode:
+            "MovieCal needs your ZIP code first. In the app, tap Showtimes on a movie that's in theaters and enter it."
+        case .notInTheaters:
+            "MovieCal only looks up showtimes for movies that came out in the last 90 days or are due in the next 30."
+        case .pastDay: "MovieCal can only look up showtimes from today on."
+        case .listNameBlank: "The list needs a name."
+        case .listNameTooLong: "That name is too long. List names can be at most 80 characters."
+        case .listUnconfirmed: "I couldn't tell whether the list was made. Check MovieCal before trying again."
         }
     }
 }
@@ -29,7 +43,7 @@ enum SpokenTitleMatch: Equatable {
 
 /// What came of tapping a movie in Siri's list.
 enum MovieChoiceOutcome: Equatable {
-    case added
+    case done
     case failed(SiriError)
 }
 
@@ -108,11 +122,25 @@ final class SiriWatchlistService {
     }
 
     /// Speech drops punctuation, accents and capitals, so they don't count.
-    private nonisolated static func comparable(_ title: String) -> String {
+    nonisolated static func comparable(_ title: String) -> String {
         title
             .replacingOccurrences(of: "&", with: "and")
             .folding(options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive], locale: nil)
             .filter { $0.isLetter || $0.isNumber }
+    }
+
+    /// Whether one title has all the words of the other, as in "Dune" and "Dune:
+    /// Part Two". Such a movie is worth asking about.
+    nonisolated static func isSimilar(_ left: String, _ right: String) -> Bool {
+        if !comparable(left).isEmpty, comparable(left) == comparable(right) { return true }
+        let (left, right) = (words(left), words(right))
+        guard !left.isEmpty, !right.isEmpty else { return false }
+        return left.isSubset(of: right) || right.isSubset(of: left)
+    }
+
+    nonisolated static func words(_ text: String) -> Set<String> {
+        Set(text.split(whereSeparator: { $0.isWhitespace || "-:/,".contains($0) }).map { comparable(String($0)) })
+            .subtracting([""])
     }
 
     /// Movies an earlier search returned. The `v1` API has no lookup by TMDb
@@ -131,16 +159,25 @@ final class SiriWatchlistService {
     func addChoice(tmdbId: Int) async {
         do {
             _ = try await addToWatchlist(tmdbId: tmdbId)
-            choiceOutcomes[tmdbId] = .added
+            choiceOutcomes[tmdbId] = .done
         } catch {
             choiceOutcomes[tmdbId] = .failed(error as? SiriError ?? .serverTrouble)
         }
+    }
+
+    /// Keeps movies found some other way for `movies(ids:)`.
+    func remember(_ movies: [MovieSearchResult]) {
+        recentMovies.remember(movies)
     }
 
     func withPosters(_ matches: [MovieSearchResult]) async -> [MovieEntity] {
         let movies = matches.map(MovieEntity.init)
         await posters.load(movies.map(\.posterURL))
         return movies
+    }
+
+    func loadPoster(for movie: MovieEntity) async {
+        await posters.load([movie.posterURL])
     }
 
     /// Adds the movie and gets its poster ready at the same time, so the poster
@@ -163,7 +200,7 @@ final class SiriWatchlistService {
         }
     }
 
-    private static func siriError(for error: Error) -> SiriError {
+    static func siriError(for error: Error) -> SiriError {
         switch error {
         case _ where error.needsSignIn:
             .signedOut
