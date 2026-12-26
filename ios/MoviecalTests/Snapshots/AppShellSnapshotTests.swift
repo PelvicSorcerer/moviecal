@@ -326,7 +326,7 @@ final class AppShellSnapshotTests: XCTestCase {
     func testSharedDetailOwnerSnapshot() {
         assertSnapshot(
             of: NavigationStack {
-                WatchlistDetailContentView(state: sampleDetail(sampleLists[1], items: [sampleItem]), websiteURL: websiteURL, onRetry: {})
+                WatchlistDetailContentView(state: sampleDetail(sampleLists[1], items: [sampleItem]), onRetry: {})
                     .navigationTitle("Movie Night")
                     .navigationBarTitleDisplayMode(.inline)
             },
@@ -337,7 +337,7 @@ final class AppShellSnapshotTests: XCTestCase {
     func testSharedDetailEditorSnapshot() {
         assertSnapshot(
             of: NavigationStack {
-                WatchlistDetailContentView(state: sampleDetail(sampleLists[2], items: [sampleItem]), websiteURL: websiteURL, onRetry: {})
+                WatchlistDetailContentView(state: sampleDetail(sampleLists[2], items: [sampleItem]), onRetry: {})
                     .navigationTitle("Family Picks")
                     .navigationBarTitleDisplayMode(.inline)
             },
@@ -423,21 +423,21 @@ final class AppShellSnapshotTests: XCTestCase {
 
     func testSharedDetailEmptySnapshot() {
         assertSnapshot(
-            of: WatchlistDetailContentView(state: sampleDetail(sampleLists[2], items: []), websiteURL: websiteURL, onRetry: {}),
+            of: WatchlistDetailContentView(state: sampleDetail(sampleLists[2], items: []), onRetry: {}),
             named: "WatchlistDetail-Empty"
         )
     }
 
     func testSharedDetailErrorSnapshot() {
         assertSnapshot(
-            of: WatchlistDetailContentView(state: .failed("Unable to load this watchlist. Pull to refresh to try again."), websiteURL: websiteURL, onRetry: {}),
+            of: WatchlistDetailContentView(state: .failed("Unable to load this watchlist. Pull to refresh to try again."), onRetry: {}),
             named: "WatchlistDetail-Error"
         )
     }
 
     func testSharedDetailUnavailableSnapshot() {
         assertSnapshot(
-            of: WatchlistDetailContentView(state: .unavailable, websiteURL: websiteURL, onRetry: {}),
+            of: WatchlistDetailContentView(state: .unavailable, onRetry: {}),
             named: "WatchlistDetail-Unavailable"
         )
     }
@@ -467,7 +467,7 @@ final class AppShellSnapshotTests: XCTestCase {
 
     private func personalList(_ items: [WatchlistItem]) -> some View {
         NavigationStack {
-            WatchlistDetailContentView(state: sampleDetail(sampleLists[0], items: items), websiteURL: websiteURL, onRetry: {})
+            WatchlistDetailContentView(state: sampleDetail(sampleLists[0], items: items), onRetry: {})
                 .navigationTitle("My Watchlist")
                 .navigationBarTitleDisplayMode(.inline)
         }
@@ -513,7 +513,7 @@ final class AppShellSnapshotTests: XCTestCase {
             NavigationStack {
                 WatchlistDetailContentView(
                     state: sampleDetail(sampleLists[0], items: items),
-                    websiteURL: websiteURL,
+                   
                     onRetry: {},
                     arrangement: arrangement,
                     today: "2026-06-20"
@@ -539,7 +539,7 @@ final class AppShellSnapshotTests: XCTestCase {
             NavigationStack {
                 WatchlistDetailContentView(
                     state: sampleDetail(sampleLists[0], items: items),
-                    websiteURL: websiteURL,
+                   
                     onRetry: {},
                     show: show,
                     recentChanges: recent
@@ -555,8 +555,6 @@ final class AppShellSnapshotTests: XCTestCase {
             named: "Watchlist-JustWatched"
         )
     }
-
-    private var websiteURL: URL { URL(string: "https://api.moviecal.test")! }
 }
 
 private struct SnapshotStubTokenProvider: AuthTokenProviding {
