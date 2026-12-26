@@ -77,6 +77,11 @@ The server half is `MOV-566` and the app half `MOV-565`.
   3. deletes the account;
   4. revokes the token, so a failed deletion leaves Apple sign-in working.
 - Any other trouble with Apple, including a missing key or code, never stops the deletion. The answer then tells the client to explain how to remove moviecal from the Apple Account by hand.
+- In the iOS app (MOV-611), **Settings > Delete Account** shows the preview before anything can be deleted, and offers no delete button if it can't load.
+  - After the confirmation, a person who uses Apple approves its sheet, which asks for no name or email. If they close it, nothing is deleted. If they can't use Apple on that device, they can delete without a code and are told how to remove moviecal from their Apple Account.
+  - The app then signs out on the device only, which clears what a normal sign-out clears and doesn't depend on the server.
+  - Revoking makes iOS report the Apple credential as revoked. `AuthStore` ignores that while a deletion is running or its outcome is unknown, so the person sees what happened.
+  - If no clear answer comes back, the app says so. On the next try it asks for the preview first, and a `401` then means the account is gone.
 - Apple's calls are signed with `APPLE_SIGN_IN_PRIVATE_KEY`, as a client secret made for each request that lasts five minutes. The code, tokens, key, client secret and email address are never logged; for a failed call, only the path, status and Apple's short error name are.
 
 ## Watchlist authorization

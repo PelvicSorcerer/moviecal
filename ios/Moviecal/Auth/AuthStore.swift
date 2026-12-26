@@ -15,6 +15,11 @@ public final class AuthStore {
     /// Apple's identifier for the person, when this device signed in to the
     /// current account with Apple.
     private(set) var appleUserID: String?
+    /// Set once the person has deleted their account, until someone signs in.
+    private(set) var deletedAccount: DeletedAccountNotice?
+    /// Deleting an account ends its Apple access, which iOS then reports. While
+    /// this is on, that doesn't sign the person out before they are told.
+    var isDeletingAccount = false
 
     private let authClient: any SupabaseAuthClientProtocol
     private let appleUsers: AppleUserStore
@@ -46,6 +51,11 @@ public final class AuthStore {
                     appleUsers.clear()
                     savedZip.clear()
                     siriDonations.clear()
+                    self.isDeletingAccount = false
+                }
+                if event == .signedIn {
+                    self.deletedAccount = nil
+                    self.isDeletingAccount = false
                 }
                 self.apply(session: session)
                 if event == .initialSession { await self.checkAppleCredential() }
@@ -74,12 +84,12 @@ public final class AuthStore {
     /// or changed the device's Apple Account. Apple asks apps to check this at
     /// launch and when it says a credential was revoked.
     func checkAppleCredential() async {
-        guard let checkedUserID = appleUserID else { return }
+        guard !isDeletingAccount, let checkedUserID = appleUserID else { return }
 
         switch await appleCredentialState(checkedUserID) {
         case .revoked, .notFound:
             // The person may have signed out or switched accounts meanwhile.
-            guard appleUserID == checkedUserID else { return }
+            guard !isDeletingAccount, appleUserID == checkedUserID else { return }
             // The local session is gone even if telling the server fails.
             try? await authClient.signOutOnThisDevice()
         default:
@@ -94,6 +104,13 @@ public final class AuthStore {
         try? await authClient.signOutOnThisDevice()
     }
 
+    /// Clears this device after the account was deleted, and says so on the
+    /// sign-in screen. The local session is gone even if telling the server fails.
+    func finishDeletingAccount(appleAccessRemains: Bool) async {
+        deletedAccount = DeletedAccountNotice(appleAccessRemains: appleAccessRemains)
+        try? await authClient.signOutOnThisDevice()
+    }
+
     /// Signs out and clears the persisted Keychain session.
     public func signOut() async throws {
         try await authClient.signOut()
@@ -103,4 +120,10 @@ public final class AuthStore {
         appleUserID = session.flatMap { appleUsers.appleUserID(for: $0.user.id) }
         state = session.map { .signedIn(email: $0.user.email) } ?? .signedOut
     }
+}
+
+/// What the sign-in screen says after an account was deleted.
+struct DeletedAccountNotice: Equatable {
+    /// The person has to remove MovieCal from their Apple Account themselves.
+    let appleAccessRemains: Bool
 }

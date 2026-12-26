@@ -323,6 +323,50 @@ public final class APIClient {
         try await sendExpectingNoContent(request)
     }
 
+    // MARK: - Deleting the account
+
+    /// What deleting the caller's account would do. Changes nothing.
+    func fetchAccountDeletionPreview() async throws -> AccountDeletionPreview {
+        try await send(makeRequest(path: "/api/v1/account", method: "GET"))
+    }
+
+    /// The connection failed before anything could be sent.
+    private static let neverSent: Set<URLError.Code> = [
+        .notConnectedToInternet, .dataNotAllowed, .internationalRoamingOff,
+        .cannotFindHost, .dnsLookupFailed, .cannotConnectToHost,
+    ]
+
+    /// Permanently deletes the caller's account. `appleAuthorizationCode` is the
+    /// one-time code from Apple's sheet; never log or save it. Throws
+    /// `AccountDeletionUnconfirmed` when the account may or may not be gone.
+    func deleteAccount(appleAuthorizationCode: String?) async throws -> AppleAccess {
+        var request = try await makeRequest(path: "/api/v1/account", method: "DELETE")
+        if let appleAuthorizationCode {
+            request.httpBody = try encoder.encode(["appleAuthorizationCode": appleAuthorizationCode])
+        }
+
+        let data: Data
+        let response: URLResponse
+        do {
+            (data, response) = try await session.data(for: request)
+        } catch let error as URLError where Self.neverSent.contains(error.code) {
+            throw APIClientError.transportFailed(message: error.localizedDescription)
+        } catch {
+            throw AccountDeletionUnconfirmed()
+        }
+
+        // Such as a gateway that stopped waiting for the server.
+        if let status = (response as? HTTPURLResponse)?.statusCode, status > 500 {
+            throw AccountDeletionUnconfirmed()
+        }
+        try validate(response: response, data: data)
+
+        guard let body = try? decoder.decode(DeletedAccountResponseBody.self, from: data) else {
+            throw AccountDeletionUnconfirmed()
+        }
+        return body.appleAccess
+    }
+
     // MARK: - Request building
 
     private func makeRequest(
@@ -451,6 +495,10 @@ private struct WatchedResponseBody: Decodable {
 
 private struct NewAccountResponseBody: Decodable {
     let isNew: Bool
+}
+
+private struct DeletedAccountResponseBody: Decodable {
+    let appleAccess: AppleAccess
 }
 
 private struct WatchlistListResponseBody: Decodable {
