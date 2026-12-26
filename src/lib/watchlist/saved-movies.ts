@@ -33,9 +33,11 @@ export async function getMovieListState(args: {
   repository: WatchlistRepository;
   tmdbId: number;
   userId: string;
+  /** The user's lists, for a caller that is reading them anyway. */
+  watchlists?: Promise<WatchlistSummary[]>;
 }): Promise<MovieListState> {
   const [watchlists, movie] = await Promise.all([
-    listUserWatchlists(args),
+    args.watchlists ?? listUserWatchlists(args),
     args.repository.findMovieByTmdbId(args.tmdbId),
   ]);
 

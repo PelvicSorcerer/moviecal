@@ -76,8 +76,9 @@ function ZipForm({ initialZip, onSubmit }: { initialZip: string; onSubmit(zip: s
   );
 }
 
-function Theater({ date, movieTitle, theater }: {
+function Theater({ date, heading: Heading, movieTitle, theater }: {
   date: string;
+  heading: 'h3' | 'h4';
   movieTitle: string;
   theater: TheaterShowtimes;
 }) {
@@ -85,7 +86,7 @@ function Theater({ date, movieTitle, theater }: {
 
   return (
     <li>
-      <h4 className="font-semibold text-ink">{theater.name}</h4>
+      <Heading className="font-semibold text-ink">{theater.name}</Heading>
       <p>{[theater.city, distance].filter(Boolean).join(' · ')}</p>
       <ul className="mt-2 flex flex-wrap gap-x-2 gap-y-3">
         {theater.showings.map((showing) => (
@@ -143,11 +144,14 @@ function describeSearch(search: Search, zip: string, theaterCount: number): stri
 /** Where and when one movie plays nearby. Nothing is looked up until this is on screen. */
 export function ShowtimesPanel({
   id,
+  isOnMoviePage = false,
   movie,
   today,
 }: {
   id: string;
-  movie: WatchlistItem['movie'];
+  /** There the panel stands on its own, so it carries a heading. */
+  isOnMoviePage?: boolean;
+  movie: Pick<WatchlistItem['movie'], 'releaseDate' | 'title' | 'tmdbId'>;
   today: string;
 }) {
   const [zip, setZip] = useState(readSavedZip);
@@ -187,9 +191,14 @@ export function ShowtimesPanel({
     setIsEditingZip(false);
   }
 
+  const heading = isOnMoviePage
+    ? <h2 className="mb-4 text-lg font-semibold text-ink">Showtimes</h2>
+    : null;
+
   if (!zip || isEditingZip) {
     return (
       <section id={id} aria-label={`Showtimes for ${movie.title}`} className="border-t border-line pt-4">
+        {heading}
         <ZipForm initialZip={zip} onSubmit={changeZip} />
       </section>
     );
@@ -220,6 +229,7 @@ export function ShowtimesPanel({
       aria-label={`Showtimes for ${movie.title}`}
       className="flex flex-col gap-4 border-t border-line pt-4"
     >
+      {heading}
       <div className="flex flex-wrap items-end gap-3">
         <TextField
           label="Date"
@@ -244,7 +254,13 @@ export function ShowtimesPanel({
         <>
           <ul className="flex flex-col gap-5">
             {shown.map((theater) => (
-              <Theater key={theater.id} date={date} movieTitle={movie.title} theater={theater} />
+              <Theater
+                key={theater.id}
+                date={date}
+                heading={isOnMoviePage ? 'h3' : 'h4'}
+                movieTitle={movie.title}
+                theater={theater}
+              />
             ))}
           </ul>
           {missing.length > 0 ? <p>{missing.join(' and ')} times aren’t available right now.</p> : null}

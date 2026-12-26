@@ -18,6 +18,8 @@ export interface MovieListsState {
   announcement: string;
   /** Why the last change to this movie failed, if it did. */
   errorFor(tmdbId: number): string | null;
+  /** The movie's item on that list, or null while it is not on it. */
+  itemIdFor(tmdbId: number, watchlistId: string): string | null;
   /** Adds the movie to the list, or takes it off. */
   setOnList(tmdbId: number, watchlist: WatchlistSummary, onList: boolean): Promise<void>;
 }
@@ -112,6 +114,7 @@ export function useMovieLists(savedMovies: SavedMovies): MovieListsState {
     announcement,
     errorFor: (tmdbId) => errors[tmdbId] ?? null,
     isOnList: (tmdbId, watchlistId) => itemIdFor(tmdbId, watchlistId) !== null,
+    itemIdFor,
     isSaving: (tmdbId, watchlistId) => saving[keyOf(tmdbId, watchlistId)] ?? false,
     setOnList,
   };

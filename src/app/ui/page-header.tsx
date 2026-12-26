@@ -17,18 +17,23 @@ export interface PageHeaderProps {
   className?: string;
 }
 
+/** A link to the page this one was opened from. PageHeader renders it for `back`. */
+export function BackLink({ href, label }: { href: string; label: string }) {
+  return (
+    <p className="text-sm">
+      <TextLink href={href} className="inline-flex min-h-11 items-center no-underline hover:underline">
+        <span aria-hidden="true">←&nbsp;</span>
+        {label}
+      </TextLink>
+    </p>
+  );
+}
+
 /** The title block at the top of every page. */
 export function PageHeader({ title, description, actions, back, titleId, className }: PageHeaderProps) {
   return (
     <div className={cx('min-w-0', className)}>
-      {back ? (
-        <p className="mb-2 text-sm">
-          <TextLink href={back.href} className="inline-flex min-h-11 items-center no-underline hover:underline">
-            <span aria-hidden="true">←&nbsp;</span>
-            {back.label}
-          </TextLink>
-        </p>
-      ) : null}
+      {back ? <div className="mb-2"><BackLink {...back} /></div> : null}
       <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-3">
         <div className="min-w-0 flex-1 basis-64">
           <h1 id={titleId} className="text-2xl font-semibold tracking-tight text-ink sm:text-3xl [overflow-wrap:anywhere]">
