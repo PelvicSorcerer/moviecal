@@ -42,5 +42,14 @@ struct MoviecalShortcuts: AppShortcutsProvider {
             shortTitle: "Create List",
             systemImageName: "list.bullet"
         )
+        AppShortcut(
+            intent: OpenMovieIntent(),
+            phrases: [
+                "Open a movie in \(.applicationName)",
+                "Show a movie in \(.applicationName)",
+            ],
+            shortTitle: "Open Movie",
+            systemImageName: "film"
+        )
     }
 }

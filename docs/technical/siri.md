@@ -73,10 +73,12 @@ Apple says that any tool in the app makes **all** of its set phrases unavailable
 | Mark a movie watched | `MarkMovieWatchedIntent` | `MarkMovieWatchedByTitleIntent` |
 | Find showtimes | `FindShowtimesIntent` | `FindShowtimesByTitleIntent` |
 | Create a list | `CreateWatchlistIntent` | The same intent, with a gated `ToolIntent` extension |
+| Open a movie's page | `OpenMovieIntent` | `OpenMovieByTitleIntent` |
 
 - **Marking watched** looks only at movies on the person's lists. A mark belongs to the movie, so it shows on every list; a list name only narrows the search. Only the tool takes one.
 - **Showtimes** follow `ShowtimesRules`: movies outside the app's window are never looked up, and don't count when two share a title. The ZIP code comes from the app. The card keeps the source's credit, which its terms ask for. Redrawing the card or showing choices makes no request, because one source has a small weekly limit. It needs an unlocked phone because the theaters give away roughly where the person lives.
 - **Creating a list** isn't safe to repeat. When the outcome is unknown, the answer says to check the app first.
+- **Opening a movie** looks on the person's lists first. One movie there with exactly that title opens, even if others share the title. Otherwise it searches too, and offers what it finds if no title clearly fits. Both intents look in the background and finish with `OpenMoviePageIntent` (`opensIntent`), as does a tap on the card, so the app comes up only once there is a page to show. That intent moves the app through `AppNavigator`, which any later action that opens a screen should extend. Someone signed out gets the sign-in screen. A sheet the person is only reading closes; one they are typing in stays, with the page waiting behind it.
 
 ## Which route adding a movie uses
 
@@ -111,3 +113,4 @@ The checks compile the iOS 27.3 code but never run it, because the hosted Mac is
 - [ ] Mark watched, showtimes and create a list: each works by voice with Siri AI, and by set phrase on an iPhone without it.
 - [ ] Mark watched and showtimes: a title two movies share shows a list, and a tap marks the movie or shows its times in place of the list.
 - [ ] The link in the showtimes card's credit opens.
+- [ ] Open a movie: "Show Dune: Part Three in MovieCal" opens its page with the app closed, in the background and open on another tab. Apple doesn't say whether a tool may end with `opensIntent`, or whether a tap on a card may bring up the app, so check both.

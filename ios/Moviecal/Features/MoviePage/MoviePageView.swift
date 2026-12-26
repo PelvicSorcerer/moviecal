@@ -26,6 +26,7 @@ struct MoviePageScreen: View {
         .toolbar(removing: .title)
         .sheet(isPresented: $isShowingShowtimes) {
             ShowtimesView(viewModel: ShowtimesViewModel(movie: viewModel.movie, apiClient: apiClient))
+                .closesWhenNavigating()
         }
         .alert(
             "Couldn't Update Movie",

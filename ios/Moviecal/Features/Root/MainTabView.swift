@@ -6,37 +6,33 @@ struct MainTabView: View {
     let apiClient: APIClient
     let authStore: AuthStore
     let siteLinks: SiteLinks
+    @Bindable var navigator: AppNavigator
 
-    private enum Tab {
-        case search, watchlist, settings
-    }
-
-    @State private var tab = Tab.search
     @Environment(JoinListViewModel.self) private var joinList: JoinListViewModel?
 
     var body: some View {
-        TabView(selection: $tab) {
-            SearchView(apiClient: apiClient)
+        TabView(selection: $navigator.tab) {
+            SearchView(apiClient: apiClient, path: $navigator.searchPath)
                 .tabItem {
                     Label("Search", systemImage: "magnifyingglass")
                 }
-                .tag(Tab.search)
+                .tag(AppNavigator.Tab.search)
 
             WatchlistView(apiClient: apiClient)
                 .tabItem {
                     Label("Watchlist", systemImage: "bookmark")
                 }
-                .tag(Tab.watchlist)
+                .tag(AppNavigator.Tab.watchlist)
 
             SettingsView(apiClient: apiClient, authStore: authStore, links: siteLinks)
                 .tabItem {
                     Label("Settings", systemImage: "gearshape")
                 }
-                .tag(Tab.settings)
+                .tag(AppNavigator.Tab.settings)
         }
         // Someone who had to sign in again starts on Search.
         .onChange(of: joinList?.joined) { _, joined in
-            if joined != nil { tab = .watchlist }
+            if joined != nil { navigator.tab = .watchlist }
         }
     }
 }
