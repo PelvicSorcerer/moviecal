@@ -162,76 +162,71 @@ final class AppShellSnapshotTests: XCTestCase {
         mockClient.emit(.initialSession, session: MockSupabaseAuthClient.makeSession(email: "person@example.com"))
         await waitForSignedIn(authStore, email: "person@example.com")
 
-        // Rendering happens synchronously before the view's `.task` runs, so
-        // this captures the calendar section's idle/loading appearance
-        // regardless of whether a request handler is registered.
         assertSnapshot(of: SettingsView(apiClient: makeAPIClient(), authStore: authStore, links: siteLinks), named: "Settings")
     }
 
+    /// Made-up link: the real one is a secret.
+    private func calendarPage(
+        _ state: CalendarSubscriptionViewModel.LoadState,
+        rotationErrorMessage: String? = nil,
+        didCopyLink: Bool = false,
+        appleCalendarFailed: Bool = false
+    ) -> some View {
+        NavigationStack {
+            CalendarSubscriptionContentView(
+                state: state,
+                rotationErrorMessage: rotationErrorMessage,
+                didCopyLink: didCopyLink,
+                appleCalendarFailed: appleCalendarFailed
+            )
+        }
+    }
+
+    private var madeUpCalendar: CalendarSubscriptionViewModel.LoadState {
+        .loaded(URL(string: "https://calendar.example.test/")!)
+    }
+
     func testCalendarSubscriptionLoadingSnapshot() {
-        assertSnapshot(
-            of: Form { Section("Calendar Subscription") { CalendarSubscriptionSectionView(state: .loading, onRetry: {}) } },
-            named: "CalendarSubscription-Loading"
-        )
+        assertSnapshot(of: calendarPage(.loading), named: "CalendarSubscription-Loading")
     }
 
     func testCalendarSubscriptionLoadedSnapshot() {
-        let url = URL(string: "https://calendar.example.test/")!
-        assertSnapshot(
-            of: Form { Section("Calendar Subscription") { CalendarSubscriptionSectionView(state: .loaded(url), onRetry: {}) } },
-            named: "CalendarSubscription-Loaded",
-            size: CGSize(width: 390, height: 1100)
-        )
+        assertSnapshot(of: calendarPage(madeUpCalendar), named: "CalendarSubscription-Loaded")
     }
 
     func testCalendarSubscriptionLargeTextSnapshot() {
-        let url = URL(string: "https://calendar.example.test/")!
         assertSnapshot(
-            of: Form { Section("Calendar Subscription") { CalendarSubscriptionSectionView(state: .loaded(url), didCopyLink: true, onRetry: {}) } }
-                .dynamicTypeSize(.accessibility3),
-            named: "CalendarSubscription-LargeText"
+            of: calendarPage(madeUpCalendar, didCopyLink: true).dynamicTypeSize(.accessibility3),
+            named: "CalendarSubscription-LargeText",
+            size: CGSize(width: 390, height: 1900)
         )
     }
 
-    func testCalendarSubscriptionRotateConfirmationSnapshot() {
-        let url = URL(string: "https://calendar.example.test/")!
+    func testCalendarSubscriptionActionErrorsSnapshot() {
         assertSnapshot(
-            of: Form {
-                Section("Calendar Subscription") {
-                    CalendarSubscriptionSectionView(
-                        state: .loaded(url),
-                        isConfirmingRotation: true,
-                        onRetry: {}
-                    )
-                }
-            },
-            named: "CalendarSubscription-RotateConfirm",
-            size: CGSize(width: 390, height: 1100)
-        )
-    }
-
-    func testCalendarSubscriptionRotatedSnapshot() {
-        let url = URL(string: "https://calendar.example.test/rotated")!
-        assertSnapshot(
-            of: Form {
-                Section("Calendar Subscription") {
-                    CalendarSubscriptionSectionView(state: .loaded(url), onRetry: {})
-                }
-            },
-            named: "CalendarSubscription-Rotated",
-            size: CGSize(width: 390, height: 1100)
+            of: calendarPage(
+                madeUpCalendar,
+                rotationErrorMessage: "Unable to reset your calendar link. Try again.",
+                appleCalendarFailed: true
+            ),
+            named: "CalendarSubscription-ActionErrors"
         )
     }
 
     func testCalendarSubscriptionErrorSnapshot() {
         assertSnapshot(
-            of: Form {
-                Section("Calendar Subscription") {
-                    CalendarSubscriptionSectionView(state: .failed("Unable to load your calendar subscription link. Try again."), onRetry: {})
-                }
-            },
+            of: calendarPage(.failed("Unable to load your calendar subscription link. Try again.")),
             named: "CalendarSubscription-Error"
         )
+    }
+
+    func testCalendarAppStepsSnapshots() {
+        for app in OtherCalendarApp.allCases {
+            assertSnapshot(
+                of: NavigationStack { CalendarAppStepsView(app: app, didCopyLink: false, onCopyLink: {}) },
+                named: "CalendarSteps-\(app.rawValue)"
+            )
+        }
     }
 
     private var sampleLists: [WatchlistSummary] {
