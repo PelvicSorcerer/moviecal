@@ -86,7 +86,7 @@ final class AppShellSnapshotTests: XCTestCase {
         lists: [WatchlistSummary],
         savedMovies: [Int: [String: String]] = [:],
         changeErrors: [Int: String] = [:]
-    ) -> SearchContentView {
+    ) -> some View {
         let result = MovieSearchResult(
             tmdbId: 603,
             title: "The Matrix",
@@ -94,13 +94,15 @@ final class AppShellSnapshotTests: XCTestCase {
             posterPath: nil,
             overview: "A hacker discovers the truth."
         )
-        return SearchContentView(
+        let content = SearchContentView(
             state: .loaded([result]),
             listsState: .loaded(lists),
             savedMovies: savedMovies,
             changeErrors: changeErrors,
             onRetry: {}
         )
+        // The rows open a page, so they are dimmed outside a stack.
+        return NavigationStack { content.toolbar(.hidden, for: .navigationBar) }
     }
 
     private var searchLists: [WatchlistSummary] {

@@ -56,6 +56,16 @@ struct WatchlistDetailScreen: View {
             onArrange: { viewModel.arrange($0) },
             onShowtimes: { showtimesMovie = $0 }
         )
+        .navigationDestination(for: WatchlistItem.self) { item in
+            let placement = MoviePlacement(watchlistId: summary.id, name: displayName, itemId: item.id)
+            MoviePageScreen(
+                opening: MovieOpening(
+                    movie: item.movie, placements: [placement], watched: .known(at: item.watchedAt)
+                ),
+                apiClient: apiClient,
+                onChange: { await viewModel.load() }
+            )
+        }
         .navigationTitle(displayName)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -390,6 +400,7 @@ struct WatchlistDetailContentView: View {
             onSetWatched: { watched in Task { await onSetWatched(item, watched) } },
             onShowtimes: hasShowtimes ? { onShowtimes(item.movie) } : nil
         )
+        .opensPage(for: item)
         if canEdit {
             // VoiceOver offers the swipe action as a custom action on the row.
             row

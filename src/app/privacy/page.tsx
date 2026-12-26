@@ -11,7 +11,7 @@ export const metadata: Metadata = {
 // Every statement on this page describes what the code and the production setup
 // do today. If you change what is stored, sent to another company or kept in the
 // browser, change this page and the date in the same pull request.
-const LAST_UPDATED = 'December 24, 2026';
+const LAST_UPDATED = 'December 26, 2026';
 const CONTACT_EMAIL = 'privacy@pelvicsorcerer.com';
 const GOOGLE_POLICY_URL = 'https://developers.google.com/terms/api-services-user-data-policy';
 
@@ -155,8 +155,8 @@ export default function PrivacyPage() {
           </li>
         </List>
         <p>
-          Links to IMDb, Letterboxd, theaters and ticket sellers take you to other websites, which have
-          their own privacy policies. We may also disclose information if the law requires it.
+          Links to IMDb, Letterboxd, YouTube, theaters and ticket sellers take you to other websites,
+          which have their own privacy policies. We may also disclose information if the law requires it.
         </p>
       </Section>
 
