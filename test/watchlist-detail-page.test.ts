@@ -82,7 +82,7 @@ describe('watchlist detail page', () => {
             id: 42,
             tmdbId: 603,
             title: 'The Matrix',
-            releaseDate: '1999-03-31',
+            releaseDate: null,
             overview: 'A hacker discovers the truth.',
             posterPath: '/matrix.jpg',
           },

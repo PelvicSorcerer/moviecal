@@ -32,6 +32,8 @@ test('a pasted list is matched, checked and saved', async ({
     (await getPersonalWatchlistViaApi()).items.map((item) => item.movie.tmdbId).sort(),
   ).toEqual([TEST_TMDB_IDS.INCEPTION, TEST_TMDB_IDS.MATRIX].sort());
   await page.getByRole('link', { name: 'View list' }).click();
+  // Lists open on soonest first, which leaves out movies this old.
+  await page.getByRole('button', { name: 'Show latest first' }).click();
   await expect(page.getByRole('heading', { name: 'Inception' })).toBeVisible();
 });
 
