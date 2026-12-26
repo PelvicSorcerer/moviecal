@@ -23,7 +23,7 @@ During [Apple's preview](https://developer.apple.com/documentation/appintents/si
      extension SomeIntent: ToolIntent {}
      ```
    - *Otherwise:* write a separate `@available(iOS 27.3, *) @AppIntent(.tool)` intent over the same service, as `AddMovieByTitleIntent` does.
-4. **Write the title, description and every parameter description for someone who has never seen the app.** Siri picks and fills the action from that text alone.
+4. **Write the title, description and every parameter description for someone who has never seen the app.** Siri picks and fills the action from that text, and uses the description's search keywords to find it. Use the words people say. See [Getting Siri to pick the action](#getting-siri-to-pick-the-action).
 5. **Say what happened, and show it** with a `SnippetIntent` (see [Pictures](#pictures)). Siri AI didn't draw our card for an entity returned with `ReturnsValue`.
 6. Set `authenticationPolicy` to `.requiresLocalDeviceAuthentication` for anything that reads or changes a person's lists. Confirm before deleting or affecting other people, not before adding.
 7. **Build, then run Apple's Siri Integration Advisor** and fix what applies:
@@ -42,6 +42,15 @@ The guidance inside Xcode 27.3 (`siri-app-integration`, tool intents) says that 
 - Movies already on a list, and the lists themselves, can be found once they are made available that way.
 - Any other movie can't: TMDb's catalog is too big to index. `AddMovieByTitleIntent` therefore takes the title as text and searches in the app. It adds a movie without asking only when exactly one result has that title, and that year if one was said. Otherwise it adds nothing and answers with its own list of up to four movies, even for one loose match. Movies already on the watchlist are marked "On your watchlist" before any tap, and Siri says so too, also when a single match is already there. Tapping another one adds it. If the person answers in words, Siri should run the action again with the exact title and year. Two other ways were tried: `needsDisambiguationError` works, but Siri draws that list itself, without posters; `requestChoice` probably caused an error on an iPhone, and Xcode's guidance keeps it for a small fixed set of options.
 - The title is a required parameter, so Siri always gets one. The cost is that someone signed out may be asked for a title before being told to sign in.
+
+### Getting Siri to pick the action
+
+Nothing guarantees it. The guidance inside Xcode 27.3 (`siri-evaluations`) calls Siri nondeterministic: the same sentence can fail once and work the next time. It says to try at least three times before changing the app. What we do to improve the odds:
+
+- **The add action's title and description use the sentence people say**, "add … to MovieCal", and say that a title may be unreleased or little known.
+- **Adding a movie in the app is donated to Siri** (`SiriAddDonations`). [Apple says](https://developer.apple.com/documentation/appintents/bringing-custom-actions-and-content-to-siri) donations help Siri tell actions apart. Only adds to the person's own list count, because that is what the action does. Removing the movie before the app closes takes its donation back, and signing out clears them all.
+
+Neither is proven to help here.
 
 ### Pictures
 
@@ -93,7 +102,8 @@ The checks compile the iOS 27.3 code but never run it, because the hosted Mac is
 - [x] Tool: a `SnippetIntent` with posters and buttons, returned as the result. It showed, and tapping a row redrew it, on 1.0 (7), 2026-12-25. The same list in `requestConfirmation` also showed, with an extra Add button.
 - [x] Category: "Add Halloween to my MovieCal watchlist" reached MovieCal on 1.0 (7) and showed a poster, but added the 1978 movie without asking.
 - [x] Tool: "Add dune to moviecal" showed four movies with posters on 1.0 (8), 2026-12-25. Tapping one that was already on the watchlist only turned its plus into a check mark, which looked as if nothing had happened, so such movies are now marked from the start.
-- [ ] Tool: "add Ray Gunn to moviecal" on 1.0 (8) ended in Siri's "no matching service or tool", and no search for it reached the server. Siri probably never ran the tool. Not explained yet.
+- [x] Tool: "add Ray Gunn to moviecal" on 1.0 (8), 2026-12-25, ended in Siri's "no matching service or tool", and no search for it reached the server, so Siri probably never ran the tool. About ten minutes later it worked with the same build.
+- [ ] Tool: with the title and description that say "add … to MovieCal", sentences naming only an unreleased movie work more often. Try each at least three times.
 - [ ] Tool: the finished version. Tapping a poster adds the movie, saying "the 2018 one" adds that one, and Siri never picks one itself, even for a single loose match. Only the action's description tells Siri to wait, so watch for an add nobody asked for.
 - [ ] Tool: two adds in one conversation add two different movies.
 - [ ] Tool: the card after an add has a poster and readable text, in light and dark mode.

@@ -4,10 +4,12 @@ import XCTest
 @MainActor
 final class SearchViewModelTests: XCTestCase {
     private var baseURL: URL!
+    private var siriDonations: RecordingSiriAddDonations!
 
     override func setUp() {
         super.setUp()
         baseURL = URL(string: "https://api.moviecal.test")!
+        siriDonations = RecordingSiriAddDonations()
     }
 
     override func tearDown() {
@@ -22,7 +24,7 @@ final class SearchViewModelTests: XCTestCase {
             tokenProvider: StubTokenProvider(),
             session: MockURLProtocol.makeSession()
         )
-        return SearchViewModel(apiClient: apiClient, debounceInterval: .milliseconds(1))
+        return SearchViewModel(apiClient: apiClient, siriDonations: siriDonations, debounceInterval: .milliseconds(1))
     }
 
     private func response(statusCode: Int, url: URL) -> HTTPURLResponse {
@@ -288,6 +290,26 @@ final class SearchViewModelTests: XCTestCase {
     }
 
     /// The server answers `200` with the existing item for a movie already there.
+    func testOnlySuccessfulChangesToThePersonalListAreDonatedToSiri() async {
+        var status = 500
+        _ = serve(lists: { [self.personal, self.shared] }) { request in
+            request.httpMethod == "DELETE" ? (204, Data()) : (status, self.itemJSON(id: "item-1"))
+        }
+        let viewModel = await searchedViewModel()
+
+        await viewModel.setOnList(603, personal, onList: true)
+        XCTAssertEqual(siriDonations.log, [])
+
+        status = 201
+        await viewModel.setOnList(603, shared, onList: true)
+        await viewModel.setOnList(603, shared, onList: false)
+        XCTAssertEqual(siriDonations.log, [])
+
+        await viewModel.setOnList(603, personal, onList: true)
+        await viewModel.setOnList(603, personal, onList: false)
+        XCTAssertEqual(siriDonations.log, ["added 603 The Matrix", "removed 603"])
+    }
+
     func testAddingTwiceSucceeds() async {
         _ = serve(lists: { [self.personal] }, write: { _ in (200, self.itemJSON(id: "item-1")) })
         let viewModel = await searchedViewModel()
