@@ -26,8 +26,9 @@ final class SocialSignInViewModel {
     }
 
     var question: Question? { pending?.question }
-    /// Who the question is about. Kept after the answer, because the question is
-    /// still on screen while it slides away.
+    /// Who the person last chose to continue with, which is who the question is
+    /// about. It outlives the answer, because the question is still on screen
+    /// while it slides away.
     private(set) var provider = SocialProvider.apple
     var offersGoogle: Bool { requestGoogle != nil }
     private(set) var isWorking = false
@@ -90,6 +91,7 @@ final class SocialSignInViewModel {
         guard let requestGoogle else { return }
 
         await work { [self] in
+            provider = .google
             let nonce = SignInNonce()
             do {
                 // Closing Google's page is a choice, not a problem.

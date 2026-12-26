@@ -197,7 +197,7 @@ private struct AppleSignInButton: View {
         .clipShape(Capsule())
         .opacity(viewModel.isWorking ? 0.5 : 1)
         .overlay {
-            if viewModel.isWorking { ProgressView() }
+            if viewModel.isWorking && viewModel.provider == .apple { ProgressView() }
         }
         .disabled(viewModel.isWorking)
         .accessibilityIdentifier("signIn.apple")
@@ -233,6 +233,9 @@ private struct GoogleSignInButton: View {
         // Without this a tap anywhere in the row presses both buttons.
         .buttonStyle(.borderless)
         .opacity(viewModel.isWorking ? 0.5 : 1)
+        .overlay {
+            if viewModel.isWorking && viewModel.provider == .google { ProgressView() }
+        }
         .disabled(viewModel.isWorking)
         .accessibilityIdentifier("signIn.google")
     }
