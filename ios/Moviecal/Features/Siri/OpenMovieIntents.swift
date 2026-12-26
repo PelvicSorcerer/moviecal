@@ -31,10 +31,17 @@ struct OpenMovieIntent: AppIntent {
     }
 }
 
-/// Looks on the person's lists first, then in search.
+/// Looks on the person's lists first, then in search. Shortcuts shows the
+/// suggestions when it asks for a movie; without any it had nothing to pick or type in.
 struct OpenableMovieQuery: EntityStringQuery {
     @Dependency private var watchlist: SiriWatchlistService
+    @Dependency private var lists: SiriListService
     @Dependency private var opener: SiriOpenService
+
+    @MainActor
+    func suggestedEntities() async throws -> [MovieEntity] {
+        try await lists.suggestedMovies().map(MovieEntity.init)
+    }
 
     @MainActor
     func entities(matching string: String) async throws -> [MovieEntity] {

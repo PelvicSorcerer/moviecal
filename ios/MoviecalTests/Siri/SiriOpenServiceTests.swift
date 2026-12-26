@@ -7,6 +7,7 @@ final class SiriOpenServiceTests: XCTestCase {
     private var authClient: MockSupabaseAuthClient!
     private var watchlist: SiriWatchlistService!
     private var navigator: AppNavigator!
+    private var lists: SiriListService!
     private var opener: SiriOpenService!
     private var storeURL: URL!
     private var requests: [String] = []
@@ -36,10 +37,11 @@ final class SiriOpenServiceTests: XCTestCase {
                 fetch: { _ in throw URLError(.notConnectedToInternet) }
             )
         )
+        lists = SiriListService(apiClient: apiClient, watchlist: watchlist)
         navigator = AppNavigator()
         opener = SiriOpenService(
             watchlist: watchlist,
-            lists: SiriListService(apiClient: apiClient, watchlist: watchlist),
+            lists: lists,
             navigator: navigator
         )
         MockURLProtocol.requestHandler = { request in
@@ -157,6 +159,15 @@ final class SiriOpenServiceTests: XCTestCase {
         await assertThrows(.serverTrouble, "Dune")
         MockURLProtocol.requestHandler = { _ in throw URLError(.notConnectedToInternet) }
         await assertThrows(.offline, "Dune")
+    }
+
+    func testSuggestsListedMoviesAndCanOpenThem() async throws {
+        stub(listed: [(1, "Dune", "2021-09-15"), (2, "Heat", "1995-12-15"), (3, "Alien", "1979-05-25")], found: [])
+
+        let suggested = try await lists.suggestedMovies(limit: 2)
+        XCTAssertEqual(suggested.map(\.tmdbId), [1, 2])
+        opener.open(tmdbId: 2)
+        XCTAssertEqual(navigator.searchPath.map(\.movie.title), ["Heat"])
     }
 
     // MARK: - Opening the page
