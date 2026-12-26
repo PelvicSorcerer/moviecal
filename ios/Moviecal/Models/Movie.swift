@@ -2,7 +2,7 @@ import Foundation
 
 /// A movie as it appears inside a watchlist item. Matches `WatchlistMovie` in
 /// `docs/api/v1-contract.md`.
-public struct Movie: Codable, Equatable, Identifiable {
+public struct Movie: Codable, Hashable, Identifiable {
     public let id: Int
     public let tmdbId: Int
     public let title: String
@@ -33,8 +33,12 @@ public struct Movie: Codable, Equatable, Identifiable {
 
 extension Movie {
     var posterURL: URL? {
-        guard let posterPath, !posterPath.isEmpty else { return nil }
-        return URL(string: "https://image.tmdb.org/t/p/w200\(posterPath)")
+        TMDbImage.url(posterPath, width: 200)
+    }
+
+    /// For the movie page, which shows the poster larger than a row does.
+    var largePosterURL: URL? {
+        TMDbImage.url(posterPath, width: 500)
     }
 
     /// The website's wording: "Mar 31, 1999", or "Release date TBA".

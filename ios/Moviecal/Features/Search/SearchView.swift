@@ -7,11 +7,11 @@ struct SearchView: View {
     @State private var viewModel: SearchViewModel
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.hasVerticalToolbar) private var hasVerticalToolbar
-    private let websiteURL: URL
+    private let apiClient: APIClient
 
     init(apiClient: APIClient) {
         _viewModel = State(initialValue: SearchViewModel(apiClient: apiClient))
-        websiteURL = apiClient.websiteURL
+        self.apiClient = apiClient
     }
 
     var body: some View {
@@ -22,7 +22,7 @@ struct SearchView: View {
                 savedMovies: viewModel.savedMovies,
                 saving: viewModel.saving,
                 changeErrors: viewModel.changeErrors,
-                websiteURL: websiteURL,
+                websiteURL: apiClient.websiteURL,
                 onRetry: { await viewModel.retry() },
                 onRetryLists: { await viewModel.refreshLists() },
                 onSetOnList: { tmdbId, list, onList in
@@ -31,6 +31,11 @@ struct SearchView: View {
                     }
                 }
             )
+            .navigationDestination(for: MovieOpening.self) { opening in
+                MoviePageScreen(
+                    opening: opening, apiClient: apiClient, onChange: { await viewModel.refreshLists() }
+                )
+            }
             .navigationTitle("Search")
             .searchable(text: $viewModel.query, placement: searchFieldPosition.placement, prompt: "Movies")
             // The lists may have changed on another tab.
@@ -101,6 +106,16 @@ struct SearchContentView: View {
         if case .loaded(let lists) = listsState { lists } else { [] }
     }
 
+    /// Leaves the lists out unless each one is known by name.
+    func opening(_ result: MovieSearchResult) -> MovieOpening {
+        let saved = savedMovies[result.tmdbId] ?? [:]
+        let placements = lists.compactMap { list in
+            saved[list.id].map { MoviePlacement(watchlistId: list.id, name: list.name, itemId: $0) }
+        }
+        let isComplete = !lists.isEmpty && placements.count == saved.count
+        return MovieOpening(movie: result.movie, placements: isComplete ? placements : nil)
+    }
+
     var body: some View {
         Group {
             switch state {
@@ -136,6 +151,7 @@ struct SearchContentView: View {
                                 Task { await onSetOnList(result.tmdbId, list, onList) }
                             }
                         )
+                        .opensPage(for: opening(result))
                     }
                 }
                 .listStyle(.plain)
@@ -232,13 +248,9 @@ private struct SearchResultRow: View {
             .accessibilityLabel(onList ? "Remove \(movie.title) from \(list.name)" : "Add \(movie.title) to \(list.name)")
         } else if lists.count > 1 {
             Menu {
-                ForEach(lists) { list in
-                    Toggle(list.name, isOn: Binding(
-                        get: { listIds.contains(list.id) },
-                        set: { onSetOnList(list, $0) }
-                    ))
-                    .disabled(savingIds.contains(list.id))
-                }
+                MovieListToggles(
+                    lists: lists, listIds: listIds, savingIds: savingIds, onSetOnList: onSetOnList
+                )
             } label: {
                 if !savingIds.isEmpty {
                     Text("Saving…")

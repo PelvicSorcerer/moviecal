@@ -1,0 +1,61 @@
+import Foundation
+
+/// Everything the movie page shows about one movie. Matches
+/// `GET /api/v1/movies/{tmdbId}` in `docs/api/v1-contract.md`. What TMDb
+/// doesn't know is nil or empty.
+struct MovieDetails: Decodable, Equatable {
+    struct CastMember: Decodable, Equatable {
+        let name: String
+        let character: String?
+        let profilePath: String?
+
+        var photoURL: URL? { TMDbImage.url(profilePath, width: 185) }
+    }
+
+    let title: String
+    let releaseDate: String?
+    let posterPath: String?
+    let overview: String?
+    let imdbId: String?
+    let runtimeMinutes: Int?
+    let genres: [String]
+    let directors: [String]
+    let cast: [CastMember]
+    let trailerUrl: URL?
+
+    /// "2h 16m", "2h" or "45m".
+    var runtimeText: String? { runtime(.narrow) }
+
+    /// The runtime in full words, for VoiceOver.
+    var spokenRuntime: String? { runtime(.wide) }
+
+    private func runtime(_ width: Duration.UnitsFormatStyle.UnitWidth) -> String? {
+        guard let runtimeMinutes, runtimeMinutes > 0 else { return nil }
+        return Duration.seconds(runtimeMinutes * 60).formatted(
+            .units(allowed: [.hours, .minutes], width: width).locale(Locale(identifier: "en_US"))
+        )
+    }
+}
+
+/// One of the person's lists that has the movie.
+struct MoviePlacement: Decodable, Hashable {
+    let watchlistId: String
+    let name: String
+    let itemId: String
+}
+
+/// The movie page's whole answer: the movie, and where it stands for the
+/// person who asked.
+struct MovieDetailsResponse: Decodable, Equatable {
+    let movie: MovieDetails
+    let lists: [MoviePlacement]
+    let watchedAt: String?
+}
+
+/// TMDb's pictures, at the size that suits where they are shown.
+enum TMDbImage {
+    static func url(_ path: String?, width: Int) -> URL? {
+        guard let path, !path.isEmpty else { return nil }
+        return URL(string: "https://image.tmdb.org/t/p/w\(width)\(path)")
+    }
+}

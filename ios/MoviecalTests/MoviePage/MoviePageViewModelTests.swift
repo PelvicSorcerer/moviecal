@@ -1,0 +1,221 @@
+import XCTest
+@testable import Moviecal
+
+@MainActor
+final class MoviePageViewModelTests: XCTestCase {
+    private let server = FakeMovieServer()
+    private let inTheaters = "1999-04-10"
+    private let mark = "2026-12-20T00:00:00.000Z"
+
+    override func setUp() {
+        super.setUp()
+        server.start()
+    }
+
+    override func tearDown() {
+        MockURLProtocol.requestHandler = nil
+        super.tearDown()
+    }
+
+    private func editable(_ page: MoviePageViewModel, _ id: String) -> WatchlistSummary {
+        page.editableLists!.first { $0.id == id }!
+    }
+
+    // MARK: - Details
+
+    func testShowsWhatTheRowKnewThenTheRest() async {
+        server.items = ["p1": "a"]
+        let page = server.page()
+        XCTAssertEqual(page.movie.overview, "A hacker discovers the truth.")
+        XCTAssertTrue(page.isLoading)
+        XCTAssertNil(page.mainAction)
+
+        await page.load()
+
+        XCTAssertFalse(page.isLoading)
+        XCTAssertFalse(page.loadFailed)
+        XCTAssertEqual(page.movie.imdbId, "tt0133093")
+        XCTAssertEqual(page.details?.runtimeText, "2h 16m")
+        XCTAssertEqual(page.details?.spokenRuntime, "2 hours, 16 minutes")
+        XCTAssertEqual(page.details?.cast.map(\.character), ["Neo", "Morpheus", nil, "Agent Smith"])
+        XCTAssertEqual(page.details?.trailerUrl?.host(), "www.youtube.com")
+        XCTAssertEqual(page.placements, [MoviePlacement(watchlistId: "p1", name: "My Watchlist", itemId: "a")])
+        XCTAssertEqual(page.editableLists?.map(\.id), ["p1", "s1"], "A list that can't be edited isn't offered")
+    }
+
+    func testMissingDetailsDecodeAndKeepWhatTheRowKnew() async {
+        server.movie = FakeMovieServer.bare
+        let page = server.page()
+        await page.load()
+
+        XCTAssertFalse(page.loadFailed)
+        XCTAssertNil(page.details?.runtimeText)
+        XCTAssertNil(page.details?.trailerUrl)
+        XCTAssertEqual(page.movie.releaseDate, "1999-03-31")
+        XCTAssertEqual(page.movie.overview, "A hacker discovers the truth.")
+    }
+
+    func testFailedDetailsKeepTheRowsFactsUntilARetry() async {
+        server.detailsStatus = 503
+        let known = MoviePlacement(watchlistId: "p1", name: "My Watchlist", itemId: "a")
+        let page = server.page(MovieOpening(movie: FakeMovieServer.row, placements: [known], watched: .known(at: mark)))
+        await page.load()
+
+        XCTAssertTrue(page.loadFailed)
+        XCTAssertEqual(page.movie.title, "The Matrix")
+        XCTAssertEqual(page.placements, [known])
+        XCTAssertEqual(page.mainAction, .rateOnLetterboxd)
+
+        server.detailsStatus = 200
+        await page.load()
+        XCTAssertFalse(page.loadFailed)
+        XCTAssertNotNil(page.details)
+    }
+
+    func testRuntimeAndWatchedDayText() async {
+        for (minutes, text) in [(45, "45m"), (120, "2h"), (61, "1h 1m")] {
+            server.movie = FakeMovieServer.full.replacing("136", with: "\(minutes)")
+            let page = server.page()
+            await page.load()
+            XCTAssertEqual(page.details?.runtimeText, text)
+        }
+        XCTAssertEqual(MoviePageContentView.watchedDay("2026-12-23T12:00:00.000Z"), "Dec 23, 2026")
+        XCTAssertEqual(MoviePageContentView.watchedDay("2026-12-23T12:00:00Z"), "Dec 23, 2026")
+        XCTAssertNil(MoviePageContentView.watchedDay("soon"))
+    }
+
+    func testPageUsesLargerPictures() {
+        let movie = Movie(id: 1, tmdbId: 1, title: "A", releaseDate: nil, posterPath: "/a.jpg", overview: nil)
+        XCTAssertEqual(movie.posterURL?.absoluteString, "https://image.tmdb.org/t/p/w200/a.jpg")
+        XCTAssertEqual(movie.largePosterURL?.absoluteString, "https://image.tmdb.org/t/p/w500/a.jpg")
+    }
+
+    // MARK: - The main button
+
+    func testMainActionFollowsTheMovie() {
+        func action(on lists: Int?, _ watched: MovieOpening.Watched, today: String) -> MoviePageViewModel.MainAction? {
+            let placements = lists.map { count in
+                (0..<count).map { MoviePlacement(watchlistId: "\($0)", name: "", itemId: "") }
+            }
+            return server.page(
+                MovieOpening(movie: FakeMovieServer.row, placements: placements, watched: watched), today: today
+            ).mainAction
+        }
+        let later = "2026-12-26"
+        XCTAssertEqual(action(on: 1, .known(at: nil), today: inTheaters), .showtimes)
+        XCTAssertEqual(action(on: 0, .unknown, today: inTheaters), .showtimes)
+        XCTAssertEqual(action(on: 0, .unknown, today: later), .addToList)
+        XCTAssertEqual(action(on: 1, .known(at: mark), today: inTheaters), .rateOnLetterboxd)
+        XCTAssertEqual(action(on: 1, .known(at: mark), today: later), .rateOnLetterboxd)
+        XCTAssertNil(action(on: 1, .known(at: nil), today: later))
+        XCTAssertNil(action(on: 1, .unknown, today: inTheaters), "Not before the mark is known")
+        XCTAssertNil(action(on: nil, .unknown, today: later))
+    }
+
+    func testSearchOpensThePageWithTheListsItKnows() {
+        let result = MovieSearchResult(tmdbId: 603, title: "The Matrix", releaseDate: nil, posterPath: nil, overview: nil)
+        let list = WatchlistSummary(
+            id: "p1", kind: .personal, name: "Mine", ownerUserId: "u", role: .owner, canEdit: true
+        )
+        func placements(_ saved: [String: String], lists: SearchViewModel.ListsState) -> [MoviePlacement]? {
+            SearchContentView(state: .idle, listsState: lists, savedMovies: [603: saved], onRetry: {})
+                .opening(result).placements
+        }
+        XCTAssertEqual(
+            placements(["p1": "a"], lists: .loaded([list])),
+            [MoviePlacement(watchlistId: "p1", name: "Mine", itemId: "a")]
+        )
+        XCTAssertEqual(placements([:], lists: .loaded([list])), [])
+        XCTAssertNil(placements(["other": "b"], lists: .loaded([list])))
+        XCTAssertNil(placements([:], lists: .failed))
+    }
+
+    // MARK: - Changes
+
+    func testMarkingWatchedAndUndoingItTellTheScreenBehind() async {
+        server.items = ["s2": "c"]
+        var changes = 0
+        let page = server.page(onChange: { changes += 1 })
+        await page.load()
+
+        await page.setWatched(true)
+        XCTAssertEqual(page.watched, .known(at: "2026-12-23T18:00:00.000Z"))
+        XCTAssertEqual(page.mainAction, .rateOnLetterboxd)
+        XCTAssertEqual(changes, 1)
+
+        await page.setWatched(false)
+        XCTAssertEqual(page.watched, .known(at: nil))
+        XCTAssertEqual(changes, 2)
+        XCTAssertEqual(server.changes, ["PUT watchlists/s2/items/c/watched", "DELETE watchlists/s2/items/c/watched"])
+        XCTAssertNil(page.errorMessage)
+    }
+
+    func testFailedMarkGoesBackAndSaysSo() async {
+        server.items = ["p1": "a"]
+        server.watchedAt = mark
+        server.changeStatus = 500
+        var changes = 0
+        let page = server.page(onChange: { changes += 1 })
+        await page.load()
+
+        await page.setWatched(false)
+
+        XCTAssertEqual(page.watched, .known(at: mark))
+        XCTAssertEqual(page.errorMessage, "Unable to save that for \"The Matrix\". Please try again.")
+        XCTAssertEqual(changes, 0)
+        page.dismissError()
+        XCTAssertNil(page.errorMessage)
+    }
+
+    func testAddingAndRemovingChangeOnlyThatList() async {
+        let donations = RecordingSiriAddDonations()
+        var changes = 0
+        let page = server.page(donations: donations, onChange: { changes += 1 })
+        await page.load()
+        XCTAssertEqual(page.mainAction, .addToList)
+
+        let added = await page.setOnList(editable(page, "p1"), onList: true)
+        XCTAssertEqual(added, "Added to My Watchlist.")
+        await page.setOnList(editable(page, "s1"), onList: true)
+        XCTAssertEqual(page.listIds, ["p1", "s1"])
+        XCTAssertNil(page.mainAction)
+
+        let removed = await page.setOnList(editable(page, "p1"), onList: false)
+        XCTAssertEqual(removed, "Removed from My Watchlist.")
+        XCTAssertEqual(page.listIds, ["s1"])
+        XCTAssertEqual(changes, 3)
+        XCTAssertEqual(donations.log, ["added 603 The Matrix", "removed 603"])
+        XCTAssertEqual(server.changes.last, "DELETE watchlists/p1/items/new")
+    }
+
+    func testFailedListChangePutsThingsBackAndSaysSo() async {
+        server.items = ["p1": "a"]
+        server.changeStatus = 500
+        let page = server.page()
+        await page.load()
+
+        let added = await page.setOnList(editable(page, "s1"), onList: true)
+        XCTAssertNil(added)
+        XCTAssertEqual(page.errorMessage, "Couldn't add to Movie Night. Try again.")
+
+        await page.setOnList(editable(page, "p1"), onList: false)
+        XCTAssertEqual(page.errorMessage, "Couldn't remove from My Watchlist. Try again.")
+        XCTAssertEqual(page.listIds, ["p1"])
+        XCTAssertTrue(page.savingListIds.isEmpty)
+    }
+
+    func testLosingAListSaysItIsGone() async {
+        server.items = ["p1": "a", "s1": "b"]
+        let page = server.page()
+        await page.load()
+        let shared = editable(page, "s1")
+        server.lists.removeAll { $0.0 == "s1" }
+        server.changeStatus = 404
+
+        await page.setOnList(shared, onList: false)
+
+        XCTAssertEqual(page.errorMessage, "Movie Night is no longer available to you.")
+        XCTAssertEqual(page.listIds, ["p1"])
+        XCTAssertEqual(page.editableLists?.map(\.id), ["p1"])
+    }
+}

@@ -241,6 +241,11 @@ public final class APIClient {
         return body.results
     }
 
+    /// One movie's details, the caller's lists that have it, and their mark.
+    func fetchMovieDetails(tmdbId: Int) async throws -> MovieDetailsResponse {
+        try await send(makeRequest(path: "/api/v1/movies/\(tmdbId)", method: "GET"))
+    }
+
     // MARK: - Showtimes
 
     /// When a movie plays near a ZIP code on one day (`yyyy-MM-dd`). One of the

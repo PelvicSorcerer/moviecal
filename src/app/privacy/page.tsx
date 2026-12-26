@@ -155,8 +155,8 @@ export default function PrivacyPage() {
           </li>
         </List>
         <p>
-          Links to IMDb, Letterboxd, theaters and ticket sellers take you to other websites, which have
-          their own privacy policies. We may also disclose information if the law requires it.
+          Links to IMDb, Letterboxd, YouTube, theaters and ticket sellers take you to other websites,
+          which have their own privacy policies. We may also disclose information if the law requires it.
         </p>
       </Section>
 
