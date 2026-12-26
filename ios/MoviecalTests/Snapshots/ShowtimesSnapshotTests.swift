@@ -2,11 +2,12 @@ import SwiftUI
 import XCTest
 @testable import Moviecal
 
-@MainActor
-final class ShowtimesSnapshotTests: XCTestCase {
+/// The showtimes sheet. An extension, so the lane without a simulator skips
+/// these with the other snapshots.
+extension AppShellSnapshotTests {
     private typealias Make = ShowtimesFixtures
 
-    private func sheet(_ state: ShowtimesViewModel.LoadState) -> some View {
+    private func showtimesSheet(_ state: ShowtimesViewModel.LoadState) -> some View {
         let suite = "ShowtimesSnapshotTests"
         let defaults = UserDefaults(suiteName: suite)!
         defer { defaults.removePersistentDomain(forName: suite) }
@@ -26,7 +27,7 @@ final class ShowtimesSnapshotTests: XCTestCase {
         return NavigationStack { ShowtimesContentView(viewModel: viewModel) }
     }
 
-    func testResults() {
+    func testShowtimesResultsSnapshots() {
         let page = "https://tickets.example.test"
         let results = Make.response(
             Make.source(
@@ -46,27 +47,27 @@ final class ShowtimesSnapshotTests: XCTestCase {
             Make.source("AMC", .unavailable)
         )
         let size = CGSize(width: 390, height: 1000)
-        assertSnapshot(of: sheet(.loaded(results)), named: "Showtimes-Results", size: size)
+        assertSnapshot(of: showtimesSheet(.loaded(results)), named: "Showtimes-Results", size: size)
         assertSnapshot(
-            of: sheet(.loaded(results)).dynamicTypeSize(.accessibility3),
+            of: showtimesSheet(.loaded(results)).dynamicTypeSize(.accessibility3),
             named: "Showtimes-Results-LargeText",
             size: CGSize(width: 390, height: 1600)
         )
     }
 
-    func testFartherTheater() {
+    func testShowtimesFartherTheaterSnapshot() {
         let theater = Make.theater("Far Away Cinema", miles: 41.3, showings: [Make.showing("1", "2026-12-26T19:00")])
         assertSnapshot(
-            of: sheet(.loaded(Make.response(Make.source(farther: theater, credit: Make.credit)))),
+            of: showtimesSheet(.loaded(Make.response(Make.source(farther: theater, credit: Make.credit)))),
             named: "Showtimes-Farther"
         )
     }
 
-    func testNoShowings() {
-        assertSnapshot(of: sheet(.loaded(Make.response(Make.source()))), named: "Showtimes-None")
+    func testShowtimesNoShowingsSnapshot() {
+        assertSnapshot(of: showtimesSheet(.loaded(Make.response(Make.source()))), named: "Showtimes-None")
     }
 
-    func testFailed() {
-        assertSnapshot(of: sheet(.failed), named: "Showtimes-Failed")
+    func testShowtimesFailedSnapshot() {
+        assertSnapshot(of: showtimesSheet(.failed), named: "Showtimes-Failed")
     }
 }
