@@ -5,6 +5,8 @@ import SwiftUI
 /// be added to, or taken off, any list the person can edit.
 struct SearchView: View {
     @State private var viewModel: SearchViewModel
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @Environment(\.hasVerticalToolbar) private var hasVerticalToolbar
     private let websiteURL: URL
 
     init(apiClient: APIClient) {
@@ -30,12 +32,53 @@ struct SearchView: View {
                 }
             )
             .navigationTitle("Search")
-            .searchable(text: $viewModel.query, prompt: "Movies")
+            .searchable(text: $viewModel.query, placement: searchFieldPosition.placement, prompt: "Movies")
             // The lists may have changed on another tab.
             .onAppear {
                 guard case .loaded = viewModel.state else { return }
                 Task { await viewModel.refreshLists() }
             }
+        }
+    }
+
+    private var searchFieldPosition: SearchFieldPosition {
+        SearchFieldPosition(
+            isPhone: UIDevice.current.userInterfaceIdiom == .phone,
+            isRegularWidth: horizontalSizeClass == .regular,
+            hasVerticalToolbar: hasVerticalToolbar
+        )
+    }
+}
+
+/// Where the Search tab asks the system to put its search field.
+enum SearchFieldPosition {
+    case automatic
+    case belowTitle
+
+    /// An unfolded iPhone Duo has a regular width in both orientations, so the
+    /// automatic field goes to the top trailing corner. In landscape, where the
+    /// system's toolbar is vertical, the title shares that row. In portrait the
+    /// title drops below the field, so ask for the field under the title.
+    init(isPhone: Bool, isRegularWidth: Bool, hasVerticalToolbar: Bool) {
+        self = isPhone && isRegularWidth && !hasVerticalToolbar ? .belowTitle : .automatic
+    }
+
+    var placement: SearchFieldPlacement {
+        switch self {
+        case .automatic: .automatic
+        case .belowTitle: .navigationBarDrawer(displayMode: .always)
+        }
+    }
+}
+
+extension EnvironmentValues {
+    /// Whether the system puts its toolbar on a vertical edge here, as on a
+    /// folded iPhone Duo or an unfolded one in landscape.
+    var hasVerticalToolbar: Bool {
+        if #available(iOS 27.1, *) {
+            toolbarVerticalEdge != nil
+        } else {
+            false
         }
     }
 }
