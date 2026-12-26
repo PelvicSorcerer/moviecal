@@ -26,12 +26,3 @@ public struct MovieSearchResult: Codable, Equatable, Identifiable {
         self.overview = overview
     }
 }
-
-extension MovieSearchResult {
-    init(_ movie: Movie) {
-        self.init(
-            tmdbId: movie.tmdbId, title: movie.title, releaseDate: movie.releaseDate,
-            posterPath: movie.posterPath, overview: movie.overview
-        )
-    }
-}

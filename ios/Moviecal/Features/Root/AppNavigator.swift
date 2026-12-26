@@ -36,8 +36,7 @@ final class AppNavigator {
         arrivals += 1
     }
 
-    /// Opens the list on the Watchlist tab, or the index of lists without one.
-    /// The list's own screen says so if the person can't open it anymore.
+    /// Without a list, shows them all. A list's own screen says so if it's gone.
     func open(_ list: WatchlistSummary?) {
         watchlistPath = NavigationPath(list.map { [$0] } ?? [])
         tab = .watchlist

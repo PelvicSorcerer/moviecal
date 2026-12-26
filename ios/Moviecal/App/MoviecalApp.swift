@@ -28,9 +28,7 @@ private struct AppDependencies {
         )
         let library = SiriLibrary(apiClient: apiClient, authClient: authClient)
         siriLibrary = library
-        apiClient.onListsChanged = { [weak library] in
-            Task { @MainActor in library?.scheduleSync() }
-        }
+        apiClient.onListsChanged = { [weak library] in Task { @MainActor in library?.scheduleSync() } }
         let store = AuthStore(authClient: authClient, appleUsers: .keychain, onAccount: library.accountChanged)
         authStore = store
         socialSignIn = SocialSignInViewModel(
@@ -49,9 +47,7 @@ private struct AppDependencies {
         let siriWatchlist = SiriWatchlistService(apiClient: apiClient, authClient: authClient, library: library)
         let siriLists = SiriListService(apiClient: apiClient, watchlist: siriWatchlist)
         let siriShowtimes = SiriShowtimesService(apiClient: apiClient, watchlist: siriWatchlist)
-        let siriOpener = SiriOpenService(
-            watchlist: siriWatchlist, lists: siriLists, navigator: navigator, library: library
-        )
+        let siriOpener = SiriOpenService(watchlist: siriWatchlist, lists: siriLists, navigator: navigator, library: library)
         let siriAnswers = SiriAnswerService(apiClient: apiClient, watchlist: siriWatchlist, opener: siriOpener)
         AppDependencyManager.shared.add(dependency: siriWatchlist)
         AppDependencyManager.shared.add(dependency: siriLists)

@@ -168,7 +168,7 @@ final class SiriWatchlistService {
             .subtracting([""])
     }
 
-    /// Movies an earlier search returned, on screen or on a list. The `v1` API has no lookup by TMDb
+    /// Movies found earlier, on screen or on a list. The `v1` API has no lookup by TMDb
     /// ID, and Siri and saved shortcuts refer to a movie by ID only.
     func movies(ids: [Int]) -> [MovieSearchResult] {
         let recent = recentMovies.movies(ids: ids)

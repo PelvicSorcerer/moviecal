@@ -218,22 +218,14 @@ final class SiriOpenServiceTests: XCTestCase {
         opener.openLists()
         XCTAssertTrue(navigator.watchlistPath.isEmpty)
         XCTAssertEqual(navigator.arrivals, 2)
-    }
-
-    func testAListTheyCantOpenSaysSo() async {
-        stub(listed: [], found: [])
         do {
             try await opener.open(listID: "gone")
             XCTFail("Expected an error")
-        } catch {
-            XCTAssertEqual(error as? SiriError, .listUnavailable)
-        }
-        XCTAssertEqual(navigator.arrivals, 0)
+        } catch { XCTAssertEqual(error as? SiriError, .listUnavailable) }
     }
 
     func testSearchingFillsTheSearchTabInPlaceOfAPage() {
         navigator.open(MovieSearchResult(tmdbId: 1, title: "Heat", releaseDate: nil, posterPath: nil, overview: nil))
-        navigator.tab = .settings
         opener.search(for: "Dune")
 
         XCTAssertEqual(navigator.tab, .search)

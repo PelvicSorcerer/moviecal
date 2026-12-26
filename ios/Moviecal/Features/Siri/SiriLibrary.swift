@@ -53,7 +53,6 @@ final class SiriLibrary {
         var movies: [Int: MovieSearchResult] {
             Dictionary(lists.flatMap(\.movies).map { ($0.tmdbId, $0) }, uniquingKeysWith: { first, _ in first })
         }
-
         var listIDs: Set<String> { Set(lists.map(\.summary.id)) }
     }
 
@@ -106,8 +105,6 @@ final class SiriLibrary {
         return contents
     }
 
-    // MARK: - Finding
-
     /// Remembers a movie on screen, so Siri can look up what "this" is.
     func show(_ movie: Movie) {
         shown[movie.tmdbId] = MovieSearchResult(movie)
@@ -120,8 +117,6 @@ final class SiriLibrary {
     func list(id: String) -> WatchlistSummary? {
         contents?.lists.first { $0.summary.id == id }?.summary
     }
-
-    // MARK: - Following the account
 
     /// Empties the index at sign-out and before another account's lists go in.
     func accountChanged(to id: UUID?) {
@@ -138,13 +133,11 @@ final class SiriLibrary {
         change { try await self.replace(with: nil) }
     }
 
-    // MARK: - Following the server
-
     /// Waits a moment first, because changes often come several at a time.
-    func scheduleSync(after delay: Duration = .seconds(1)) {
+    func scheduleSync() {
         scheduled?.cancel()
         scheduled = Task {
-            try? await Task.sleep(for: delay)
+            try? await Task.sleep(for: .seconds(1))
             if !Task.isCancelled { await sync() }
         }
     }
@@ -197,15 +190,11 @@ final class SiriLibrary {
         await lastChange?.value
     }
 
-    // MARK: - Changing the index
-
     private func change(_ work: @escaping @MainActor () async throws -> Void) {
         let previous = lastChange
         lastChange = Task {
             await previous?.value
-            do {
-                try await work()
-            } catch {
+            do { try await work() } catch {
                 record = nil
                 try? FileManager.default.removeItem(at: fileURL)
             }
@@ -235,5 +224,14 @@ final class SiriLibrary {
         self.record = record
         // Without the file, the next launch starts the index over.
         try? JSONEncoder().encode(record).write(to: fileURL, options: .atomic)
+    }
+}
+
+extension MovieSearchResult {
+    init(_ movie: Movie) {
+        self.init(
+            tmdbId: movie.tmdbId, title: movie.title, releaseDate: movie.releaseDate,
+            posterPath: movie.posterPath, overview: movie.overview
+        )
     }
 }

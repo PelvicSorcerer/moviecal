@@ -1,8 +1,7 @@
 import AppIntents
 
 /// "Add this to my watchlist", about a movie on screen. `AddMovieByTitleIntent`
-/// takes a title, and Siri gives an app's own item only to an action that asks
-/// for one.
+/// takes a title, not one of the app's own movies.
 @available(iOS 27.3, *)
 @AppIntent(.tool)
 struct AddThisMovieIntent {

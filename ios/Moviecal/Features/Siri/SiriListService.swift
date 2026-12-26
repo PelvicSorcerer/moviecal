@@ -150,16 +150,10 @@ final class SiriListService {
     }
 
     func list(id: String) async throws -> WatchlistSummary {
-        do {
-            guard let list = try await apiClient.fetchWatchlists().first(where: { $0.id == id }) else {
-                throw SiriError.listUnavailable
-            }
-            return list
-        } catch let error as SiriError {
-            throw error
-        } catch {
-            throw SiriWatchlistService.siriError(for: error)
-        }
+        let lists: [WatchlistSummary]
+        do { lists = try await apiClient.fetchWatchlists() } catch { throw SiriWatchlistService.siriError(for: error) }
+        guard let list = lists.first(where: { $0.id == id }) else { throw SiriError.listUnavailable }
+        return list
     }
 
     // MARK: - Making a list

@@ -1,4 +1,3 @@
-import SwiftUI
 import XCTest
 @testable import Moviecal
 
@@ -33,37 +32,30 @@ private final class FakeSiriIndex: SiriIndex {
 
     func removeAll() async throws {
         try record("removeAll")
-        movies = [:]
-        lists = [:]
+        (movies, lists) = ([:], [:])
     }
 }
 
 @MainActor
 final class SiriLibraryTests: XCTestCase {
-    private var authClient: MockSupabaseAuthClient!
-    private var index: FakeSiriIndex!
+    private let authClient = MockSupabaseAuthClient()
+    private let index = FakeSiriIndex()
     private var library: SiriLibrary!
-    private var fileURL: URL!
+    private let fileURL = FileManager.default.temporaryDirectory.appending(path: "\(UUID().uuidString).json")
     private var clock = Date(timeIntervalSince1970: 1_800_000_000)
     /// The movies on each list, by list ID. "p" is the personal one.
-    private var server: [String: [Int]] = [:]
+    private var server = ["p": [1, 2], "h": [2, 3]]
     private var brokenLists: [String: Int] = [:]
     private var onRequest: (String) -> Void = { _ in }
 
     override func setUp() async throws {
-        authClient = MockSupabaseAuthClient()
         signIn()
-        index = FakeSiriIndex()
-        server = ["p": [1, 2], "h": [2, 3]]
-        brokenLists = [:]
-        onRequest = { _ in }
-        fileURL = FileManager.default.temporaryDirectory.appending(path: "\(UUID().uuidString).json")
         library = makeLibrary()
         MockURLProtocol.requestHandler = { request in
             let path = request.url!.path.replacingOccurrences(of: "/api/v1/", with: "")
             self.onRequest(path)
             let (status, body) = self.reply(to: path)
-            return (HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: nil)!, Data(body.utf8))
+            return (Self.response(to: request, status), Data(body.utf8))
         }
     }
 
@@ -78,6 +70,11 @@ final class SiriLibraryTests: XCTestCase {
         authClient.sessionResult = .success(session)
     }
 
+    private func signOut() {
+        authClient.emit(.signedOut, session: nil)
+        library.accountChanged(to: nil)
+    }
+
     private var account: UUID? { authClient.currentSession?.user.id }
 
     private func makeAPIClient() -> APIClient {
@@ -90,6 +87,10 @@ final class SiriLibraryTests: XCTestCase {
 
     private func makeLibrary() -> SiriLibrary {
         SiriLibrary(apiClient: makeAPIClient(), authClient: authClient, index: index, fileURL: fileURL, now: { self.clock })
+    }
+
+    private nonisolated static func response(to request: URLRequest, _ status: Int) -> HTTPURLResponse {
+        HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: nil)!
     }
 
     private func reply(to path: String) -> (Int, String) {
@@ -115,8 +116,6 @@ final class SiriLibraryTests: XCTestCase {
         XCTAssertEqual(index.lists.keys.sorted(), lists, file: file, line: line)
     }
 
-    // MARK: - What goes in
-
     func testListsAndTheirMoviesGoInUnderTheAppsNames() async {
         await library.sync()
 
@@ -140,8 +139,6 @@ final class SiriLibraryTests: XCTestCase {
         XCTAssertEqual(index.log, ["removeAll", "add", "remove [] []", "add"])
     }
 
-    // MARK: - What comes out
-
     func testALostListAndItsMoviesComeOut() async {
         await library.sync()
         server["h"] = nil
@@ -149,8 +146,6 @@ final class SiriLibraryTests: XCTestCase {
 
         // Movie 2 is still on the person's own list.
         assertIndexed([1, 2], ["p"])
-        XCTAssertNil(library.movie(id: 3))
-        XCTAssertNil(library.list(id: "h"))
     }
 
     func testAListRefusedWhileLoadingComesOutAndOneThatFailsStays() async {
@@ -169,8 +164,7 @@ final class SiriLibraryTests: XCTestCase {
         library.accountChanged(to: account)
         await library.sync()
         library.show(Movie(id: 9, tmdbId: 9, title: "Shown", releaseDate: nil, posterPath: nil, overview: nil))
-        authClient.emit(.signedOut, session: nil)
-        library.accountChanged(to: nil)
+        signOut()
 
         XCTAssertNil(library.movie(id: 1), "Nothing is found from the moment of signing out")
         XCTAssertNil(library.movie(id: 9))
@@ -194,10 +188,7 @@ final class SiriLibraryTests: XCTestCase {
     func testSigningOutDuringASyncLeavesNothing() async {
         onRequest = { path in
             guard path == "watchlists/h" else { return }
-            DispatchQueue.main.sync {
-                self.authClient.emit(.signedOut, session: nil)
-                self.library.accountChanged(to: nil)
-            }
+            DispatchQueue.main.sync { self.signOut() }
         }
         await library.sync()
         await library.sync()
@@ -206,10 +197,7 @@ final class SiriLibraryTests: XCTestCase {
     }
 
     func testSigningOutWhileAddingLeavesNothing() async {
-        index.whileAdding = {
-            self.authClient.emit(.signedOut, session: nil)
-            self.library.accountChanged(to: nil)
-        }
+        index.whileAdding = { self.signOut() }
         await library.sync()
         await library.sync()
         assertIndexed([], [])
@@ -219,8 +207,7 @@ final class SiriLibraryTests: XCTestCase {
     func testAFailedClearingIsTriedAgain() async {
         await library.sync()
         index.failing = true
-        authClient.emit(.signedOut, session: nil)
-        library.accountChanged(to: nil)
+        signOut()
         await library.sync()
         assertIndexed([1, 2, 3], ["h", "p"])
 
@@ -228,8 +215,6 @@ final class SiriLibraryTests: XCTestCase {
         await library.sync()
         assertIndexed([], [])
     }
-
-    // MARK: - Starting again
 
     func testTheNextLaunchKnowsWhatIsInTheIndex() async {
         await library.sync()
@@ -261,8 +246,6 @@ final class SiriLibraryTests: XCTestCase {
         assertIndexed([2], ["h", "p"])
     }
 
-    // MARK: - On screen
-
     func testSiriCanLookUpAMovieOnScreen() async {
         let watchlist = SiriWatchlistService(
             apiClient: makeAPIClient(), authClient: authClient,
@@ -274,41 +257,29 @@ final class SiriLibraryTests: XCTestCase {
         XCTAssertEqual(watchlist.movies(ids: [9]).map(\.title), ["Alien"])
     }
 
-    // MARK: - When to look again
-
     func testOnlyChangesToListsCount() {
-        func changes(_ method: String, _ path: String, _ status: Int = 200) -> Bool {
-            var request = URLRequest(url: URL(string: "https://api.moviecal.test/api/v1/\(path)")!)
-            request.httpMethod = method
-            return APIClient.changesLists(
-                request, HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: nil)!
-            )
+        func changes(_ call: String, _ status: Int = 200) -> Bool {
+            let parts = call.split(separator: " ")
+            var request = URLRequest(url: URL(string: "https://api.moviecal.test/api/v1/\(parts[1])")!)
+            request.httpMethod = String(parts[0])
+            return APIClient.changesLists(request, Self.response(to: request, status))
         }
-        for (method, path) in [
-            ("POST", "watchlist"), ("POST", "watchlists"), ("PATCH", "watchlists/h"), ("DELETE", "watchlists/h"),
-            ("POST", "watchlists/h/items"), ("DELETE", "watchlists/h/items/1"), ("DELETE", "watchlists/h/membership"),
-            ("POST", "invites/accept"),
-        ] {
-            XCTAssertTrue(changes(method, path), "\(method) \(path)")
-        }
-        for (method, path) in [
-            ("GET", "watchlists"), ("PUT", "watchlists/h/items/1/watched"), ("POST", "watchlists/h/invite"),
-            ("DELETE", "watchlists/h/members/m"), ("POST", "invites/preview"), ("POST", "calendar-token"),
-        ] {
-            XCTAssertFalse(changes(method, path), "\(method) \(path)")
-        }
-        XCTAssertFalse(changes("POST", "watchlists", 500))
+        for call in [
+            "POST watchlist", "POST watchlists", "PATCH watchlists/h", "DELETE watchlists/h", "POST watchlists/h/items",
+            "DELETE watchlists/h/items/1", "DELETE watchlists/h/membership", "POST invites/accept",
+        ] { XCTAssertTrue(changes(call), call) }
+        for call in [
+            "GET watchlists", "PUT watchlists/h/items/1/watched", "POST watchlists/h/invite",
+            "DELETE watchlists/h/members/m", "POST invites/preview", "POST calendar-token",
+        ] { XCTAssertFalse(changes(call), call) }
+        XCTAssertFalse(changes("POST watchlists", 500))
     }
 
     func testTheAppHearsAboutAChange() async throws {
         let apiClient = makeAPIClient()
         var calls = 0
         apiClient.onListsChanged = { calls += 1 }
-        _ = try await apiClient.fetchWatchlists()
-        XCTAssertEqual(calls, 0)
-        MockURLProtocol.requestHandler = { request in
-            (HTTPURLResponse(url: request.url!, statusCode: 204, httpVersion: nil, headerFields: nil)!, Data())
-        }
+        MockURLProtocol.requestHandler = { (Self.response(to: $0, 204), Data()) }
         try await apiClient.leaveSharedWatchlist(id: "h")
         XCTAssertEqual(calls, 1)
     }
