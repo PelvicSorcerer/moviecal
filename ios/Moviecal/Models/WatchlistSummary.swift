@@ -36,6 +36,17 @@ public struct WatchlistSummary: Codable, Equatable, Hashable, Identifiable {
     /// Only a shared list's owner may delete it. The server enforces the same.
     var canDelete: Bool { kind == .shared && role == .owner }
 
+    /// Only a shared list's owner sees who is on it. The server enforces the same.
+    var canManageMembers: Bool { kind == .shared && role == .owner }
+
+    /// An editor may leave a shared list. Its owner can't, only delete it.
+    var canLeave: Bool { kind == .shared && role == .editor }
+
+    /// What leaving a shared list does, in the website's words.
+    static let leavingConsequences =
+        "You lose access to its movies right away and they leave your calendar. "
+            + "You can rejoin only with an invite link."
+
     /// What deleting a shared list does, in the website's words
     /// (`shared-watchlist-page-client.tsx`).
     static func deletionConsequences(name: String) -> String {

@@ -204,6 +204,31 @@ public final class APIClient {
         )
     }
 
+    // MARK: - List members
+
+    /// Everyone on a shared list the caller owns, with their emails. Never
+    /// log or save them. A `403` or `404` means the caller doesn't own it.
+    func fetchMembers(watchlistId: String) async throws -> [WatchlistMember] {
+        let request = try await makeRequest(path: "/api/v1/watchlists/\(watchlistId)/members", method: "GET")
+        let body: MembersResponseBody = try await send(request)
+        return body.members
+    }
+
+    /// Takes an editor off a shared list the caller owns. A `404` means they
+    /// were already gone, or the list is.
+    func removeMember(_ membershipId: String, fromWatchlist watchlistId: String) async throws {
+        try await sendExpectingNoContent(
+            makeRequest(path: "/api/v1/watchlists/\(watchlistId)/members/\(membershipId)", method: "DELETE")
+        )
+    }
+
+    /// Takes the caller off a shared list they edit. The owner gets a `403`.
+    func leaveSharedWatchlist(id: String) async throws {
+        try await sendExpectingNoContent(
+            makeRequest(path: "/api/v1/watchlists/\(id)/membership", method: "DELETE")
+        )
+    }
+
     // MARK: - Movie search
 
     public func searchMovies(query: String) async throws -> [MovieSearchResult] {
@@ -392,6 +417,10 @@ private struct WatchlistSummaryResponseBody: Decodable {
 
 private struct InviteLinkResponseBody: Decodable {
     let inviteUrl: URL
+}
+
+private struct MembersResponseBody: Decodable {
+    let members: [WatchlistMember]
 }
 
 private struct WatchedResponseBody: Decodable {
