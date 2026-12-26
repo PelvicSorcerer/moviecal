@@ -355,7 +355,7 @@
 				MTL_FAST_MATH = YES;
 				ONLY_ACTIVE_ARCH = YES;
 				SDKROOT = iphoneos;
-				MOVIECAL_GOOGLE_IOS_CLIENT = "";
+				MOVIECAL_GOOGLE_IOS_CLIENT = "111751507196-8bqeh1una2667gfuv1g5da5c8ror1v3g";
 				MOVIECAL_GOOGLE_WEB_CLIENT = "111751507196-018s8ko7f6trdvbisqdgjnun2q1hj49d";
 				MOVIECAL_SUPABASE_ANON_KEY = "your-supabase-anon-key";
 				MOVIECAL_SUPABASE_URL_AUTHORITY_AND_PATH = "your-project-ref.supabase.co";
@@ -417,7 +417,7 @@
 				MTL_FAST_MATH = YES;
 				ONLY_ACTIVE_ARCH = NO;
 				SDKROOT = iphoneos;
-				MOVIECAL_GOOGLE_IOS_CLIENT = "";
+				MOVIECAL_GOOGLE_IOS_CLIENT = "111751507196-8bqeh1una2667gfuv1g5da5c8ror1v3g";
 				MOVIECAL_GOOGLE_WEB_CLIENT = "111751507196-018s8ko7f6trdvbisqdgjnun2q1hj49d";
 				MOVIECAL_SUPABASE_ANON_KEY = "sb_publishable_NhSYeB6zmyYWA_BlXItSzw_3mmve98e";
 				MOVIECAL_SUPABASE_URL_AUTHORITY_AND_PATH = "qcolvrlqdsmitdsrlhsk.supabase.co";
