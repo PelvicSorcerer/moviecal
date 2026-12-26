@@ -23,7 +23,7 @@ final class DeleteAccountViewModel {
                 "This device uses a different Apple Account from the one you use with MovieCal. "
                     + "Your account was not deleted."
             case .unconfirmed:
-                "The connection was lost, so it isn’t known whether your account was deleted. Try again to find out."
+                "The connection was lost, so it isn’t known whether your account was deleted. Try again to make sure."
             case .signInExpired:
                 "Your sign-in is no longer valid. Sign out, then sign in again. "
                     + "If you can’t sign in, your account was already deleted."
