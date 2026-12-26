@@ -1,0 +1,87 @@
+import XCTest
+@testable import Moviecal
+
+/// Every person and email here is made up.
+final class NetworkCacheTests: XCTestCase {
+    private var directory: URL!
+    private var cache: URLCache!
+    private var defaults: UserDefaults!
+    private let suite = "NetworkCacheTests"
+
+    override func setUp() {
+        super.setUp()
+        directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        cache = URLCache(memoryCapacity: 1_000_000, diskCapacity: 10_000_000, directory: directory)
+        defaults = UserDefaults(suiteName: suite)
+        defaults.removePersistentDomain(forName: suite)
+    }
+
+    override func tearDown() {
+        MockURLProtocol.requestHandler = nil
+        MockURLProtocol.cacheStoragePolicy = .notAllowed
+        defaults.removePersistentDomain(forName: suite)
+        try? FileManager.default.removeItem(at: directory)
+        super.tearDown()
+    }
+
+    func testMembersReplyIsNotSavedInTheCache() async throws {
+        var requests: [String: URLRequest] = [:]
+        MockURLProtocol.cacheStoragePolicy = .allowed
+        MockURLProtocol.requestHandler = { request in
+            let path = request.url!.path
+            requests[path] = request
+            let body = path.hasSuffix("/members")
+                ? #"{"members":[{"id":"m1","userId":"u1","role":"editor","email":"sam@example.com","acceptedAt":null}]}"#
+                : #"{"items":[]}"#
+            let response = HTTPURLResponse(
+                url: request.url!, statusCode: 200, httpVersion: "HTTP/1.1",
+                // What the live API sends.
+                headerFields: ["Cache-Control": "public, max-age=0, must-revalidate"]
+            )!
+            return (response, Data(body.utf8))
+        }
+        let client = APIClient(
+            environment: APIEnvironment(baseURL: URL(string: "https://api.moviecal.test")!),
+            tokenProvider: FixedAuthTokenProvider(accessToken: "token"),
+            session: MockURLProtocol.makeSession(cache: cache)
+        )
+
+        let members = try await client.fetchMembers(watchlistId: "s1")
+        XCTAssertEqual(members.map(\.email), ["sam@example.com"])
+        // Saved the usual way, which shows this cache would have kept the members too.
+        _ = try await client.fetchWatchlist()
+
+        let watchlist = try XCTUnwrap(requests["/api/v1/watchlist"])
+        for _ in 0..<50 where cache.cachedResponse(for: watchlist) == nil {
+            try await Task.sleep(for: .milliseconds(100))
+        }
+        XCTAssertNotNil(cache.cachedResponse(for: watchlist))
+        XCTAssertNil(cache.cachedResponse(for: try XCTUnwrap(requests["/api/v1/watchlists/s1/members"])))
+    }
+
+    func testCleanupEmptiesTheCacheOnce() async throws {
+        let request = URLRequest(url: URL(string: "https://api.moviecal.test/api/v1/watchlists/s1/members")!)
+        let cleanup = NetworkCacheCleanup(cache: cache, defaults: defaults, settlingTime: .zero)
+
+        save(request)
+        await cleanup.runIfNeeded()
+        XCTAssertNil(cache.cachedResponse(for: request))
+
+        save(request)
+        await cleanup.runIfNeeded()
+        XCTAssertNotNil(cache.cachedResponse(for: request))
+    }
+
+    func testCleanupCutShortRunsAgain() async {
+        let cleanup = NetworkCacheCleanup(cache: cache, defaults: defaults, settlingTime: .seconds(60))
+        let run = Task { await cleanup.runIfNeeded() }
+        run.cancel()
+        await run.value
+        XCTAssertFalse(defaults.bool(forKey: NetworkCacheCleanup.doneKey))
+    }
+
+    private func save(_ request: URLRequest) {
+        let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: "HTTP/1.1", headerFields: nil)!
+        cache.storeCachedResponse(CachedURLResponse(response: response, data: Data("sam@example.com".utf8)), for: request)
+    }
+}

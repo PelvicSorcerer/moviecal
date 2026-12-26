@@ -8,6 +8,8 @@ public final class APIClient {
     private let environment: APIEnvironment
     private let tokenProvider: AuthTokenProviding
     private let session: URLSession
+    /// Has no cache, for replies that must never be saved on the phone.
+    private let uncachedSession: URLSession
     private let decoder: JSONDecoder
     private let encoder: JSONEncoder
 
@@ -19,8 +21,15 @@ public final class APIClient {
         self.environment = environment
         self.tokenProvider = tokenProvider
         self.session = session
+        let uncached = session.configuration
+        uncached.urlCache = nil
+        self.uncachedSession = URLSession(configuration: uncached)
         self.decoder = JSONDecoder()
         self.encoder = JSONEncoder()
+    }
+
+    deinit {
+        uncachedSession.finishTasksAndInvalidate()
     }
 
     // MARK: - Watchlist
@@ -210,7 +219,7 @@ public final class APIClient {
     /// log or save them. A `403` or `404` means the caller doesn't own it.
     func fetchMembers(watchlistId: String) async throws -> [WatchlistMember] {
         let request = try await makeRequest(path: "/api/v1/watchlists/\(watchlistId)/members", method: "GET")
-        let body: MembersResponseBody = try await send(request)
+        let body: MembersResponseBody = try await send(request, savingReply: false)
         return body.members
     }
 
@@ -402,8 +411,8 @@ public final class APIClient {
 
     // MARK: - Sending
 
-    private func send<T: Decodable>(_ request: URLRequest) async throws -> T {
-        let (data, response) = try await performRequest(request)
+    private func send<T: Decodable>(_ request: URLRequest, savingReply: Bool = true) async throws -> T {
+        let (data, response) = try await performRequest(request, on: savingReply ? session : uncachedSession)
         try validate(response: response, data: data)
         do {
             return try decoder.decode(T.self, from: data)
@@ -413,11 +422,11 @@ public final class APIClient {
     }
 
     private func sendExpectingNoContent(_ request: URLRequest) async throws {
-        let (data, response) = try await performRequest(request)
+        let (data, response) = try await performRequest(request, on: session)
         try validate(response: response, data: data)
     }
 
-    private func performRequest(_ request: URLRequest) async throws -> (Data, URLResponse) {
+    private func performRequest(_ request: URLRequest, on session: URLSession) async throws -> (Data, URLResponse) {
         do {
             return try await session.data(for: request)
         } catch {
