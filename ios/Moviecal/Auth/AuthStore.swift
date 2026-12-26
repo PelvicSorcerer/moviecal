@@ -83,6 +83,13 @@ public final class AuthStore {
         }
     }
 
+    /// Ends a session the server no longer accepts, so the person can sign in
+    /// again. The local session is gone even if telling the server fails.
+    func endSession() async {
+        guard state != .signedOut else { return }
+        try? await authClient.signOutOnThisDevice()
+    }
+
     /// Signs out and clears the persisted Keychain session.
     public func signOut() async throws {
         try await authClient.signOut()
