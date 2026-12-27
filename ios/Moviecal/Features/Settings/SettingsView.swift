@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Settings tab: account info, the calendar subscription's own page
+/// Settings tab: account info, the page the app opens on, the calendar subscription's own page
 /// (MOV-602), the privacy policy, sign-out and
 /// deleting the account.
 struct SettingsView: View {
@@ -8,6 +8,7 @@ struct SettingsView: View {
     let authStore: AuthStore
     let links: SiteLinks
 
+    @Environment(OpeningPageSetting.self) private var openingPage: OpeningPageSetting?
     @State private var openPage: SitePage?
     @State private var isSigningOut = false
     @State private var errorMessage: String?
@@ -23,6 +24,12 @@ struct SettingsView: View {
                             Text("Using Sign in with Apple")
                                 .accessibilityIdentifier("settings.usingApple")
                         }
+                    }
+                }
+
+                if let openingPage {
+                    Section {
+                        OpeningPagePicker(setting: openingPage)
                     }
                 }
 
