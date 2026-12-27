@@ -123,6 +123,7 @@ struct StartCircleView: View {
             }
         }
         .interactiveDismissDisabled(isStarting)
+        .makesWayForInvite(hasUnsavedWork: isStarting || !name.isEmpty || !memberName.isEmpty)
     }
 
     private func start() async {
@@ -155,6 +156,7 @@ struct JoinCircleView: View {
                 }
         }
         .interactiveDismissDisabled(viewModel.isJoining)
+        .makesWayForInvite(hasUnsavedWork: viewModel.isJoining || !viewModel.text.isEmpty)
         .onChange(of: viewModel.step) { _, step in
             if step != .checking { AccessibilityNotification.ScreenChanged().post() }
         }
@@ -278,6 +280,7 @@ struct CircleNameView: View {
 
     @State private var problem: String?
     @State private var isSaving = false
+    @State private var hasChanges = false
     @FocusState private var isFocused: Bool
     @Environment(\.dismiss) private var dismiss
 
@@ -288,6 +291,7 @@ struct CircleNameView: View {
                     CircleNameField(label: label, limit: limit, name: $name)
                         .focused($isFocused)
                         .onSubmit { Task { await save() } }
+                        .onChange(of: name) { hasChanges = true }
                         .accessibilityIdentifier("circle-name.field")
                     FormProblem(message: problem)
                 } footer: {
@@ -310,6 +314,7 @@ struct CircleNameView: View {
             .onAppear { isFocused = true }
         }
         .interactiveDismissDisabled(isSaving)
+        .makesWayForInvite(hasUnsavedWork: isSaving || hasChanges)
     }
 
     private func save() async {
