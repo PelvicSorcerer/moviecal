@@ -4,12 +4,9 @@ import { FriendsError, accessDenied, planNotFound } from '../friends/errors';
 import type { ConfirmedPlanTime, FriendPlansRepository, PlanAnswer, StoredPlan } from '../friends/plan-types';
 import { WatchlistDataError, mapWatchlistMovieRow, type WatchlistMovieRow } from '../watchlist';
 import type { Database } from './database';
+import { retryWhenBusy } from './retry-busy';
 import type { ServerSupabaseClient } from './server';
 import { createSupabaseWatchlistRepository } from './watchlist';
-
-/** Someone in the plan is leaving at this very moment. Nothing changed. */
-const BUSY_CODES = ['55P03', '40P01'];
-const RETRY_DELAYS_MS = [100, 400];
 
 /** One request, so that a plan's parts are all from the same moment. */
 const PLAN_COLUMNS = `
@@ -92,21 +89,14 @@ function toPlanError(error: PostgrestError): Error {
   }
 }
 
-/** Runs a query, and again when it lost to someone leaving. */
 async function run<T>(query: () => PromiseLike<PostgrestSingleResponse<T>>): Promise<T> {
-  for (let attempt = 0; ; attempt += 1) {
-    const { data, error } = await query();
+  const { data, error } = await retryWhenBusy(query);
 
-    if (!error) {
-      return data;
-    }
-
-    if (!BUSY_CODES.includes(error.code) || attempt === RETRY_DELAYS_MS.length) {
-      throw toPlanError(error);
-    }
-
-    await new Promise((resolve) => { setTimeout(resolve, RETRY_DELAYS_MS[attempt]); });
+  if (error) {
+    throw toPlanError(error);
   }
+
+  return data;
 }
 
 export function createSupabaseFriendPlansRepository(clients: {

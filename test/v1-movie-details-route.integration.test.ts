@@ -257,10 +257,27 @@ describe('v1 movie details route (mobile Bearer surface)', () => {
       const body = await (await readMovie(MATRIX)).json();
 
       expect(body.friends).toEqual([{ id: friends.memberIdOf(COLLABORATOR), name: 'Ben' }]);
-      expect(shared).toEqual([{ memberIds: [body.friends[0].id], movieId: movieIdOf(MATRIX) }]);
+      expect(shared).toEqual([{ alreadyKnown: false, memberIds: [body.friends[0].id], movieId: movieIdOf(MATRIX) }]);
       // Ben wants Inception, but the owner doesn't. Nobody has saved the last one.
       expect((await (await readMovie(INCEPTION)).json()).friends).toEqual([]);
       expect((await (await readMovie(UNSAVED)).json()).friends).toEqual([]);
+    });
+
+    it('follows the lists that count, and names friends the tab already knows about', async () => {
+      const list = friends.addSharedList('Movie night', [OWNER, COLLABORATOR], [movieIdOf(INCEPTION)]);
+      const owner = friends.repositoryFor(OWNER);
+      const ben = { id: friends.memberIdOf(COLLABORATOR), name: 'Ben' };
+      friends.setWants(COLLABORATOR, []);
+      await owner.setListCounts(list, true);
+      expect((await (await readMovie(INCEPTION)).json()).friends).toEqual([]);
+
+      await friends.repositoryFor(COLLABORATOR).setListCounts(list, true);
+      expect(await owner.listSharedMovies(movieIdOf(INCEPTION)))
+        .toEqual([{ alreadyKnown: true, memberIds: [ben.id], movieId: movieIdOf(INCEPTION) }]);
+      expect((await (await readMovie(INCEPTION)).json()).friends).toEqual([ben]);
+
+      await owner.setListCounts(list, false);
+      expect((await (await readMovie(INCEPTION)).json()).friends).toEqual([]);
     });
 
     it('still loads, without friends, when that part fails', async () => {

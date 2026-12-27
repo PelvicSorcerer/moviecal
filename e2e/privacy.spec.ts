@@ -22,3 +22,11 @@ for (const signedIn of [false, true]) {
     ))).toBe(true);
   });
 }
+
+test('the privacy policy says when a shared list counts for friends', async ({ page }) => {
+  await page.goto('/privacy');
+
+  await expect(page.locator('main')).toContainText('A shared list counts only if you turn it on.');
+  await expect(page.locator('main')).toContainText('Leaving the circle or the list ends it.');
+  await expect(page.locator('main')).not.toContainText('shared lists do not count');
+});

@@ -236,7 +236,7 @@ A `Circle` is what the caller sees of it:
 }
 ```
 
-Members come longest in the circle first, and the first is in charge. `id` belongs to this circle; it is not an account ID and changes if the person joins again. No answer holds an email address, an account ID, a watched mark, or a list's name.
+Members come longest in the circle first, and the first is in charge. `id` belongs to this circle; it is not an account ID and changes if the person joins again. No answer holds an email address, an account ID, a watched mark, or which lists someone else counts. Only `GET /api/v1/friends/lists` holds lists' names, and only of the caller's own.
 
 | Request | Body | Answer |
 | --- | --- | --- |
@@ -250,24 +250,33 @@ Members come longest in the circle first, and the first is in charge. `id` belon
 | `POST /api/v1/friends/preview` | `{ token }` | `200` `{ alreadyJoined, circle: { name, memberNames } }`; joins nothing |
 | `POST /api/v1/friends/join` | `{ token, memberName }` | `200` `{ joined, circle }`; `joined` is `false`, and nothing changes, for someone already in it |
 | `DELETE /api/v1/friends/members/{id}` (in charge) | | `200` `{ invite: { inviteUrl, expiresAt } \| null }` |
-| `GET /api/v1/friends/movies` | | `200` `{ movies: { movie, memberIds }[] }` |
+| `GET /api/v1/friends/movies` | | `200` `{ movies: { movie, memberIds, alreadyKnown }[] }` |
+| `GET /api/v1/friends/lists` | | `200` `{ lists: { id, name, counts }[] }` |
+| `PUT /api/v1/friends/lists/{watchlistId}` | `{ counts }` | `204`; `counts` is `true` or `false` |
 
 - A circle's name has 1 to 80 characters and a person's 1 to 40. Spaces are tidied first.
 - `inviteUrl` is `{site}/friends/join/{token}` and lasts seven days. It is a secret, returned only once and never logged. Send the token only in a body.
 - Removing someone also replaces the link, so that they can't come back with it. `invite` is the new link, or `null` when there was no live one. If the removal fails after that, the old link has already stopped working.
-- `movies` holds each movie on the caller's My Watchlist, unwatched, that someone else in the circle also has there, unwatched. `movie` has the usual shape and `memberIds` says who. Soonest release first, unknown dates last. `[]` for someone in no circle.
+- **What counts (MOV-658).** A person wants to see a movie if it is on their My Watchlist or on a shared list they chose to count, and they haven't watched it.
+  - `lists` holds every shared list the caller owns or has joined, by name. A list starts with `counts: false`. My Watchlist is not in it, because it always counts. `[]` means no shared lists.
+  - `PUT` changes one list for the caller only, is safe to repeat, and shows in `GET /api/v1/friends/movies` and `friends` on a movie's details on the next request.
+  - Leaving or being removed from the circle or the list, or deleting the list, forgets the choice.
+- `movies` holds each movie the caller wants to see that someone else in the circle wants to see too. `movie` has the usual shape and `memberIds` says who. Soonest release first, unknown dates last. `[]` for someone in no circle.
+- `alreadyKnown` is `true` when every friend in `memberIds` counts a shared list with that movie that the caller counts too. Leave those movies out of a list of news; `friends` on a movie's details still names everyone.
 - Leaving, being removed, and deleting an account take effect on everyone's next request.
 
 Refusals carry a `code` beside `error`:
 
 | Status | `code` | When |
 | --- | --- | --- |
-| `400` | `invalid_input` | A missing or bad name, or removing yourself (leave instead) |
+| `400` | `invalid_input` | A missing or bad name, `counts` that isn't `true` or `false`, or removing yourself (leave instead) |
 | `403` | `access_denied` | Not in charge, or in no circle: the same answer for both |
 | `404` | `member_not_found` | Nobody in the circle has that ID |
+| `404` | `list_not_found` | Choosing a personal list, a list the caller isn't on, or one that doesn't exist: the same answer for all |
 | `404` | `invite_unavailable` | A malformed, unknown, replaced, revoked, or expired link: the same answer for all |
 | `409` | `already_in_circle` | Creating or joining while in another circle; leave it first |
 | `409` | `circle_full` | The circle has its 20 people |
+| `503` | `try_again` | Something involved was being left or deleted at that very moment. Nothing changed; send the same request again |
 
 `401` and `500` are as everywhere, without a `code`.
 

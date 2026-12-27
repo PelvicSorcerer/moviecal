@@ -22,6 +22,8 @@ vi.mock('../src/lib/supabase/friends', () => ({
 import * as circleRoute from '../src/app/api/v1/friends/route';
 import * as inviteRoute from '../src/app/api/v1/friends/invite/route';
 import * as joinRoute from '../src/app/api/v1/friends/join/route';
+import * as listsRoute from '../src/app/api/v1/friends/lists/route';
+import * as listRoute from '../src/app/api/v1/friends/lists/[watchlistId]/route';
 import * as meRoute from '../src/app/api/v1/friends/me/route';
 import * as memberRoute from '../src/app/api/v1/friends/members/[memberId]/route';
 import * as moviesRoute from '../src/app/api/v1/friends/movies/route';
@@ -75,6 +77,13 @@ const join = (who: string, token: unknown, memberName: unknown = 'Ben') =>
   call(who, joinRoute.POST, { memberName, token });
 const remove = (who: string, memberId: string) => call(who, (request) =>
   memberRoute.DELETE(request, { params: Promise.resolve({ memberId }) }));
+const setCounts = (who: string | null, watchlistId: string, body: unknown) => call(who, (request) =>
+  listRoute.PUT(request, { params: Promise.resolve({ watchlistId }) }), body);
+const listsOf = async (who: string) => (await call(who, listsRoute.GET)).body.lists;
+const sharedOf = async (who: string) => (await call(who, moviesRoute.GET)).body.movies
+  .map(({ alreadyKnown, memberIds, movie }: {
+    alreadyKnown: boolean; memberIds: string[]; movie: { tmdbId: number };
+  }) => [movie.tmdbId, memberIds, alreadyKnown]);
 const names = async (who: string) => (await show(who)).body.circle
   ?.members.map(({ name }: { name: string }) => name) ?? null;
 
@@ -97,6 +106,9 @@ const EVERY_ROUTE: Array<[string, Handler]> = [
   ['POST preview', previewRoute.POST],
   ['POST join', joinRoute.POST],
   ['GET movies', moviesRoute.GET],
+  ['GET lists', listsRoute.GET],
+  ['PUT list', (request) =>
+    listRoute.PUT(request, { params: Promise.resolve({ watchlistId: 'x' }) })],
   ['DELETE member', (request) =>
     memberRoute.DELETE(request, { params: Promise.resolve({ memberId: 'x' }) })],
 ];
@@ -320,5 +332,78 @@ describe('v1 friends routes (mobile Bearer surface)', () => {
     await call(BEN, meRoute.DELETE);
     expect((await call(ANA, moviesRoute.GET)).body.movies).toMatchObject([{ memberIds: [cat] }]);
     expect((await call(BEN, moviesRoute.GET)).body).toEqual({ movies: [] });
+  });
+
+  it('lists the caller’s own shared lists by name, all off at first', async () => {
+    await circleOf([BEN, 'Ben']);
+    expect(await call(ANA, listsRoute.GET)).toEqual({ body: { lists: [] }, status: 200 });
+    const second = world.addSharedList('Movie night', [ANA, BEN], [1]);
+    const first = world.addSharedList('Family', [CAT, ANA], [2]);
+
+    expect(await listsOf(ANA)).toEqual([
+      { counts: false, id: first, name: 'Family' },
+      { counts: false, id: second, name: 'Movie night' },
+    ]);
+    await setCounts(ANA, second, { counts: true });
+    expect(await listsOf(ANA)).toMatchObject([{ counts: false }, { counts: true }]);
+    // Ben is on the list too, but hears nothing of Ana's choice or other list.
+    expect(await listsOf(BEN)).toEqual([{ counts: false, id: second, name: 'Movie night' }]);
+  });
+
+  it('counts a list from the next request until it is turned off, as often as asked', async () => {
+    await circleOf([BEN, 'Ben']);
+    const list = world.addSharedList('Movie night', [ANA], [1, 2]);
+    world.setWants(BEN, [1]);
+    expect(await sharedOf(ANA)).toEqual([]);
+
+    // The app writes ids in capitals.
+    for (const id of [list.toUpperCase(), list]) {
+      expect(await setCounts(ANA, id, { counts: true })).toEqual({ body: null, status: 204 });
+      expect(await sharedOf(ANA)).toEqual([[101, [world.memberIdOf(BEN)], false]]);
+      expect(await sharedOf(BEN)).toEqual([[101, [world.memberIdOf(ANA)], false]]);
+    }
+    for (let time = 0; time < 2; time += 1) {
+      expect((await setCounts(ANA, list, { counts: false })).status).toBe(204);
+      expect(await sharedOf(ANA)).toEqual([]);
+      expect(await sharedOf(BEN)).toEqual([]);
+    }
+    expect(answers.join()).not.toContain('Movie night');
+  });
+
+  it('says which movies are no news, and still returns them', async () => {
+    await circleOf([BEN, 'Ben'], [CAT, 'Cat']);
+    const list = world.addSharedList('Movie night', [ANA, BEN], [1, 3]);
+    world.setWants(CAT, [1]);
+    for (const who of [ANA, BEN]) await setCounts(who, list, { counts: true });
+    const [ben, cat] = [world.memberIdOf(BEN), world.memberIdOf(CAT)];
+
+    expect(await sharedOf(ANA)).toEqual([[103, [ben], true], [101, [ben, cat], false]]);
+  });
+
+  it('forgets the choice when someone leaves the circle', async () => {
+    const token = await circleOf([BEN, 'Ben']);
+    const list = world.addSharedList('Movie night', [BEN], [1]);
+    await setCounts(BEN, list, { counts: true });
+    await call(BEN, meRoute.DELETE);
+    await join(BEN, token);
+
+    expect(await listsOf(BEN)).toMatchObject([{ counts: false }]);
+  });
+
+  it('refuses a list that can’t be chosen, a bad body and someone in no circle', async () => {
+    await circleOf([BEN, 'Ben']);
+    const mine = world.addSharedList('Movie night', [ANA, CAT], [1]);
+    const notFound = { code: 'list_not_found', error: 'Shared list not found.' };
+
+    for (const id of [mine, '00000000-0000-4000-8000-000000000000', 'not-an-id']) {
+      expect(await setCounts(BEN, id, { counts: true })).toEqual({ body: notFound, status: 404 });
+      expect(await setCounts(CAT, id, { counts: true })).toEqual({ body: DENIED, status: 403 });
+    }
+    expect(await call(CAT, listsRoute.GET)).toEqual({ body: DENIED, status: 403 });
+    for (const body of [undefined, 'not json', '[]', {}, { counts: null }, { counts: 'true' }, { counts: 1 }]) {
+      expect(await setCounts(ANA, mine, body))
+        .toMatchObject({ body: { code: 'invalid_input' }, status: 400 });
+    }
+    expect(await listsOf(ANA)).toMatchObject([{ counts: false }]);
   });
 });

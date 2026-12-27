@@ -2,7 +2,9 @@ import type { PostgrestError, PostgrestSingleResponse } from '@supabase/supabase
 
 import { FriendsError, accessDenied, type FriendsRepository } from '../friends';
 import { WatchlistDataError } from '../watchlist';
+import { retryWhenBusy } from './retry-busy';
 import type { ServerSupabaseClient } from './server';
+import { createSupabaseWatchlistRepository } from './watchlist';
 import { assertWatchlistMovieRow } from './watchlist/items';
 
 /** Ids per request, so a long list cannot outgrow the URL or the row limit. */
@@ -24,6 +26,9 @@ function toFriendsError(error: PostgrestError): Error {
       return new FriendsError('already_in_circle', 'You are already in a friends circle.');
     case 'MC002':
       return new FriendsError('circle_full', 'This friends circle is full.');
+    case '55P03':
+    case '40P01':
+      return new FriendsError('try_again', 'Something is changing right now. Try again.');
     default:
       return new WatchlistDataError('Supabase request failed.');
   }
@@ -107,6 +112,16 @@ export function createSupabaseFriendsRepository({ adminClient, userClient }: {
       await run(userClient.rpc('leave_friend_circle'));
     },
 
+    async listCountableLists(userId) {
+      const [lists, countedIds] = await Promise.all([
+        createSupabaseWatchlistRepository({ adminClient, userClient }).listWatchlistsForUser(userId),
+        run(userClient.rpc('current_friend_circle_counted_list_ids')),
+      ]);
+
+      return lists.filter(({ kind }) => kind === 'shared')
+        .map(({ id, name }) => ({ counts: countedIds.includes(id), id, name }));
+    },
+
     async listMovies(movieIds) {
       const batches: number[][] = [];
 
@@ -133,7 +148,9 @@ export function createSupabaseFriendsRepository({ adminClient, userClient }: {
         rows.push(...page);
       } while (page.length === SHARED_MOVIE_PAGE_SIZE);
 
-      return rows.map((row) => ({ memberIds: row.member_ids, movieId: row.movie_id }));
+      return rows.map((row) => ({
+        alreadyKnown: row.already_known, memberIds: row.member_ids, movieId: row.movie_id,
+      }));
     },
 
     async removeMember(memberId) {
@@ -155,6 +172,18 @@ export function createSupabaseFriendsRepository({ adminClient, userClient }: {
 
     async rotateInviteLink(tokenHash) {
       return run(userClient.rpc('rotate_friend_circle_invite_link', { new_token_hash: tokenHash }));
+    },
+
+    async setListCounts(watchlistId, counts) {
+      const { error } = await retryWhenBusy(() => userClient.rpc('set_friend_circle_list_counts', {
+        counts, target_watchlist_id: watchlistId,
+      }));
+
+      if (error && error.code !== '42501') {
+        throw toFriendsError(error);
+      }
+
+      return !error;
     },
   };
 }

@@ -20,6 +20,8 @@ test('a friends invite opens signed out, and its link can be copied', async ({ p
   await expect(page).toHaveURL(INVITE_PATH);
   await expect(page.getByRole('heading', { level: 1, name: HEADING })).toBeVisible();
   await expect(page).toHaveTitle('Friends circle invite | moviecal');
+  await expect(page.getByText('Movies you want to see that they do too', { exact: true })).toBeVisible();
+  await expect(page.locator('main')).toContainText('plus any shared list you choose to count');
   await expect(page.locator('body')).not.toContainText(TOKEN, { useInnerText: true });
 
   await page.getByRole('button', { name: 'Copy invite link' }).click();

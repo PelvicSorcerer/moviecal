@@ -39,13 +39,23 @@ export interface CirclePreview {
 
 /** A movie the caller wants to see, and who else in the circle does. */
 export interface SharedMovie {
+  /** Every friend named counts a shared list with this movie that the caller counts too. */
+  alreadyKnown: boolean;
   memberIds: string[];
   movie: WatchlistMovie;
 }
 
 export interface SharedMovieRow {
+  alreadyKnown: boolean;
   memberIds: string[];
   movieId: number;
+}
+
+/** One of the caller's shared lists, and whether they count its movies as wanted. */
+export interface CountableList {
+  counts: boolean;
+  id: string;
+  name: string;
 }
 
 /**
@@ -63,6 +73,8 @@ export interface FriendsRepository {
   /** False if they were already in this circle, and null for an unavailable link. */
   joinCircle(tokenHash: string, memberName: string): Promise<boolean | null>;
   leaveCircle(): Promise<void>;
+  /** The shared lists the person owns or has joined, in no particular order. */
+  listCountableLists(userId: string): Promise<CountableList[]>;
   listMovies(movieIds: number[]): Promise<WatchlistMovieRow[]>;
   /** The only way to read what a friend wants to see. */
   listSharedMovies(movieId?: number): Promise<SharedMovieRow[]>;
@@ -71,4 +83,6 @@ export interface FriendsRepository {
   renameMember(userId: string, name: string): Promise<void>;
   /** Returns when the new link expires. A null hash only revokes, and returns null. */
   rotateInviteLink(tokenHash: string | null): Promise<string | null>;
+  /** False, with nothing changed, for no circle and for a list that can't be chosen. */
+  setListCounts(watchlistId: string, counts: boolean): Promise<boolean>;
 }
