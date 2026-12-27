@@ -13,7 +13,9 @@ struct MoviePlan: Decodable, Equatable, Identifiable {
         let id: String
         let name: String
         let isYou: Bool
-        let answer: Answer
+        var answer: Answer
+        /// Nil until a time is picked.
+        var going: Bool?
     }
 
     struct Time: Decodable, Equatable, Identifiable {
@@ -22,8 +24,15 @@ struct MoviePlan: Decodable, Equatable, Identifiable {
         /// The theater's own clock, as `yyyy-MM-ddTHH:mm` with no offset.
         let startsAt: String
         let format: String?
-        let markedBy: [String]
+        var markedBy: [String]
+        /// The showing's own page.
+        var bookingUrl: String?
+        /// The theater's ticket page.
+        var ticketsUrl: String?
+        /// Whether it had started when the server answered.
+        var isPast = false
 
+        var ticketsLink: URL? { webLink(bookingUrl) ?? webLink(ticketsUrl) }
         var day: String { String(startsAt.prefix(10)) }
         var place: String { [theaterName, format].compactMap { $0 }.joined(separator: ", ") }
     }
@@ -31,17 +40,26 @@ struct MoviePlan: Decodable, Equatable, Identifiable {
     let id: String
     let movie: Movie
     /// Longest in the circle first.
-    let people: [Person]
+    var people: [Person]
     /// Soonest first.
-    let times: [Time]
+    var times: [Time]
     /// To show wherever the times are.
     let credits: [ShowtimesSource.Credit]
+    /// Whether the person can pick, change and cancel. Whoever takes a plan over
+    /// may not be one of its people.
+    var canManage = false
+    var pickedTimeId: String?
+    var isOver = false
 
     var friends: [Person] { people.filter { !$0.isYou } }
 
     /// The row on the Friends tab. The person's own answer doesn't count.
     var answeredText: String {
-        switch friends.count(where: { $0.answer != .none }) {
+        if let picked {
+            let when = TheaterClock.text(picked.startsAt, "EEE, MMM d, h:mm a")
+            return you?.going == true ? "\(when) · You’re going" : when
+        }
+        return switch friends.count(where: { $0.answer != .none }) {
         case 0: "No answers yet"
         case 1: "1 friend has answered"
         case let count: "\(count) friends have answered"
@@ -60,6 +78,12 @@ struct MoviePlan: Decodable, Equatable, Identifiable {
             waiting.isEmpty ? nil : "\(waiting.inWords) \(waiting.count == 1 ? "hasn’t" : "haven’t") answered yet.",
         ].compactMap { $0 }
     }
+}
+
+/// What the person says to a plan's times. Sent whole each time.
+struct PlanAnswer: Encodable, Equatable {
+    var timeIds: [String] = []
+    var notThisTime = false
 }
 
 /// A time to offer: a showing from the showtimes search, or one typed in.
@@ -99,6 +123,11 @@ struct NewPlanRequest: Encodable, Equatable {
 enum PlanRefusal: String, Error {
     case timePast = "time_past"
     case memberNotFound = "member_not_found"
+    /// Cancelled, or no longer the person's to see.
+    case planNotFound = "plan_not_found"
+    case timePicked = "time_picked"
+    case pickedTimeChanged = "picked_time_changed"
+    case planOver = "plan_over"
 }
 
 /// Reads and writes a theater's clock. Nothing is converted between time zones.

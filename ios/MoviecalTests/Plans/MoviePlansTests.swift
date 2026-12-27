@@ -13,10 +13,11 @@ final class MoviePlansTests: XCTestCase {
             let body = #"""
             { "plans": [{
                 "id": "p", "movie": { "id": 1, "tmdbId": 603, "title": "The Matrix" }, "credits": [],
+                "canManage": false, "isOver": false,
                 "people": [{ "id": "Ana", "name": "Ana", "isYou": true, "answer": "none" },
                            { "id": "Sam", "name": "Sam", "isYou": false, "answer": "not_this_time" }],
                 "times": [{ "id": "t", "theaterName": "Paradiso", "startsAt": "2027-01-01T19:30", "format": "IMAX",
-                            "markedBy": [] }]
+                            "markedBy": [], "isPast": false }]
             }] }
             """#
             let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!

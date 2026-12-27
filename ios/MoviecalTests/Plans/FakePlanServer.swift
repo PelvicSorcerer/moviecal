@@ -58,10 +58,10 @@ final class FakePlanServer {
     private func view(_ plan: [String: Any]) -> [String: Any] {
         let people = ["Ana"] + (plan["memberIds"] as! [String])
         let times = (plan["times"] as! [[String: Any]]).enumerated().map { offset, time in
-            time.merging(["id": "t\(offset)", "markedBy": []]) { old, _ in old }
+            time.merging(["id": "t\(offset)", "markedBy": [], "isPast": false]) { old, _ in old }
         }
         return [
-            "id": plan["id"]!, "times": times, "credits": [],
+            "id": plan["id"]!, "times": times, "credits": [], "canManage": true, "isOver": false,
             "movie": ["id": 1, "tmdbId": plan["tmdbId"]!, "title": "The Matrix"],
             "people": people.map { ["id": $0, "name": $0, "isYou": $0 == "Ana", "answer": "none"] },
         ]
