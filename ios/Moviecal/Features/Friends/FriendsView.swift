@@ -21,6 +21,8 @@ struct FriendsView: View {
     @Environment(PlanNotifications.self) private var notifications: PlanNotifications?
     @State private var path: [Place] = []
     @State private var sheet: Sheet?
+    /// The last of the navigator's `friendsOpenings` that this tab followed.
+    @State private var handledOpenings = 0
 
     var body: some View {
         NavigationStack(path: $path) {
@@ -68,7 +70,8 @@ struct FriendsView: View {
                 case .movie(let opening):
                     MoviePageScreen(opening: opening, apiClient: apiClient, onChange: { await viewModel.load() })
                 case .plan(let id):
-                    PlanScreen(id: id, friends: viewModel)
+                    // Another plan can take this one's place, and is a new page.
+                    PlanScreen(id: id, friends: viewModel).id(id)
                 }
             }
         }
@@ -76,7 +79,10 @@ struct FriendsView: View {
         // circle's screen closes behind it.
         .sheet(item: $sheet) { form($0) }
         // At first too, because Siri can ask for a plan before this tab exists.
-        .onChange(of: navigator?.friendsOpenings, initial: true) {
+        .onChange(of: navigator?.friendsOpenings ?? 0, initial: true) { _, openings in
+            // It runs again whenever the tab comes back to the front.
+            guard openings != handledOpenings else { return }
+            handledOpenings = openings
             path = navigator?.planToOpen.map { [.plan($0)] } ?? []
             navigator?.planToOpen = nil
         }

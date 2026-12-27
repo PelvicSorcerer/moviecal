@@ -40,6 +40,15 @@ final class FriendsViewModel {
     let lists: CountedLists
     let plans: MoviePlans
 
+    enum PlanRead: Equatable {
+        case reading(MoviePlan.ID)
+        case failed(MoviePlan.ID)
+    }
+
+    /// How far the app is with a plan opened from its notification, which may
+    /// have changed or gone since the app last loaded.
+    private(set) var planRead: PlanRead?
+
     let apiClient: APIClient
     /// Answers that were asked for before a newer change are ignored.
     private var latestLoad = 0
@@ -65,6 +74,7 @@ final class FriendsViewModel {
         activity = nil
         notice = nil
         errorMessage = nil
+        planRead = nil
         dropLink()
         shared.clear()
         lists.clear()
@@ -94,6 +104,24 @@ final class FriendsViewModel {
         if circle != nil, shared.movies?.contains(where: { !ids.isSuperset(of: $0.memberIds) }) == true {
             await refresh()
         }
+    }
+
+    /// Reads the circle and then this plan again, to show it as it is now.
+    func read(plan id: MoviePlan.ID) async {
+        let current = visit
+        // One that is already on screen stays, with anything open over it.
+        planRead = plans.isOnScreen(id) && plans.plan(id) != nil ? nil : .reading(id)
+        await refresh()
+        guard visit == current else { return }
+        let isRead = await plans.read(id)
+        // Not when another was opened meanwhile.
+        guard visit == current, planRead == .reading(id) else { return }
+        planRead = isRead ? nil : .failed(id)
+    }
+
+    /// For a notification that arrives while the app is open.
+    func reloadPlans() async {
+        if circle == nil { await load() } else { await plans.load() }
     }
 
     /// The plan being made for a movie. Offers to ask everyone else in the circle.
