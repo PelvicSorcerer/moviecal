@@ -41,7 +41,7 @@ struct WelcomeSection: View {
     }
 }
 
-private struct WelcomeRow: View {
+struct WelcomeRow: View {
     let title: String
     let subtitle: String
     let systemImage: String
