@@ -23,6 +23,14 @@ describe('search page helpers', () => {
     expect(getSearchHref('/search', '   ')).toBe('/search');
   });
 
+  it('keeps the list a search was opened from in its addresses', () => {
+    expect(getSearchHref('/search', 'fight club', 'list 1')).toBe('/search?list=list%201&q=fight%20club');
+    expect(getSearchHref('/search', '', 'list-1')).toBe('/search?list=list-1');
+    expect(getWatchlistSignInHref('/search', 'matrix', 'list-1')).toBe(
+      '/sign-in?next=%2Fsearch%3Flist%3Dlist-1%26q%3Dmatrix',
+    );
+  });
+
   it('builds a sign-in link that returns to the current search', () => {
     expect(getWatchlistSignInHref('/search', 'fight club')).toBe(
       '/sign-in?next=%2Fsearch%3Fq%3Dfight%2520club',

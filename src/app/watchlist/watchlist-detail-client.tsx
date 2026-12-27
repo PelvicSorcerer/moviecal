@@ -63,6 +63,10 @@ export function WatchlistDetailClient({
 
   const viewQuery = serializeWatchlistView(view).toString();
   const listHref = `/watchlist/${watchlist.id}${viewQuery ? `?${viewQuery}` : ''}`;
+  // Search then adds to this list. Someone who can only view it gets a plain search.
+  const searchHref = watchlist.canEdit
+    ? `/search?list=${encodeURIComponent(watchlist.id)}`
+    : '/search';
   const canRename = watchlist.kind === 'shared' && watchlist.canEdit;
 
   async function removeItem(item: WatchlistItem) {
@@ -166,7 +170,7 @@ export function WatchlistDetailClient({
               </ButtonLink>
             ) : null}
             {watchlist.canEdit && items.length > 0 ? (
-              <ButtonLink href="/search" variant="primary">Add movies</ButtonLink>
+              <ButtonLink href={searchHref} variant="primary">Add movies</ButtonLink>
             ) : null}
           </>
         }
@@ -231,7 +235,7 @@ export function WatchlistDetailClient({
               : 'Nothing has been added to this list yet.'
           }
           action={
-            <ButtonLink href="/search" variant="primary">Search movies</ButtonLink>
+            <ButtonLink href={searchHref} variant="primary">Search movies</ButtonLink>
           }
         />
       ) : (

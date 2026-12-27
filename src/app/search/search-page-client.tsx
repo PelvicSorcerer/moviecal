@@ -36,25 +36,28 @@ export interface SearchPageClientProps {
   availableWatchlists: WatchlistSummary[];
   initialQuery: string;
   isAuthenticated: boolean;
+  /** The list this search was opened from, as given in the address. Anyone can write it. */
+  listId?: string;
   savedMovies?: SavedMovies;
   watchlistLoadFailed?: boolean;
 }
 
-export function getSearchHref(pathname: string, query: string): string {
+export function getSearchHref(pathname: string, query: string, listId?: string): string {
   const trimmedQuery = query.trim();
+  const params = [
+    listId ? `list=${encodeURIComponent(listId)}` : '',
+    trimmedQuery ? `q=${encodeURIComponent(trimmedQuery)}` : '',
+  ].filter(Boolean).join('&');
 
-  if (!trimmedQuery) {
-    return pathname;
-  }
-
-  return `${pathname}?q=${encodeURIComponent(trimmedQuery)}`;
+  return params ? `${pathname}?${params}` : pathname;
 }
 
 export function getWatchlistSignInHref(
   pathname: string,
   submittedQuery: string,
+  listId?: string,
 ): string {
-  return `/sign-in?next=${encodeURIComponent(getSearchHref(pathname, submittedQuery))}`;
+  return `/sign-in?next=${encodeURIComponent(getSearchHref(pathname, submittedQuery, listId))}`;
 }
 
 export function getResultCountLabel(resultCount: number): string {
@@ -78,6 +81,7 @@ export function SearchPageClient({
   availableWatchlists,
   initialQuery,
   isAuthenticated,
+  listId,
   savedMovies = NO_SAVED_MOVIES,
   watchlistLoadFailed = false,
 }: SearchPageClientProps) {
@@ -96,6 +100,8 @@ export function SearchPageClient({
   const [pagingError, setPagingError] = useState<string | null>(null);
   const pagingRequest = useRef<AbortController | null>(null);
   const editableWatchlists = availableWatchlists.filter((watchlist) => watchlist.canEdit);
+  // A list the person cannot change, or does not have, is ignored.
+  const targetWatchlist = editableWatchlists.find((watchlist) => watchlist.id === listId);
   const readOnlyWatchlists = availableWatchlists.filter((watchlist) => !watchlist.canEdit);
   const lists = useMovieLists(savedMovies);
   const [choosingMovieId, setChoosingMovieId] = useState<number | null>(null);
@@ -229,13 +235,18 @@ export function SearchPageClient({
   const hasSearched = submittedQuery.length > 0;
   const resultCountLabel = getResultCountLabel(Math.max(totalResults ?? 0, results.length));
   const canAdd = isAuthenticated && editableWatchlists.length > 0;
-  const signInHref = getWatchlistSignInHref(pathname, submittedQuery);
+  const signInHref = getWatchlistSignInHref(pathname, submittedQuery, listId);
 
   return (
     <div className="flex min-w-0 flex-col gap-6">
       <PageHeader
         title="Search"
-        description="Find a movie and add it to one of your watchlists."
+        description={targetWatchlist
+          ? `Find a movie and add it to ${targetWatchlist.name}.`
+          : 'Find a movie and add it to one of your watchlists.'}
+        back={targetWatchlist
+          ? { href: `/watchlist/${targetWatchlist.id}`, label: targetWatchlist.name }
+          : undefined}
       />
 
       <form
@@ -250,7 +261,7 @@ export function SearchPageClient({
           const nextQuery = (typeof typed === 'string' ? typed : query).trim();
 
           startTransition(() => {
-            router.replace(getSearchHref(pathname, nextQuery));
+            router.replace(getSearchHref(pathname, nextQuery, listId));
             setSubmittedQuery(nextQuery);
             setSearchNonce((current) => current + 1);
           });
@@ -398,8 +409,9 @@ export function SearchPageClient({
                   onChoosingChange={(isChoosing) => {
                     setChoosingMovieId(isChoosing ? movie.tmdbId : null);
                   }}
-                  searchHref={getSearchHref(pathname, submittedQuery)}
+                  searchHref={getSearchHref(pathname, submittedQuery, listId)}
                   signInHref={isAuthenticated ? null : signInHref}
+                  targetWatchlist={targetWatchlist}
                   watchlists={availableWatchlists}
                 />
               ))}
