@@ -2,6 +2,7 @@ import { readImdbId } from '../imdb';
 import { normalizeTitle } from '../movie-title';
 import {
   SHOWTIMES_RADIUS_MILES,
+  ShowtimesBusyError,
   type Showing,
   type ShowtimesQuery,
   type ShowtimesSourceResult,
@@ -71,6 +72,7 @@ async function requestAmc(
   });
 
   if (response.status === 404) return null;
+  if (response.status === 429) throw new ShowtimesBusyError(`AMC limited the ${label} request.`);
   if (!response.ok) throw new Error(`AMC answered the ${label} request with ${response.status}.`);
 
   return response.json();

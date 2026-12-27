@@ -176,7 +176,7 @@ export async function POST(request: NextRequest) {
     }
 
     if (error instanceof TMDbRequestError) {
-      return applyAuthCookies(auth, apiError(error.message, error.status));
+      return applyAuthCookies(auth, apiError(error.message, error.status, error.code));
     }
 
     return applyAuthCookies(auth, handleDomainError(error));

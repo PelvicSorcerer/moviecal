@@ -108,10 +108,19 @@ describe('GET /api/v1/showtimes', () => {
       expect.objectContaining({ source: 'api-cinema', nearestFarther: theater }),
     ]);
 
-    mocks.findApiCinemaShowtimes.mockResolvedValue({ status: 'limit-reached', theaters: [] });
+    const resetsAt = '2026-12-28T00:00:00.000Z';
+    mocks.findApiCinemaShowtimes.mockResolvedValue({ status: 'limit-reached', resetsAt, theaters: [] });
 
-    expect((await (await get()).json()).sources[1]).toMatchObject({ status: 'limit-reached' });
+    expect((await (await get()).json()).sources[1]).toMatchObject({ status: 'limit-reached', resetsAt });
     expect(JSON.stringify(vi.mocked(console.error).mock.calls)).not.toMatch(/66062|valid-token/);
+  });
+
+  it('tells a TMDb limit apart from other failures', async () => {
+    mocks.getMovieDetails.mockRejectedValue(new TMDbRequestError('Limited.', 503, 'rate_limited'));
+    const response = await get();
+
+    expect(response.status).toBe(503);
+    expect(await response.json()).toEqual({ error: 'Limited.', code: 'rate_limited' });
   });
 
   it.each([

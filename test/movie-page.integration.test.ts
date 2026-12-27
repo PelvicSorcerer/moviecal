@@ -130,6 +130,15 @@ describe('movie page', () => {
     const markup = await renderPage();
 
     expect(markup).toContain('We couldn’t load this movie');
+    expect(markup).toContain('Refresh the page');
     expect(markup).toContain('href="/search"');
+  });
+
+  it('says to wait when TMDb limits requests', async () => {
+    fetchMock.mockImplementation(async () => (
+      new Response('{}', { status: 429, headers: { 'retry-after': '0' } })
+    ));
+
+    expect(await renderPage()).toContain('Too many movie lookups are happening right now.');
   });
 });
