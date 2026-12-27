@@ -73,6 +73,10 @@ final class OpeningPageSettingTests: XCTestCase {
         XCTAssertEqual(launch().page, .search)
         assertShows(.search)
 
+        launch().choose(.friends)
+        XCTAssertEqual(launch().page, .friends)
+        assertShows(.friends)
+
         launch().choose(.list(list("s", "Horror")))
         XCTAssertEqual(launch().page, .list(list("s", "Horror")))
         assertShows(.watchlist, list("s", "Horror"))
@@ -167,7 +171,7 @@ final class OpeningPageSettingTests: XCTestCase {
     }
 
     func testWhatSiriOpensWinsBeforeAndAfterTheAppStarts() {
-        launch().choose(.search)
+        launch().choose(.friends)
 
         let setting = newSetting()
         navigator.open(list("s", "Horror"))

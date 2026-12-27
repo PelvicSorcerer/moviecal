@@ -43,6 +43,8 @@ final class AppNavigator {
             tab = .search
         case .watchlists:
             tab = .watchlist
+        case .friends:
+            tab = .friends
         case .list(let list):
             watchlistPath = NavigationPath([list])
             tab = .watchlist

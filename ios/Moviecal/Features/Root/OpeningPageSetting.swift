@@ -5,6 +5,7 @@ import Observation
 enum OpeningPage: Codable, Equatable {
     case search
     case watchlists
+    case friends
     /// The whole summary, so the list can open before the server answers.
     case list(WatchlistSummary)
 }
