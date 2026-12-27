@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 
 import { WatchlistDetailClient } from '../src/app/watchlist/watchlist-detail-client';
 import {
@@ -22,7 +22,7 @@ describe('WatchlistDetailClient', () => {
   beforeEach(() => {
     vi.stubGlobal('fetch', vi.fn());
     refresh.mockReset();
-    // The test movie is old, and the default sort leaves old movies out.
+    // The test movie is old, and the default sort puts old movies under a heading.
     window.history.replaceState(null, '', '/watchlist/list-1?sort=title');
   });
 
@@ -134,7 +134,7 @@ describe('WatchlistDetailClient', () => {
       expect(fetch).not.toHaveBeenCalled();
     });
 
-    it('opens on soonest first, without movies that have left theaters, and brings them back', () => {
+    it('opens on soonest first, with movies that have left theaters under a heading at the end', () => {
       window.history.replaceState(null, '', '/watchlist/list-1');
       render(
         <WatchlistDetailClient
@@ -149,18 +149,22 @@ describe('WatchlistDetailClient', () => {
         />,
       );
 
+      const headings = () => screen.getAllByRole('heading')
+        .map(({ tagName, textContent }) => `${tagName} ${textContent}`)
+        .slice(-3);
+
       expect((screen.getByLabelText('Sort movies') as HTMLSelectElement).value).toBe('release-soonest');
-      expect(screen.getByRole('heading', { name: 'Next Year' })).toBeTruthy();
-      expect(screen.queryByRole('heading', { name: 'The Matrix' })).toBeNull();
-      expect(screen.getByText(/^1 movie is left out/)).toBeTruthy();
-      fireEvent.click(screen.getByRole('button', { name: 'Show latest first' }));
-      expect(screen.getByRole('heading', { name: 'The Matrix' })).toBeTruthy();
-      expect(screen.queryByText(/left out/)).toBeNull();
-      expect(window.location.search).toBe('?sort=release-latest');
+      expect(headings()).toEqual(['H3 Next Year', 'H3 Left theaters', 'H4 The Matrix']);
+      const older = screen.getByRole('list', { name: 'Left theaters' });
+      expect(within(older).getAllByRole('listitem')).toHaveLength(1);
+
+      fireEvent.change(screen.getByLabelText('Sort movies'), { target: { value: 'release-latest' } });
+      expect(headings().slice(-2)).toEqual(['H3 Next Year', 'H3 The Matrix']);
+      expect(screen.queryByText('Left theaters')).toBeNull();
     });
 
-    it('explains soonest first when every movie has left theaters', () => {
-      window.history.replaceState(null, '', '/watchlist/list-1?filter=released');
+    it('shows a list on which every movie has left theaters', () => {
+      window.history.replaceState(null, '', '/watchlist/list-1');
       render(
         <WatchlistDetailClient
           initialItems={[buildWatchlistItem()]}
@@ -168,10 +172,9 @@ describe('WatchlistDetailClient', () => {
         />,
       );
 
-      expect(screen.getByText('These movies have probably left theaters')).toBeTruthy();
-      fireEvent.click(screen.getByRole('button', { name: 'Show latest first' }));
+      expect(screen.getAllByRole('list')).toHaveLength(1);
+      expect(screen.getByRole('list', { name: 'Left theaters' })).toBeTruthy();
       expect(screen.getByRole('heading', { name: 'The Matrix' })).toBeTruthy();
-      expect(window.location.search).toBe('?filter=released&sort=release-latest');
     });
 
     it.skipIf(access === 'view-only')('keeps URL state after removing the last matching movie', async () => {
@@ -202,7 +205,7 @@ describe('WatchlistDetailClient', () => {
       window.history.replaceState(null, '', '/watchlist/list-1?sort=invalid&filter=invalid');
       fireEvent(window, new PopStateEvent('popstate'));
       expect((screen.getByLabelText('Sort movies') as HTMLSelectElement).value).toBe('release-soonest');
-      expect(screen.getByText('These movies have probably left theaters')).toBeTruthy();
+      expect(screen.getByRole('heading', { name: 'Left theaters' })).toBeTruthy();
     });
 
     it('has no sort or filter for watched movies', () => {
