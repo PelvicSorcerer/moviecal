@@ -68,8 +68,7 @@ final class SiriFriendsServiceTests: XCTestCase {
 
     /// `circle` holds the friends' names, or nil for no circle.
     private func stub(
-        circle: [String]?, shared: [(Film, [String])] = [], known: Set<Int> = [], own: [Film] = [], horror: [Film] = [],
-        countsHorror: Bool = false
+        circle: [String]?, shared: [(Film, [String])] = [], known: Set<Int> = [], own: [Film] = [], horror: [Film] = [], countsHorror: Bool = false
     ) {
         let members = (["Ana"] + (circle ?? [])).map { #"{"id":"id-\#($0)","name":"\#($0)","isYou":\#($0 == "Ana")}"# }
         let body = #"{"name":"Friday Crew","isInCharge":true,"members":[\#(members.joined(separator: ","))]}"#
@@ -250,10 +249,8 @@ final class SiriFriendsServiceTests: XCTestCase {
     }
 
     func testMoviesAlreadyKnownAreLeftOutOfTheListButNamedWhenAsked() async throws {
-        stub(
-            circle: ["Sam"], shared: [(dune, ["Sam"]), (heat, ["Sam"])], known: [1], own: [heat], horror: [dune],
-            countsHorror: true
-        )
+        let both = [(dune, ["Sam"]), (heat, ["Sam"])]
+        stub(circle: ["Sam"], shared: both, known: [1], own: [heat], horror: [dune], countsHorror: true)
         var answer = try await friends.whatFriendsWant()
         XCTAssertEqual(answer.spoken, "Sam wants to see Heat too.")
         answer = try await friends.whoWants(movieTitled: "Dune: Part Three")

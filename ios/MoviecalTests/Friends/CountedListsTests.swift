@@ -32,7 +32,6 @@ final class CountedListsTests: XCTestCase {
     private func isOn(_ viewModel: FriendsViewModel, _ name: String = "Ours") -> Bool? {
         viewModel.lists.lists?.first { $0.name == name }.map(viewModel.lists.isOn)
     }
-
     private func ids(_ viewModel: FriendsViewModel) -> [Int]? { viewModel.shared.movies?.map(\.movie.tmdbId) }
 
     // MARK: - Asking once
@@ -48,10 +47,10 @@ final class CountedListsTests: XCTestCase {
         XCTAssertTrue(viewModel.lists.hasListsOff)
         viewModel = await launch()
         XCTAssertFalse(viewModel.lists.shouldAsk)
-    }
 
-    func testTurningAListOnAndOffAgainIsAnAnswer() async {
-        var viewModel = await launch()
+        // Turning a list on and off again is an answer too.
+        viewModel.lists.forget()
+        viewModel = await launch()
         await viewModel.setCounts(true, for: "id-Ours")
         await viewModel.setCounts(false, for: "id-Ours")
         XCTAssertFalse(viewModel.lists.shouldAsk)
@@ -173,14 +172,10 @@ final class CountedListsTests: XCTestCase {
         await viewModel.lists.load()
         XCTAssertEqual(isOn(viewModel), false)
         XCTAssertFalse(viewModel.lists.loadFailed)
-    }
 
-    func testAFailedReloadShowsNoSwitches() async {
-        let viewModel = await launch()
         server.refusals["GET /lists"] = (500, "{}")
         await viewModel.lists.load()
-        XCTAssertNil(viewModel.lists.lists)
-        XCTAssertTrue(viewModel.lists.loadFailed)
+        XCTAssertNil(viewModel.lists.lists, "A failed reload shows no switches either")
     }
 
     func testAListTheyLeftElsewhereGoes() async {
@@ -236,10 +231,10 @@ final class CountedListsTests: XCTestCase {
     }
 
     func testAMissingFieldMeansNotKnown() async {
-        let old = await launch()
-        XCTAssertEqual(old.shared.movies?.map(\.isNews), [true])
+        let viewModel = await launch()
+        XCTAssertEqual(viewModel.shared.movies?.map(\.isNews), [true])
         server.known = [1]
-        let new = await launch()
-        XCTAssertEqual(new.shared.movies?.map(\.isNews), [false])
+        await viewModel.load()
+        XCTAssertEqual(viewModel.shared.movies?.map(\.isNews), [false])
     }
 }

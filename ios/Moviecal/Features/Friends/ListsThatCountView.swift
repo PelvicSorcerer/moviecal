@@ -53,12 +53,7 @@ struct ListsThatCountContentView: View {
                 Text("Shared Lists")
             } footer: {
                 if lists?.isEmpty == false {
-                    Text(
-                        """
-                        Everything on a list you turn on counts, whoever added it. Friends see only the movies you \
-                        have in common, never the list.
-                        """
-                    )
+                    Text("Everything on a list you turn on counts, whoever added it. Friends see only the movies you have in common, never the list.")
                 }
             }
         }
