@@ -37,6 +37,10 @@ vi.mock('../src/lib/showtimes/api-cinema', async (load) => ({
 
 import * as plansRoute from '../src/app/api/v1/friends/plans/route';
 import * as planRoute from '../src/app/api/v1/friends/plans/[planId]/route';
+import * as answerRoute from '../src/app/api/v1/friends/plans/[planId]/answer/route';
+import * as goingRoute from '../src/app/api/v1/friends/plans/[planId]/going/route';
+import * as pickRoute from '../src/app/api/v1/friends/plans/[planId]/pick/route';
+import * as timesRoute from '../src/app/api/v1/friends/plans/[planId]/times/route';
 import type { PlanView } from '../src/lib/friends/plan-types';
 import { TMDbRequestError } from '../src/lib/tmdb/client';
 
@@ -47,9 +51,22 @@ const DAN = 'account-dan';
 const PLAN = '11111111-1111-4111-8111-111111111111';
 const TIME_ZONE = 'America/Chicago';
 const NOT_FOUND = { body: { code: 'plan_not_found', error: 'Movie plan not found.' }, status: 404 };
+const CREDIT = { name: 'API Cinéma', url: 'https://api-cinema.com' };
 
 const friday = { startsAt: '2027-01-08T19:00', theaterName: 'Malco Grill' };
 const saturday = { startsAt: '2027-01-09T00:15', theaterName: 'Malco Grill' };
+const search = { date: '2027-01-08', zip: '38103' };
+const amcShowing = { ...friday, showing: { ...search, id: 'amc-2', source: 'amc' } };
+const cinemaShowing = { ...friday, showing: { ...search, id: 'api-cinema-2', source: 'api-cinema' } };
+
+const theater = (source: string, links: { bookingUrl: string | null; ticketsUrl?: string }) => ({
+  city: 'Memphis', distanceMiles: 3, id: `${source}-1`, name: `${source} Palace`,
+  ticketsUrl: links.ticketsUrl,
+  showings: [{
+    bookingUrl: links.bookingUrl, format: 'IMAX', id: `${source}-2`, soldOut: false,
+    startsAt: '2027-01-08T19:05',
+  }],
+});
 
 let friends = createFriendsWorld();
 let plans = createPlansWorld(friends);
@@ -80,13 +97,26 @@ const start = (who: string, change: object = {}) => call(who, plansRoute.POST, {
 });
 const planOf = async (who: string): Promise<PlanView> => (await call(who, planRoute.GET)).body.plan;
 const listOf = async (who: string) => (await call(who, plansRoute.GET)).body.plans;
-/** What other endpoints will do to the stored plan. */
-const stored = () => plans.plans.get(PLAN)!;
+const answer = (who: string, timeIds: string[], notThisTime = false) =>
+  call(who, answerRoute.PUT, { notThisTime, timeIds });
+const pick = (who: string, timeId: string) => call(who, pickRoute.PUT, { timeId });
+const go = (who: string, timeId: string, going: boolean) =>
+  call(who, goingRoute.PUT, { going, timeId });
+const goingOf = ({ people }: PlanView) => people.map(({ going, name }) => [name, going]);
 
 const expectNoSearch = () => {
   expect(mocks.findAmcShowtimes).not.toHaveBeenCalled();
   expect(mocks.findApiCinemaShowtimes).not.toHaveBeenCalled();
 };
+
+const ON_A_PLAN: Array<[string, Handler, unknown]> = [
+  ['GET plan', planRoute.GET, undefined],
+  ['DELETE plan', planRoute.DELETE, undefined],
+  ['POST times', timesRoute.POST, { timeZone: TIME_ZONE, times: [amcShowing] }],
+  ['PUT answer', answerRoute.PUT, { notThisTime: true, timeIds: [] }],
+  ['PUT pick', pickRoute.PUT, { timeId: PLAN }],
+  ['PUT going', goingRoute.PUT, { going: true, timeId: PLAN }],
+];
 
 describe('v1 movie plan routes', () => {
   const consoleSpies = (['error', 'warn', 'info', 'log'] as const)
@@ -99,6 +129,15 @@ describe('v1 movie plan routes', () => {
     vi.stubEnv('API_CINEMA_KEY', 'cinema-key-for-tests');
     mocks.getMovieDetails.mockResolvedValue({
       rawJson: {}, releaseDate: '2027-01-01', title: 'The Matrix', tmdbId: 603,
+    });
+    mocks.findAmcShowtimes.mockResolvedValue({
+      status: 'ok', theaters: [theater('amc', { bookingUrl: 'https://www.amctheatres.com/x' })],
+    });
+    mocks.findApiCinemaShowtimes.mockResolvedValue({
+      status: 'ok', theaters: [],
+      nearestFarther: theater('api-cinema', {
+        bookingUrl: null, ticketsUrl: 'https://go.api-cinema.com/c/x',
+      }),
     });
     answers = [];
     friends = createFriendsWorld();
@@ -120,7 +159,7 @@ describe('v1 movie plan routes', () => {
   it.each([
     ['GET plans', plansRoute.GET, undefined] as const,
     ['POST plans', plansRoute.POST, {}] as const,
-    ['GET plan', planRoute.GET, undefined] as const,
+    ...ON_A_PLAN,
   ])('%s answers 401 before anything is read', async (_name, handler, body) => {
     expect(await call(null, handler, body)).toEqual({ body: { error: 'Unauthorized.' }, status: 401 });
     expect(mocks.createSupabaseFriendPlansRepository).not.toHaveBeenCalled();
@@ -158,15 +197,16 @@ describe('v1 movie plan routes', () => {
   });
 
   it('makes one plan when the same request comes twice', async () => {
-    const first = await start(ANA, { times: [saturday, friday] });
-    const again = await start(ANA, { id: PLAN.toUpperCase(), times: [saturday, friday] });
+    const first = await start(ANA, { times: [amcShowing, friday] });
+    const again = await start(ANA, { id: PLAN.toUpperCase(), times: [amcShowing, friday] });
 
     expect(again).toEqual(first);
     expect(await listOf(ANA)).toHaveLength(1);
     expect((await start(BEN, { memberIds: [idOf(ANA)] })).body.code).toBe('access_denied');
   });
 
-  it('refuses a bad start', async () => {
+  it('refuses a bad start before searching for showtimes', async () => {
+    const times = [amcShowing];
     for (const [change, code] of [
       [{ id: 'x' }, 'invalid_input'],
       [{ tmdbId: '603' }, 'invalid_input'],
@@ -179,9 +219,9 @@ describe('v1 movie plan routes', () => {
       [{ memberIds: ['nobody'] }, 'member_not_found'],
       [{ memberIds: [idOf(BEN), PLAN] }, 'member_not_found'],
     ] as const) {
-      expect((await start(ANA, change)).body.code).toBe(code);
+      expect((await start(ANA, { times, ...change })).body.code).toBe(code);
     }
-    expect((await start(DAN)).body)
+    expect((await start(DAN, { times })).body)
       .toEqual({ code: 'access_denied', error: 'Friends circle access denied.' });
     expect(await listOf(ANA)).toEqual([]);
     expectNoSearch();
@@ -197,68 +237,187 @@ describe('v1 movie plan routes', () => {
   it('gives everyone outside the plan the answer for a plan that does not exist', async () => {
     await start(ANA);
 
-    expect(await call(CAT, planRoute.GET)).toEqual(NOT_FOUND);
-    expect(await call(DAN, planRoute.GET)).toEqual(NOT_FOUND);
-    expect(await call(ANA, planRoute.GET, undefined, PLAN.replaceAll('1', '2'))).toEqual(NOT_FOUND);
-    expect(await call(ANA, planRoute.GET, undefined, 'x')).toEqual(NOT_FOUND);
+    for (const [, handler, body] of ON_A_PLAN) {
+      expect(await call(CAT, handler, body)).toEqual(NOT_FOUND);
+      expect(await call(DAN, handler, body)).toEqual(NOT_FOUND);
+      expect(await call(ANA, handler, body, PLAN.replaceAll('1', '2'))).toEqual(NOT_FOUND);
+      expect(await call(ANA, handler, body, 'x')).toEqual(NOT_FOUND);
+    }
+    expect(await planOf(ANA)).toMatchObject({ pickedTimeId: null, times: [{}, {}] });
+    expectNoSearch();
   });
 
-  it('drops a link the app sends, and passes on a stored one with its credit', async () => {
-    const links = { bookingUrl: 'https://evil.test', source: 'api-cinema', ticketsUrl: 'https://evil.test' };
-    const { body } = await start(ANA, { times: [{ ...friday, ...links }] });
-    expect(body.plan).toMatchObject({
-      credits: [], times: [{ bookingUrl: null, ticketsUrl: null }],
+  it('copies a chosen showing from its own lookup, with links and the credit', async () => {
+    const forged = { bookingUrl: 'https://evil.test', ticketsUrl: 'https://evil.test', source: 'amc' };
+    const { body } = await start(ANA, {
+      times: [
+        { ...amcShowing, ...forged, city: 'Elsewhere', format: 'Fake', theaterName: 'Fake' },
+        { ...cinemaShowing, ...forged, bookingUrl: undefined },
+      ],
     });
 
-    const ticketsUrl = 'https://go.api-cinema.com/c/x';
-    Object.assign(stored().times[0], { source: 'api-cinema', ticketsUrl });
-    expect(await planOf(BEN)).toMatchObject({
-      credits: [{ name: 'API Cinéma', url: 'https://api-cinema.com' }], times: [{ ticketsUrl }],
-    });
+    expect(body.plan.credits).toEqual([CREDIT]);
+    expect(body.plan.times).toMatchObject([
+      {
+        bookingUrl: 'https://www.amctheatres.com/x', city: 'Memphis', format: 'IMAX',
+        startsAt: '2027-01-08T19:05', theaterName: 'amc Palace', ticketsUrl: null,
+      },
+      { bookingUrl: null, theaterName: 'api-cinema Palace', ticketsUrl: 'https://go.api-cinema.com/c/x' },
+    ]);
+    expect(answers.join()).not.toMatch(/evil|Fake|38103/);
+    // The same question as the picker's, so its cached answer is used, and asked once.
+    expect(mocks.findAmcShowtimes.mock.calls).toEqual([[{
+      ...search, movie: { imdbId: undefined, releaseDate: '2027-01-01', title: 'The Matrix', tmdbId: 603 },
+    }]]);
   });
 
-  it('shows each person’s marks, and who is going once a time is picked', async () => {
+  it('saves a showing it can’t confirm without a link or credit', async () => {
+    const links = { bookingUrl: 'https://evil.test', ticketsUrl: 'https://evil.test' };
+    const unconfirmed = [
+      { ...cinemaShowing, ...links, showing: { ...cinemaShowing.showing, id: 'made-up' } },
+      { ...saturday, ...links, showing: { ...cinemaShowing.showing, source: 'amc' } },
+    ];
+    const { body } = await start(ANA, { times: unconfirmed });
+
+    expect(body.plan.credits).toEqual([]);
+    expect(body.plan.times).toMatchObject([
+      { ...friday, bookingUrl: null, ticketsUrl: null },
+      { ...saturday, bookingUrl: null, ticketsUrl: null },
+    ]);
+  });
+
+  it('works with the limit used up and with no source set up', async () => {
+    mocks.findAmcShowtimes.mockResolvedValue({ status: 'unknown-area', theaters: [] });
+    mocks.findApiCinemaShowtimes.mockResolvedValue({ status: 'limit-reached', theaters: [] });
+    const { body, status } = await start(ANA, { times: [cinemaShowing, saturday] });
+    expect(status).toBe(201);
+    expect(body.plan.times).toMatchObject([friday, saturday]);
+
+    vi.stubEnv('AMC_API_KEY', '');
+    vi.stubEnv('API_CINEMA_KEY', '');
+    const later = { ...cinemaShowing, startsAt: '2027-01-10T19:00' };
+    const added = await call(BEN, timesRoute.POST, { timeZone: TIME_ZONE, times: [later] });
+    expect(added.status).toBe(200);
+    const last = added.body.plan.times[2];
+    expect(last).toMatchObject({ bookingUrl: null, startsAt: '2027-01-10T19:00' });
+    expect((await answer(BEN, [last.id])).status).toBe(200);
+    expect((await pick(ANA, last.id)).status).toBe(200);
+  });
+
+  it('never searches for showtimes when opening, answering, picking or cancelling', async () => {
+    const { body } = await start(ANA, { times: [amcShowing] });
+    const [{ id }] = body.plan.times;
+    vi.clearAllMocks();
+
+    await listOf(BEN);
+    await planOf(BEN);
+    expect((await answer(BEN, [id])).status).toBe(200);
+    expect((await pick(ANA, id)).status).toBe(200);
+    expect((await go(BEN, id, false)).status).toBe(200);
+    expect((await call(ANA, planRoute.DELETE)).status).toBe(204);
+    expectNoSearch();
+    expect(mocks.getMovieDetails).not.toHaveBeenCalled();
+  });
+
+  it('replaces an answer, and takes it back', async () => {
     const { body } = await start(ANA);
     const [first, second] = body.plan.times.map(({ id }: { id: string }) => id);
-    Object.assign(stored().people[1], { answer: 'times', going: true, markedTimeIds: [second] });
-    stored().pickedTimeId = second;
+    const mine = ({ body: { plan } }: { body: { plan: PlanView } }) =>
+      [plan.people[1].answer, plan.times.map(({ markedBy }) => markedBy.length)];
 
-    expect(await planOf(ANA)).toMatchObject({
-      people: [{ answer: 'none', going: null }, { answer: 'times', going: true }],
-      pickedTimeId: second,
-      times: [{ id: first, markedBy: [] }, { id: second, markedBy: [idOf(BEN)] }],
-    });
+    expect(mine(await answer(BEN, [first.toUpperCase(), second, second]))).toEqual(['times', [1, 1]]);
+    expect(mine(await answer(BEN, [second]))).toEqual(['times', [0, 1]]);
+    expect(mine(await answer(BEN, [], true))).toEqual(['not_this_time', [0, 0]]);
+    expect(mine(await answer(BEN, []))).toEqual(['none', [0, 0]]);
+
+    expect((await answer(BEN, [first], true)).body.code).toBe('invalid_input');
+    expect((await call(BEN, answerRoute.PUT, { timeIds: [first] })).body.code).toBe('invalid_input');
+    expect((await answer(BEN, [first, PLAN])).body.code).toBe('time_not_found');
+    expect((await answer(BEN, ['x'])).body.code).toBe('time_not_found');
+  });
+
+  it('picks, drops out, joins, changes and cancels for the right person', async () => {
+    const { body } = await start(ANA, { memberIds: [idOf(BEN), idOf(CAT)] });
+    const [first, second] = body.plan.times.map(({ id }: { id: string }) => id);
+    await answer(ANA, [first, second]);
+    await answer(BEN, [first]);
+    await answer(CAT, [second]);
+
+    expect(await pick(BEN, first)).toMatchObject({ body: { code: 'access_denied' }, status: 403 });
+    expect((await call(BEN, planRoute.DELETE)).body.code).toBe('access_denied');
+    expect((await pick(ANA, PLAN)).body.code).toBe('time_not_found');
+    expect((await go(BEN, first, true)).body.code).toBe('picked_time_changed');
+
+    const picked = (await pick(ANA, first)).body.plan;
+    expect(picked.pickedTimeId).toBe(first);
+    expect(goingOf(picked)).toEqual([['Ana', true], ['Ben', true], ['Cat', false]]);
+    expect(await answer(CAT, [first])).toMatchObject({ body: { code: 'time_picked' }, status: 409 });
+
+    await go(BEN, first, false);
+    await go(CAT, first, true);
+    expect(goingOf((await pick(ANA, first)).body.plan))
+      .toEqual([['Ana', true], ['Ben', false], ['Cat', true]]);
+
+    expect(goingOf((await pick(ANA, second)).body.plan))
+      .toEqual([['Ana', true], ['Ben', false], ['Cat', true]]);
+    expect((await go(BEN, first, true)).body.code).toBe('picked_time_changed');
+    expect((await call(BEN, goingRoute.PUT, { timeId: second })).body.code).toBe('invalid_input');
+
+    expect((await call(ANA, planRoute.DELETE)).status).toBe(204);
+    expect(await call(BEN, planRoute.GET)).toEqual(NOT_FOUND);
+    expect(await call(ANA, planRoute.DELETE)).toEqual(NOT_FOUND);
   });
 
   it('passes a plan on to the person in charge when its starter leaves', async () => {
-    await start(BEN, { memberIds: [idOf(CAT)] });
+    const { body } = await start(BEN, { memberIds: [idOf(CAT)] });
+    const [{ id }] = body.plan.times;
+    await answer(BEN, [id]);
     expect(await call(ANA, planRoute.GET)).toEqual(NOT_FOUND);
 
     await friends.repositoryFor(BEN).leaveCircle();
-    expect(await planOf(ANA))
-      .toMatchObject({ canManage: true, people: [{ name: 'Cat' }], startedBy: null });
-    expect(await planOf(CAT)).toMatchObject({ canManage: false });
+    expect(await planOf(ANA)).toMatchObject({
+      canManage: true, people: [{ name: 'Cat' }], startedBy: null, times: [{ markedBy: [] }, {}],
+    });
+    expect((await answer(ANA, [id])).body.code).toBe('access_denied');
+    expect((await pick(ANA, id)).status).toBe(200);
+    expect((await go(ANA, id, true)).body.code).toBe('access_denied');
+    expect((await pick(CAT, id)).body.code).toBe('access_denied');
   });
 
-  it('refuses past times and drops the plan the day after', async () => {
+  it('closes times once they pass and drops the plan the day after', async () => {
     const { body } = await start(ANA);
+    const [first, second] = body.plan.times.map(({ id }: { id: string }) => id);
+    await answer(BEN, [first]);
 
     // 19:01 on Friday at the theater.
     vi.setSystemTime(new Date('2027-01-09T01:01:00Z'));
     expect((await planOf(ANA)).times.map(({ isPast }) => isPast)).toEqual([true, false]);
+    expect((await answer(ANA, [first])).body.code).toBe('time_past');
+    expect((await pick(ANA, first)).body.code).toBe('time_past');
     expect((await start(ANA, { id: PLAN.replaceAll('1', '3') })).body.code).toBe('time_past');
+    expect((await call(BEN, timesRoute.POST, { timeZone: TIME_ZONE, times: [friday] })).body.code)
+      .toBe('time_past');
+    // Ben marked it in time, so it doesn't get in the way of marking another.
+    expect((await answer(BEN, [first, second])).status).toBe(200);
+    expect((await pick(ANA, second)).status).toBe(200);
 
-    // 00:20 on Saturday: the last time has started, and the plan stays until the day ends.
+    // 00:20 on Saturday: it has started, and the plan stays until the day ends.
     vi.setSystemTime(new Date('2027-01-09T06:20:00Z'));
+    expect((await go(ANA, second, true)).body.code).toBe('time_past');
+    expect((await go(BEN, second, false)).status).toBe(200);
     expect(await listOf(ANA)).toHaveLength(1);
-    // With Friday picked it is over already.
-    stored().pickedTimeId = body.plan.times[0].id;
-    expect(await listOf(ANA)).toEqual([]);
-    stored().pickedTimeId = null;
 
     vi.setSystemTime(new Date('2027-01-10T06:00:00Z'));
     expect(await listOf(ANA)).toEqual([]);
-    expect(await planOf(ANA)).toMatchObject({ isOver: true });
+    expect(await planOf(ANA)).toMatchObject({ isOver: true, pickedTimeId: second });
+    for (const attempt of [
+      await answer(BEN, []), await pick(ANA, first), await go(BEN, second, true),
+      await call(BEN, timesRoute.POST, { timeZone: TIME_ZONE, times: [amcShowing] }),
+    ]) {
+      expect(attempt).toMatchObject({ body: { code: 'plan_over' }, status: 409 });
+    }
+    expectNoSearch();
+    expect((await call(ANA, planRoute.DELETE)).status).toBe(204);
   });
 
   it('lists the plan that comes up first at the top', async () => {

@@ -273,7 +273,7 @@ Refusals carry a `code` beside `error`:
 
 ### Movie plans
 
-Bearer-only (MOV-644). A plan is to see one movie with some of the caller's circle. Only the people in it can see it; once whoever started it is gone, the person in charge of the circle can too, and manages it. The rules are in `docs/technical/data-model.md`.
+Bearer-only (MOV-644, MOV-653). A plan is to see one movie with some of the caller's circle. Only the people in it can see it; once whoever started it is gone, the person in charge of the circle can too, and manages it. The rules are in `docs/technical/data-model.md`.
 
 A `Plan` is what the caller sees of it:
 
@@ -323,6 +323,11 @@ A `Plan` is what the caller sees of it:
 | `GET /api/v1/friends/plans` | anyone | | `200` `{ plans: Plan[] }`: those not over, the one coming up first at the top; `[]` for someone in no circle |
 | `POST /api/v1/friends/plans` | anyone in a circle | `{ id, tmdbId, memberIds, timeZone, times }` | `201` `{ plan }` |
 | `GET /api/v1/friends/plans/{id}` | who can see it | | `200` `{ plan }`, also when it is over |
+| `DELETE /api/v1/friends/plans/{id}` | who manages it | | `204`; cancels it for everyone |
+| `POST /api/v1/friends/plans/{id}/times` | who can see it | `{ timeZone, times }` | `200` `{ plan }`; also after a pick |
+| `PUT /api/v1/friends/plans/{id}/answer` | people in it | `{ timeIds, notThisTime }` | `200` `{ plan }` |
+| `PUT /api/v1/friends/plans/{id}/pick` | who manages it | `{ timeId }` | `200` `{ plan }` |
+| `PUT /api/v1/friends/plans/{id}/going` | people in it | `{ timeId, going }` | `200` `{ plan }` |
 
 - **Starting.** The app makes up `id`, a UUID, and keeps it until it gets an answer: the same request again makes no second plan. A repeat adds any new times, but keeps the people first asked. `memberIds` are the friends to ask, at least one; the caller is always in the plan.
 - **Times.** 1 to 50 in a request, and 50 in a plan. `timeZone` is the phone's, such as `America/Chicago`. Each time is:
@@ -332,24 +337,33 @@ A `Plan` is what the caller sees of it:
     "theaterName": "Malco Cinema Grill",
     "startsAt": "2027-01-08T19:00",
     "format": null,
-    "city": "Collierville"
+    "city": "Collierville",
+    "showing": { "source": "api-cinema", "id": "api-cinema-2", "zip": "38017", "date": "2027-01-08" }
   }
   ```
 
-  - `format` and `city` can be left out. A theater's name has 1 to 120 characters, and the other two up to 80.
-  - Links in a request are ignored.
+  - For a time that was typed in, leave out `showing`, and `format` and `city` if there are none. A theater's name has 1 to 120 characters, and the other two up to 80.
+  - For a time from `GET /api/v1/showtimes`, send what it said, and `showing` with the source's `source`, the showing's `id`, and the `zip` and `date` of the search. The server finds it in its own lookup and takes the theater, time, format and links from there. If it can't, the time is saved as sent, without links. Links in a request are ignored.
   - The same theater, time and format is one time, whoever adds it.
+- **Answering** replaces the whole answer, so send every time the person is in for. `notThisTime: true` goes with an empty `timeIds`. An empty `timeIds` and `false` takes the answer back. A past time can't be newly marked, but a mark made before stays if it is sent again.
+- **Picking** makes exactly those who marked that time `going`. Picking another time starts again from its marks. Picking the same one again changes nothing.
+- **Going**: `timeId` is the picked time the person saw. `false` drops out and `true` joins, also without having marked it.
+- Only starting and adding times with a `showing` can search for showtimes. Everything works with the weekly limit used up and with no source set up.
 
 Refusals carry a `code` beside `error`:
 
 | Status | `code` | When |
 | --- | --- | --- |
 | `400` | `invalid_input` | A missing or bad field, or nobody asked |
-| `403` | `access_denied` | Starting while in no circle |
-| `404` | `plan_not_found` | No such plan, cancelled, or not the caller's to see: the same answer for all |
+| `403` | `access_denied` | Starting while in no circle; managing a plan someone else runs; answering or going without having been asked |
+| `404` | `plan_not_found` | No such plan, cancelled, or not the caller's to see: the same answer for all. After `DELETE`, treat it as done |
 | `404` | `member_not_found` | Someone asked is not in the circle |
 | `404` | `movie_not_found` | TMDb doesn't know the movie |
-| `409` | `time_past` | Offering a time that has started |
+| `404` | `time_not_found` | The plan has no such time |
+| `409` | `time_past` | Offering, marking, picking or joining a time that has started |
+| `409` | `time_picked` | Answering after a time was picked; read the plan again |
+| `409` | `picked_time_changed` | `going` for a time that isn't the picked one; read the plan again |
+| `409` | `plan_over` | Changing a plan that is over. It can still be cancelled |
 | `409` | `too_many_times` | The plan would have more than 50 times |
 | `503` | `movie_unavailable` | The movie can't be looked up right now |
 | `503` | `try_again` | Someone was leaving the plan at that moment; nothing changed |

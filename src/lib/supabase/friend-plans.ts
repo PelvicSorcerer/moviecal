@@ -1,7 +1,7 @@
 import type { PostgrestError, PostgrestSingleResponse } from '@supabase/supabase-js';
 
 import { FriendsError, accessDenied, planNotFound } from '../friends/errors';
-import type { FriendPlansRepository, NewPlanTime, PlanAnswer, StoredPlan } from '../friends/plan-types';
+import type { ConfirmedPlanTime, FriendPlansRepository, PlanAnswer, StoredPlan } from '../friends/plan-types';
 import { WatchlistDataError, mapWatchlistMovieRow, type WatchlistMovieRow } from '../watchlist';
 import type { Database } from './database';
 import type { ServerSupabaseClient } from './server';
@@ -63,7 +63,7 @@ function toPlan(row: PlanRow): StoredPlan {
   };
 }
 
-const toTimeInput = (time: NewPlanTime) => ({
+const toTimeInput = (time: ConfirmedPlanTime) => ({
   city: time.city,
   format: time.format,
   starts_at_local: time.startsAt,
@@ -80,6 +80,10 @@ function toPlanError(error: PostgrestError): Error {
       return new FriendsError('invalid_input', 'That request is not valid.');
     case 'MC003':
       return new FriendsError('too_many_times', 'A plan can have up to 50 times.');
+    case 'MC004':
+      return new FriendsError('time_picked', 'A time has already been picked.');
+    case 'MC005':
+      return new FriendsError('picked_time_changed', 'That is not the picked time any more.');
     case '55P03':
     case '40P01':
       return new FriendsError('try_again', 'Someone is leaving this plan right now. Try again.');
@@ -114,6 +118,22 @@ export function createSupabaseFriendPlansRepository(clients: {
   const readPlans = () => userClient.from('friend_plans').select(PLAN_COLUMNS);
 
   return {
+    async addTimes(planId, times) {
+      return run(() => userClient.rpc('add_friend_plan_times', {
+        new_times: times.map(toTimeInput), target_plan_id: planId,
+      }));
+    },
+
+    async answer(planId, timeIds, notThisTime) {
+      await run(() => userClient.rpc('answer_friend_plan', {
+        marked_time_ids: timeIds, not_this_time: notThisTime, target_plan_id: planId,
+      }));
+    },
+
+    async cancel(planId) {
+      await run(() => userClient.rpc('cancel_friend_plan', { target_plan_id: planId }));
+    },
+
     async findMovieId(tmdbId) {
       const row = await run(() =>
         adminClient.from('movies').select('id').eq('tmdb_id', tmdbId).maybeSingle());
@@ -133,12 +153,31 @@ export function createSupabaseFriendPlansRepository(clients: {
       return (rows as PlanRow[]).map(toPlan);
     },
 
+    async pick(planId, timeId) {
+      await run(() => userClient.rpc('pick_friend_plan_time', {
+        target_plan_id: planId, target_time_id: timeId,
+      }));
+    },
+
+    async saveLinks(planId, links) {
+      await Promise.all([...links].map(([timeId, { bookingUrl, source, ticketsUrl }]) =>
+        run(() => adminClient.from('friend_plan_times')
+          .update({ booking_url: bookingUrl, source, tickets_url: ticketsUrl })
+          .eq('id', timeId).eq('plan_id', planId).is('source', null))));
+    },
+
     async saveMovie(detail) {
       return createSupabaseWatchlistRepository(clients).upsertMovie(detail);
     },
 
+    async setGoing(planId, timeId, isGoing) {
+      await run(() => userClient.rpc('set_friend_plan_going', {
+        is_going: isGoing, target_plan_id: planId, target_time_id: timeId,
+      }));
+    },
+
     async start({ id, memberIds, movieId, times }) {
-      await run(() => userClient.rpc('start_friend_plan', {
+      return run(() => userClient.rpc('start_friend_plan', {
         asked_member_ids: memberIds,
         new_plan_id: id,
         new_times: times.map(toTimeInput),

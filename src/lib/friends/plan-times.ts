@@ -1,10 +1,14 @@
-import { isCalendarDate } from '../showtimes/shared';
+import { lookUpShowtimes } from '../showtimes/lookup';
+import { isCalendarDate, isZipCode } from '../showtimes/shared';
 import { FriendsError, normalizeName } from '.';
-import type { NewPlanTime, StoredPlan } from './plan-types';
+import type { ConfirmedPlanTime, NewPlanTime, StoredPlan } from './plan-types';
 
 const MAX_TIMES = 50;
 const THEATER_LENGTH = 120;
 const DETAIL_LENGTH = 80;
+const LINK_LENGTH = 2_000;
+/** Different days and ZIP codes looked up for one request. Other times go without links. */
+const MAX_SEARCHES = 14;
 
 const invalid = (message: string) => new FriendsError('invalid_input', message);
 
@@ -74,7 +78,31 @@ function readStartsAt(value: unknown): string {
   return value;
 }
 
-/** Checks and tidies the times in a request. */
+function readShowing(value: unknown): NewPlanTime['showing'] {
+  if (value === undefined || value === null) {
+    return null;
+  }
+
+  const { date, id, source, zip } = value as Record<string, unknown>;
+
+  if (
+    typeof id !== 'string' || typeof source !== 'string'
+    || typeof zip !== 'string' || !isZipCode(zip)
+    || typeof date !== 'string' || !isCalendarDate(date)
+  ) {
+    throw invalid('A showing needs its source, id, ZIP code and date.');
+  }
+
+  return { date, id, source, zip };
+}
+
+const cut = (value: unknown, length: number) =>
+  (typeof value === 'string' ? [...value.trim()].slice(0, length).join('') : value);
+
+/**
+ * Checks the times in a request. What a person typed is refused when too long; a
+ * showing's words are a source's, not theirs, so those are cut.
+ */
 export function readNewTimes(times: unknown, timeZone: unknown): NewPlanTime[] {
   if (!Array.isArray(times) || times.length < 1 || times.length > MAX_TIMES) {
     throw invalid(`Give 1 to ${MAX_TIMES} times.`);
@@ -84,16 +112,79 @@ export function readNewTimes(times: unknown, timeZone: unknown): NewPlanTime[] {
 
   return times.map((value: unknown) => {
     const time = (value ?? {}) as Record<string, unknown>;
+    const showing = readShowing(time.showing);
+    const text = (field: unknown, what: string, length: number) =>
+      normalizeName(showing ? cut(field, length) : field, what, length);
     const optional = (field: unknown, what: string) => (
-      field === undefined || field === null || field === '' ? null : normalizeName(field, what, DETAIL_LENGTH)
+      field === undefined || field === null || field === '' ? null : text(field, what, DETAIL_LENGTH)
     );
 
     return {
       city: optional(time.city, 'The city'),
       format: optional(time.format, 'The format'),
+      showing,
       startsAt: readStartsAt(time.startsAt),
-      theaterName: normalizeName(time.theaterName, 'The theater’s name', THEATER_LENGTH),
+      theaterName: text(time.theaterName, 'The theater’s name', THEATER_LENGTH),
       timeZone: zone,
     };
   });
 }
+
+/**
+ * Finds each chosen showing in the server's own lookup, normally still cached from
+ * when the person saw it, and takes everything from there. A showing it can't find
+ * keeps what the request said, without links or a source. It never fails, so a
+ * plan works with the weekly limit used up and with no source set up.
+ */
+export async function confirmTimes(
+  tmdbId: number,
+  times: NewPlanTime[],
+): Promise<ConfirmedPlanTime[]> {
+  const searches = new Map<string, ReturnType<typeof lookUpShowtimes>>();
+
+  for (const { showing } of times) {
+    const key = showing && `${showing.zip} ${showing.date}`;
+
+    if (key && !searches.has(key) && searches.size < MAX_SEARCHES) {
+      searches.set(key, lookUpShowtimes({ date: showing.date, tmdbId, zip: showing.zip }));
+    }
+  }
+
+  return Promise.all(times.map(async ({ showing, ...time }) => {
+    const found = showing && await searches.get(`${showing.zip} ${showing.date}`);
+
+    if (!found || 'error' in found) {
+      return { ...time, links: null };
+    }
+
+    for (const { nearestFarther, source, theaters } of found.sources) {
+      for (const theater of nearestFarther ? [...theaters, nearestFarther] : theaters) {
+        const match = source === showing.source
+          && theater.showings.find(({ id }) => id === showing.id);
+
+        if (match) {
+          return {
+            city: cutOrNull(theater.city),
+            format: cutOrNull(match.format),
+            links: {
+              bookingUrl: linkOrNull(match.bookingUrl),
+              source,
+              ticketsUrl: linkOrNull(theater.ticketsUrl),
+            },
+            startsAt: match.startsAt,
+            theaterName: cut(theater.name, THEATER_LENGTH) as string,
+            timeZone: time.timeZone,
+          };
+        }
+      }
+    }
+
+    return { ...time, links: null };
+  }));
+}
+
+const cutOrNull = (value: string | null) => cut(value, DETAIL_LENGTH) as string || null;
+
+/** What the database accepts as a link. */
+const linkOrNull = (value: string | null | undefined) =>
+  (value?.startsWith('https://') && value.length <= LINK_LENGTH ? value : null);
