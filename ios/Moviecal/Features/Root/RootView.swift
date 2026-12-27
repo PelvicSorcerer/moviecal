@@ -89,6 +89,7 @@ struct RootView: View {
                     if authStore.deletedAccount != nil {
                         openingPage.forget()
                         friends.shared.forget()
+                        friends.plans.forget()
                         firstSteps.forget()
                     }
                 case .unknown: break

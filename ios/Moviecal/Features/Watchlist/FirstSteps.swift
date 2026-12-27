@@ -9,6 +9,8 @@ import Observation
 final class FirstSteps {
     enum Step: String, Codable {
         case welcome, calendarTip
+        /// Never offered here. Ends when the calendar link goes to a calendar app.
+        case calendarSetUp
     }
 
     enum Action {
@@ -70,6 +72,9 @@ final class FirstSteps {
             end(.welcome)
         }
     }
+
+    /// As far as this device knows: nothing tells the app that a calendar subscribed.
+    var hasCalendar: Bool { account.map { ended[$0.uuidString]?.contains(.calendarSetUp) == true } ?? false }
 
     func end(_ step: Step) {
         guard let account, ended[account.uuidString]?.contains(step) != true else { return }

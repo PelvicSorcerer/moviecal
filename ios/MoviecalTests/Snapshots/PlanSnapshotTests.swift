@@ -57,6 +57,17 @@ extension AppShellSnapshotTests {
         assertSnapshot(of: await picker(usedUp, releaseDate: "2027-03-19"), named: "Plan-NotOutYet")
     }
 
+    func testAddingTimesSnapshot() {
+        let draft = PlanDraft(
+            movie: Movie(id: 1, tmdbId: 603, title: "The Matrix", releaseDate: "2027-03-19", posterPath: nil, overview: nil),
+            people: [], wanting: [], addingTo: Self.plan, apiClient: FakeImportServer.makeClient(),
+            today: "2026-12-26", now: { TheaterClock.read("2026-12-26T12:00")! }
+        )
+        draft.add(theater: "Paradiso", at: TheaterClock.read("2027-03-20T19:30")!)
+        let adding = NavigationStack { PlanTimesView(draft: draft, circle: Self.planCircle) }
+        assertSnapshot(of: adding, named: "Plan-AddTimes")
+    }
+
     func testPlanTypeTimeSnapshots() {
         // Far off, so that the date is never past.
         let form = NavigationStack { TypeTimeView(date: TheaterClock.read("2050-01-08T19:00")!) { _, _ in } }
@@ -89,13 +100,15 @@ extension AppShellSnapshotTests {
         return plan
     }
 
-    private func screen(_ plan: MoviePlan, problem: String? = nil) -> some View {
-        PlanContentView(plan: plan, circle: Self.planCircle, problem: problem)
+    private func screen(_ plan: MoviePlan, problem: String? = nil, hasCalendar: Bool = false) -> some View {
+        PlanContentView(plan: plan, circle: Self.planCircle, problem: problem, hasCalendar: hasCalendar)
     }
 
     func testPlansSnapshots() {
         let tab = NavigationStack {
-            FriendsContentView(state: .inCircle(Self.planCircle), shared: [], plans: [Self.plan], today: "2026-12-26")
+            FriendsContentView(
+                state: .inCircle(Self.planCircle), shared: [], plans: [Self.plan], planNews: { _ in .new }, today: "2026-12-26"
+            )
                 .mainTabTitle("Friends")
         }
         assertSnapshot(of: tab, named: "Friends-Plans")
@@ -123,6 +136,7 @@ extension AppShellSnapshotTests {
         let going = screen(Self.picked(PlanAnswer(timeIds: ["1"])))
         assertSnapshot(of: going, named: "Plan-Going")
         assertSnapshot(of: going.dynamicTypeSize(.accessibility5), named: "Plan-Going-LargeText", size: CGSize(width: 390, height: 2300))
+        assertSnapshot(of: screen(Self.picked(PlanAnswer(timeIds: ["1"])), hasCalendar: true), named: "Plan-Going-Calendar")
         assertSnapshot(of: screen(Self.picked(PlanAnswer(notThisTime: true))), named: "Plan-NotGoing")
     }
 

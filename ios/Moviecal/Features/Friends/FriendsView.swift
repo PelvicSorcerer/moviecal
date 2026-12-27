@@ -30,6 +30,7 @@ struct FriendsView: View {
                 newIds: viewModel.shared.newIds,
                 sharedFailed: viewModel.shared.loadFailed,
                 plans: viewModel.plans.plans,
+                planNews: viewModel.plans.news,
                 plansFailed: viewModel.plans.loadFailed,
                 onStart: { sheet = .start },
                 onJoin: { sheet = .join },
@@ -103,6 +104,7 @@ struct FriendsContentView: View {
     var newIds: Set<Int> = []
     var sharedFailed = false
     var plans: [MoviePlan]?
+    var planNews: (MoviePlan) -> PlanNews? = { _ in nil }
     var plansFailed = false
     var today = WatchlistArrangement.day()
     var onStart: () -> Void = {}
@@ -134,7 +136,9 @@ struct FriendsContentView: View {
                     Button(action: onOpen) { CircleRow(circle: circle) }
                         .accessibilityIdentifier("friends.circle")
                 }
-                PlansSection(plans: plans ?? [], loadFailed: plansFailed, onOpen: onPlan, onRetry: onRetry)
+                PlansSection(
+                    plans: plans ?? [], news: planNews, loadFailed: plansFailed, onOpen: onPlan, onRetry: onRetry
+                )
                 SharedMoviesSection(
                     circle: circle, movies: shared, newIds: newIds, loadFailed: sharedFailed, today: today,
                     onInvite: onInvite, onOpen: onMovie, onRetry: onRetry

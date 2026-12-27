@@ -2,6 +2,7 @@ import Foundation
 import Observation
 
 /// A plan being made: the times to offer, across days and theaters, and who to ask.
+/// Or times being added to a plan that is already running.
 @Observable
 @MainActor
 final class PlanDraft: Identifiable {
@@ -16,6 +17,8 @@ final class PlanDraft: Identifiable {
     let showtimes: ShowtimesViewModel?
     /// The friends who can be asked: the circle without the person.
     private(set) var people: [MovieFriend]
+    /// The plan that gets the times, or nil when making one.
+    private(set) var existing: MoviePlan?
     /// Those who want to see the movie.
     let wanting: Set<String>
     private(set) var asked: Set<String>
@@ -23,7 +26,7 @@ final class PlanDraft: Identifiable {
     private(set) var chosen: [NewPlanTime] = []
     private(set) var isAsking = false
     private(set) var errorMessage: String?
-    /// Set once everyone was asked.
+    /// Set once everyone was asked, or the times were added.
     private(set) var plan: MoviePlan?
     /// Whether the plan may have been made, with its reply lost.
     @ObservationIgnored private(set) var mayExist = false
@@ -37,13 +40,14 @@ final class PlanDraft: Identifiable {
     private let now: () -> Date
 
     init(
-        movie: Movie, people: [MovieFriend], wanting: Set<String>, apiClient: APIClient,
+        movie: Movie, people: [MovieFriend], wanting: Set<String>, addingTo existing: MoviePlan? = nil, apiClient: APIClient,
         savedZip: SavedZipCode = SavedZipCode(), today: String = WatchlistArrangement.day(),
         now: @escaping () -> Date = { .now }
     ) {
         self.movie = movie
         self.people = people
         self.wanting = wanting
+        self.existing = existing
         self.apiClient = apiClient
         self.today = today
         self.now = now
@@ -72,6 +76,9 @@ final class PlanDraft: Identifiable {
     func count(on day: String) -> Int { chosen.count { $0.day == day } }
 
     func isChosen(_ time: NewPlanTime) -> Bool { chosen.contains { $0.id == time.id } }
+
+    /// Whether the plan already has it.
+    func isOffered(_ time: NewPlanTime) -> Bool { existing?.has(time) == true }
 
     func isPast(_ startsAt: String) -> Bool { startsAt <= TheaterClock.write(now()) }
 
@@ -114,12 +121,18 @@ final class PlanDraft: Identifiable {
     private func add(_ time: NewPlanTime) {
         errorMessage = nil
         guard !isChosen(time) else { return }
-        guard chosen.count < Self.mostTimes else {
-            errorMessage = "You can ask about \(Self.mostTimes) times at most."
+        guard !isOffered(time) else {
+            errorMessage = "That time is already in the plan."
+            return
+        }
+        guard chosen.count + (existing?.times.count ?? 0) < Self.mostTimes else {
+            errorMessage = Self.tooManyText
             return
         }
         chosen = (chosen + [time]).sorted { $0.id < $1.id }
     }
+
+    private static let tooManyText = "You can ask about \(mostTimes) times at most."
 
     // MARK: - People
 
@@ -143,6 +156,18 @@ final class PlanDraft: Identifiable {
         update(people)
     }
 
+    /// Keeps the choices the plan doesn't have by now.
+    func reopen(addingTo plan: MoviePlan) {
+        errorMessage = nil
+        dropPastTimes()
+        update(plan)
+    }
+
+    private func update(_ plan: MoviePlan) {
+        existing = plan
+        chosen.removeAll(where: plan.has)
+    }
+
     private func update(_ people: [MovieFriend]) {
         self.people = people
         asked.formIntersection(people.map(\.id))
@@ -155,19 +180,20 @@ final class PlanDraft: Identifiable {
     // MARK: - Asking
 
     var canAsk: Bool { !isAsking && isComplete }
-    private var isComplete: Bool { !chosen.isEmpty && !asked.isEmpty }
+    private var isComplete: Bool { !chosen.isEmpty && (existing != nil || !asked.isEmpty) }
 
     var askTitle: String {
-        chosen.isEmpty ? "Choose a Time" : "Ask About \(chosen.count) \(chosen.count == 1 ? "Time" : "Times")"
+        chosen.isEmpty ? "Choose a Time"
+            : "\(existing == nil ? "Ask About" : "Add") \(chosen.count) \(chosen.count == 1 ? "Time" : "Times")"
     }
 
-    /// Starts the plan. If that fails, the choices stay for another try.
+    /// Starts the plan, or adds the times. If that fails, the choices stay for another try.
     func ask() async {
         guard canAsk else { return }
         isAsking = true
         errorMessage = nil
         defer { isAsking = false }
-        guard let made = await start() else { return }
+        guard let made = await existing == nil ? start() : addTimes() else { return }
         plan = made
         onAsked(made)
     }
@@ -195,6 +221,32 @@ final class PlanDraft: Identifiable {
         }
         errorMessage = await explain(problem)
         return nil
+    }
+
+    private func addTimes() async -> MoviePlan? {
+        guard let existing else { return nil }
+        do {
+            return try await apiClient.addPlanTimes(id: existing.id, chosen, timeZone: TimeZone.current.identifier)
+        } catch {
+            // They may have been added, with only the reply lost.
+            if !(error is PlanRefusal), !error.needsSignIn, let now = try? await apiClient.fetchPlan(id: existing.id) {
+                if chosen.allSatisfy(now.has) { return now }
+                update(now)
+            }
+            errorMessage = switch error {
+            case PlanRefusal.timePast:
+                "A time you chose has already started, so we took it out. Check the rest and try again."
+            case PlanRefusal.tooManyTimes: Self.tooManyText
+            case PlanRefusal.planNotFound: "This plan isn’t available anymore. It may have been cancelled."
+            case PlanRefusal.planOver: "This plan is over, so it can’t get more times."
+            default:
+                error.needsSignIn
+                    ? "Your session expired. Sign in again to continue."
+                    : "We couldn’t add the times. Your choices are still here, so try again."
+            }
+            if case PlanRefusal.timePast = error { dropPastTimes() }
+            return nil
+        }
     }
 
     private func explain(_ error: any Error) async -> String {
