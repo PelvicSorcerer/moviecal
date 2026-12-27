@@ -84,6 +84,10 @@ Apple says that any tool in the app makes **all** of its set phrases unavailable
 | What friends want to see | `WhatFriendsWantToSeeIntent` | The same intent, likewise |
 | Who wants to see a movie | `WhoWantsToSeeMovieIntent` | The same intent, likewise |
 | Open Friends | `OpenFriendsIntent` (Shortcuts only, no set phrase) | The same intent, likewise |
+| When friends are seeing a movie | `WhenAreWeSeeingMovieIntent` (Shortcuts only, no set phrase) | The same intent, likewise |
+| Mark a time in a movie plan | `MarkPlanTimeIntent` (Shortcuts only, no set phrase) | The same intent, likewise |
+| Say not this time to a plan | `SayNotThisTimeIntent` (Shortcuts only, no set phrase) | The same intent, likewise |
+| Open a movie plan | `OpenMoviePlanIntent` (Shortcuts only, no set phrase) | The same intent, likewise |
 
 Apple allows an app ten App Shortcuts, and all ten are now in use. A new action with a set phrase has to take the place of one of them.
 
@@ -102,6 +106,15 @@ Apple allows an app ten App Shortcuts, and all ten are now in use. A new action 
   - Several movies that fit a title each get an answer, up to four, so nothing is asked.
   - The words speak of wanting to see a movie, never of going.
   - **Not opened to Siri:** starting or joining a circle, inviting, renaming, removing someone and leaving. They change things for other people, and an invite link is a secret: it never goes to Siri, a donation or a log. Friends and circles don't go into Spotlight either.
+- **Movie plans** (`SiriPlanService`) say other people's names, so every action needs an unlocked phone. Plans are read from the server each time, nothing searches for showtimes, and names are never logged, saved or donated.
+  - "When are we seeing …" gives the picked time, the theater and who is going, or how many friends have answered, in the app's words. Several plans that fit a title each get an answer. Without a title, it says the next picked one.
+  - Marking a time always asks first, naming the movie, day, time and theater, because friends see it. The words never sound like a promise: a time "works for you", and nobody is "going" until a time is picked. Siri's own words are guided only by the action's description.
+  - A day, time, theater and movie are each optional and only narrow the search. If several times are left, `needsDisambiguationError` asks which one, as text, because Siri AI draws that list itself. If none is left, it lists the times there are and changes nothing.
+  - The server replaces the whole answer, so after a yes the plan is read again and the mark is added to what is there. Not This Time takes the marks off, says how many first, and stops if they changed in the meantime.
+  - The same time in two plans for one movie can't be told apart in words, so nothing changes.
+  - The app gets the plan as Siri left it (`MoviePlans.received`), so a later tap there can't undo the mark.
+  - The card, or the question when there is no card, keeps the showtimes source's credit.
+  - **Not opened to Siri:** starting a plan, adding times, picking or changing the time, joining or dropping out of a picked time, and cancelling. They need the whole plan in view, or change it for everyone. The calendar link never goes to Siri. Plans don't go into Spotlight.
 - **Searching** uses Apple's `.system.searchInApp` category, which Siri handles without a tool. It needs iOS 27.0.
 - **"Add this"** is its own tool with a movie parameter, because `AddMovieByTitleIntent` takes text. Movie rows, the movie page and rows of lists carry their entity (`showsToSiri`, iOS 18.4). Siri gets only an ID and looks it up through the entity's `defaultQuery`, so `SiriLibrary` remembers the movies shown.
 - **Spotlight** holds the person's lists and the movies on them, by title, year, overview and list name only. A movie opens its page and a list opens itself, through the two `OpenIntent`s Apple asks for.
@@ -156,4 +169,6 @@ The checks compile the iOS 27.3 code but never run it, because the hosted Mac is
 - [ ] "Add this to my watchlist" on a movie's page, and "add the second one" in search results, add the right movie.
 - [ ] A listed movie and a shared list turn up in the Home Screen search and open. After signing out, neither does.
 - [ ] Friends: "What do my friends want to see in MovieCal?" and "Who wants to see Dune: Part Three in MovieCal?" give the names the app shows, by voice and from Shortcuts. With the phone locked, both ask to unlock first. "Open Friends in MovieCal" opens the tab.
+- [ ] Plans: "When are we seeing Dune: Part Three in MovieCal?" gives the app's day, time and theater. "I'm in for Friday at 7 for Dune in MovieCal" asks first, reads 7 as 7 PM, and never says you're going. No changes nothing.
+- [ ] Plans: a day with several times brings up a list, and tapping one leads to the question. "Not this time for Dune in MovieCal" asks first.
 - [ ] Friends: asking who wants to see a movie that isn't on your watchlist says only that it isn't there.

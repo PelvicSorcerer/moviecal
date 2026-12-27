@@ -44,6 +44,17 @@ struct PlanScreen: View {
                 } message: {
                     Text(verbatim: plan.cancelText)
                 }
+            } else if plans.plans == nil, friends.state != .noCircle {
+                // Siri can open a plan before the app has loaded any.
+                if friends.state == .failed || plans.loadFailed {
+                    ContentUnavailableView {
+                        Label("Couldn’t Load This Plan", systemImage: "calendar")
+                    } actions: {
+                        Button("Retry") { Task { await friends.load() } }
+                    }
+                } else {
+                    ProgressView()
+                }
             } else {
                 ContentUnavailableView(
                     "This Plan Isn’t Available", systemImage: "calendar",

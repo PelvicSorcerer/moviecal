@@ -22,6 +22,10 @@ struct AnswerCard: View {
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
+                if !answer.credits.isEmpty {
+                    ShowtimesCredits(credits: answer.credits)
+                        .font(.caption)
+                }
             }
             .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, alignment: .leading)

@@ -140,8 +140,12 @@ extension AppShellSnapshotTests {
         assertSnapshot(of: screen(Self.picked(PlanAnswer(notThisTime: true))), named: "Plan-NotGoing")
     }
 
-    func testPlanGoneSnapshot() {
+    func testPlanGoneSnapshot() async {
         let friends = FriendsViewModel(apiClient: FakeImportServer.makeClient())
+        FakePlanServer().start()
+        defer { MockURLProtocol.requestHandler = nil }
+        friends.plans.circleChanged(to: "Ana")
+        await friends.plans.firstLoad?.value
         assertSnapshot(of: NavigationStack { PlanScreen(id: "p", friends: friends) }, named: "Plan-Gone")
     }
 }

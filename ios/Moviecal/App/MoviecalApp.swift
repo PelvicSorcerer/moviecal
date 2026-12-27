@@ -17,6 +17,7 @@ private struct AppDependencies {
     let navigator = AppNavigator()
     let openingPage: OpeningPageSetting
     let firstSteps: FirstSteps
+    let friends: FriendsViewModel
     let siriLibrary: SiriLibrary
 
     init() throws {
@@ -53,6 +54,9 @@ private struct AppDependencies {
             }
         )
 
+        let friends = FriendsViewModel(apiClient: apiClient)
+        self.friends = friends
+
         // Siri's actions run in this process and share its one auth client.
         let siriWatchlist = SiriWatchlistService(apiClient: apiClient, authClient: authClient, library: library)
         let siriLists = SiriListService(apiClient: apiClient, watchlist: siriWatchlist)
@@ -61,6 +65,10 @@ private struct AppDependencies {
         let siriOpener = SiriOpenService(watchlist: siriWatchlist, lists: siriLists, navigator: navigator, library: library)
         let siriAnswers = SiriAnswerService(apiClient: apiClient, watchlist: siriWatchlist, opener: siriOpener)
         let siriFriends = SiriFriendsService(apiClient: apiClient, watchlist: siriWatchlist)
+        let siriPlans = SiriPlanService(
+            apiClient: apiClient, watchlist: siriWatchlist, friends: siriFriends, navigator: navigator,
+            onPlan: friends.plans.received
+        )
         AppDependencyManager.shared.add(dependency: siriWatchlist)
         AppDependencyManager.shared.add(dependency: siriLists)
         AppDependencyManager.shared.add(dependency: siriRemoval)
@@ -68,6 +76,7 @@ private struct AppDependencies {
         AppDependencyManager.shared.add(dependency: siriOpener)
         AppDependencyManager.shared.add(dependency: siriAnswers)
         AppDependencyManager.shared.add(dependency: siriFriends)
+        AppDependencyManager.shared.add(dependency: siriPlans)
         AppDependencyManager.shared.add(dependency: library)
     }
 
@@ -102,7 +111,8 @@ struct MoviecalApp: App {
                     siteLinks: dependencies.siteLinks,
                     navigator: dependencies.navigator,
                     openingPage: dependencies.openingPage,
-                    firstSteps: dependencies.firstSteps
+                    firstSteps: dependencies.firstSteps,
+                    friends: dependencies.friends
                 )
                 .environment(dependencies.siriLibrary)
                 // Someone may have been taken off a list in the meantime.

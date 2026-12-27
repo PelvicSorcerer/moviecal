@@ -63,7 +63,11 @@ struct FriendsView: View {
         // On the stack, so that a form can still say why it failed when the
         // circle's screen closes behind it.
         .sheet(item: $sheet) { form($0) }
-        .onChange(of: navigator?.friendsOpenings) { path = [] }
+        // At first too, because Siri can ask for a plan before this tab exists.
+        .onChange(of: navigator?.friendsOpenings, initial: true) {
+            path = navigator?.planToOpen.map { [.plan($0)] } ?? []
+            navigator?.planToOpen = nil
+        }
         .onChange(of: viewModel.circle == nil) { _, isGone in
             if isGone { path = [] }
         }

@@ -16,8 +16,8 @@ struct RootView: View {
 
     /// Kept here, above the sign-in screen, so an invite survives signing in.
     @State private var joinList: JoinListViewModel
-    /// Kept here so that signing out can clear it.
-    @State private var friends: FriendsViewModel
+    /// Signing out clears it.
+    let friends: FriendsViewModel
     @Environment(\.scenePhase) private var scenePhase
 
     init(
@@ -27,7 +27,8 @@ struct RootView: View {
         siteLinks: SiteLinks,
         navigator: AppNavigator,
         openingPage: OpeningPageSetting,
-        firstSteps: FirstSteps
+        firstSteps: FirstSteps,
+        friends: FriendsViewModel
     ) {
         self.authStore = authStore
         self.apiClient = apiClient
@@ -36,8 +37,8 @@ struct RootView: View {
         self.navigator = navigator
         self.openingPage = openingPage
         self.firstSteps = firstSteps
+        self.friends = friends
         _joinList = State(initialValue: JoinListViewModel(apiClient: apiClient))
-        _friends = State(initialValue: FriendsViewModel(apiClient: apiClient))
     }
 
     var body: some View {
