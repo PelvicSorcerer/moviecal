@@ -53,6 +53,48 @@ for (const width of [390, 1280]) {
   });
 }
 
+test.describe('creating an account from the iPhone app', () => {
+  test.use({
+    viewport: { width: 390, height: 844 },
+    userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 26_1 like Mac OS X) AppleWebKit/605.1.15 Version/26.1 Mobile/15E148 Safari/604.1',
+  });
+
+  test('ends with a way back to the app, on the iPhone and on a computer', async ({ page, browser, baseURL }) => {
+    const main = page.getByRole('main');
+
+    // What the app opens.
+    await page.goto('/sign-up');
+    await main.getByLabel('Email').fill('someone@example.com');
+    await main.getByRole('button', { name: 'Continue with email' }).click();
+    await expect(page).toHaveURL('/auth/sign-up/check-email');
+    await expect(main.getByRole('link', { name: 'Sign in' })).toHaveAttribute('href', '/sign-in?next=%2Fopen-app');
+
+    const emailedLink = '/auth/sign-up/confirm?next=%2Fopen-app&token_hash=one-time';
+
+    await page.goto(emailedLink);
+    await main.getByLabel('Password').fill('long enough');
+    await main.getByRole('button', { name: 'Create my account' }).click();
+    await expect(page).toHaveURL('/open-app');
+    await expect(main.getByRole('heading', { level: 1 })).toHaveText('Your account is ready');
+    await expect(main.getByRole('link', { name: 'Open MovieCal' }))
+      .toHaveAttribute('href', /^com\.googleusercontent\.apps\.[\w-]+:\/\/open$/);
+    expect(await page.evaluate(() => (
+      document.documentElement.scrollWidth <= document.documentElement.clientWidth
+    ))).toBe(true);
+
+    const computer = await browser.newContext({ baseURL, userAgent: undefined, viewport: { width: 1280, height: 900 } });
+    const other = await computer.newPage();
+
+    await other.goto(emailedLink);
+    await other.getByLabel('Password').fill('long enough');
+    await other.getByRole('button', { name: 'Create my account' }).click();
+    await expect(other).toHaveURL('/open-app');
+    await expect(other.getByRole('main')).toContainText('on your iPhone or iPad');
+    await expect(other.getByRole('link', { name: 'Open MovieCal' })).toHaveCount(0);
+    await computer.close();
+  });
+});
+
 test('a link that no longer works is explained in another browser', async ({ page }) => {
   await page.goto('/auth/sign-up/confirm?next=%2Fsettings%2Fcalendar');
 

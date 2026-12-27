@@ -2,7 +2,7 @@ import AppIntents
 
 /// The actions Siri and the Shortcuts app offer with no setup. Every phrase
 /// must name the app. A free-text movie title can't be part of a phrase, so
-/// Siri asks for it.
+/// Siri asks for it. Apple allows ten of these, and this is all ten.
 struct MoviecalShortcuts: AppShortcutsProvider {
     static var appShortcuts: [AppShortcut] {
         AppShortcut(
@@ -78,6 +78,25 @@ struct MoviecalShortcuts: AppShortcutsProvider {
             ],
             shortTitle: "Open Lists",
             systemImageName: "list.and.film"
+        )
+        AppShortcut(
+            intent: WhatFriendsWantToSeeIntent(),
+            phrases: [
+                "What do my friends want to see in \(.applicationName)",
+                "What do my friends want to see on \(.applicationName)",
+                "What do friends want to see in \(.applicationName)",
+            ],
+            shortTitle: "Friends’ Movies",
+            systemImageName: "person.2"
+        )
+        AppShortcut(
+            intent: WhoWantsToSeeMovieIntent(),
+            phrases: [
+                "Who wants to see a movie in \(.applicationName)",
+                "Who else wants to see a movie in \(.applicationName)",
+            ],
+            shortTitle: "Who Wants to See",
+            systemImageName: "person.2.wave.2"
         )
     }
 }

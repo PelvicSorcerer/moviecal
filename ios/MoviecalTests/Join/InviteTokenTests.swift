@@ -56,4 +56,31 @@ final class InviteTokenTests: XCTestCase {
             XCTAssertFalse(text.contains(parsed.value), text)
         }
     }
+
+    func testWhichTappedLinksAreInvites() {
+        let site = URL(string: "https://moviecal.test")!
+        let invites = [
+            FakeInviteServer.link,
+            "https://moviecal.pelvicsorcerer.com/watchlist/invite/short",
+            "https://moviecal.test/watchlist/invite/\(token)",
+        ]
+        let circles = [
+            FakeCircleServer.link,
+            "https://moviecal.pelvicsorcerer.com/friends/join/short",
+            "https://moviecal.test/friends/join/\(token)",
+        ]
+        let others = [
+            "https://example.com/watchlist/invite/\(token)",
+            "https://moviecal.pelvicsorcerer.com/watchlist/\(token)",
+            "https://moviecal.pelvicsorcerer.com/friends/invite/\(token)",
+            "http://moviecal.pelvicsorcerer.com/watchlist/invite/\(token)",
+            "https://example.com/friends/join/\(token)",
+            "http://moviecal.pelvicsorcerer.com/friends/join/\(token)",
+            "https://moviecal.pelvicsorcerer.com/friends",
+            "com.googleusercontent.apps.123-abc:/oauth2redirect/google?code=made-up",
+        ]
+        for link in invites { XCTAssertEqual(InviteToken.kind(of: URL(string: link)!, site: site), .list, link) }
+        for link in circles { XCTAssertEqual(InviteToken.kind(of: URL(string: link)!, site: site), .circle, link) }
+        for link in others { XCTAssertNil(InviteToken.kind(of: URL(string: link)!, site: site), link) }
+    }
 }

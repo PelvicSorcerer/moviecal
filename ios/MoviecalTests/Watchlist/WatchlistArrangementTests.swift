@@ -58,21 +58,26 @@ final class WatchlistArrangementTests: XCTestCase {
         XCTAssertEqual(ids(.releaseLatest, of: list), ["future", "another-unknown", "unknown"])
     }
 
-    func testSoonestFirstLeavesOutMoviesReleasedMoreThan45DaysAgo() {
-        let list = items + [
-            item("day-45", release: "2026-05-06"),
-            item("day-46", release: "2026-05-05"),
+    func testSoonestFirstPutsMoviesReleasedMoreThan45DaysAgoBelowTheRest() {
+        let list = [
             item("old", release: "1999-03-31"),
-        ]
-
-        XCTAssertEqual(ids(.releaseSoonest, of: list), ["day-45", "past", "today", "future", "unknown"])
-        for sort in WatchlistSort.allCases where sort != .releaseSoonest {
-            XCTAssertEqual(ids(sort, of: list).count, list.count)
-            XCTAssertEqual(WatchlistArrangement(sort: sort).countLeftTheaters(in: list, today: today), 0)
+            item("day-46", release: "2026-05-05"),
+            item("day-45", release: "2026-05-06"),
+        ] + items
+        func groups(_ sort: WatchlistSort, _ filter: WatchlistFilter = .all) -> [[String]] {
+            let groups = WatchlistArrangement(sort: sort, filter: filter).groups(of: list, today: today)
+            return [groups.current.map(\.id), groups.leftTheaters.map(\.id)]
         }
-        for (filter, count) in [(WatchlistFilter.all, 2), (.released, 2), (.upcoming, 0)] {
-            let arrangement = WatchlistArrangement(sort: .releaseSoonest, filter: filter)
-            XCTAssertEqual(arrangement.countLeftTheaters(in: list, today: today), count, "\(filter)")
+
+        XCTAssertEqual(groups(.releaseSoonest), [["day-45", "past", "today", "future", "unknown"], ["day-46", "old"]])
+        XCTAssertEqual(groups(.releaseSoonest, .released), [["day-45", "past", "today"], ["day-46", "old"]])
+        XCTAssertEqual(groups(.releaseSoonest, .upcoming), [["future"], []])
+        XCTAssertEqual(
+            ids(.releaseSoonest, of: list), ["day-45", "past", "today", "future", "unknown", "day-46", "old"]
+        )
+        for sort in WatchlistSort.allCases where sort != .releaseSoonest {
+            XCTAssertEqual(groups(sort)[0].count, list.count, "\(sort)")
+            XCTAssertEqual(groups(sort)[1], [], "\(sort)")
         }
     }
 

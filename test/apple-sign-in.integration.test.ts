@@ -9,7 +9,7 @@ import SignInPage from '../src/app/sign-in/page';
 import { ACCESS_TOKEN_COOKIE, REFRESH_TOKEN_COOKIE } from '../src/lib/auth/cookies';
 import { flowCookieName } from '../src/lib/auth/social-flow';
 
-vi.mock('next/headers', () => ({ cookies: async () => ({ get: () => undefined }) }));
+vi.mock('next/headers', () => ({ headers: async () => new Headers(), cookies: async () => ({ get: () => undefined }) }));
 
 const SUPABASE_URL = 'https://project.example.co';
 const APPLE_FLOW_COOKIE = flowCookieName('apple');

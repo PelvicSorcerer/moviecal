@@ -22,6 +22,8 @@ final class FakeMovieServer {
 
     var movie = full
     var watchedAt: String?
+    /// The friends who want to see it, as JSON, or nil to leave them out.
+    var friends: String?
     /// List ID to item ID, as the server has them.
     var items: [String: String] = [:]
     /// The lists the person can open: ID, name and whether they can edit.
@@ -72,7 +74,7 @@ final class FakeMovieServer {
         let on = lists.compactMap { id, name, _ in
             items[id].map { #"{"watchlistId":"\#(id)","name":"\#(name)","itemId":"\#($0)"}"# }
         }
-        return #"{"movie":\#(movie),"lists":[\#(on.joined(separator: ","))],"watchedAt":\#(quoted(watchedAt))}"#
+        return #"{"movie":\#(movie),"lists":[\#(on.joined(separator: ","))],"watchedAt":\#(quoted(watchedAt))\#(friends.map { ",\"friends\":\($0)" } ?? "")}"#
     }
 
     private func quoted(_ value: String?) -> String { value.map { "\"\($0)\"" } ?? "null" }

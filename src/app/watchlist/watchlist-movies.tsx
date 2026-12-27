@@ -126,6 +126,7 @@ function WatchedConfirmation({
 /** The rows of a list. Each opens its movie's page, which holds everything else. */
 export function WatchlistMovies({
   className,
+  heading,
   isRemoving,
   items,
   listHref,
@@ -134,6 +135,8 @@ export function WatchlistMovies({
   watched,
 }: {
   className?: string;
+  /** Names this part of the list, when the list is shown in parts. */
+  heading?: string;
   isRemoving(item: WatchlistItem): boolean;
   items: WatchlistItem[];
   /** The address of this list as it is shown now, for the way back from a movie. */
@@ -145,78 +148,93 @@ export function WatchlistMovies({
   watched: WatchedMoviesState;
 }) {
   const today = useLocalToday();
+  const headingId = useId();
   const showtimesId = useId();
   const [showtimesItemId, setShowtimesItemId] = useState<string | null>(null);
 
   return (
-    <ul className={cx('divide-y divide-line border-t border-line', className)}>
-      {items.map((item) => {
-        const change = watched.changeFor(item);
+    <>
+      {heading ? (
+        <h3
+          id={headingId}
+          className={cx('border-t border-line bg-subtle py-2 text-sm font-semibold text-muted', className)}
+        >
+          {heading}
+        </h3>
+      ) : null}
+      <ul
+        aria-labelledby={heading ? headingId : undefined}
+        className={cx('divide-y divide-line border-t border-line', className)}
+      >
+        {items.map((item) => {
+          const change = watched.changeFor(item);
 
-        if (change) {
+          if (change) {
+            return (
+              <WatchedConfirmation key={item.id} change={change} item={item} watched={watched} />
+            );
+          }
+
+          const watchedAt = watched.watchedAt(item);
+          const isSaving = watched.isSaving(item);
+          const error = watched.errorFor(item);
+          const removing = isRemoving(item);
+          const hasShowtimes = showtimesEnabled && !watchedAt
+            && mayBeInTheaters(item.movie.releaseDate, today);
+          const showtimesOpen = hasShowtimes && showtimesItemId === item.id;
+
           return (
-            <WatchedConfirmation key={item.id} change={change} item={item} watched={watched} />
-          );
-        }
-
-        const watchedAt = watched.watchedAt(item);
-        const isSaving = watched.isSaving(item);
-        const error = watched.errorFor(item);
-        const removing = isRemoving(item);
-        const hasShowtimes = showtimesEnabled && !watchedAt
-          && mayBeInTheaters(item.movie.releaseDate, today);
-        const showtimesOpen = hasShowtimes && showtimesItemId === item.id;
-
-        return (
-          <MovieCard
-            key={item.id}
-            as="li"
-            variant="row"
-            title={item.movie.title}
-            posterPath={item.movie.posterPath}
-            href={moviePageHref(item.movie.tmdbId, listHref)}
-            releaseDate={formatReleaseDate(item.movie.releaseDate)}
-            badges={watchedAt ? <Badge tone="success">Watched</Badge> : undefined}
-            actions={
-              // Side by side on phones, to keep long lists short.
-              <div className="flex flex-wrap gap-2 sm:flex-col sm:flex-nowrap">
-                {hasShowtimes ? (
+            <MovieCard
+              key={item.id}
+              as="li"
+              variant="row"
+              headingLevel={heading ? 4 : 3}
+              title={item.movie.title}
+              posterPath={item.movie.posterPath}
+              href={moviePageHref(item.movie.tmdbId, listHref)}
+              releaseDate={formatReleaseDate(item.movie.releaseDate)}
+              badges={watchedAt ? <Badge tone="success">Watched</Badge> : undefined}
+              actions={
+                // Side by side on phones, to keep long lists short.
+                <div className="flex flex-wrap gap-2 sm:flex-col sm:flex-nowrap">
+                  {hasShowtimes ? (
+                    <Button
+                      className="basis-full sm:basis-auto"
+                      aria-controls={showtimesOpen ? showtimesId : undefined}
+                      aria-expanded={showtimesOpen}
+                      onClick={() => setShowtimesItemId(showtimesOpen ? null : item.id)}
+                    >
+                      {showtimesOpen ? 'Hide showtimes' : 'Showtimes'}
+                    </Button>
+                  ) : null}
                   <Button
-                    className="basis-full sm:basis-auto"
-                    aria-controls={showtimesOpen ? showtimesId : undefined}
-                    aria-expanded={showtimesOpen}
-                    onClick={() => setShowtimesItemId(showtimesOpen ? null : item.id)}
-                  >
-                    {showtimesOpen ? 'Hide showtimes' : 'Showtimes'}
-                  </Button>
-                ) : null}
-                <Button
-                  className="flex-1"
-                  autoFocus={watched.isRestored(item)}
-                  disabled={isSaving || removing}
-                  onClick={() => void watched.setWatched(item, !watchedAt)}
-                >
-                  {isSaving ? 'Saving…' : watchedAt ? 'Mark as unwatched' : 'Mark as watched'}
-                </Button>
-                {onRemove ? (
-                  <Button
-                    variant="quiet"
+                    className="flex-1"
+                    autoFocus={watched.isRestored(item)}
                     disabled={isSaving || removing}
-                    onClick={() => onRemove(item)}
+                    onClick={() => void watched.setWatched(item, !watchedAt)}
                   >
-                    {removing ? 'Removing…' : 'Remove'}
+                    {isSaving ? 'Saving…' : watchedAt ? 'Mark as unwatched' : 'Mark as watched'}
                   </Button>
-                ) : null}
-              </div>
-            }
-          >
-            {error ? <p role="alert" className="text-danger">{error}</p> : null}
-            {showtimesOpen ? (
-              <ShowtimesPanel id={showtimesId} movie={item.movie} today={today} />
-            ) : null}
-          </MovieCard>
-        );
-      })}
-    </ul>
+                  {onRemove ? (
+                    <Button
+                      variant="quiet"
+                      disabled={isSaving || removing}
+                      onClick={() => onRemove(item)}
+                    >
+                      {removing ? 'Removing…' : 'Remove'}
+                    </Button>
+                  ) : null}
+                </div>
+              }
+            >
+              {error ? <p role="alert" className="text-danger">{error}</p> : null}
+              {showtimesOpen ? (
+                <ShowtimesPanel id={showtimesId} movie={item.movie} today={today} />
+              ) : null}
+            </MovieCard>
+          );
+        })}
+      </ul>
+    </>
   );
 }

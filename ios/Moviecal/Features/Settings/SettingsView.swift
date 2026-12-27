@@ -9,7 +9,6 @@ struct SettingsView: View {
     let links: SiteLinks
 
     @Environment(OpeningPageSetting.self) private var openingPage: OpeningPageSetting?
-    @Environment(\.dismiss) private var dismiss
     @State private var openPage: SitePage?
     @State private var isSigningOut = false
     @State private var errorMessage: String?
@@ -74,9 +73,10 @@ struct SettingsView: View {
             .navigationTitle("Settings")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Done") { dismiss() }
-                        .accessibilityIdentifier("settings.done")
+                // The system moves it to the side where the toolbar is vertical.
+                ToolbarItem(placement: .topBarTrailing) {
+                    SheetCloseButton()
+                        .accessibilityIdentifier("settings.close")
                 }
             }
             .sitePageSheet($openPage)
@@ -90,6 +90,19 @@ struct SettingsView: View {
             try await authStore.signOut()
         } catch {
             errorMessage = "Unable to sign out. Try again."
+        }
+    }
+}
+
+/// The system's close button, for a sheet that is only read.
+struct SheetCloseButton: View {
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        if #available(iOS 26.0, *) {
+            Button(role: .close) { dismiss() }
+        } else {
+            Button("Close", systemImage: "xmark") { dismiss() }
         }
     }
 }

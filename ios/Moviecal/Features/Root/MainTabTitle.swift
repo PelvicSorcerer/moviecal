@@ -12,7 +12,6 @@ extension View {
 private struct MainTabTitle: ViewModifier {
     let title: String
     let isTab: Bool
-    @Environment(\.hasVerticalToolbar) private var hasVerticalToolbar
 
     func body(content: Content) -> some View {
         content
@@ -22,10 +21,7 @@ private struct MainTabTitle: ViewModifier {
 
     private var displayMode: ToolbarTitleDisplayMode {
         guard isTab else { return .inline }
-        let position = MainTabTitlePosition(
-            isPhone: UIDevice.current.userInterfaceIdiom == .phone,
-            hasVerticalToolbar: hasVerticalToolbar
-        )
+        let position = MainTabTitlePosition(isPhone: UIDevice.current.userInterfaceIdiom == .phone)
         return switch position {
         case .topRow: .inlineLarge
         case .automatic: .automatic
@@ -39,8 +35,9 @@ enum MainTabTitlePosition {
     case automatic
 
     /// iPad has its tabs in the top row, which would hide the title there. A
-    /// vertical toolbar, as on a folded iPhone Duo, already leaves that row free.
-    init(isPhone: Bool, hasVerticalToolbar: Bool) {
-        self = isPhone && !hasVerticalToolbar ? .topRow : .automatic
+    /// folded iPhone Duo, whose toolbar is vertical, keeps the account button in
+    /// that row, so the title joins it there too.
+    init(isPhone: Bool) {
+        self = isPhone ? .topRow : .automatic
     }
 }

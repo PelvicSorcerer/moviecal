@@ -20,6 +20,7 @@ import {
 const pageCookies = new Map<string, string>();
 
 vi.mock('next/headers', () => ({
+  headers: async () => new Headers(),
   cookies: async () => ({
     get: (name: string) => (pageCookies.has(name) ? { value: pageCookies.get(name) } : undefined),
   }),

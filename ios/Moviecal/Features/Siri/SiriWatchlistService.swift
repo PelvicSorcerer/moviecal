@@ -12,6 +12,7 @@ enum SiriError: Error, Equatable, CustomLocalizedStringResourceConvertible {
     case notOnLists, notOnThatList, notOnWatchlist, noSuchList, listUnavailable, listReadOnly, listsShareName
     case noZipCode, notInTheaters, pastDay
     case listNameBlank, listNameTooLong, listUnconfirmed
+    case noPlans, noPlanForMovie, planGone, planTimePicked, planTimePast, planChanged, plansLookAlike
 
     var localizedStringResource: LocalizedStringResource {
         switch self {
@@ -35,6 +36,13 @@ enum SiriError: Error, Equatable, CustomLocalizedStringResourceConvertible {
         case .listNameBlank: "The list needs a name."
         case .listNameTooLong: "That name is too long. List names can be at most 80 characters."
         case .listUnconfirmed: "I couldn't tell whether the list was made. Check MovieCal before trying again."
+        case .noPlans: "You don't have any movie plans in MovieCal right now."
+        case .noPlanForMovie: "I couldn't find a plan for that movie in MovieCal. It may be over, or it was cancelled."
+        case .planGone: "That plan isn't available anymore, so nothing changed. It may be over, or it was cancelled."
+        case .planTimePicked: "A time was picked in the meantime, so nothing changed. Open the plan in MovieCal to see it."
+        case .planTimePast: "That time has already started, so nothing changed."
+        case .planChanged: "Your answer changed in the meantime, so I left it as it is. Open the plan in MovieCal to see it."
+        case .plansLookAlike: "More than one of your plans fits that, so nothing changed. Open the one you mean in MovieCal."
         }
     }
 }
@@ -90,6 +98,9 @@ final class SiriWatchlistService {
     func requireSignedIn() throws {
         guard authClient.currentSession != nil else { throw SiriError.signedOut }
     }
+
+    /// Whose answers these are.
+    var account: UUID? { authClient.currentSession?.user.id }
 
     /// The first `limit` results, or all that the search returned.
     func movies(matching title: String, limit: Int? = matchLimit) async throws -> [MovieSearchResult] {
@@ -313,6 +324,12 @@ final class SiriWatchlistService {
         case APIClientError.transportFailed, is URLError:
             // A `URLError` comes from refreshing an expired session.
             .offline
+        case PlanRefusal.planNotFound, PlanRefusal.planOver:
+            .planGone
+        case PlanRefusal.timePicked:
+            .planTimePicked
+        case PlanRefusal.timePast:
+            .planTimePast
         default:
             .serverTrouble
         }

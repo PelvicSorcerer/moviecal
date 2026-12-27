@@ -9,6 +9,15 @@ struct AccountButton: ToolbarContent {
         if #available(iOS 26.0, *) {
             ToolbarSpacer(.fixed, placement: .primaryAction)
         }
+        // Stays beside the title where the toolbar is vertical, as on a folded iPhone Duo.
+        if #available(iOS 27.1, *) {
+            item.axisBehavior(.horizontalOnly)
+        } else {
+            item
+        }
+    }
+
+    private var item: some ToolbarContent {
         ToolbarItem(placement: .primaryAction) {
             Button {
                 navigator?.isShowingSettings = true
