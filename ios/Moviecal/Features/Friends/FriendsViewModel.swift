@@ -36,6 +36,8 @@ final class FriendsViewModel {
 
     /// The movies they all want to see.
     let shared: SharedMovies
+    /// Which shared lists count for that.
+    let lists: CountedLists
     let plans: MoviePlans
 
     let apiClient: APIClient
@@ -47,6 +49,7 @@ final class FriendsViewModel {
     init(apiClient: APIClient, defaults: UserDefaults = .standard) {
         self.apiClient = apiClient
         shared = SharedMovies(apiClient: apiClient, defaults: defaults)
+        lists = CountedLists(apiClient: apiClient, defaults: defaults)
         plans = MoviePlans(apiClient: apiClient, defaults: defaults)
     }
 
@@ -64,10 +67,12 @@ final class FriendsViewModel {
         errorMessage = nil
         dropLink()
         shared.clear()
+        lists.clear()
         plans.clear()
     }
 
-    /// Loads the circle, then its plans and the movies its people have in common.
+    /// Loads the circle, then its plans, the movies its people have in common and
+    /// the lists that count.
     func load() async {
         guard activity == nil else { return }
         if state == .failed { state = .loading }
@@ -75,11 +80,14 @@ final class FriendsViewModel {
         await refresh()
         if shared.membership == known {
             async let loadedPlans: Void = plans.load()
+            async let loadedLists: Void = lists.load()
             await shared.load()
             await loadedPlans
+            await loadedLists
         } else {
             await shared.firstLoad?.value
             await plans.firstLoad?.value
+            await lists.firstLoad?.value
         }
         // Someone joined in between, so their name isn't known yet.
         let ids = Set(circle?.members.map(\.id) ?? [])
@@ -98,6 +106,16 @@ final class FriendsViewModel {
 
     private var others: [MovieFriend]? {
         circle?.members.filter { !$0.isYou }.map { MovieFriend(id: $0.id, name: $0.name) }
+    }
+
+    /// Turns a shared list on or off, then shows the movies that go with it.
+    func setCounts(_ counts: Bool, for id: CountableList.ID) async {
+        guard lists.lists?.contains(where: { $0.id == id }) == true else { return }
+        shared.listsWillChange()
+        let outcome = await lists.set(counts, for: id)
+        if outcome == .nothingToDo { return }
+        if outcome == .notInCircle { await refresh() }
+        await shared.listsChanged()
     }
 
     // MARK: - Starting, joining and names
@@ -288,6 +306,7 @@ final class FriendsViewModel {
             state = .noCircle
         }
         shared.circleChanged(to: new?.you?.id)
+        lists.circleChanged(to: new?.you?.id)
         plans.circleChanged(to: new?.you?.id)
     }
 

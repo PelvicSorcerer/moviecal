@@ -8,6 +8,8 @@ extension AppShellSnapshotTests {
     private static let names = ["Adam", "Sam", "Priya", "Leo", "Nina"]
     /// Tall enough for the largest text, so that anything cut off shows.
     private static let tall = CGSize(width: 390, height: 2400)
+    /// Any taller and the picture comes out blank.
+    private static let tallest = CGSize(width: 390, height: 2700)
 
     private func circle(you: String) -> FriendCircle {
         FriendCircle(name: "Friday Crew", isInCharge: you == Self.names[0], members: Self.names.map {
@@ -29,11 +31,13 @@ extension AppShellSnapshotTests {
     }
 
     private func tab(
-        _ state: FriendsViewModel.State, notice: String? = nil, shared: [SharedMovie]? = [], failed: Bool = false
+        _ state: FriendsViewModel.State, notice: String? = nil, shared: [SharedMovie]? = [], failed: Bool = false,
+        asks: Bool = false, hasListsOff: Bool = false
     ) -> some View {
         NavigationStack {
             FriendsContentView(
-                state: state, notice: notice, shared: shared, newIds: [3], sharedFailed: failed, today: "2026-12-26"
+                state: state, notice: notice, shared: shared, newIds: [3], sharedFailed: failed, asksForLists: asks,
+                hasListsOff: hasListsOff, today: "2026-12-26"
             )
                 .mainTabTitle("Friends")
                 .toolbar { AccountButton() }
@@ -72,12 +76,36 @@ extension AppShellSnapshotTests {
         assertSnapshot(of: tab(.inCircle(alone)), named: "Friends-Alone")
     }
 
+    func testListsThatCountSnapshots() {
+        let inCircle = FriendsViewModel.State.inCircle(circle(you: "Adam"))
+        assertSnapshot(of: tab(inCircle, shared: Self.shared, asks: true, hasListsOff: true), named: "Friends-ListsQuestion")
+        assertSnapshot(
+            of: tab(inCircle, asks: true, hasListsOff: true).dynamicTypeSize(.accessibility5),
+            named: "Friends-ListsQuestion-LargeText", size: Self.tall
+        )
+        assertSnapshot(of: tab(inCircle, hasListsOff: true), named: "Friends-NothingShared-ListsOff")
+
+        func screen(_ content: ListsThatCountContentView) -> some View {
+            NavigationStack {
+                content.navigationTitle("Lists That Count").navigationBarTitleDisplayMode(.inline)
+            }
+        }
+        let several = screen(ListsThatCountContentView(lists: [
+            CountableList(id: "1", name: "Halloween Horror Marathon", counts: false),
+            CountableList(id: "2", name: "Our Movies", counts: true),
+        ], errorMessage: CountedLists.saveFailedMessage))
+        assertSnapshot(of: several, named: "ListsThatCount-Several")
+        assertSnapshot(of: several.dynamicTypeSize(.accessibility5), named: "ListsThatCount-Several-LargeText", size: Self.tall)
+        assertSnapshot(of: screen(ListsThatCountContentView(lists: [])), named: "ListsThatCount-None")
+        assertSnapshot(of: screen(ListsThatCountContentView(lists: nil, loadFailed: true)), named: "ListsThatCount-Failed")
+    }
+
     func testCircleSnapshots() {
-        assertSnapshot(of: screen(you: "Adam", hasLink: true), named: "Circle-InCharge", size: CGSize(width: 390, height: 1080))
+        assertSnapshot(of: screen(you: "Adam", hasLink: true), named: "Circle-InCharge", size: CGSize(width: 390, height: 1200))
         assertSnapshot(of: screen(you: "Priya"), named: "Circle-Member")
         assertSnapshot(
             of: screen(you: "Adam", hasLink: true).dynamicTypeSize(.accessibility5),
-            named: "Circle-InCharge-LargeText", size: Self.tall
+            named: "Circle-InCharge-LargeText", size: Self.tallest
         )
     }
 
@@ -92,8 +120,8 @@ extension AppShellSnapshotTests {
                 .navigationTitle("Join a Circle")
                 .navigationBarTitleDisplayMode(.inline)
         }
-        assertSnapshot(of: join, named: "Circle-Join", size: CGSize(width: 390, height: 1000))
-        assertSnapshot(of: join.dynamicTypeSize(.accessibility5), named: "Circle-Join-LargeText", size: Self.tall)
+        assertSnapshot(of: join, named: "Circle-Join", size: CGSize(width: 390, height: 1100))
+        assertSnapshot(of: join.dynamicTypeSize(.accessibility5), named: "Circle-Join-LargeText", size: Self.tallest)
         assertSnapshot(
             of: StartCircleView(onStart: { _, _ in nil }), named: "Circle-Start", size: CGSize(width: 390, height: 1000)
         )

@@ -4,8 +4,9 @@ import Foundation
 /// answer is read from the server at that moment, and none is kept. The names are
 /// other people's, so never log, save or donate them.
 ///
-/// A friend's name is only ever tied to a movie on the person's own watchlist,
-/// which the server enforces too. The words speak of wanting to see a movie,
+/// A friend's name is only ever tied to a movie on a list that counts for the
+/// person: their own watchlist, and the shared lists they chose. The server
+/// enforces that too. The words speak of wanting to see a movie,
 /// never of going.
 @MainActor
 final class SiriFriendsService {
@@ -34,13 +35,19 @@ final class SiriFriendsService {
     func whatFriendsWant() async throws -> SiriAnswer {
         let heading = "Friends want to see these too"
         let rows: [SharedMovieRow]
+        let hasKnown: Bool
         switch try await forOneAccount(shared) {
         case .nobody(let spoken): return SiriAnswer(spoken: spoken, heading: heading)
-        case .friends(let shared): rows = shared
+        case .friends(let shared, let known):
+            // Leaves out what the tab leaves out.
+            rows = shared.filter { !known.contains($0.id) }
+            hasKnown = rows.count < shared.count
         }
         guard !rows.isEmpty else {
             return SiriAnswer(
-                spoken: "You and your friends don’t have a movie in common on your MovieCal watchlists yet.",
+                spoken: hasKnown
+                    ? "The movies you and your friends have in common are all on MovieCal lists you share."
+                    : "You and your friends don’t have a movie in common in MovieCal yet.",
                 heading: heading
             )
         }
@@ -50,7 +57,7 @@ final class SiriFriendsService {
         if rows.count == 1 {
             spoken[0] += " too"
         } else {
-            spoken.insert("Your friends want to see \(rows.count) of the movies on your MovieCal watchlist", at: 0)
+            spoken.insert("Your friends want to see \(rows.count) of the movies on your MovieCal lists", at: 0)
         }
         let more = rows.count - SiriAnswerService.spokenLimit
         if more > 0 { spoken.append(more == 1 ? "There’s 1 more" : "There are \(more) more") }
@@ -63,20 +70,20 @@ final class SiriFriendsService {
         )
     }
 
-    /// Looks only on the person's own watchlist. A movie that isn't there gets the
-    /// same answer whether or not a friend has it.
+    /// Looks only on the lists that count for the person, and names everyone. A movie
+    /// that isn't there gets the same answer whether or not a friend has it.
     func whoWants(movieTitled title: String, year: Int? = nil) async throws -> SiriAnswer {
         let heading = "Who wants to see it"
         let (friends, match) = try await forOneAccount {
             let friends = try await self.shared()
             guard case .friends = friends else { return (friends, nil as Match?) }
-            return (friends, try await self.ownMovies(titled: title, year: year))
+            return (friends, try await self.wantedMovies(titled: title, year: year))
         }
         switch friends {
         case .nobody(let spoken):
             return SiriAnswer(spoken: spoken, heading: heading)
-        case .friends(let rows):
-            guard let match else { throw SiriError.notOnWatchlist }
+        case .friends(let rows, _):
+            guard let match else { throw SiriError.notOnCountedLists }
             let answers = match.movies.prefix(SiriWatchlistService.choiceLimit).map { movie in
                 let name = match.isClear ? movie.title : MovieEntity(movie).titleAndYear
                 if match.watched.contains(movie.tmdbId) {
@@ -97,7 +104,7 @@ final class SiriFriendsService {
                 )
             }
             let hidden = match.movies.count - answers.count
-            let more = hidden > 0 ? ["\(hidden) more on your watchlist could fit that title."] : []
+            let more = hidden > 0 ? ["\(hidden) more on your lists could fit that title."] : []
             return SiriAnswer(
                 spoken: (answers.map(\.spoken) + more).joined(separator: " "),
                 heading: heading,
@@ -113,7 +120,8 @@ final class SiriFriendsService {
     private enum Friends {
         /// There is no friend to speak of, and this says why.
         case nobody(String)
-        case friends([SharedMovieRow])
+        /// `known` has the ids of the movies that are no news to the person.
+        case friends([SharedMovieRow], known: Set<Int>)
     }
 
     private struct Match {
@@ -132,18 +140,28 @@ final class SiriFriendsService {
         guard circle.members.contains(where: { !$0.isYou }) else {
             return .nobody("It’s only you in your circle so far. You can invite friends on the Friends tab in MovieCal.")
         }
-        return .friends(SharedMovieRow.rows(for: movies, in: circle, today: today()))
+        return .friends(
+            SharedMovieRow.rows(for: movies, in: circle, today: today()),
+            known: Set(movies.filter { !$0.isNews }.map(\.movie.tmdbId))
+        )
     }
 
-    /// The movies on the person's own watchlist that a title could mean. Only the
-    /// list's own page says what they have watched.
-    private func ownMovies(titled title: String, year: Int?) async throws -> Match {
+    /// The movies on the lists that count that a title could mean. Only a list's
+    /// own page says what the person has watched.
+    private func wantedMovies(titled title: String, year: Int?) async throws -> Match {
         guard let own = try await apiClient.fetchWatchlists().first(where: { $0.kind == .personal }) else {
             throw SiriError.serverTrouble
         }
-        let items = try await apiClient.fetchWatchlistDetail(id: own.id).items
-            .filter { SiriWatchlistService.isSimilar(title, $0.movie.title) }
-        guard !items.isEmpty else { throw SiriError.notOnWatchlist }
+        var items = try await apiClient.fetchWatchlistDetail(id: own.id).items
+        for list in try await apiClient.fetchCountableLists() where list.counts {
+            do {
+                items += try await apiClient.fetchWatchlistDetail(id: list.id).items
+            } catch APIClientError.notFound, APIClientError.accessDenied {
+                // They left it a moment ago, so it no longer counts.
+            }
+        }
+        items = items.filter { SiriWatchlistService.isSimilar(title, $0.movie.title) }
+        guard !items.isEmpty else { throw SiriError.notOnCountedLists }
         let watched = Set(items.filter { $0.watchedAt != nil }.map(\.movie.tmdbId))
         switch SiriWatchlistService.match(for: title, year: year, in: SiriListService.movies(from: items)) {
         case .clear(let movie):

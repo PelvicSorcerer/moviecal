@@ -3,6 +3,7 @@ import SwiftUI
 /// The circle's own screen: who is in it, inviting, names and leaving.
 struct CircleView: View {
     let viewModel: FriendsViewModel
+    let onLists: () -> Void
     let onRename: () -> Void
     let onChangeName: () -> Void
 
@@ -21,6 +22,7 @@ struct CircleView: View {
                 onInvite: {
                     if viewModel.mayHaveSentLink { ask(.replaceLink) } else { Task { await viewModel.makeLink() } }
                 },
+                onLists: onLists,
                 onRename: onRename,
                 onChangeName: onChangeName,
                 onRemove: { ask(.remove($0)) },
@@ -99,6 +101,7 @@ struct CircleContentView: View {
     var notice: String?
     var errorMessage: String?
     var onInvite: () -> Void = {}
+    var onLists: () -> Void = {}
     var onRename: () -> Void = {}
     var onChangeName: () -> Void = {}
     var onRemove: (FriendCircle.Member) -> Void = { _ in }
@@ -118,6 +121,18 @@ struct CircleContentView: View {
                 }
             }
             if circle.isInCharge { inviteSection }
+            Section {
+                Button(action: onLists) {
+                    HStack {
+                        Text("Lists That Count").foregroundStyle(Color.primary)
+                        Spacer()
+                        RowChevron()
+                    }
+                }
+                .accessibilityIdentifier("circle.lists")
+            } footer: {
+                Text("Choose which of your lists have movies you want to see.")
+            }
             Section {
                 Button("Change Your Name", action: onChangeName)
                     .accessibilityIdentifier("circle.change-name")

@@ -8,8 +8,11 @@ struct SharedMoviesSection: View {
     let movies: [SharedMovie]?
     var newIds: Set<Int> = []
     var loadFailed = false
+    /// Whether the person has shared lists that don't count yet.
+    var offersLists = false
     var today = WatchlistArrangement.day()
     var onInvite: () -> Void = {}
+    var onLists: () -> Void = {}
     var onOpen: (Movie) -> Void = { _ in }
     var onRetry: () async -> Void = {}
 
@@ -33,10 +36,18 @@ struct SharedMoviesSection: View {
                     }
                 }
                 if let movies {
-                    let rows = SharedMovieRow.rows(for: movies, in: circle, new: newIds, today: today)
+                    let rows = SharedMovieRow.rows(for: movies.filter(\.isNews), in: circle, new: newIds, today: today)
                     if rows.isEmpty, !loadFailed {
-                        Text("When a friend has a movie from your My Watchlist on theirs too, it shows up here.")
-                            .foregroundStyle(.secondary)
+                        Text(
+                            movies.allSatisfy(\.isNews)
+                                ? "When a friend wants to see a movie that you want to see too, it shows up here."
+                                : "The movies you have in common so far are all on lists you share. Others show up here."
+                        )
+                        .foregroundStyle(.secondary)
+                        if offersLists {
+                            Button("Choose Lists That Count", action: onLists)
+                                .accessibilityIdentifier("friends.lists")
+                        }
                     }
                     ForEach(rows) { row in
                         Button { onOpen(row.movie) } label: { SharedMovieRowView(row: row, circle: circle) }

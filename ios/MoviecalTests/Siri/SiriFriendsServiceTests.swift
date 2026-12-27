@@ -67,14 +67,19 @@ final class SiriFriendsServiceTests: XCTestCase {
     }
 
     /// `circle` holds the friends' names, or nil for no circle.
-    private func stub(circle: [String]?, shared: [(Film, [String])] = [], own: [Film] = [], horror: [Film] = []) {
+    private func stub(
+        circle: [String]?, shared: [(Film, [String])] = [], known: Set<Int> = [], own: [Film] = [], horror: [Film] = [],
+        countsHorror: Bool = false
+    ) {
         let members = (["Ana"] + (circle ?? [])).map { #"{"id":"id-\#($0)","name":"\#($0)","isYou":\#($0 == "Ana")}"# }
         let body = #"{"name":"Friday Crew","isInCharge":true,"members":[\#(members.joined(separator: ","))]}"#
         replies["friends"] = (200, #"{"circle":\#(circle == nil ? "null" : body)}"#)
         let movies = shared.map { film, names in
-            #"{"movie":\#(movie(film)),"memberIds":[\#(names.map { "\"id-\($0)\"" }.joined(separator: ","))]}"#
+            #"{"movie":\#(movie(film)),"alreadyKnown":\#(known.contains(film.id)),"memberIds":[\#(names.map { "\"id-\($0)\"" }.joined(separator: ","))]}"#
         }
         replies["friends/movies"] = (200, #"{"movies":[\#(movies.joined(separator: ","))]}"#)
+
+        replies["friends/lists"] = (200, #"{"lists":[{"id":"h","name":"My Watchlist","counts":\#(countsHorror)}]}"#)
 
         let page = #""page":{"limit":100,"nextCursor":null}"#
         func list(_ id: String, _ kind: String, _ name: String) -> String {
@@ -121,7 +126,7 @@ final class SiriFriendsServiceTests: XCTestCase {
 
         XCTAssertEqual(
             answer.spoken,
-            "Your friends want to see 7 of the movies on your MovieCal watchlist. Sam and Leo want to see Dune: Part Three. "
+            "Your friends want to see 7 of the movies on your MovieCal lists. Sam and Leo want to see Dune: Part Three. "
                 + "Leo wants to see Old 7. Leo wants to see Old 6. There are 4 more."
         )
         XCTAssertEqual(answer.lines.map(\.title), ["Dune: Part Three", "Old 7", "Old 6", "Old 5", "Old 4"])
@@ -136,7 +141,7 @@ final class SiriFriendsServiceTests: XCTestCase {
 
         XCTAssertEqual(
             answer.spoken,
-            "Your friends want to see 2 of the movies on your MovieCal watchlist. "
+            "Your friends want to see 2 of the movies on your MovieCal lists. "
                 + "Everyone in your circle wants to see Dune: Part Three. Sam, Priya, and 2 others want to see Heat."
         )
         XCTAssertEqual(answer.lines.map(\.detail), ["Sam, Priya, Leo, Nina, Max", "Sam, Priya, Leo, Nina"])
@@ -168,7 +173,7 @@ final class SiriFriendsServiceTests: XCTestCase {
 
         stub(circle: ["Sam"])
         answer = try await friends.whatFriendsWant()
-        XCTAssertEqual(answer.spoken, "You and your friends don’t have a movie in common on your MovieCal watchlists yet.")
+        XCTAssertEqual(answer.spoken, "You and your friends don’t have a movie in common in MovieCal yet.")
         XCTAssertTrue(answer.lines.isEmpty)
     }
 
@@ -213,17 +218,50 @@ final class SiriFriendsServiceTests: XCTestCase {
 
         XCTAssertEqual(answer.lines.count, SiriWatchlistService.choiceLimit)
         XCTAssertEqual(answer.hidden, 2)
-        XCTAssertTrue(answer.spoken.hasSuffix(" 2 more on your watchlist could fit that title."), answer.spoken)
+        XCTAssertTrue(answer.spoken.hasSuffix(" 2 more on your lists could fit that title."), answer.spoken)
     }
 
     /// The same answer whether or not a friend has it, even if a server mistake
-    /// sent the name. A shared list doesn't count, whatever it's called.
-    func testAMovieNotOnTheirOwnWatchlistRevealsNothing() async {
+    /// sent the name. A shared list that is off doesn't count, whatever it's called.
+    func testAMovieOnNoListThatCountsRevealsNothing() async {
         for shared in [[], [(dune, ["Sam"])]] {
             stub(circle: ["Sam"], shared: shared, own: [heat], horror: [dune])
-            await assertThrows(.notOnWatchlist) { _ = try await self.friends.whoWants(movieTitled: "Dune: Part Three") }
+            await assertThrows(.notOnCountedLists) { _ = try await self.friends.whoWants(movieTitled: "Dune: Part Three") }
         }
         XCTAssertFalse(requests.contains("movies/search"))
+        XCTAssertFalse(requests.contains("watchlists/h"))
+    }
+
+    // MARK: - Shared lists that count
+
+    func testAMovieOnlyOnACountedListIsFound() async throws {
+        let seen: Film = (3, "Alien", "1979-05-25", true)
+        stub(circle: ["Sam"], shared: [(dune, ["Sam"])], own: [heat], horror: [dune, heat, seen], countsHorror: true)
+
+        var answer = try await friends.whoWants(movieTitled: "Dune: Part Three")
+        XCTAssertEqual(answer.spoken, "Sam wants to see Dune: Part Three.")
+        answer = try await friends.whoWants(movieTitled: "Heat")
+        XCTAssertEqual(answer.spoken, "Nobody else in your circle wants to see Heat yet.", "On both lists, said once")
+        answer = try await friends.whoWants(movieTitled: "Alien")
+        XCTAssertEqual(answer.spoken, "You’ve watched Alien, and MovieCal only compares movies you still want to see.")
+
+        replies["watchlists/h"] = (404, #"{"error":"No."}"#)
+        await assertThrows(.notOnCountedLists) { _ = try await self.friends.whoWants(movieTitled: "Dune: Part Three") }
+    }
+
+    func testMoviesAlreadyKnownAreLeftOutOfTheListButNamedWhenAsked() async throws {
+        stub(
+            circle: ["Sam"], shared: [(dune, ["Sam"]), (heat, ["Sam"])], known: [1], own: [heat], horror: [dune],
+            countsHorror: true
+        )
+        var answer = try await friends.whatFriendsWant()
+        XCTAssertEqual(answer.spoken, "Sam wants to see Heat too.")
+        answer = try await friends.whoWants(movieTitled: "Dune: Part Three")
+        XCTAssertEqual(answer.spoken, "Sam wants to see Dune: Part Three.")
+
+        stub(circle: ["Sam"], shared: [(dune, ["Sam"])], known: [1])
+        answer = try await friends.whatFriendsWant()
+        XCTAssertEqual(answer.spoken, "The movies you and your friends have in common are all on MovieCal lists you share.")
     }
 
     // MARK: - Accounts and trouble
@@ -246,7 +284,7 @@ final class SiriFriendsServiceTests: XCTestCase {
     }
 
     func testFailuresSaySo() async {
-        for path in ["friends/movies", "friends", "watchlists", "watchlists/p"] {
+        for path in ["friends/movies", "friends", "friends/lists", "watchlists", "watchlists/p"] {
             stub(circle: ["Sam"], shared: [(dune, ["Sam"])], own: [dune])
             replies[path] = (500, #"{"error":"No."}"#)
             await assertThrows(.serverTrouble) { _ = try await self.friends.whoWants(movieTitled: "Dune: Part Three") }

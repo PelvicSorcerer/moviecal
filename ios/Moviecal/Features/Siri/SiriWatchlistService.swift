@@ -9,7 +9,7 @@ enum SiriError: Error, Equatable, CustomLocalizedStringResourceConvertible {
     case noMatch
     case offline
     case serverTrouble
-    case notOnLists, notOnThatList, notOnWatchlist, noSuchList, listUnavailable, listReadOnly, listsShareName
+    case notOnLists, notOnThatList, notOnWatchlist, notOnCountedLists, noSuchList, listUnavailable, listReadOnly, listsShareName
     case noZipCode, notInTheaters, pastDay
     case listNameBlank, listNameTooLong, listUnconfirmed
     case noPlans, noPlanForMovie, planGone, planTimePicked, planTimePast, planChanged, plansLookAlike
@@ -23,6 +23,8 @@ enum SiriError: Error, Equatable, CustomLocalizedStringResourceConvertible {
         case .notOnLists: "I couldn't find that movie on your MovieCal lists."
         case .notOnThatList: "I couldn't find that movie on that list."
         case .notOnWatchlist: "I couldn't find that movie on your MovieCal watchlist."
+        case .notOnCountedLists:
+            "I couldn't find that movie on your MovieCal watchlist, or on a shared list you count for friends."
         case .noSuchList: "I couldn't find a MovieCal list with that name."
         case .listUnavailable: "You can't open that list anymore. It was deleted, or you're no longer on it."
         case .listReadOnly: "You can see that list, but you can't change it."

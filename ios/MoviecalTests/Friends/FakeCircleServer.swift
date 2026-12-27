@@ -15,6 +15,14 @@ final class FakeCircleServer {
     var alreadyJoined = false
     /// TMDb ids of the movies in common, each with the friends who share it.
     var movies: [Int: [String]] = [:]
+    /// Of those, the ones that are no news. Nil leaves the field out, as older servers do.
+    var known: Set<Int>?
+    /// The person's shared lists, by name.
+    var lists: [(name: String, counts: Bool)] = []
+    /// Movies that a list adds to `movies` while it counts.
+    var listMovies: [String: [Int: [String]]] = [:]
+    /// Runs before a request is answered.
+    var onRequest: (String) -> Void = { _ in }
     /// What a request gets instead of an answer, by method and path.
     var refusals: [String: (status: Int, body: String)] = [:]
     /// Requests that are carried out, with their reply lost.
@@ -44,8 +52,11 @@ final class FakeCircleServer {
         let url = request.url!
         let key = "\(request.httpMethod!) \(url.path.replacingOccurrences(of: "/api/v1/friends", with: ""))"
         requests.append(key)
+        onRequest(key)
         urls.append(url.absoluteString)
-        let body = (try? JSONDecoder().decode([String: String].self, from: FakeImportServer.body(of: request))) ?? [:]
+        let sent = FakeImportServer.body(of: request)
+        let body = (try? JSONDecoder().decode([String: String].self, from: sent))
+            ?? (try? JSONDecoder().decode([String: Bool].self, from: sent))?.mapValues { "\($0)" } ?? [:]
         bodies.append(body)
         if let refusal = refusals[key] { return reply(url, refusal.status, refusal.body) }
         let answer = answer(key, body)
@@ -60,13 +71,23 @@ final class FakeCircleServer {
         case "GET /plans":
             return #"{ "plans": [] }"#
         case "GET /movies":
-            let all = movies.sorted { $0.key < $1.key }.map { id, friends in
+            let counted = lists.filter(\.counts).compactMap { listMovies[$0.name] }
+            let all = counted.reduce(movies) { $0.merging($1) { first, _ in first } }.sorted { $0.key < $1.key }.map { id, friends in
                 """
                 { "movie": { "id": \(id), "tmdbId": \(id), "title": "Movie \(id)", "releaseDate": null,
-                  "posterPath": null, "overview": null }, "memberIds": [\(friends.map { "\"id-\($0)\"" }.joined(separator: ","))] }
+                  "posterPath": null, "overview": null }, "memberIds": [\(friends.map { "\"id-\($0)\"" }.joined(separator: ","))]
+                  \(known.map { ", \"alreadyKnown\": \($0.contains(id))" } ?? "") }
                 """
             }
             return #"{ "movies": [\#(all.joined(separator: ","))] }"#
+        case "GET /lists":
+            let all = lists.map { #"{ "id": "id-\#($0.name)", "name": "\#($0.name)", "counts": \#($0.counts) }"# }
+            return #"{ "lists": [\#(all.joined(separator: ","))] }"#
+        case _ where key.hasPrefix("PUT /lists/"):
+            for index in lists.indices where key == "PUT /lists/id-\(lists[index].name)" {
+                lists[index].counts = body["counts"] == "true"
+            }
+            return ""
         case "POST ":
             (members, you, name) = ([body["memberName"]!], body["memberName"]!, body["name"]!)
         case "PATCH ":

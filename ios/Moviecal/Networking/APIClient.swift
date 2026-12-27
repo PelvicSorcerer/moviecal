@@ -306,6 +306,34 @@ public final class APIClient {
         return body.movies
     }
 
+    /// The caller's shared lists, by name. Someone in no circle gets a `403`.
+    func fetchCountableLists() async throws -> [CountableList] {
+        let request = try await makeRequest(path: "/api/v1/friends/lists", method: "GET")
+        let body: CountableListsResponseBody = try await send(request, savingReply: false)
+        return body.lists
+    }
+
+    /// Safe to repeat. Throws `ListChoiceUnconfirmed` when the server may or may
+    /// not have saved it.
+    func setListCounts(id: String, counts: Bool) async throws {
+        var request = try await makeRequest(path: "/api/v1/friends/lists/\(id)", method: "PUT")
+        request.httpBody = try encoder.encode(["counts": counts])
+        let data: Data
+        let response: URLResponse
+        do {
+            (data, response) = try await session.data(for: request)
+        } catch let error as URLError where Self.neverSent.contains(error.code) {
+            throw APIClientError.transportFailed(message: error.localizedDescription)
+        } catch {
+            throw ListChoiceUnconfirmed()
+        }
+        // 503 is the server's own word that nothing changed.
+        if let status = (response as? HTTPURLResponse)?.statusCode, status >= 500, status != 503 {
+            throw ListChoiceUnconfirmed()
+        }
+        try validate(response: response, data: data)
+    }
+
     // MARK: - Movie plans
 
     /// The caller's current plans, the one coming up first at the top.
@@ -660,6 +688,10 @@ private struct RemovedFriendResponseBody: Decodable {
 
 private struct SharedMoviesResponseBody: Decodable {
     let movies: [SharedMovie]
+}
+
+private struct CountableListsResponseBody: Decodable {
+    let lists: [CountableList]
 }
 
 private struct PlanTimesRequestBody: Encodable {
