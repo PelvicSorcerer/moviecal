@@ -7,8 +7,9 @@ final class MoviePlansTests: XCTestCase {
 
     override func setUp() async throws {
         MockURLProtocol.requestHandler = { request in
-            if self.isOffline { throw URLError(.notConnectedToInternet) }
-            XCTAssertEqual(request.url?.path, "/api/v1/friends/plans")
+            // Another test's last request can still arrive here.
+            guard !self.isOffline, request.url?.path == "/api/v1/friends/plans"
+            else { throw URLError(.notConnectedToInternet) }
             let body = #"""
             { "plans": [{
                 "id": "p", "movie": { "id": 1, "tmdbId": 603, "title": "The Matrix" }, "credits": [],
