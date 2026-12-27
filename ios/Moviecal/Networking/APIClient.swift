@@ -316,6 +316,21 @@ public final class APIClient {
         return body.plans
     }
 
+    func fetchPlan(id: String) async throws -> MoviePlan {
+        let request = try await makeRequest(path: "/api/v1/friends/plans/\(id)", method: "GET")
+        let body: PlanResponseBody = try await send(request, savingReply: false)
+        return body.plan
+    }
+
+    /// Safe to repeat with the same id.
+    @discardableResult
+    func startPlan(_ plan: NewPlanRequest) async throws -> MoviePlan {
+        var request = try await makeRequest(path: "/api/v1/friends/plans", method: "POST")
+        request.httpBody = try encoder.encode(plan)
+        let body: PlanResponseBody = try await send(request, savingReply: false)
+        return body.plan
+    }
+
     private func sendForCircle(
         path: String, method: String, body: [String: String]? = nil
     ) async throws -> FriendCircle? {
@@ -546,6 +561,8 @@ public final class APIClient {
         default:
             let body = try? decoder.decode(APIErrorBody.self, from: data)
             if let refusal = body?.code.flatMap(CircleRefusal.init) { throw refusal }
+            if response.url?.path.contains("/friends/plans") == true,
+               let refusal = body?.code.flatMap(PlanRefusal.init) { throw refusal }
             throw mapErrorStatus(httpResponse.statusCode, message: body?.error)
         }
     }
@@ -612,6 +629,10 @@ private struct SharedMoviesResponseBody: Decodable {
 
 private struct PlansResponseBody: Decodable {
     let plans: [MoviePlan]
+}
+
+private struct PlanResponseBody: Decodable {
+    let plan: MoviePlan
 }
 
 private struct WatchedResponseBody: Decodable {
