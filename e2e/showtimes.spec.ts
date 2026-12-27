@@ -7,7 +7,7 @@ test('a movie in theaters shows nearby times that link to booking', async ({
   await seedAuthenticatedSession({ personalTmdbIds: [603, 27205] });
   // Inception has just come out; The Matrix left theaters years ago.
   await page.clock.setFixedTime(new Date('2010-07-20T18:00:00Z'));
-  await page.goto('/watchlist/e2e-personal-watchlist');
+  await page.goto('/watchlist/e2e-personal-watchlist?sort=title');
 
   const inception = page.getByRole('listitem').filter({
     has: page.getByRole('heading', { name: 'Inception' }),

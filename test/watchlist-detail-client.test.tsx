@@ -22,7 +22,8 @@ describe('WatchlistDetailClient', () => {
   beforeEach(() => {
     vi.stubGlobal('fetch', vi.fn());
     refresh.mockReset();
-    window.history.replaceState(null, '', '/watchlist/list-1');
+    // The test movie is old, and the default sort leaves old movies out.
+    window.history.replaceState(null, '', '/watchlist/list-1?sort=title');
   });
 
   afterEach(() => {
@@ -34,13 +35,13 @@ describe('WatchlistDetailClient', () => {
     render(
       <WatchlistDetailClient
         initialItems={[]}
-        watchlist={buildWatchlistSummary({ kind, name: 'Movie night' })}
+        watchlist={buildWatchlistSummary({ id: 'list 1', kind, name: 'Movie night' })}
       />,
     );
 
     expect(screen.getByRole('heading', { name: 'This watchlist is empty' })).toBeTruthy();
     expect(screen.getByText('Search for a movie and add it to Movie night.')).toBeTruthy();
-    expect(screen.getByRole('link', { name: 'Search movies' }).getAttribute('href')).toBe('/search');
+    expect(screen.getByRole('link', { name: 'Search movies' }).getAttribute('href')).toBe('/search?list=list%201');
     expect(screen.queryByRole('button', { name: 'Remove' })).toBeNull();
     expect(fetch).not.toHaveBeenCalled();
   });
@@ -71,6 +72,19 @@ describe('WatchlistDetailClient', () => {
     expect(screen.getByRole('button', { name: 'Remove' })).toBeTruthy();
     expect(screen.queryByText('This watchlist is empty')).toBeNull();
     expect(screen.queryByRole('link', { name: 'Search movies' })).toBeNull();
+    expect(screen.getByRole('link', { name: 'Add movies' }).getAttribute('href'))
+      .toBe('/search?list=personal-watchlist-1');
+  });
+
+  it('does not offer to add movies to a list the person can only view', () => {
+    render(
+      <WatchlistDetailClient
+        initialItems={[buildWatchlistItem()]}
+        watchlist={buildWatchlistSummary({ kind: 'shared', canEdit: false })}
+      />,
+    );
+
+    expect(screen.queryByRole('link', { name: 'Add movies' })).toBeNull();
   });
 
   describe.each(['personal', 'shared'] as const)('%s watchlist release dates', (kind) => {
@@ -120,8 +134,8 @@ describe('WatchlistDetailClient', () => {
       expect(fetch).not.toHaveBeenCalled();
     });
 
-    it('leaves movies that have left theaters out of soonest first and brings them back', () => {
-      window.history.replaceState(null, '', '/watchlist/list-1?sort=release-soonest');
+    it('opens on soonest first, without movies that have left theaters, and brings them back', () => {
+      window.history.replaceState(null, '', '/watchlist/list-1');
       render(
         <WatchlistDetailClient
           initialItems={[
@@ -135,6 +149,7 @@ describe('WatchlistDetailClient', () => {
         />,
       );
 
+      expect((screen.getByLabelText('Sort movies') as HTMLSelectElement).value).toBe('release-soonest');
       expect(screen.getByRole('heading', { name: 'Next Year' })).toBeTruthy();
       expect(screen.queryByRole('heading', { name: 'The Matrix' })).toBeNull();
       expect(screen.getByText(/^1 movie is left out/)).toBeTruthy();
@@ -145,7 +160,7 @@ describe('WatchlistDetailClient', () => {
     });
 
     it('explains soonest first when every movie has left theaters', () => {
-      window.history.replaceState(null, '', '/watchlist/list-1?sort=release-soonest&filter=released');
+      window.history.replaceState(null, '', '/watchlist/list-1?filter=released');
       render(
         <WatchlistDetailClient
           initialItems={[buildWatchlistItem()]}
@@ -156,7 +171,7 @@ describe('WatchlistDetailClient', () => {
       expect(screen.getByText('These movies have probably left theaters')).toBeTruthy();
       fireEvent.click(screen.getByRole('button', { name: 'Show latest first' }));
       expect(screen.getByRole('heading', { name: 'The Matrix' })).toBeTruthy();
-      expect(window.location.search).toBe('?sort=release-latest&filter=released');
+      expect(window.location.search).toBe('?filter=released&sort=release-latest');
     });
 
     it.skipIf(access === 'view-only')('keeps URL state after removing the last matching movie', async () => {
@@ -186,8 +201,8 @@ describe('WatchlistDetailClient', () => {
       expect(screen.getByText('No movies match this filter')).toBeTruthy();
       window.history.replaceState(null, '', '/watchlist/list-1?sort=invalid&filter=invalid');
       fireEvent(window, new PopStateEvent('popstate'));
-      expect((screen.getByLabelText('Sort movies') as HTMLSelectElement).value).toBe('added-newest');
-      expect(screen.getByRole('heading', { name: 'The Matrix' })).toBeTruthy();
+      expect((screen.getByLabelText('Sort movies') as HTMLSelectElement).value).toBe('release-soonest');
+      expect(screen.getByText('These movies have probably left theaters')).toBeTruthy();
     });
 
     it('has no sort or filter for watched movies', () => {
