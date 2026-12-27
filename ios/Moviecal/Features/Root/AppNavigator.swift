@@ -18,6 +18,8 @@ final class AppNavigator {
     var searchTerm: String?
     /// The list open on the Watchlists tab, and what was opened from it.
     var watchlistPath = NavigationPath()
+    /// The plan to show on the Friends tab, which takes it and clears it.
+    var planToOpen: MoviePlan.ID?
     /// Whether Settings is open, over whichever tab is showing.
     var isShowingSettings = false
     /// Whether Settings has to stay when something is opened behind it, as while
@@ -69,8 +71,9 @@ final class AppNavigator {
         arrive()
     }
 
-    /// The Friends tab goes back to its first page itself.
-    func openFriends() {
+    /// The Friends tab goes to the plan, or back to its first page, itself.
+    func openFriends(plan: MoviePlan.ID? = nil) {
+        planToOpen = plan
         tab = .friends
         arrive()
     }
@@ -88,6 +91,7 @@ final class AppNavigator {
         tab = .watchlist
         searchPath = []
         searchTerm = nil
+        planToOpen = nil
         watchlistPath = NavigationPath()
     }
 }

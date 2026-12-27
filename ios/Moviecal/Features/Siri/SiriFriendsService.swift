@@ -158,7 +158,7 @@ final class SiriFriendsService {
 
     /// Gives no answer when someone else signed in, or the person signed out,
     /// while it was being read.
-    private func forOneAccount<T>(_ read: () async throws -> T) async throws -> T {
+    func forOneAccount<T>(_ read: () async throws -> T) async throws -> T {
         try watchlist.requireSignedIn()
         let account = watchlist.account
         let result: T

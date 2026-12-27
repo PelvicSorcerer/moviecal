@@ -150,6 +150,14 @@ final class MoviePlans {
         return draft
     }
 
+    /// A plan Siri just read or changed, so the app doesn't show an older one.
+    func received(_ plan: MoviePlan) {
+        // Not one read for someone else.
+        guard let membership, plan.you.map({ $0.id == membership }) ?? true, activity[plan.id] == nil else { return }
+        problems[plan.id] = nil
+        show(plan, for: plan.id)
+    }
+
     // MARK: - What's new
 
     /// Whether the Friends tab gets a dot.

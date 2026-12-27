@@ -27,7 +27,8 @@ final class MoviecalTests: XCTestCase {
             siteLinks: SiteLinks(environment: APIEnvironment(baseURL: URL(string: "https://api.moviecal.test")!)),
             navigator: navigator,
             openingPage: OpeningPageSetting(navigator: navigator, apiClient: apiClient),
-            firstSteps: FirstSteps()
+            firstSteps: FirstSteps(),
+            friends: FriendsViewModel(apiClient: apiClient)
         )
         XCTAssertNotNil(view.body)
     }
