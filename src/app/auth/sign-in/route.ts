@@ -4,7 +4,7 @@ import { connectProvider } from '../../../lib/auth/connect-provider';
 import { sanitizeNextPath } from '../../../lib/auth/cookies';
 import { createPkceAuthClient } from '../../../lib/auth/pkce';
 import { isSocialProvider } from '../../../lib/auth/providers';
-import { redirectWithSignInError, seeOther } from '../../../lib/auth/redirects';
+import { redirectWithSignInError, seeOther, type SignInError } from '../../../lib/auth/redirects';
 import {
   findE2EUserByEmail,
   isE2ETestModeEnabled,
@@ -13,6 +13,13 @@ import {
 import { setAuthCookies } from '../../../lib/auth/session';
 import { SupabaseEnvironmentError } from '../../../lib/supabase/env';
 import { createServerSupabaseClient } from '../../../lib/supabase/server';
+
+/**
+ * Supabase counts tries per network address, so its limit says nothing about the
+ * account. Every other refusal reads the same, whatever the reason.
+ */
+const refusal = (error: { code?: string } | null): SignInError =>
+  error?.code === 'over_request_rate_limit' ? 'too-many-tries' : 'invalid-credentials';
 
 export async function POST(request: NextRequest) {
   const formData = await request.formData();
@@ -46,7 +53,7 @@ export async function POST(request: NextRequest) {
       const { data, error } = await pkce.client.auth.signInWithPassword({ email, password });
 
       if (error || !data.session) {
-        return redirectWithSignInError(request, 'invalid-credentials', nextPath, { connect });
+        return redirectWithSignInError(request, refusal(error), nextPath, { connect });
       }
 
       return await connectProvider(request, pkce, {
@@ -63,7 +70,7 @@ export async function POST(request: NextRequest) {
     });
 
     if (error || !data.session) {
-      return redirectWithSignInError(request, 'invalid-credentials', nextPath);
+      return redirectWithSignInError(request, refusal(error), nextPath);
     }
 
     const response = seeOther(request, nextPath);

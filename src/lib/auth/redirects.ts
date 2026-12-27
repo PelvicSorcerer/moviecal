@@ -16,7 +16,8 @@ export type SignInError =
   | 'confirm-link-expired'
   | 'invalid-credentials'
   | 'missing-fields'
-  | 'sign-up-unavailable';
+  | 'sign-up-unavailable'
+  | 'too-many-tries';
 
 export function seeOther(request: Request, path: string): NextResponse {
   // 303 loads the destination with GET. The default 307 repeats the POST, so
