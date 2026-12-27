@@ -11,7 +11,7 @@ export const metadata: Metadata = {
 // Every statement on this page describes what the code and the production setup
 // do today. If you change what is stored, sent to another company or kept in the
 // browser, change this page and the date in the same pull request.
-const LAST_UPDATED = 'December 26, 2026';
+const LAST_UPDATED = 'December 27, 2026';
 const CONTACT_EMAIL = 'privacy@pelvicsorcerer.com';
 const GOOGLE_POLICY_URL = 'https://developers.google.com/terms/api-services-user-data-policy';
 
@@ -55,7 +55,11 @@ export default function PrivacyPage() {
             Your lists, the movies on them, which movies you have marked as watched, and which lists you
             share or have joined.
           </li>
-          <li>Your private calendar link, and the invite links for lists you share.</li>
+          <li>
+            If you are in a friends circle: its name, the name you typed for your friends to see, when you
+            joined and who else is in it.
+          </li>
+          <li>Your private calendar link, and the invite links for lists you share and for your circle.</li>
           <li>Records of when your account was created and when you signed in.</li>
         </List>
         <p>
@@ -75,8 +79,8 @@ export default function PrivacyPage() {
           a private relay address if you choose to hide yours) and, sometimes, your name.
         </p>
         <p>
-          We use these details only to create your account and sign you in. We do not show your name or
-          picture anywhere. If you create your account with Google or Apple, the email address they send
+          We use these details only to create your account and sign you in. We do not show the
+          name or picture they send us anywhere; friends see only the name you type yourself. If you create your account with Google or Apple, the email address they send
           becomes your moviecal email address: we send account emails to it, and the owner of a shared
           list you join can see it. Connecting Google or Apple to an account you already have does not
           change its email address.
@@ -97,6 +101,27 @@ export default function PrivacyPage() {
           <li>
             Anyone who has an invite link can sign in, see the list’s name and join it, so share it
             carefully.
+          </li>
+        </List>
+      </Section>
+
+      <Section title="Friends circles">
+        <List>
+          <li>
+            Everyone in your circle can see its name, the name you typed, when you joined and who is in
+            charge, which is whoever has been in it longest.
+          </li>
+          <li>
+            Friends cannot see your email address, your movies, what you have marked as watched or the names
+            of your lists.
+          </li>
+          <li>
+            Anyone who has the circle’s invite link can sign in, see the circle’s name and the names of
+            the people in it, and join, so share it carefully. A link works for up to seven days.
+          </li>
+          <li>
+            If you leave, are removed or delete your account, your name is deleted from the circle and
+            your friends stop seeing it. A circle is deleted when the last person goes.
           </li>
         </List>
       </Section>
