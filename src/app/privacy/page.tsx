@@ -68,7 +68,8 @@ export default function PrivacyPage() {
           <li>
             If you turn on notifications in the iPhone app: an address Apple gives the app for reaching it
             on that phone, when you turned them on and when the app last confirmed it. We delete it when
-            you turn notifications off in the app, sign out on that phone or delete your account.
+            you turn notifications off in the app, sign out on that phone or delete your account, or when
+            Apple tells us the phone can no longer be reached.
           </li>
           <li>Records of when your account was created and when you signed in.</li>
         </List>
@@ -166,6 +167,12 @@ export default function PrivacyPage() {
             A plan stops being listed the day after its time but is kept until it is cancelled or its
             circle is deleted. Cancelling deletes it for everyone.
           </li>
+          <li>
+            People in a plan who turned on notifications are told when it is started, when a time is
+            picked or changed and when it is cancelled, and whoever runs it when everyone has answered.
+            A notification can show your name, the movie and the time on their lock screen, but not the
+            theater or who else is going.
+          </li>
         </List>
       </Section>
 
@@ -222,6 +229,11 @@ export default function PrivacyPage() {
           </li>
           <li>
             <strong>Apple</strong> and <strong>Google</strong>, if you use them to sign in.
+          </li>
+          <li>
+            <strong>Apple</strong> also delivers notifications in the iPhone app. If a friend in a movie
+            plan with you has turned them on, Apple receives the text of what they are told, which can
+            have your name as you typed it for your friends, the movie and the time picked.
           </li>
         </List>
         <p>

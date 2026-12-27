@@ -2,6 +2,9 @@ import { SHOWTIMES_CREDITS, type ShowtimesSourceId } from '../showtimes/shared';
 import { getMovieDetails, TMDbRequestError } from '../tmdb/client';
 import { parseMovieId } from '../tmdb/movie-id';
 import { FriendsError, accessDenied, planNotFound } from './errors';
+import {
+  answeredNews, cancelledNews, pickedNews, startedNews, type PlanNews,
+} from './plan-news';
 import { confirmTimes, isPast, isPlanOver, readNewTimes } from './plan-times';
 import { readId } from './read-id';
 import type {
@@ -15,6 +18,8 @@ import type { FriendsRepository, OwnCircle } from './types';
 
 /** Who is asking, by their checked bearer token. */
 interface PlanActor {
+  /** Tells others about a change that was made, after the request is answered. */
+  notify: (news: PlanNews) => void;
   plans: FriendPlansRepository;
   repository: FriendsRepository;
   userId: string;
@@ -34,10 +39,17 @@ const timeNotFound = () => new FriendsError('time_not_found', 'That time is not 
 const notInPlan = () => new FriendsError('access_denied', 'You were not asked to this plan.');
 
 /** Whoever started it, or the person in charge of the circle once they are gone. */
-function canManage(plan: StoredPlan, circle: OwnCircle): boolean {
-  const startedBy = circle.members.find(({ id }) => id === plan.startedBy);
+function managerOf({ startedBy }: { startedBy: string | null }, circle: OwnCircle): string {
+  return (circle.members.find(({ id }) => id === startedBy) ?? circle.members[0]).id;
+}
 
-  return (startedBy ?? circle.members[0]).id === circle.ownMemberId;
+const canManage = (plan: StoredPlan, circle: OwnCircle) =>
+  managerOf(plan, circle) === circle.ownMemberId;
+
+function tell({ notify }: PlanActor, news: PlanNews | null): void {
+  if (news) {
+    notify(news);
+  }
 }
 
 function toView(plan: StoredPlan, circle: OwnCircle): PlanView {
@@ -222,10 +234,14 @@ export async function startPlan(args: PlanActor & {
   const movieId = await requireMovieId(plans, tmdbId);
   const times = await confirmTimes(tmdbId, newTimes);
   requireNotPast(times);
+  // The same request again, because its answer got lost, is no news.
+  const isNew = await plans.getPlan(id) === null;
   const timeIds = await plans.start({ id, memberIds: asked, movieId, times });
   await saveLinks(plans, id, timeIds, times);
+  const started = await getPlan({ ...args, planId: id });
+  tell(args, isNew ? startedNews(started) : null);
 
-  return getPlan({ ...args, planId: id });
+  return started;
 }
 
 /** Anyone in the plan can offer more times, also after one was picked. */
@@ -272,8 +288,10 @@ export async function answerPlan(
   // A mark made in time may stay, so that the rest of the answer can still change.
   requireNotPast(marked.filter(({ id }) => !me.markedTimeIds.includes(id)));
   await args.plans.answer(plan.id, marked.map(({ id }) => id), args.notThisTime);
+  const answered = await getPlan(args);
+  tell(args, answeredNews(toView(plan, circle), answered, managerOf(answered, circle)));
 
-  return getPlan(args);
+  return answered;
 }
 
 /** Picks the time, or changes it. Everyone who marked it is then going. */
@@ -292,8 +310,10 @@ export async function pickPlanTime(args: OnePlan & { timeId: unknown }): Promise
 
   // Also for the time that looks picked already: it may have changed since.
   await args.plans.pick(found.plan.id, time.id);
+  const picked = await getPlan(args);
+  tell(args, pickedNews(toView(found.plan, found.circle), picked, time.id));
 
-  return getPlan(args);
+  return picked;
 }
 
 /** Drops the caller out of the picked time they saw, or joins them to it. */
@@ -332,4 +352,5 @@ export async function cancelPlan(args: OnePlan): Promise<void> {
   const found = await requirePlan(args);
   requireManager(found);
   await args.plans.cancel(found.plan.id);
+  tell(args, cancelledNews(toView(found.plan, found.circle)));
 }

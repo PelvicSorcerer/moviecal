@@ -32,6 +32,8 @@ Use `.env.example` as the canonical placeholder list. Replace placeholders with 
 | `AMC_API_KEY` | optional | optional | server-only AMC showtimes; the Showtimes button is hidden without this or `API_CINEMA_KEY`. A new or changed value applies from the next deployment |
 | `API_CINEMA_KEY` | optional | optional | server-only showtimes of theaters other than AMC, from API Cinéma. Preview and production share one weekly limit of 100 requests |
 | `APPLE_SIGN_IN_PRIVATE_KEY` | optional | optional, production only | server-only key that revokes Apple access when an account is deleted; see [Revoking Apple access](#revoking-apple-access-when-an-account-is-deleted) |
+| `APPLE_PUSH_PRIVATE_KEY` | leave empty | optional, production only | server-only key that sends notifications to the iPhone app; see [Notifications in the iPhone app](#notifications-in-the-iphone-app) |
+| `APPLE_PUSH_KEY_ID` | leave empty | optional, production only | the ID of that key at Apple, 10 characters. Not a secret |
 | `CRON_SECRET` | required | required | protects `/api/cron/refresh-releases` and authorizes Vercel Cron |
 
 Notes:
@@ -79,6 +81,18 @@ Deleting an account also ends moviecal's access to the person's Apple Account, o
 2. Redeploy. The new value applies from that deployment.
 
 The BEGIN and END lines and the line breaks may be missing or written as `\n`; the server copes. If the logs say the key "could not be read as an Apple key", copy it again. The key does not expire, unlike the client secret above. If it is ever replaced at Apple, change the key ID in `src/lib/auth/apple-tokens.ts` too.
+
+## Notifications in the iPhone app
+
+The server sends notifications about movie plans straight to Apple, once it has a push key. Until then it sends none, says so once in the log, and everything else works.
+
+1. On [Apple's keys page](https://developer.apple.com/account/resources/authkeys/list), make a key with Apple Push Notifications service (APNs) turned on, for the **Production** environment only and for `com.pelvicsorcerer.moviecal` only. Apple lets you download the `.p8` file once.
+2. In the Vercel project's environment variables, for **Production** only, add `APPLE_PUSH_PRIVATE_KEY`, marked Sensitive, with the whole contents of the file, and `APPLE_PUSH_KEY_ID` with the key's ID. Never paste the key into a chat, issue, pull request or terminal. Previews get neither.
+3. Redeploy. The new values apply from that deployment.
+
+As with the key above, lost line breaks don't matter, and "could not be read as an Apple key" in the logs means to copy it again. The key does not expire.
+
+To replace it, make a new key at Apple, change both values in Vercel, redeploy, and only then revoke the old one. "Apple refused the push key" in the logs, with Apple's reason, means that the key was revoked, or that the key and its ID don't belong together. No phone is forgotten because of that.
 
 ## Turning on Sign in with Google
 

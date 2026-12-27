@@ -4,13 +4,18 @@ import { createFriendsWorld } from './support/mocks/friends-world';
 import { createPlansWorld } from './support/mocks/plans-world';
 
 const mocks = vi.hoisted(() => ({
+  after: vi.fn(),
   createSupabaseFriendPlansRepository: vi.fn(),
   createSupabaseFriendsRepository: vi.fn(),
   findAmcShowtimes: vi.fn(),
   findApiCinemaShowtimes: vi.fn(),
   getMovieDetails: vi.fn(),
   resolveAuthTokensWithClient: vi.fn(),
+  sendPlanNews: vi.fn(),
 }));
+
+vi.mock('next/server', async (load) => ({ ...await load<object>(), after: mocks.after }));
+vi.mock('../src/lib/notifications/send-plan-news', () => ({ sendPlanNews: mocks.sendPlanNews }));
 
 vi.mock('../src/lib/auth/identity', () => ({
   resolveAuthTokensWithClient: mocks.resolveAuthTokensWithClient,
@@ -71,6 +76,8 @@ const theater = (source: string, links: { bookingUrl: string | null; ticketsUrl?
 let friends = createFriendsWorld();
 let plans = createPlansWorld(friends);
 let answers: string[] = [];
+/** Their member ids, also once they have left. */
+let [ana, ben, cat] = ['', '', ''];
 
 type Handler = (request: Request, context: { params: Promise<{ planId: string }> }) =>
   Promise<Response>;
@@ -147,6 +154,7 @@ describe('v1 movie plan routes', () => {
     for (const [who, name] of [[BEN, 'Ben'], [CAT, 'Cat']]) {
       await friends.repositoryFor(who).joinCircle('hash', name);
     }
+    [ana, ben, cat] = [ANA, BEN, CAT].map(idOf);
   });
 
   afterEach(() => {
@@ -418,6 +426,79 @@ describe('v1 movie plan routes', () => {
     }
     expectNoSearch();
     expect((await call(ANA, planRoute.DELETE)).status).toBe(204);
+  });
+
+  /** What is sent after the answers so far, as who hears what. Nothing is sent before that. */
+  async function newsSent() {
+    expect(mocks.sendPlanNews).not.toHaveBeenCalled();
+    for (const [send] of mocks.after.mock.calls) await send();
+    const names = new Map([[ana, 'Ana'], [ben, 'Ben'], [cat, 'Cat']]);
+    const sent = mocks.sendPlanNews.mock.calls.map(([{ kind, recipients }]) => [
+      kind, ...recipients.map(({ isGoing, memberId }: { isGoing: boolean; memberId: string }) =>
+        `${names.get(memberId)}${isGoing ? ' going' : ''}`),
+    ]);
+    mocks.after.mockClear();
+    mocks.sendPlanNews.mockClear();
+
+    return sent;
+  }
+
+  it('tells the right people about each change once, after answering', async () => {
+    const memberIds = [idOf(BEN), idOf(CAT)];
+    const [first, second] = (await start(ANA, { memberIds })).body.plan.times
+      .map(({ id }: { id: string }) => id);
+    expect(mocks.after).toHaveBeenCalledTimes(1);
+    expect(await newsSent()).toEqual([['started', 'Ben', 'Cat']]);
+    await start(ANA, { memberIds });
+    await call(BEN, timesRoute.POST, { timeZone: TIME_ZONE, times: [{ ...friday, startsAt: '2027-01-11T19:00' }] });
+    expect(await newsSent()).toEqual([]);
+
+    await answer(BEN, [first]);
+    expect(await newsSent()).toEqual([]);
+    await answer(CAT, [], true);
+    expect(await newsSent()).toEqual([['answered', 'Ana']]);
+    await answer(CAT, [], true);
+    await answer(BEN, [first, second]);
+    await answer(ANA, [first]);
+    expect(await newsSent()).toEqual([]);
+
+    expect((await pick(BEN, first)).status).toBe(403);
+    await pick(ANA, first);
+    expect(await newsSent()).toEqual([['picked', 'Ben going']]);
+    await pick(ANA, first);
+    await go(CAT, first, true);
+    await go(BEN, first, false);
+    expect(await newsSent()).toEqual([]);
+    await pick(ANA, second);
+    expect(await newsSent()).toEqual([['changed', 'Ben going', 'Cat']]);
+
+    await call(ANA, planRoute.DELETE);
+    expect(await newsSent()).toEqual([['cancelled', 'Ben going']]);
+    await call(ANA, planRoute.DELETE);
+    expect(await newsSent()).toEqual([]);
+  });
+
+  it('tells whoever took over once everyone has answered, and nobody about a plan that is over', async () => {
+    const { body } = await start(BEN, { memberIds: [idOf(CAT)] });
+    await friends.repositoryFor(BEN).leaveCircle();
+    await newsSent();
+    await answer(CAT, [body.plan.times[0].id]);
+    expect(await newsSent()).toEqual([['answered', 'Ana']]);
+
+    vi.setSystemTime(new Date('2027-01-10T06:00:00Z'));
+    expect((await call(ANA, planRoute.DELETE)).status).toBe(204);
+    expect(await newsSent()).toEqual([]);
+  });
+
+  it('works as before when nothing can be scheduled', async () => {
+    const consoleError = consoleSpies[0].mockImplementation(() => {});
+    mocks.after.mockImplementation(() => { throw new Error('No request scope.'); });
+
+    expect((await start(ANA)).status).toBe(201);
+    expect((await call(ANA, planRoute.DELETE)).status).toBe(204);
+    expect(consoleError).toHaveBeenCalledTimes(2);
+    consoleError.mockReset();
+    mocks.after.mockReset();
   });
 
   it('lists the plan that comes up first at the top', async () => {

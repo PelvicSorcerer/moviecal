@@ -163,7 +163,10 @@ The question about a new account, and creating or connecting one, are the same c
 - Registering a phone takes it from any other account, because a phone has one signed-in person. Whoever knows a phone's token could do the same, which is why the token is private.
 - The answers never say whether a phone was registered, or to whom.
 - Errors from the database are logged by their code only, because their text can hold the token.
-- The rows go when the app turns notifications off or signs out, and with the account.
+- The rows go when the app turns notifications off or signs out, with the account, and when Apple says that the phone can't be reached any more.
+- **Sending** (MOV-662, `src/lib/notifications`) happens after the request about a plan has been answered. It uses the service role and looks people up at that moment, so someone who has left the circle gets nothing.
+- What leaves for Apple: the device token, the plan's id, the kind of change, and the text, with the name of the friend who did it, the movie and the picked time. Never the theater, the circle's name, who else is in the plan, an email address, or an account or member id.
+- Requests to Apple are signed with `APPLE_PUSH_PRIVATE_KEY`, as a token used for 40 minutes. The key, that token, device tokens and the text are never logged; for a refused notification, only the status, Apple's short reason and the number of phones are.
 
 ## Calendar tokens
 
@@ -185,6 +188,7 @@ Server-only secrets include:
 - `API_CINEMA_KEY`
 - `CRON_SECRET`
 - `APPLE_SIGN_IN_PRIVATE_KEY`
+- `APPLE_PUSH_PRIVATE_KEY`
 
 ## Protecting scheduled jobs
 
