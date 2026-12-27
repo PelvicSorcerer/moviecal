@@ -96,6 +96,7 @@ struct ConnectSocialAccountView: View {
 
     @State private var email = ""
     @State private var password = ""
+    @State private var isPasswordShown = false
 
     var body: some View {
         Form {
@@ -106,9 +107,7 @@ struct ConnectSocialAccountView: View {
                     .autocorrectionDisabled()
                     .textInputAutocapitalization(.never)
                     .accessibilityIdentifier("connectAccount.email")
-                SecureField("Password", text: $password)
-                    .textContentType(.password)
-                    .accessibilityIdentifier("connectAccount.password")
+                PasswordField(text: $password, isShown: $isPasswordShown, screen: "connectAccount")
             } header: {
                 Text("Sign in to your MovieCal account once. After that, \(provider.name) signs you in to it.")
                     .textCase(nil)
