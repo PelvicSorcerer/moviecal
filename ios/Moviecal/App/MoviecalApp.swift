@@ -1,6 +1,5 @@
 import AppIntents
 import Foundation
-import GoogleSignIn
 import SwiftUI
 
 /// `authStore`/`apiClient` depend on parsing the app's Info.plist
@@ -110,7 +109,6 @@ struct MoviecalApp: App {
                 .onChange(of: scenePhase, initial: true) { _, phase in
                     if phase == .active { dependencies.siriLibrary.scheduleSync() }
                 }
-                .onOpenURL { GIDSignIn.sharedInstance.handle($0) }
             case .failure(let error):
                 ConfigurationErrorView(error: error)
             }

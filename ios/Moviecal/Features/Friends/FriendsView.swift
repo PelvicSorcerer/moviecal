@@ -56,9 +56,7 @@ struct FriendsView: View {
         // On the stack, so that a form can still say why it failed when the
         // circle's screen closes behind it.
         .sheet(item: $sheet) { form($0) }
-        .onChange(of: navigator?.arrivals) {
-            if navigator?.tab == .friends { path = [] }
-        }
+        .onChange(of: navigator?.friendsOpenings) { path = [] }
         .onChange(of: viewModel.circle == nil) { _, isGone in
             if isGone { path = [] }
         }
