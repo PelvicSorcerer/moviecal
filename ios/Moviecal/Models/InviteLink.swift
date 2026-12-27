@@ -19,6 +19,12 @@ struct InviteToken: Equatable, CustomStringConvertible, CustomDebugStringConvert
         value = token
     }
 
+    /// Whether a tapped link is meant as an invite, even one with a bad token.
+    static func isInviteLink(_ link: URL, site: URL) -> Bool {
+        guard let parts = URLComponents(url: link, resolvingAgainstBaseURL: false) else { return false }
+        return isWebsite(parts, site: site) && parts.percentEncodedPath.hasPrefix("/watchlist/invite/")
+    }
+
     /// The website's address, and the one it had before.
     private static let websites = ["moviecal.pelvicsorcerer.com", "moviecal-nine.vercel.app"]
 

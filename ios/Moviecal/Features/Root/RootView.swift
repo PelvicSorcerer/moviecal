@@ -1,4 +1,5 @@
 import AuthenticationServices
+import GoogleSignIn
 import SwiftUI
 
 /// The app's auth gate: renders `SignInView` while signed out and
@@ -48,21 +49,49 @@ struct RootView: View {
                 guard phase == .active else { return }
                 Task { await authStore.checkAppleCredential() }
             }
+            // iOS hands over invite links here too, also when one starts the app.
+            .onOpenURL { open($0) }
             .environment(joinList)
             .environment(navigator)
             .environment(openingPage)
             .sheet(isPresented: $joinList.isPresented) {
                 JoinListView(viewModel: joinList, onSignIn: { await authStore.endSession() })
             }
+            // SwiftUI closes an open sheet, and drops the new one, when this
+            // view shows a sheet over it. So the invite waits for its turn.
+            .task(id: joinList.isWaitingToShow) {
+                while joinList.isWaitingToShow, Self.isCovered {
+                    do { try await Task.sleep(for: .milliseconds(250)) } catch { return }
+                }
+                joinList.show()
+            }
             .onChange(of: authStore.state) { _, state in
                 switch state {
-                case .signedIn: Task { await joinList.resumeAfterSignIn() }
+                case .signedIn: joinList.resumeAfterSignIn()
                 case .signedOut:
                     navigator.reset()
+                    joinList.signedOut()
                     if authStore.deletedAccount != nil { openingPage.forget() }
                 case .unknown: break
                 }
             }
+    }
+
+    /// Whether a sheet, an alert or a dialog is open, wherever it came from.
+    private static var isCovered: Bool {
+        UIApplication.shared.connectedScenes
+            .compactMap { $0 as? UIWindowScene }
+            .flatMap(\.windows)
+            .contains { $0.rootViewController?.presentedViewController != nil }
+    }
+
+    private func open(_ url: URL) {
+        var isSignedIn: Bool { if case .signedIn = authStore.state { true } else { false } }
+        if joinList.open(url, isSignedIn: isSignedIn) {
+            navigator.makeWayForInvite()
+        } else {
+            GIDSignIn.sharedInstance.handle(url)
+        }
     }
 
     @ViewBuilder private var content: some View {

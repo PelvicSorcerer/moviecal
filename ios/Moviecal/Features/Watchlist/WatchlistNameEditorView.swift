@@ -52,6 +52,7 @@ struct WatchlistNameEditorView: View {
             .disabled(viewModel.isSaving)
             .onAppear { nameFocused = true }
         }
+        .makesWayForInvite(hasUnsavedWork: viewModel.hasUnsavedWork)
     }
 
     private func save() async {
