@@ -331,6 +331,33 @@ public final class APIClient {
         return body.plan
     }
 
+    /// Replaces the caller's whole answer. Only before a time is picked.
+    func answerPlan(id: String, _ answer: PlanAnswer) async throws -> MoviePlan {
+        try await changePlan(id, "answer", answer)
+    }
+
+    /// Picks or changes the time. Only for who manages the plan.
+    func pickPlanTime(planId: String, timeId: String) async throws -> MoviePlan {
+        try await changePlan(planId, "pick", ["timeId": timeId])
+    }
+
+    /// Joins or drops out. `timeId` is the picked time the person saw.
+    func setGoing(_ going: Bool, planId: String, timeId: String) async throws -> MoviePlan {
+        try await changePlan(planId, "going", PlanGoingRequestBody(timeId: timeId, going: going))
+    }
+
+    /// Cancels the plan for everyone. Only for who manages it.
+    func cancelPlan(id: String) async throws {
+        try await sendExpectingNoContent(makeRequest(path: "/api/v1/friends/plans/\(id)", method: "DELETE"))
+    }
+
+    private func changePlan(_ id: String, _ part: String, _ body: some Encodable) async throws -> MoviePlan {
+        var request = try await makeRequest(path: "/api/v1/friends/plans/\(id)/\(part)", method: "PUT")
+        request.httpBody = try encoder.encode(body)
+        let reply: PlanResponseBody = try await send(request, savingReply: false)
+        return reply.plan
+    }
+
     private func sendForCircle(
         path: String, method: String, body: [String: String]? = nil
     ) async throws -> FriendCircle? {
@@ -625,6 +652,11 @@ private struct RemovedFriendResponseBody: Decodable {
 
 private struct SharedMoviesResponseBody: Decodable {
     let movies: [SharedMovie]
+}
+
+private struct PlanGoingRequestBody: Encodable {
+    let timeId: String
+    let going: Bool
 }
 
 private struct PlansResponseBody: Decodable {

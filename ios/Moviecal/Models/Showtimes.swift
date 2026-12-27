@@ -184,7 +184,7 @@ enum ShowtimesRules {
     }
 }
 
-private func webLink(_ string: String?) -> URL? {
+func webLink(_ string: String?) -> URL? {
     guard let string, let url = URL(string: string), ["https", "http"].contains(url.scheme?.lowercased())
     else { return nil }
     return url

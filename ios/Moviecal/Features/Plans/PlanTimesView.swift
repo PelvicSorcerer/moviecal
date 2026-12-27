@@ -50,7 +50,11 @@ private struct PlanTimesView: View {
     var body: some View {
         Group {
             if let plan = draft.plan {
-                AskedView(plan: plan, message: draft.message) { dismiss() }
+                TellFriendsView(
+                    title: "You asked \(plan.friends.map(\.name).inWords)",
+                    text: "MovieCal doesn’t notify them, so tell your group chat. The plan is on the Friends tab.",
+                    message: draft.message
+                ) { dismiss() }
             } else {
                 PlanTimesContentView(
                     draft: draft, circle: circle, onTypeTime: { sheet = .typeTime }, onPeople: { sheet = .people }

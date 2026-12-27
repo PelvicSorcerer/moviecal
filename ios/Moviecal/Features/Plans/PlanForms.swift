@@ -78,17 +78,18 @@ struct WhoToAskView: View {
     }
 }
 
-/// After asking: a message for the group chat, which can be skipped.
-struct AskedView: View {
-    let plan: MoviePlan
+/// After asking or picking: a message for the group chat, which can be skipped.
+struct TellFriendsView: View {
+    let title: String
+    let text: String
     let message: String
     let onDone: () -> Void
 
     var body: some View {
         ContentUnavailableView {
-            Label("You asked \(plan.friends.map(\.name).inWords)", systemImage: "checkmark.circle")
+            Label(title, systemImage: "checkmark.circle")
         } description: {
-            Text("MovieCal doesn’t notify them, so tell your group chat. The plan is on the Friends tab.")
+            Text(text)
         } actions: {
             ShareLink(item: message) {
                 Label("Send a Message", systemImage: "square.and.arrow.up").frame(maxWidth: .infinity)
