@@ -50,7 +50,7 @@ Notes:
 6. Create a Vercel project linked to this GitHub repository.
 7. Add `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `TMDB_API_KEY`, and `CRON_SECRET` to the Vercel project for the environments you plan to deploy.
 8. Deploy the Next.js app to Vercel.
-9. Keep the repo's `vercel.json` cron entry in place so Vercel schedules `GET /api/cron/refresh-releases` at `0 5 * * *` (05:00 UTC daily).
+9. Keep the repo's `vercel.json` cron entry in place so Vercel schedules `GET /api/cron/refresh-releases` at `0 5 * * *` (05:00 UTC daily). The file also turns off automatic deployments for `agent/ios/**` branches; see `docs/operators/branch-and-ci-conventions.md` §iPhone-only branches. Every other branch gets a preview, and `master` deploys to production.
 10. Confirm `CRON_SECRET` is present in Vercel so Vercel Cron automatically sends `Authorization: Bearer <CRON_SECRET>` to the refresh route.
 11. Keep the fallback `x-cron-secret` header documented only for trusted non-Vercel server-side callers when needed; do not normalize it as a public/manual browser workflow.
 12. Run the post-deploy smoke checks below.

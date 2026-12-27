@@ -108,8 +108,9 @@ final class SiriAnswerService {
             return SiriAnswer(spoken: spoken, heading: heading)
         }
 
-        // The order the app opens a list in.
-        let movies = WatchlistArrangement().apply(to: items, today: today()).map(\.movie)
+        // Not the order the app opens a list in: that one leaves out movies that
+        // have left theaters, and the answer counts everything there is to watch.
+        let movies = WatchlistArrangement(sort: .addedNewest).apply(to: items, today: today()).map(\.movie)
         let count = movies.count == 1 ? "There’s 1 movie" : "There are \(movies.count) movies"
         let titles = movies.prefix(Self.spokenLimit).map(\.title).formatted(.list(type: .and))
         let lead = movies.count > Self.spokenLimit ? ". The latest added are " : ": "

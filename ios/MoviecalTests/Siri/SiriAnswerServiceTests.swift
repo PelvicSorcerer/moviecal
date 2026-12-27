@@ -173,6 +173,15 @@ final class SiriAnswerServiceTests: XCTestCase {
         XCTAssertEqual(answer.hidden, 1)
     }
 
+    /// The app's own list leaves out what has left theaters. Siri's answer doesn't.
+    func testWhatsOnCountsMoviesThatHaveLeftTheaters() async throws {
+        stub(personal: [film(1, "Next Year", "2027-03-01"), film(2, "Alien", "1979-05-25")])
+
+        let answer = try await answers.whatsOn()
+
+        XCTAssertEqual(answer.spoken, "There are 2 movies to watch on your MovieCal watchlist: Alien and Next Year.")
+    }
+
     func testAnEmptyListAndAllWatchedEachSaySo() async throws {
         stub(personal: [], horror: [film(1, "Seen", nil, watched: true)])
 

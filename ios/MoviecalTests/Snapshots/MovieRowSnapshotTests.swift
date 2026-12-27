@@ -39,6 +39,7 @@ extension AppShellSnapshotTests {
                 state: .loaded(WatchlistDetail(watchlist: rowLists[0], items: items)),
                 onRetry: {},
                 show: show,
+                arrangement: WatchlistArrangement(sort: .addedNewest),
                 today: "2026-12-26"
             )
             .navigationTitle("My Watchlist")

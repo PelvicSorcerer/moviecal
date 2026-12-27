@@ -8,6 +8,12 @@
       "requiresPathRestrictedPushTrigger": true
     },
     {
+      "glob": "agent/ios/**",
+      "example": "agent/ios/<linear-issue-id>-<short-slug>",
+      "platform": "Project-thread work whose changed files are all under ios/ or docs/. Part of agent/**; vercel.json turns off Vercel deployments for it",
+      "requiresPathRestrictedPushTrigger": false
+    },
+    {
       "glob": "docs/**",
       "example": "docs/**",
       "platform": "Governance/queue-maintenance work from any agent or human, not tied to a specific issue",

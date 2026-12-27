@@ -130,6 +130,19 @@ describe('search page integration seam', () => {
     });
   });
 
+  it('passes the list the search was opened from', async () => {
+    setupPageSession();
+    mocks.createSupabaseWatchlistRepository.mockReturnValue(createPageRepository());
+
+    const { default: SearchPage } = await import('../src/app/search/page');
+    const markup = renderToStaticMarkup(
+      await SearchPage({ searchParams: Promise.resolve({ list: TEST_WATCHLIST_IDS.SHARED }) }),
+    );
+
+    expect(markup).toContain('Find a movie and add it to Friday movie night.');
+    expect(markup).toContain(`href="/watchlist/${TEST_WATCHLIST_IDS.SHARED}"`);
+  });
+
   it('passes which lists each movie is already on', async () => {
     setupPageSession();
     mocks.createSupabaseWatchlistRepository.mockReturnValue(createPageRepository({

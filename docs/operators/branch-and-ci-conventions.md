@@ -7,6 +7,7 @@ This table is the single source of truth for branch-prefix mapping. When you cha
 | Prefix | Used by | Requires a path-restricted push trigger? | Notes |
 |---|---|---|---|
 | `agent/<linear-issue-id>-<short-slug>` | Agent implementation work, any locally-executable worker (Claude Code, Codex), dispatched from a Linear issue or a human direct assignment | Yes | One branch per implementation issue; see `docs/operators/local-execution.md` and `docs/operators/worker-routing.md` |
+| `agent/ios/<linear-issue-id>-<short-slug>` | Project-thread work whose changed files are all under `ios/` or `docs/` | No, `agent/**` already covers it | Vercel makes no preview; see §iPhone-only branches |
 | `docs/**`, `chore/**` | Governance/queue-maintenance work from any agent or human, not tied to a specific issue | No | Kept separate from `agent/**` feature branches per `AGENTS.md` |
 
 **Prior model (retired):** this repo previously assigned a distinct branch prefix per cloud agent platform (`claude/**`, `cursor/**`, `copilot/**`, plus `orchestrator/**` for a Codex orchestrator's own branch) so that platform-specific CI could be targeted precisely. That model is retired along with the multi-platform cloud-orchestrator governance it supported (see `AGENTS.md` §Historical governance and `docs/operators/local-execution.md`). All locally-dispatched agent work now uses a single `agent/**` prefix regardless of which worker binary implemented it — a worker choice is a routing decision (`docs/operators/worker-routing.md`), not a standing branch-naming privilege.
@@ -16,6 +17,17 @@ This table is the single source of truth for branch-prefix mapping. When you cha
 `supabase-verify.yml` deliberately runs on `pull_request` and on `push` to `master`, but not on a feature-branch push. The PR event validates a matching feature change before merge; the `master` push validates the merged result. Running both events for the same PR head starts duplicate heavyweight local-Supabase image pulls and can create avoidable GHCR contention. The real-stack job authenticates the GHCR pulls with its read-only `GITHUB_TOKEN` package scope because `supabase/setup-cli` routes its local image registry there on GitHub-hosted runners. It is therefore excluded from `pathRestrictedPushWorkflows`, whose static branch-prefix check applies only to workflows that depend on a restricted feature-branch push for coverage.
 
 No workflow is listed there today. `ios-verify.yml` was, until MOV-578 made it manual only. It had **only** a `push` trigger, because it targets a self-hosted macOS runner and a bare `pull_request` trigger would let an untrusted fork PR execute code on that Mac (see `docs/planning/native-ios-app-plan.md` §Open investigation items). For such a workflow a push-branch mismatch is **zero** coverage, not a weaker one: the lane never runs on that PR at all, while the unrelated `verify.yml` Linux lane still goes green, so the PR looks fully checked when it isn't. (`MOV-106` hit exactly this: its branch was created as `claude/mov-106-76983f`, a retired prefix, and would have opened a PR that never ran `ios-verify` had it not been renamed under `agent/**` before pushing.)
+
+## iPhone-only branches
+
+Vercel's free plan refuses new deployments after 100 in a day, and every push to a branch makes one. An iPhone change has nothing to show in a website preview, so `vercel.json` turns off automatic deployments for `agent/ios/**` (MOV-623).
+
+- Use the prefix only when every file the PR changes is under `ios/` or `docs/`. Anything else, including `src/`, `test/`, `supabase/` and `.github/`, uses a plain `agent/<linear-issue-id>-<short-slug>` branch and keeps its preview.
+- If an `agent/ios/**` PR later needs another file, move the work to a plain `agent/` branch and a new PR. Don't rename the branch of an open PR.
+- These PRs may show no Vercel status at all. Vercel's status is not a required check, so a missing one does not block a merge. A red one still means Vercel tried to deploy.
+- The branch has to contain the `vercel.json` rule, so start it from a `master` that has it.
+- Merging to `master` still deploys the live site.
+- The local dispatcher always names its branches `agent/<linear-issue-id>-<short-slug>` and checks for that form, so its iPhone PRs keep their previews. Never use `agent/ios/` for a branch the dispatcher owns.
 
 ## Automated drift check
 
