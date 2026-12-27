@@ -60,7 +60,7 @@ struct PlanScreen: View {
             if let problem { AccessibilityNotification.Announcement(problem).post() }
         }
         .sheet(item: $adding) { draft in
-            NavigationStack { PlanTimesView(draft: draft, circle: friends.circle) }.closesWhenNavigating()
+            NavigationStack { PlanTimesView(draft: draft, circle: friends.circle) }
         }
         .sheet(isPresented: $isSettingUpCalendar) {
             NavigationStack {
