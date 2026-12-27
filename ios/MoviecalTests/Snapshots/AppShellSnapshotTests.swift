@@ -373,8 +373,8 @@ final class AppShellSnapshotTests: XCTestCase {
         }
     }
 
-    /// The owner's More menu holds Invite People, Members and Delete List,
-    /// and an editor's holds Leave List.
+    /// The owner's More menu holds Rename, Invite People, Members and Delete List,
+    /// and an editor's holds Rename and Leave List.
     func testListToolbarSnapshots() {
         assertSnapshot(of: screen(sampleLists[1]), named: "WatchlistToolbar-Owner")
         assertSnapshot(of: screen(sampleLists[2]), named: "WatchlistToolbar-Editor")

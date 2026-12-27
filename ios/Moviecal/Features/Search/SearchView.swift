@@ -3,16 +3,30 @@ import SwiftUI
 /// The Search tab: debounced TMDb movie search over
 /// `GET /api/v1/movies/search`. Each result says which lists it is on and can
 /// be added to, or taken off, any list the person can edit.
+///
+/// With a `target`, it is the add screen of that list instead: every result has
+/// one button, for that list only.
 struct SearchView: View {
     @State private var viewModel: SearchViewModel
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.hasVerticalToolbar) private var hasVerticalToolbar
+    @Environment(\.dismiss) private var dismiss
+    /// The add screen opens ready to type.
+    @State private var isSearching: Bool
     @Binding private var path: [MovieOpening]
     /// What Siri was asked to search for.
     @Binding private var term: String?
     private let apiClient: APIClient
+    private let target: WatchlistSummary?
 
-    init(apiClient: APIClient, path: Binding<[MovieOpening]>, term: Binding<String?>) {
+    init(
+        apiClient: APIClient,
+        path: Binding<[MovieOpening]>,
+        term: Binding<String?>,
+        target: WatchlistSummary? = nil
+    ) {
+        self.target = target
+        _isSearching = State(initialValue: target != nil)
         _path = path
         _term = term
         _viewModel = State(initialValue: SearchViewModel(apiClient: apiClient))
@@ -27,6 +41,7 @@ struct SearchView: View {
                 savedMovies: viewModel.savedMovies,
                 saving: viewModel.saving,
                 changeErrors: viewModel.changeErrors,
+                target: target,
                 onRetry: { await viewModel.retry() },
                 onRetryLists: { await viewModel.refreshLists() },
                 onSetOnList: { tmdbId, list, onList in
@@ -42,8 +57,24 @@ struct SearchView: View {
                 // Siri can put another movie's page in this one's place.
                 .id(opening.movie.tmdbId)
             }
-            .navigationTitle("Search")
-            .searchable(text: $viewModel.query, placement: searchFieldPosition.placement, prompt: "Movies")
+            .navigationTitle(target == nil ? "Search" : "Add Movies")
+            .navigationBarTitleDisplayMode(target == nil ? .automatic : .inline)
+            .searchable(
+                text: $viewModel.query,
+                isPresented: $isSearching,
+                placement: searchFieldPosition.placement,
+                prompt: "Movies"
+            )
+            // Keeps Done in reach while typing.
+            .searchPresentationToolbarBehavior(target == nil ? .automatic : .avoidHidingContent)
+            .toolbar {
+                if target != nil {
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("Done") { dismiss() }
+                            .accessibilityIdentifier("add-movies-done-button")
+                    }
+                }
+            }
             // The lists may have changed on another tab.
             .onAppear {
                 guard case .loaded = viewModel.state else { return }
@@ -108,12 +139,30 @@ struct SearchContentView: View {
     var savedMovies: [Int: [String: String]] = [:]
     var saving: Set<SearchViewModel.Placement> = []
     var changeErrors: [Int: String] = [:]
+    /// The one list to add to, named as the app shows it, or `nil` for any list.
+    var target: WatchlistSummary?
     let onRetry: () async -> Void
     var onRetryLists: () async -> Void = {}
     var onSetOnList: (Int, WatchlistSummary, Bool) async -> Void = { _, _, _ in }
 
     private var lists: [WatchlistSummary] {
         if case .loaded(let lists) = listsState { lists } else { [] }
+    }
+
+    /// The lists a row's button changes. A target the person has lost is gone
+    /// from `lists`, so its rows have no button.
+    var rowLists: [WatchlistSummary] {
+        guard let target else { return lists }
+        return lists.contains { $0.id == target.id } ? [target] : []
+    }
+
+    /// Says which list the buttons add to, so that nobody adds to the wrong one.
+    var targetNote: String? {
+        guard let target else { return nil }
+        if case .loaded = listsState, rowLists.isEmpty {
+            return "\(target.name) is no longer available to you."
+        }
+        return "Adding to \(target.name)"
     }
 
     /// Leaves the lists out unless each one is known by name.
@@ -127,6 +176,20 @@ struct SearchContentView: View {
     }
 
     var body: some View {
+        content
+            .safeAreaInset(edge: .top, spacing: 0) {
+                if let targetNote {
+                    Text(targetNote)
+                        .font(.subheadline.weight(.semibold))
+                        .frame(maxWidth: .infinity)
+                        .padding(.horizontal)
+                        .padding(.vertical, 8)
+                        .background(.bar)
+                }
+            }
+    }
+
+    private var content: some View {
         Group {
             switch state {
             case .idle:
@@ -152,7 +215,7 @@ struct SearchContentView: View {
                     ForEach(results) { result in
                         SearchResultRow(
                             movie: result.movie,
-                            lists: lists,
+                            lists: rowLists,
                             listIds: Set((savedMovies[result.tmdbId] ?? [:]).keys),
                             savingIds: Set(saving.filter { $0.tmdbId == result.tmdbId }.map(\.listId)),
                             errorMessage: changeErrors[result.tmdbId],
