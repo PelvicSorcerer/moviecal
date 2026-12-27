@@ -44,14 +44,14 @@ final class SignInToMainTabsUITests: XCTestCase {
 
         app.buttons["signIn.submit"].tap()
 
+        // iOS may offer to save the password, which hides the tabs until it is answered.
+        let notNow = app.buttons["Not Now"]
+        if notNow.waitForExistence(timeout: 10) { notNow.tap() }
+
         let tabBar = app.tabBars.firstMatch
         XCTAssertTrue(tabBar.buttons["Search"].waitForExistence(timeout: Self.elementWaitTimeout))
         XCTAssertTrue(tabBar.buttons["Watchlists"].exists)
         XCTAssertFalse(tabBar.buttons["Settings"].exists)
-
-        // iOS may offer to save the password, over everything else.
-        let notNow = app.buttons["Not Now"]
-        if notNow.waitForExistence(timeout: 5) { notNow.tap() }
 
         // Settings is behind the account button on both tabs.
         for tab in ["Search", "Watchlists"] {
