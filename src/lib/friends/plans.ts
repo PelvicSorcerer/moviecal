@@ -2,8 +2,14 @@ import { SHOWTIMES_CREDITS, type ShowtimesSourceId } from '../showtimes/shared';
 import { getMovieDetails, TMDbRequestError } from '../tmdb/client';
 import { parseMovieId } from '../tmdb/movie-id';
 import { FriendsError, accessDenied, planNotFound } from './errors';
-import { isPast, isPlanOver, readNewTimes } from './plan-times';
-import type { FriendPlansRepository, PlanView, StoredPlan } from './plan-types';
+import { confirmTimes, isPast, isPlanOver, readNewTimes } from './plan-times';
+import type {
+  ConfirmedPlanTime,
+  FriendPlansRepository,
+  PlanTimeLinks,
+  PlanView,
+  StoredPlan,
+} from './plan-types';
 import type { FriendsRepository, OwnCircle } from './types';
 
 /** Who is asking, by their checked bearer token. */
@@ -31,6 +37,9 @@ function readIds(value: unknown): Array<string | null> {
 
   return [...new Set(value.map(readId))];
 }
+
+const timeNotFound = () => new FriendsError('time_not_found', 'That time is not in this plan.');
+const notInPlan = () => new FriendsError('access_denied', 'You were not asked to this plan.');
 
 /** Whoever started it, or the person in charge of the circle once they are gone. */
 function canManage(plan: StoredPlan, circle: OwnCircle): boolean {
@@ -88,6 +97,23 @@ async function requirePlan({ planId, plans, repository, userId }: OnePlan) {
   return { circle, plan };
 }
 
+/** The same, for a change that makes no sense once the plan is over. */
+async function requireCurrentPlan(args: OnePlan) {
+  const found = await requirePlan(args);
+
+  if (isPlanOver(found.plan)) {
+    throw new FriendsError('plan_over', 'This plan is over.');
+  }
+
+  return found;
+}
+
+function requireManager({ circle, plan }: { circle: OwnCircle; plan: StoredPlan }): void {
+  if (!canManage(plan, circle)) {
+    throw new FriendsError('access_denied', 'Only the person who runs this plan can do that.');
+  }
+}
+
 function requireNotPast(times: Array<{ startsAt: string; timeZone: string }>): void {
   if (times.some((time) => isPast(time))) {
     throw new FriendsError('time_past', 'That time has already passed.');
@@ -141,8 +167,31 @@ async function requireMovieId(plans: FriendPlansRepository, tmdbId: number): Pro
 }
 
 /**
+ * The functions that save times take no links, so these follow on the ids they
+ * gave. If this fails, the plan is there and its times are simply without links.
+ */
+async function saveLinks(
+  plans: FriendPlansRepository,
+  planId: string,
+  timeIds: string[],
+  times: ConfirmedPlanTime[],
+): Promise<void> {
+  const links = new Map<string, PlanTimeLinks>();
+
+  times.forEach((time, index) => {
+    if (time.links && !links.has(timeIds[index])) {
+      links.set(timeIds[index], time.links);
+    }
+  });
+
+  await plans.saveLinks(planId, links).catch(() => {
+    console.error('[friends] Could not save the links of a plan’s times.');
+  });
+}
+
+/**
  * Starts a plan under an id the app made up, so that sending the same request
- * again makes no second one.
+ * again makes no second one. Everything is checked before showtimes are searched.
  */
 export async function startPlan(args: PlanActor & {
   id: unknown;
@@ -159,8 +208,7 @@ export async function startPlan(args: PlanActor & {
     throw new FriendsError('invalid_input', 'An id for the plan and a movie are required.');
   }
 
-  const times = readNewTimes(args.times, args.timeZone);
-  requireNotPast(times);
+  const newTimes = readNewTimes(args.times, args.timeZone);
   const memberIds = readIds(args.memberIds);
   const circle = await repository.getOwnCircle(userId);
 
@@ -180,7 +228,116 @@ export async function startPlan(args: PlanActor & {
   }
 
   const movieId = await requireMovieId(plans, tmdbId);
-  await plans.start({ id, memberIds: asked, movieId, times });
+  const times = await confirmTimes(tmdbId, newTimes);
+  requireNotPast(times);
+  const timeIds = await plans.start({ id, memberIds: asked, movieId, times });
+  await saveLinks(plans, id, timeIds, times);
 
   return getPlan({ ...args, planId: id });
+}
+
+/** Anyone in the plan can offer more times, also after one was picked. */
+export async function addPlanTimes(
+  args: OnePlan & { timeZone: unknown; times: unknown },
+): Promise<PlanView> {
+  const newTimes = readNewTimes(args.times, args.timeZone);
+  const { plan } = await requireCurrentPlan(args);
+  const times = await confirmTimes(plan.movie.tmdbId, newTimes);
+  requireNotPast(times);
+  const timeIds = await args.plans.addTimes(plan.id, times);
+  await saveLinks(args.plans, plan.id, timeIds, times);
+
+  return getPlan(args);
+}
+
+/** Replaces the caller's whole answer. No times and not "not this time" takes it back. */
+export async function answerPlan(
+  args: OnePlan & { notThisTime: unknown; timeIds: unknown },
+): Promise<PlanView> {
+  const timeIds = readIds(args.timeIds);
+
+  if (typeof args.notThisTime !== 'boolean' || (args.notThisTime && timeIds.length > 0)) {
+    throw new FriendsError('invalid_input', 'Mark times, or say not this time.');
+  }
+
+  const { circle, plan } = await requireCurrentPlan(args);
+  const me = plan.people.find(({ memberId }) => memberId === circle.ownMemberId);
+
+  if (!me) {
+    throw notInPlan();
+  }
+
+  if (plan.pickedTimeId) {
+    throw new FriendsError('time_picked', 'A time has already been picked.');
+  }
+
+  const marked = plan.times.filter(({ id }) => timeIds.includes(id));
+
+  if (marked.length !== timeIds.length) {
+    throw timeNotFound();
+  }
+
+  // A mark made in time may stay, so that the rest of the answer can still change.
+  requireNotPast(marked.filter(({ id }) => !me.markedTimeIds.includes(id)));
+  await args.plans.answer(plan.id, marked.map(({ id }) => id), args.notThisTime);
+
+  return getPlan(args);
+}
+
+/** Picks the time, or changes it. Everyone who marked it is then going. */
+export async function pickPlanTime(args: OnePlan & { timeId: unknown }): Promise<PlanView> {
+  const found = await requireCurrentPlan(args);
+  requireManager(found);
+  const time = found.plan.times.find(({ id }) => id === readId(args.timeId));
+
+  if (!time) {
+    throw timeNotFound();
+  }
+
+  if (time.id !== found.plan.pickedTimeId) {
+    requireNotPast([time]);
+  }
+
+  // Also for the time that looks picked already: it may have changed since.
+  await args.plans.pick(found.plan.id, time.id);
+
+  return getPlan(args);
+}
+
+/** Drops the caller out of the picked time they saw, or joins them to it. */
+export async function setPlanGoing(
+  args: OnePlan & { going: unknown; timeId: unknown },
+): Promise<PlanView> {
+  if (typeof args.going !== 'boolean') {
+    throw new FriendsError('invalid_input', 'Say whether you are going.');
+  }
+
+  const { circle, plan } = await requireCurrentPlan(args);
+
+  if (!plan.people.some(({ memberId }) => memberId === circle.ownMemberId)) {
+    throw notInPlan();
+  }
+
+  const picked = plan.times.find(({ id }) => id === plan.pickedTimeId);
+
+  if (!picked || picked.id !== readId(args.timeId)) {
+    throw pickedTimeChanged();
+  }
+
+  if (args.going) {
+    requireNotPast([picked]);
+  }
+
+  await args.plans.setGoing(plan.id, picked.id, args.going);
+
+  return getPlan(args);
+}
+
+export const pickedTimeChanged = () =>
+  new FriendsError('picked_time_changed', 'That is not the picked time any more.');
+
+export async function cancelPlan(args: OnePlan): Promise<void> {
+  const found = await requirePlan(args);
+  requireManager(found);
+  await args.plans.cancel(found.plan.id);
 }

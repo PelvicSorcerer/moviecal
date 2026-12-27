@@ -6,9 +6,13 @@ export type FriendsErrorCode =
   | 'already_in_circle'
   | 'circle_full'
   | 'plan_not_found'
+  | 'plan_over'
   | 'movie_not_found'
   | 'movie_unavailable'
+  | 'time_not_found'
   | 'time_past'
+  | 'time_picked'
+  | 'picked_time_changed'
   | 'too_many_times'
   | 'try_again';
 
@@ -20,9 +24,13 @@ const STATUS: Record<FriendsErrorCode, number> = {
   already_in_circle: 409,
   circle_full: 409,
   plan_not_found: 404,
+  plan_over: 409,
   movie_not_found: 404,
   movie_unavailable: 503,
+  time_not_found: 404,
   time_past: 409,
+  time_picked: 409,
+  picked_time_changed: 409,
   too_many_times: 409,
   try_again: 503,
 };

@@ -5,6 +5,7 @@ import { isPast, isPlanOver, localNow, readNewTimes } from '../src/lib/friends/p
 const CHICAGO = 'America/Chicago';
 const at = (startsAt: string, timeZone = CHICAGO, id = startsAt) => ({ id, startsAt, timeZone });
 const typed = { startsAt: '2027-01-08T19:00', theaterName: 'Malco  Grill ' };
+const showing = { date: '2027-01-08', id: 'amc-1', source: 'amc', zip: '38103' };
 
 describe('a time on the theater’s clock', () => {
   it('reads the clock in its zone, in winter and in summer', () => {
@@ -49,7 +50,7 @@ describe('when a plan is over', () => {
 describe('the times in a request', () => {
   it('tidies what was typed and keeps the time as it is', () => {
     expect(readNewTimes([{ ...typed, city: ' Memphis ', format: '' }], CHICAGO)).toEqual([{
-      city: 'Memphis', format: null, startsAt: '2027-01-08T19:00',
+      city: 'Memphis', format: null, showing: null, startsAt: '2027-01-08T19:00',
       theaterName: 'Malco Grill', timeZone: CHICAGO,
     }]);
   });
@@ -68,6 +69,8 @@ describe('the times in a request', () => {
   it.each([
     { theaterName: undefined }, { theaterName: '  ' }, { theaterName: 'x'.repeat(121) },
     { theaterName: 'a\u0000b' }, { format: 'x'.repeat(81) }, { city: 7 },
+    { showing: {} }, { showing: 'amc-1' }, { showing: { ...showing, zip: '3810' } },
+    { showing: { ...showing, date: '2027-02-30' } },
   ])('refuses %j', (change) => {
     expect(() => readNewTimes([{ ...typed, ...change }], CHICAGO)).toThrow();
   });
@@ -76,5 +79,13 @@ describe('the times in a request', () => {
     for (const times of [undefined, {}, [], [null], Array(51).fill(typed)]) {
       expect(() => readNewTimes(times, CHICAGO)).toThrow();
     }
+  });
+
+  it('cuts a source’s long words instead', () => {
+    const [time] = readNewTimes([{
+      ...typed, format: 'x'.repeat(200), showing, theaterName: 'y'.repeat(200),
+    }], CHICAGO);
+
+    expect([time.format!.length, time.theaterName.length]).toEqual([80, 120]);
   });
 });
