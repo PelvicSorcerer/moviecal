@@ -20,7 +20,7 @@ Key pages and API routes in the current web app. The shared-list operations belo
 - `/watchlist` — authenticated index of the signed-in user's personal watchlist and the shared watchlists they belong to. Each row opens a list and says how many movies are left to watch and which comes out next. Shared lists are created here. It shows no list's movies.
 - `/watchlist/[watchlistId]` — authenticated page for one personal or shared watchlist the acting user is authorized to access. The only place a list's movies are shown, sorted and filtered. Each opens the movie's page. `?show=`, `?sort=` and `?filter=` hold the view. With no `?sort=`, a list opens on soonest first, which leaves out movies released more than 45 days ago and says how many.
 - `/watchlist/import` — authenticated page for pasting a plain-text list, reviewing the matched movies, and saving them to an editable watchlist (`?list=` preselects one).
-- `/watchlist/invite/[token]` — authenticated preview and acceptance page for a valid shared-list invitation.
+- `/watchlist/invite/[token]` — authenticated preview and acceptance page for a valid shared-list invitation. On an iPhone or iPad, it and the sign-in page before it also say how to join in the app.
 - `/settings/calendar` — calendar token management and subscription URL.
 - `/settings/account` — authenticated page showing the account's email address and what deleting it does, naming each owned shared list and its next owner, with the delete button. Linked beside Sign out.
 - `/account-deleted` — public confirmation after deleting an account, with how to remove moviecal from an Apple or Google account when needed. Goes to `/settings/account` for someone signed in.
@@ -41,6 +41,7 @@ Key pages and API routes in the current web app. The shared-list operations belo
 
 ## API routes
 
+- `/.well-known/apple-app-site-association` — public file that tells iOS which links open the app: `/watchlist/invite/…` only.
 - `/api/movies/search?q=` — server-side movie search proxy backed by TMDb.
 - `/api/watchlist` — authenticated `GET` and `POST` watchlist operations. `POST` may target a specific authorized watchlist with `watchlist_id`; otherwise it falls back to the actor's personal watchlist.
 - `/api/showtimes` — authenticated `GET` for when one movie plays near a ZIP code on a day. See `docs/technical/showtimes.md`.

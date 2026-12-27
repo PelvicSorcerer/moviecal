@@ -41,6 +41,7 @@ struct ImportListView: View {
                 }
         }
         .interactiveDismissDisabled(viewModel.isSaving || viewModel.hasUnsavedWork)
+        .makesWayForInvite(hasUnsavedWork: viewModel.isSaving || viewModel.hasUnsavedWork)
         .task { await viewModel.loadLists() }
     }
 }

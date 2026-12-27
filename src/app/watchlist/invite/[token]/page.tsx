@@ -1,9 +1,10 @@
 import type { Metadata } from 'next';
-import { cookies } from 'next/headers';
+import { cookies, headers } from 'next/headers';
 
 import { requireAuthenticatedPageSession } from '../../../../lib/auth/session';
 import { resolveE2EWatchlistInvite } from '../../../../lib/e2e/shared-watchlists';
 import { hasE2EAuthenticatedSession } from '../../../../lib/e2e/fixtures';
+import { isIosBrowser } from '../../../../lib/ios-app';
 import {
   resolveWatchlistInvite,
 } from '../../../../lib/watchlist';
@@ -60,6 +61,7 @@ export default async function WatchlistInvitePage(
   return (
     <WatchlistInvitePageClient
       canAccept={watchlistId !== null}
+      offerApp={isIosBrowser((await headers()).get('user-agent'))}
       token={token}
       watchlistId={watchlistId}
       watchlistName={watchlistName}

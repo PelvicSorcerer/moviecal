@@ -41,6 +41,14 @@ describe('Supabase migration ordering', () => {
     expect(migrations.indexOf(
       '20261226160000_mov_613_shared_list_handover.sql',
     )).toBeGreaterThan(invariants);
+    // Reads personal lists and watched marks.
+    expect(migrations.indexOf(
+      '20261227040000_mov_636_friend_circles.sql',
+    )).toBeGreaterThan(migrations.indexOf('20261223190000_mov_533_watched_movies.sql'));
+    // Refers to circles and their members.
+    expect(migrations.indexOf(
+      '20261227050000_mov_643_movie_plans.sql',
+    )).toBeGreaterThan(migrations.indexOf('20261227040000_mov_636_friend_circles.sql'));
     expect(new Set(timestamps).size).toBe(timestamps.length);
   });
 });

@@ -7,6 +7,7 @@ struct SignInView: View {
     @State private var viewModel: SignInViewModel
     @State private var isPasswordShown: Bool
     @State private var openPage: SitePage?
+    @Environment(JoinListViewModel.self) private var joinList: JoinListViewModel?
     private let authStore: AuthStore
     private let socialSignIn: SocialSignInViewModel
     private let links: SiteLinks
@@ -31,6 +32,7 @@ struct SignInView: View {
                 if let deletedAccount = authStore.deletedAccount {
                     DeletedAccountSection(notice: deletedAccount) { openPage = .removeFromAppleAccount }
                 }
+                if joinList?.isWaitingForSignIn == true { WaitingInviteSection() }
 
                 Section {
                     VStack(spacing: 12) {
@@ -60,7 +62,7 @@ struct SignInView: View {
                         .autocorrectionDisabled()
                         .textInputAutocapitalization(.never)
                         .accessibilityIdentifier("signIn.email")
-                    PasswordField(text: $viewModel.password, isShown: $isPasswordShown)
+                    PasswordField(text: $viewModel.password, isShown: $isPasswordShown, screen: "signIn")
                 }
 
                 if let errorMessage = viewModel.errorMessage {
@@ -97,7 +99,7 @@ struct SignInView: View {
                 }
             }
             .sitePageSheet($openPage)
-            .navigationTitle("Moviecal")
+            .navigationTitle("MovieCal")
             .sheet(isPresented: isAskingAboutAccount) {
                 NewSocialAccountView(viewModel: socialSignIn)
             }
@@ -109,6 +111,19 @@ struct SignInView: View {
             get: { socialSignIn.question != nil },
             set: { if !$0 { socialSignIn.cancel() } }
         )
+    }
+}
+
+/// Says that an invite link was kept, since nothing else shows it until then.
+private struct WaitingInviteSection: View {
+    static let message = "Your invite is waiting. Sign in to see it."
+
+    var body: some View {
+        Section {
+            Label(Self.message, systemImage: "person.2")
+                .accessibilityIdentifier("signIn.inviteWaiting")
+                .onAppear { AccessibilityNotification.Announcement(Self.message).post() }
+        }
     }
 }
 
@@ -139,9 +154,11 @@ private struct DeletedAccountSection: View {
 /// The password field and the button that shows what was typed. Hidden and
 /// shown are two different system fields with the same content type, so
 /// password autofill works in both.
-private struct PasswordField: View {
+struct PasswordField: View {
     @Binding var text: String
     @Binding var isShown: Bool
+    /// Starts the accessibility identifiers, such as `signIn.password`.
+    let screen: String
     @FocusState private var isFocused: Bool
 
     var body: some View {
@@ -157,7 +174,7 @@ private struct PasswordField: View {
             }
             .textContentType(.password)
             .focused($isFocused)
-            .accessibilityIdentifier("signIn.password")
+            .accessibilityIdentifier("\(screen).password")
 
             Button {
                 let wasTyping = isFocused
@@ -173,7 +190,7 @@ private struct PasswordField: View {
             // Without this a tap anywhere in the row presses the button.
             .buttonStyle(.borderless)
             .accessibilityLabel(isShown ? "Hide password" : "Show password")
-            .accessibilityIdentifier("signIn.showPassword")
+            .accessibilityIdentifier("\(screen).showPassword")
         }
     }
 }

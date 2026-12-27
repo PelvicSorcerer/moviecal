@@ -31,6 +31,8 @@ final class ShowtimesViewModel {
         didSet { zipError = nil }
     }
 
+    /// The days already looked up here, by ZIP code and date.
+    @ObservationIgnored private var answers: [String: ShowtimesResponse] = [:]
     private let apiClient: APIClient
     private let savedZip: SavedZipCode
 
@@ -88,14 +90,15 @@ final class ShowtimesViewModel {
 
     func retry() {
         guard var next = search else { return }
+        answers[key(next)] = nil
         next.attempt += 1
         start(next)
     }
 
     /// Runs the current search. The screen starts it whenever `search` changes,
-    /// which cancels the one before.
+    /// which cancels the one before. Asks nothing when the answer is known.
     func load() async {
-        guard let search else { return }
+        guard let search, state == .loading else { return }
         var result = LoadState.failed
         if let response = try? await apiClient.fetchShowtimes(
             tmdbId: movie.tmdbId,
@@ -103,6 +106,7 @@ final class ShowtimesViewModel {
             date: search.date
         ) {
             result = .loaded(response)
+            answers[key(search)] = response
         }
         guard !Task.isCancelled, search == self.search else { return }
         state = result
@@ -112,6 +116,8 @@ final class ShowtimesViewModel {
     private func start(_ next: Search) {
         guard next != search else { return }
         search = next
-        state = .loading
+        state = answers[key(next)].map(LoadState.loaded) ?? .loading
     }
+
+    private func key(_ search: Search) -> String { "\(search.zip) \(search.date)" }
 }
