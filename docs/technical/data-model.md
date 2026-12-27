@@ -77,6 +77,37 @@ friend_circle_invite_links
 - revoked_at TIMESTAMP WITH TIME ZONE NULL
 - UNIQUE(circle_id) WHERE revoked_at IS NULL
 
+friend_plans
+- id UUID PRIMARY KEY (chosen by the caller)
+- circle_id UUID NOT NULL REFERENCES friend_circles(id)
+- movie_id BIGINT NOT NULL REFERENCES movies(id)
+- started_by UUID NULL REFERENCES friend_circle_members(id) ON DELETE SET NULL
+- picked_time_id UUID NULL, with id REFERENCES friend_plan_times(plan_id, id)
+- created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now()
+
+friend_plan_people
+- plan_id UUID NOT NULL REFERENCES friend_plans(id)
+- member_id UUID NOT NULL REFERENCES friend_circle_members(id)
+- answer TEXT NOT NULL DEFAULT 'none' ('none', 'times' or 'not_this_time')
+- going BOOLEAN NULL (null until a time is picked)
+- PRIMARY KEY (plan_id, member_id)
+
+friend_plan_times
+- id UUID PRIMARY KEY DEFAULT gen_random_uuid()
+- plan_id UUID NOT NULL REFERENCES friend_plans(id)
+- theater_name TEXT NOT NULL
+- starts_at_local TIMESTAMP WITHOUT TIME ZONE NOT NULL (the theater's clock)
+- time_zone TEXT NOT NULL
+- format, city, source, booking_url, tickets_url TEXT NULL (links need a source)
+- created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now()
+- UNIQUE(plan_id, lower(theater_name), starts_at_local, lower(coalesce(format, '')))
+
+friend_plan_marks
+- plan_id UUID NOT NULL
+- time_id UUID NOT NULL, with plan_id REFERENCES friend_plan_times(plan_id, id)
+- member_id UUID NOT NULL, with plan_id REFERENCES friend_plan_people(plan_id, member_id)
+- PRIMARY KEY (time_id, member_id)
+
 calendar_tokens
 - id UUID PRIMARY KEY DEFAULT gen_random_uuid()
 - user_id UUID REFERENCES users(id) UNIQUE
@@ -129,7 +160,30 @@ Friends circles (MOV-636, `20261227040000_mov_636_friend_circles.sql`):
 - Replacing the link does not remove anyone. Removing someone does not replace the link, so a person who still has a live link can join again until it is replaced. The API replaces it first when it removes someone.
 - An `AFTER DELETE` trigger on `friend_circle_members` deletes a circle with nobody left, and its link goes with it. It takes the same lock, so two last people going at once can't leave an empty circle. It also covers account deletion, which removes the membership through the foreign key.
 - If an account deletion and another change to its circle deadlock, Postgres cancels one; nothing is half done, and it can be tried again.
-- To undo it, a new migration drops the three tables and these functions. No other table refers to them.
+- To undo it, a new migration drops the three tables and these functions. Undo movie plans (below) first, because they refer to circles and members.
+
+Movie plans (MOV-643, `20261227050000_mov_643_movie_plans.sql`):
+
+- A plan is for one movie and some of one circle. The people in it are circle members, so leaving, being removed and deleting an account clear someone's place, answer and marks from every plan through the foreign keys. Times they added stay. A plan goes when it is cancelled or its circle ends.
+- Whoever started a plan manages it. Once they are gone, `started_by` is null and the person in charge of the circle, by the rule above, can see and manage it. That alone doesn't put them in the plan, so they can't answer or go unless they were asked.
+- Signed-in clients read the four tables through row level security, and write only through these functions. Each acts as the JWT subject:
+
+  | Function | Who | Does |
+  | --- | --- | --- |
+  | `start_friend_plan(new_plan_id, target_movie_id, asked_member_ids, new_times)` | anyone in a circle | Asks one or more others in the circle and returns the times' ids. The caller makes up the plan's id. Sending the same request again returns the same ids and makes no second plan. |
+  | `add_friend_plan_times(target_plan_id, new_times)` | anyone in the plan | Returns their ids in the order given, also after a pick. |
+  | `answer_friend_plan(target_plan_id, marked_time_ids, not_this_time)` | anyone in the plan | Replaces their whole answer. No times and false takes it back. |
+  | `pick_friend_plan_time(target_plan_id, target_time_id)` | who manages it | Picks or changes the time. Exactly those who marked it are going. Picking the same time again changes nothing. |
+  | `set_friend_plan_going(target_plan_id, target_time_id, is_going)` | anyone in the plan | Drops out or joins. Names the time the person saw, so that it can't count for another one picked meanwhile. |
+  | `cancel_friend_plan(target_plan_id)` | who manages it | Deletes the plan. |
+  | `current_friend_plan_ids()` | anyone | The plans they can see; the read policies use it. |
+
+- `new_times` is an array of 1 to 50 objects with `theater_name`, `starts_at_local` (`YYYY-MM-DDTHH:mm`, no offset), `time_zone` (a name Postgres knows) and optionally `format` and `city`. A plan holds 50 times. The same theater, time and format is one time, whatever its capitals; the city doesn't count, because a typed-in time has none.
+- **Links and the source are refused there.** The server writes `source`, `booking_url` and `tickets_url` itself, with the service role, on the ids it got back, after finding the showing in its own lookup. If that second step fails, the time is simply without links.
+- Refusals: `42501` not allowed, also for a plan that doesn't exist; `22023` bad input, including someone outside the circle or a time of another plan; `MC003` more than 50 times; `MC004` a time is picked, so answers are closed; `MC005` that isn't the picked time; `55P03` someone in the plan is leaving at this very moment, so nothing changed and it can be tried again.
+- The database doesn't know when a time is past or a plan is over. Whoever calls the functions checks that.
+- Each function locks the plan first (`start_friend_plan` the circle), so a mark is either counted by a pick or refused with `MC004`. **After that first lock a function must not wait for anything.** Leaving locks the circle and then the member's rows, and deleting an account does it the other way around, so a function that held a plan and waited could deadlock with either and make it fail. Rows of people are taken with `NOWAIT`, which is where `55P03` comes from.
+- To undo it, a new migration drops the four tables and these functions. No other table refers to them.
 
 Shared-list creation and RETURNING policy audit (MOV-407):
 
