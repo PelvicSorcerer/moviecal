@@ -21,8 +21,12 @@ struct WatchlistOverview: Decodable, Equatable {
     }
 
     /// The first release on or after `today` (`yyyy-MM-dd`), if any.
+    func nextRelease(today: String) -> Release? {
+        upcomingReleases.first { $0.releaseDate >= today }
+    }
+
     func nextReleaseText(today: String) -> String? {
-        guard let next = upcomingReleases.first(where: { $0.releaseDate >= today }) else { return nil }
+        guard let next = nextRelease(today: today) else { return nil }
         return "Next out: \(next.title), \(Movie.formattedReleaseDate(next.releaseDate))"
     }
 

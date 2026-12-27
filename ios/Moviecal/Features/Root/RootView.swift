@@ -11,6 +11,7 @@ struct RootView: View {
     let siteLinks: SiteLinks
     let navigator: AppNavigator
     let openingPage: OpeningPageSetting
+    let firstSteps: FirstSteps
 
     /// Kept here, above the sign-in screen, so an invite survives signing in.
     @State private var joinList: JoinListViewModel
@@ -22,7 +23,8 @@ struct RootView: View {
         socialSignIn: SocialSignInViewModel,
         siteLinks: SiteLinks,
         navigator: AppNavigator,
-        openingPage: OpeningPageSetting
+        openingPage: OpeningPageSetting,
+        firstSteps: FirstSteps
     ) {
         self.authStore = authStore
         self.apiClient = apiClient
@@ -30,6 +32,7 @@ struct RootView: View {
         self.siteLinks = siteLinks
         self.navigator = navigator
         self.openingPage = openingPage
+        self.firstSteps = firstSteps
         _joinList = State(initialValue: JoinListViewModel(apiClient: apiClient))
     }
 
@@ -51,6 +54,7 @@ struct RootView: View {
             .environment(joinList)
             .environment(navigator)
             .environment(openingPage)
+            .environment(firstSteps)
             .sheet(isPresented: $joinList.isPresented) {
                 JoinListView(viewModel: joinList, onSignIn: { await authStore.endSession() })
             }
@@ -59,7 +63,10 @@ struct RootView: View {
                 case .signedIn: Task { await joinList.resumeAfterSignIn() }
                 case .signedOut:
                     navigator.reset()
-                    if authStore.deletedAccount != nil { openingPage.forget() }
+                    if authStore.deletedAccount != nil {
+                        openingPage.forget()
+                        firstSteps.forget()
+                    }
                 case .unknown: break
                 }
             }
