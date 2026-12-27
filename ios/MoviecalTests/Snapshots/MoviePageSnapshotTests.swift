@@ -8,6 +8,7 @@ extension AppShellSnapshotTests {
     private func moviePage(
         today: String = "2026-12-26",
         opening: MovieOpening = MovieOpening(movie: FakeMovieServer.row),
+        circle: FriendCircle? = nil,
         _ configure: (FakeMovieServer) -> Void = { _ in }
     ) async -> some View {
         let server = FakeMovieServer()
@@ -17,7 +18,7 @@ extension AppShellSnapshotTests {
         await viewModel.load()
         MockURLProtocol.requestHandler = nil
         return NavigationStack {
-            MoviePageContentView(viewModel: viewModel, websiteURL: FakeMovieServer.website)
+            MoviePageContentView(viewModel: viewModel, websiteURL: FakeMovieServer.website, circle: circle)
         }
     }
 
@@ -36,6 +37,21 @@ extension AppShellSnapshotTests {
             of: page.environment(\.horizontalSizeClass, .regular),
             named: "MoviePage-Wide",
             size: CGSize(width: 951, height: 669)
+        )
+    }
+
+    func testMoviePageFriendsSnapshots() async {
+        let circle = FriendCircle(name: "Friday Crew", isInCharge: true, members: ["Adam", "Sam", "Priya", "Leo", "Nina"].map {
+            .init(id: $0, name: $0, isYou: $0 == "Adam")
+        })
+        let page = await moviePage(today: "1999-04-10", circle: circle) {
+            $0.items = ["p1": "a"]
+            $0.friends = #"[{"id":"Sam","name":"Sam"},{"id":"Priya","name":"Priya"},{"id":"Nina","name":"Nina"}]"#
+        }
+        assertSnapshot(of: page, named: "MoviePage-Friends", size: tall)
+        assertSnapshot(
+            of: page.dynamicTypeSize(.accessibility5), named: "MoviePage-Friends-LargeText",
+            size: CGSize(width: 390, height: 1700)
         )
     }
 

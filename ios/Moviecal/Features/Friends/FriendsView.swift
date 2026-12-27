@@ -3,8 +3,12 @@ import SwiftUI
 /// The Friends tab: start or join a circle, or open the one the person is in.
 struct FriendsView: View {
     let viewModel: FriendsViewModel
+    let apiClient: APIClient
 
-    private enum Place { case circle }
+    private enum Place: Hashable {
+        case circle
+        case movie(MovieOpening)
+    }
 
     private enum Sheet: Int, Identifiable {
         case start, join, renameCircle, changeName
@@ -13,7 +17,6 @@ struct FriendsView: View {
 
     @State private var path: [Place] = []
     @State private var sheet: Sheet?
-    @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
         NavigationStack(path: $path) {
@@ -21,28 +24,37 @@ struct FriendsView: View {
                 state: viewModel.state,
                 notice: viewModel.notice,
                 errorMessage: viewModel.errorMessage,
+                shared: viewModel.shared.movies,
+                newIds: viewModel.shared.newIds,
+                sharedFailed: viewModel.shared.loadFailed,
                 onStart: { sheet = .start },
                 onJoin: { sheet = .join },
                 onOpen: { path = [.circle] },
+                onInvite: {
+                    path = [.circle]
+                    if viewModel.invite == nil, !viewModel.mayHaveSentLink { Task { await viewModel.makeLink() } }
+                },
+                onMovie: { path = [.movie(MovieOpening(movie: $0))] },
                 onRetry: { await viewModel.load() }
             )
             .mainTabTitle("Friends")
             .toolbar { AccountButton() }
-            .navigationDestination(for: Place.self) { _ in
-                CircleView(
-                    viewModel: viewModel,
-                    onRename: { sheet = .renameCircle },
-                    onChangeName: { sheet = .changeName }
-                )
+            .navigationDestination(for: Place.self) { place in
+                switch place {
+                case .circle:
+                    CircleView(
+                        viewModel: viewModel,
+                        onRename: { sheet = .renameCircle },
+                        onChangeName: { sheet = .changeName }
+                    )
+                case .movie(let opening):
+                    MoviePageScreen(opening: opening, apiClient: apiClient, onChange: { await viewModel.load() })
+                }
             }
         }
         // On the stack, so that a form can still say why it failed when the
         // circle's screen closes behind it.
         .sheet(item: $sheet) { form($0) }
-        // Also catches being removed while the app was in the background.
-        .task(id: scenePhase) {
-            if scenePhase == .active { await viewModel.load() }
-        }
         .onChange(of: viewModel.circle == nil) { _, isGone in
             if isGone { path = [] }
         }
@@ -79,9 +91,15 @@ struct FriendsContentView: View {
     let state: FriendsViewModel.State
     var notice: String?
     var errorMessage: String?
+    var shared: [SharedMovie]?
+    var newIds: Set<Int> = []
+    var sharedFailed = false
+    var today = WatchlistArrangement.day()
     var onStart: () -> Void = {}
     var onJoin: () -> Void = {}
     var onOpen: () -> Void = {}
+    var onInvite: () -> Void = {}
+    var onMovie: (Movie) -> Void = { _ in }
     var onRetry: () async -> Void = {}
 
     var body: some View {
@@ -105,10 +123,10 @@ struct FriendsContentView: View {
                     Button(action: onOpen) { CircleRow(circle: circle) }
                         .accessibilityIdentifier("friends.circle")
                 }
-                Section {
-                    Text("Movies that you and your friends both want to see will show here.")
-                        .foregroundStyle(.secondary)
-                }
+                SharedMoviesSection(
+                    circle: circle, movies: shared, newIds: newIds, loadFailed: sharedFailed, today: today,
+                    onInvite: onInvite, onOpen: onMovie, onRetry: onRetry
+                )
             }
         }
     }
@@ -184,11 +202,7 @@ private struct CircleRow: View {
                     .foregroundStyle(Color.primary)
             }
             Spacer()
-            Image(systemName: "chevron.forward")
-                .font(.footnote.bold())
-                // Not `.tertiary`, which takes the button's blue.
-                .foregroundStyle(Color(.tertiaryLabel))
-                .accessibilityHidden(true)
+            RowChevron()
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(circle.name), \(circle.members.count == 1 ? "only you" : "\(circle.members.count) people")")
@@ -196,11 +210,40 @@ private struct CircleRow: View {
     }
 }
 
+/// For a row that opens something but isn't a navigation link.
+struct RowChevron: View {
+    var body: some View {
+        Image(systemName: "chevron.forward")
+            .font(.footnote.bold())
+            // Not `.tertiary`, which takes the button's blue.
+            .foregroundStyle(Color(.tertiaryLabel))
+            .accessibilityHidden(true)
+    }
+}
+
 /// Friends' first letters in colored circles. The names are always nearby or in
 /// a label, so VoiceOver skips these.
 struct FriendInitials: View {
-    let names: [String]
-    var isLarge = false
+    struct Person {
+        let name: String
+        /// Their place in the circle, which sets the color.
+        let place: Int
+    }
+
+    enum Size: CGFloat {
+        case small = 26, regular = 30, large = 44
+
+        var letter: CGFloat {
+            switch self {
+            case .small: 12
+            case .regular: 14
+            case .large: 20
+            }
+        }
+    }
+
+    let people: [Person]
+    var size = Size.regular
 
     private static let shown = 5
     private static let colors: [Color] = [
@@ -209,23 +252,32 @@ struct FriendInitials: View {
         Color(red: 0.35, green: 0.31, blue: 0.6),
     ]
 
+    init(people: [Person], size: Size = .regular) {
+        self.people = people
+        self.size = size
+    }
+
+    /// For a whole circle, longest in it first.
+    init(names: [String], size: Size = .regular) {
+        self.init(people: names.enumerated().map { Person(name: $1, place: $0) }, size: size)
+    }
+
     var body: some View {
-        let letters = names.prefix(Self.shown).map { String($0.prefix(1)).uppercased() }
         HStack(spacing: 3) {
-            ForEach(Array(letters.enumerated()), id: \.offset) { index, letter in
-                bubble(letter, Self.colors[index])
+            ForEach(Array(people.prefix(Self.shown).enumerated()), id: \.offset) { _, person in
+                bubble(String(person.name.prefix(1)).uppercased(), Self.colors[person.place % Self.colors.count])
             }
-            if names.count > Self.shown { bubble("+\(names.count - Self.shown)", Color(white: 0.35)) }
+            if people.count > Self.shown { bubble("+\(people.count - Self.shown)", Color(white: 0.35)) }
         }
         .accessibilityHidden(true)
     }
 
     private func bubble(_ text: String, _ color: Color) -> some View {
         Text(verbatim: text)
-            .font(.system(size: isLarge ? 20 : 14, weight: .semibold))
+            .font(.system(size: size.letter, weight: .semibold))
             .minimumScaleFactor(0.6)
             .foregroundStyle(.white)
-            .frame(width: isLarge ? 44 : 30, height: isLarge ? 44 : 30)
+            .frame(width: size.rawValue, height: size.rawValue)
             .background(color, in: .circle)
     }
 }

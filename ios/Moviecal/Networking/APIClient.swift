@@ -298,6 +298,14 @@ public final class APIClient {
         return body.invite
     }
 
+    /// The movies the caller and someone in their circle both want to see.
+    /// Empty when they are in no circle.
+    func fetchSharedMovies() async throws -> [SharedMovie] {
+        let request = try await makeRequest(path: "/api/v1/friends/movies", method: "GET")
+        let body: SharedMoviesResponseBody = try await send(request, savingReply: false)
+        return body.movies
+    }
+
     private func sendForCircle(
         path: String, method: String, body: [String: String]? = nil
     ) async throws -> FriendCircle? {
@@ -319,9 +327,10 @@ public final class APIClient {
         return body.results
     }
 
-    /// One movie's details, the caller's lists that have it, and their mark.
+    /// One movie's details, the caller's lists that have it, their mark, and the
+    /// friends who want to see it. Not saved, because of the friends' names.
     func fetchMovieDetails(tmdbId: Int) async throws -> MovieDetailsResponse {
-        try await send(makeRequest(path: "/api/v1/movies/\(tmdbId)", method: "GET"))
+        try await send(makeRequest(path: "/api/v1/movies/\(tmdbId)", method: "GET"), savingReply: false)
     }
 
     // MARK: - Showtimes
@@ -585,6 +594,10 @@ private struct CircleResponseBody: Decodable {
 
 private struct RemovedFriendResponseBody: Decodable {
     let invite: CircleInvite?
+}
+
+private struct SharedMoviesResponseBody: Decodable {
+    let movies: [SharedMovie]
 }
 
 private struct WatchedResponseBody: Decodable {

@@ -11,6 +11,8 @@ final class FakeCircleServer {
     var you = "Ana"
     var hasLink = false
     var alreadyJoined = false
+    /// TMDb ids of the movies in common, each with the friends who share it.
+    var movies: [Int: [String]] = [:]
     /// What a request gets instead of an answer, by method and path.
     var refusals: [String: (status: Int, body: String)] = [:]
     /// Requests that are carried out, with their reply lost.
@@ -25,9 +27,9 @@ final class FakeCircleServer {
     }
 
     @MainActor
-    func makeViewModel() -> FriendsViewModel {
+    func makeViewModel(defaults: UserDefaults = .standard) -> FriendsViewModel {
         MockURLProtocol.requestHandler = handle
-        return FriendsViewModel(apiClient: FakeImportServer.makeClient())
+        return FriendsViewModel(apiClient: FakeImportServer.makeClient(), defaults: defaults)
     }
 
     static func refusal(_ code: String) -> String {
@@ -53,6 +55,14 @@ final class FakeCircleServer {
         switch key {
         case "GET ":
             break
+        case "GET /movies":
+            let all = movies.sorted { $0.key < $1.key }.map { id, friends in
+                """
+                { "movie": { "id": \(id), "tmdbId": \(id), "title": "Movie \(id)", "releaseDate": null,
+                  "posterPath": null, "overview": null }, "memberIds": [\(friends.map { "\"id-\($0)\"" }.joined(separator: ","))] }
+                """
+            }
+            return #"{ "movies": [\#(all.joined(separator: ","))] }"#
         case "POST ":
             (members, you, name) = ([body["memberName"]!], body["memberName"]!, body["name"]!)
         case "PATCH ":

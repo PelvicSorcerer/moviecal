@@ -5,6 +5,8 @@ import SwiftUI
 /// moves below the poster and the control, so it keeps the full width.
 struct MovieRow<Details: View, Control: View>: View {
     let movie: Movie
+    /// Shown in place of the release date.
+    var date: Text?
     @ViewBuilder let details: Details
     @ViewBuilder let control: Control
 
@@ -38,7 +40,7 @@ struct MovieRow<Details: View, Control: View>: View {
         VStack(alignment: .leading, spacing: 3) {
             Text(movie.title)
                 .font(.headline)
-            Text(movie.formattedReleaseDate)
+            (date ?? Text(movie.formattedReleaseDate))
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
             details

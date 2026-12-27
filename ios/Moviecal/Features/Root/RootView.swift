@@ -55,6 +55,7 @@ struct RootView: View {
                 Task { await authStore.checkAppleCredential() }
             }
             .environment(joinList)
+            .environment(friends)
             .environment(navigator)
             .environment(openingPage)
             .environment(firstSteps)
@@ -75,6 +76,7 @@ struct RootView: View {
                     friends.clear()
                     if authStore.deletedAccount != nil {
                         openingPage.forget()
+                        friends.shared.forget()
                         firstSteps.forget()
                     }
                 case .unknown: break
