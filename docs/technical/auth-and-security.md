@@ -156,6 +156,15 @@ The question about a new account, and creating or connecting one, are the same c
 - Theater, city and format are text that a friend may have typed. Escape them wherever they are shown.
 - Leaving, being removed and deleting an account take effect on the next request. The functions and the lock rule are in `docs/technical/data-model.md`.
 
+## Phones that get notifications
+
+- `push_devices` (MOV-661) holds Apple's device token for each phone that gets an account's notifications. Treat a device token as a password: never log it, send it back, or put it in an address.
+- No signed-in client can read or change the table, or call its functions. `PUT` and `DELETE /api/v1/push-device` use the service role, always with the account the bearer token belongs to.
+- Registering a phone takes it from any other account, because a phone has one signed-in person. Whoever knows a phone's token could do the same, which is why the token is private.
+- The answers never say whether a phone was registered, or to whom.
+- Errors from the database are logged by their code only, because their text can hold the token.
+- The rows go when the app turns notifications off or signs out, and with the account.
+
 ## Calendar tokens
 
 - Calendar feed URLs are bearer credentials.

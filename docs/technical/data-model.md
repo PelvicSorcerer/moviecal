@@ -83,6 +83,12 @@ friend_circle_counted_lists
 - watchlist_id UUID NOT NULL (the list that was chosen)
 - PRIMARY KEY (member_id, membership_id)
 
+push_devices
+- token TEXT PRIMARY KEY (Apple's device token, lowercase hexadecimal, up to 512 characters)
+- user_id UUID NOT NULL REFERENCES users(id)
+- created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now()
+- confirmed_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now()
+
 friend_plans
 - id UUID PRIMARY KEY (chosen by the caller)
 - circle_id UUID NOT NULL REFERENCES friend_circles(id)
@@ -207,6 +213,21 @@ Movie plans (MOV-643, `20261227050000_mov_643_movie_plans.sql`):
 - The database doesn't know when a time is past or a plan is over. Whoever calls the functions checks that.
 - Each function locks the plan first (`start_friend_plan` the circle), so a mark is either counted by a pick or refused with `MC004`. **After that first lock a function must not wait for anything.** Leaving locks the circle and then the member's rows, and deleting an account does it the other way around, so a function that held a plan and waited could deadlock with either and make it fail. Rows of people are taken with `NOWAIT`, which is where `55P03` comes from.
 - To undo it, a new migration drops the four tables and these functions. No other table refers to them.
+
+Phones that get notifications (MOV-661, `20261227180000_mov_661_push_devices.sql`):
+
+- A row in `push_devices` means that a phone gets one account's notifications. A phone has one signed-in person, so it belongs to the account that registered it last. The rows go with the account.
+- `confirmed_at` is when the app last said that the phone still wants them. `created_at` starts again when the phone moves to another account.
+- Only the service role can touch the table or call its functions. **It must always pass the account of the caller it checked.**
+
+  | Function | Does |
+  | --- | --- |
+  | `register_push_device(target_user_id, device_token)` | Adds the phone, moves it from another account, or confirms it again. Then drops the account's phones confirmed longest ago, beyond 10. `23503` when the account is gone. |
+  | `forget_push_device(target_user_id, device_token)` | Deletes the phone if it is that account's. Does not say whether it was. |
+
+- Name a token only in a function call, never in a PostgREST filter: a filter puts it in the request's address, and addresses are logged. To delete a phone only if it wasn't confirmed again meanwhile, filter by `user_id` and the exact `confirmed_at` that was read.
+- One account's registrations take turns, by an advisory lock, so two new phones at once can't leave 11.
+- To undo it, a new migration drops the two functions and the table. Nothing refers to them.
 
 Shared-list creation and RETURNING policy audit (MOV-407):
 

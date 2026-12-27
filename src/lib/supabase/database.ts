@@ -230,6 +230,22 @@ export interface Database {
         };
         Relationships: [];
       };
+      push_devices: {
+        Row: {
+          confirmed_at: string;
+          created_at: string;
+          token: string;
+          user_id: string;
+        };
+        Insert: {
+          confirmed_at?: string;
+          created_at?: string;
+          token: string;
+          user_id: string;
+        };
+        Update: Partial<Database['public']['Tables']['push_devices']['Row']>;
+        Relationships: [];
+      };
       watched_movies: {
         Row: {
           movie_id: number;
@@ -377,6 +393,20 @@ export interface Database {
     };
     Views: Record<string, never>;
     Functions: {
+      forget_push_device: {
+        Args: {
+          device_token: string;
+          target_user_id: string;
+        };
+        Returns: undefined;
+      };
+      register_push_device: {
+        Args: {
+          device_token: string;
+          target_user_id: string;
+        };
+        Returns: undefined;
+      };
       accept_watchlist_invite: {
         Args: {
           acting_user_id: string;
