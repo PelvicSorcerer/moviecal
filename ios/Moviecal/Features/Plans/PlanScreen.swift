@@ -42,7 +42,7 @@ struct PlanScreen: View {
         .navigationTitle("Plan")
         .navigationBarTitleDisplayMode(.inline)
         .sheet(isPresented: $isPicking) {
-            PickTimeView(id: id, friends: friends).closesWhenNavigating()
+            PickTimeView(id: id, friends: friends)
         }
         .onChange(of: plans.problems[id]) { _, problem in
             if let problem { AccessibilityNotification.Announcement(problem).post() }

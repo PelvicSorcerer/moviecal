@@ -50,6 +50,7 @@ struct PickTimeView: View {
             .navigationBarTitleDisplayMode(.inline)
         }
         .interactiveDismissDisabled(isBusy)
+        .makesWayForInvite(hasUnsavedWork: done == nil && (isBusy || chosen != nil))
         .onChange(of: plans.plan(id) == nil) { _, isGone in
             if isGone { dismiss() }
         }
