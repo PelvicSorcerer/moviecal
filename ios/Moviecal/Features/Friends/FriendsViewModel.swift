@@ -68,10 +68,11 @@ final class FriendsViewModel {
 
     /// These return what went wrong, for the form to show, or nil when done.
     func start(name: String, memberName: String) async -> String? {
+        let current = visit
         let problem = await change("We couldn’t start your circle. Try again.") {
             try await self.apiClient.startCircle(name: name, memberName: memberName)
         }
-        if problem == nil { mayHaveSentLink = false }
+        if problem == nil, visit == current { mayHaveSentLink = false }
         return problem
     }
 

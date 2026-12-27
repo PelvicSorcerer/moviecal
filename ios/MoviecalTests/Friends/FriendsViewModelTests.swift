@@ -217,16 +217,23 @@ final class FriendsViewModelTests: XCTestCase {
         let server = FakeCircleServer(members: ["Ana", "Sam"])
         let viewModel = await loaded(server)
         await viewModel.makeLink()
-        // An answer that is still on its way belongs to the last person.
-        async let late: Void = viewModel.load()
-        await Task.yield()
-        viewModel.clear()
-        await late
-        XCTAssertEqual(viewModel.state, .loading)
-        XCTAssertNil(viewModel.invite)
-        XCTAssertNil(viewModel.notice)
-        XCTAssertNil(viewModel.errorMessage)
-        XCTAssertTrue(viewModel.mayHaveSentLink)
+        // Signs out while a request runs: its answer belongs to the last person.
+        MockURLProtocol.requestHandler = { request in
+            DispatchQueue.main.sync { MainActor.assumeIsolated { viewModel.clear() } }
+            return try server.handle(request)
+        }
+        await viewModel.load()
+        assertCleared(viewModel)
+        _ = await viewModel.start(name: "Film Club", memberName: "Ana")
+        assertCleared(viewModel)
+    }
+
+    private func assertCleared(_ viewModel: FriendsViewModel, line: UInt = #line) {
+        XCTAssertEqual(viewModel.state, .loading, line: line)
+        XCTAssertNil(viewModel.invite, line: line)
+        XCTAssertNil(viewModel.notice, line: line)
+        XCTAssertNil(viewModel.errorMessage, line: line)
+        XCTAssertTrue(viewModel.mayHaveSentLink, line: line)
     }
 
     func testRepliesAreNotSavedInTheCache() async {

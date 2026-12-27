@@ -61,9 +61,15 @@ struct RootView: View {
             .sheet(isPresented: $joinList.isPresented) {
                 JoinListView(viewModel: joinList, onSignIn: { await authStore.endSession() })
             }
-            .onChange(of: authStore.state) { _, state in
+            .onChange(of: authStore.state) { old, state in
                 switch state {
-                case .signedIn: Task { await joinList.resumeAfterSignIn() }
+                case .signedIn:
+                    // Another account, with no signing out in between.
+                    if case .signedIn = old {
+                        friends.clear()
+                        Task { await friends.load() }
+                    }
+                    Task { await joinList.resumeAfterSignIn() }
                 case .signedOut:
                     navigator.reset()
                     friends.clear()
