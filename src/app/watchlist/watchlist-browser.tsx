@@ -1,8 +1,7 @@
 import type { WatchlistItem } from '../../lib/watchlist';
 import {
-  countLeftTheaters,
+  hasLeftTheaters,
   selectWatchlistItems,
-  THEATRICAL_RUN_DAYS,
   type WatchlistView,
 } from '../../lib/watchlist-view';
 import { Button, EmptyState, Select } from '../ui';
@@ -51,12 +50,12 @@ export function WatchlistBrowser({
   }
 
   const visibleItems = selectWatchlistItems(shownItems, view, today);
-  const leftTheatersCount = countLeftTheaters(shownItems, view, today);
-  const showLeftTheatersButton = (
-    <Button onClick={() => onViewChange({ ...view, sort: 'release-latest' })}>
-      Show latest first
-    </Button>
-  );
+  // Soonest first puts these at the end, so they get a heading of their own.
+  const olderItems = view.sort === 'release-soonest'
+    ? visibleItems.filter((item) => hasLeftTheaters(item, today))
+    : [];
+  const currentItems = visibleItems.slice(0, visibleItems.length - olderItems.length);
+  const movieListProps = { isRemoving, listHref, onRemove, showtimesEnabled, watched };
 
   return (
     <>
@@ -86,53 +85,32 @@ export function WatchlistBrowser({
             <option value="released">Released</option>
           </Select>
         </div>
-
-        {visibleItems.length > 0 && leftTheatersCount > 0 ? (
-          <div className="flex flex-col items-start gap-3 sm:flex-row sm:items-center sm:justify-between">
-            <p className="text-sm text-muted">
-              {leftTheatersCount === 1
-                ? '1 movie is left out because it has'
-                : `${leftTheatersCount} movies are left out because they have`}
-              {` probably left theaters (released more than ${THEATRICAL_RUN_DAYS} days ago).`}
-            </p>
-            <div className="shrink-0">{showLeftTheatersButton}</div>
-          </div>
-        ) : null}
       </div>
 
-      {visibleItems.length > 0 ? (
+      {currentItems.length > 0 ? (
+        <WatchlistMovies {...movieListProps} className="px-4 sm:px-6" items={currentItems} />
+      ) : null}
+      {olderItems.length > 0 ? (
         <WatchlistMovies
+          {...movieListProps}
           className="px-4 sm:px-6"
-          isRemoving={isRemoving}
-          items={visibleItems}
-          listHref={listHref}
-          onRemove={onRemove}
-          showtimesEnabled={showtimesEnabled}
-          watched={watched}
+          heading="Left theaters"
+          items={olderItems}
         />
-      ) : (
+      ) : null}
+      {visibleItems.length === 0 ? (
         <div className="border-t border-line">
-          {leftTheatersCount > 0 ? (
-            <EmptyState
-              className="border-0!"
-              headingLevel={3}
-              title="These movies have probably left theaters"
-              description={`Soonest first leaves out movies released more than ${THEATRICAL_RUN_DAYS} days ago. Latest first includes them.`}
-              action={showLeftTheatersButton}
-            />
-          ) : (
-            <EmptyState
-              className="border-0!"
-              headingLevel={3}
-              title="No movies match this filter"
-              description="Choose All to see every movie you still have to watch."
-              action={
-                <Button onClick={() => onViewChange({ ...view, filter: 'all' })}>Clear filter</Button>
-              }
-            />
-          )}
+          <EmptyState
+            className="border-0!"
+            headingLevel={3}
+            title="No movies match this filter"
+            description="Choose All to see every movie you still have to watch."
+            action={
+              <Button onClick={() => onViewChange({ ...view, filter: 'all' })}>Clear filter</Button>
+            }
+          />
         </div>
-      )}
+      ) : null}
     </>
   );
 }
