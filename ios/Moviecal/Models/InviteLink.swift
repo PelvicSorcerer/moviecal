@@ -1,9 +1,14 @@
 import Foundation
 
-/// The secret in an invite link. Anyone who has it can join the list, so it is
+/// The secret in an invite link. Anyone who has it can join the list or the friends circle, so it is
 /// only ever held in memory and sent in a request body. Printing or dumping one
 /// shows nothing.
 struct InviteToken: Equatable, CustomStringConvertible, CustomDebugStringConvertible, CustomReflectable {
+    /// What a link invites to, which its path shows.
+    enum Kind {
+        case list, circle
+    }
+
     let value: String
 
     var description: String { "InviteToken(hidden)" }
@@ -13,8 +18,8 @@ struct InviteToken: Equatable, CustomStringConvertible, CustomDebugStringConvert
     /// Finds the invite link in what someone pasted, which may be a whole
     /// message. Nil unless it is on one of the website's addresses. Nothing is
     /// opened or looked up.
-    init?(pasted text: String, site: URL) {
-        let tokens = text.split(whereSeparator: \.isWhitespace).lazy.compactMap { Self.token(in: String($0), site: site) }
+    init?(pasted text: String, site: URL, for kind: Kind = .list) {
+        let tokens = text.split(whereSeparator: \.isWhitespace).lazy.compactMap { Self.token(in: String($0), site: site, for: kind) }
         guard let token = tokens.first else { return nil }
         value = token
     }
@@ -22,7 +27,7 @@ struct InviteToken: Equatable, CustomStringConvertible, CustomDebugStringConvert
     /// The website's address, and the one it had before.
     private static let websites = ["moviecal.pelvicsorcerer.com", "moviecal-nine.vercel.app"]
 
-    private static func token(in word: String, site: URL) -> String? {
+    private static func token(in word: String, site: URL, for kind: Kind) -> String? {
         guard
             // A link in a message often has punctuation around it.
             let link = URLComponents(string: word.trimmingCharacters(in: CharacterSet(charactersIn: "<>()[]\"'“”.,;:!?"))),
@@ -30,7 +35,10 @@ struct InviteToken: Equatable, CustomStringConvertible, CustomDebugStringConvert
             isWebsite(link, site: site)
         else { return nil }
         // The server's own rule for a token (`INVITE_TOKEN_PATTERN`).
-        let path = /\/watchlist\/invite\/([A-Za-z0-9_\-]{16,128})\/?/
+        let path = switch kind {
+        case .list: /\/watchlist\/invite\/([A-Za-z0-9_\-]{16,128})\/?/
+        case .circle: /\/friends\/join\/([A-Za-z0-9_\-]{16,128})\/?/
+        }
         return link.percentEncodedPath.wholeMatch(of: path).map { String($0.1) }
     }
 

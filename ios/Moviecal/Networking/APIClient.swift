@@ -240,6 +240,73 @@ public final class APIClient {
         )
     }
 
+    // MARK: - Friends circle
+
+    // Every reply here has friends' names or a link in it, so none is saved.
+
+    /// The caller's circle, or nil when they are in none.
+    func fetchCircle() async throws -> FriendCircle? {
+        try await sendForCircle(path: "/api/v1/friends", method: "GET")
+    }
+
+    /// Starts a circle with the caller in charge.
+    func startCircle(name: String, memberName: String) async throws -> FriendCircle? {
+        try await sendForCircle(
+            path: "/api/v1/friends", method: "POST", body: ["name": name, "memberName": memberName]
+        )
+    }
+
+    /// Only the person in charge may. Anyone else gets a `403`.
+    func renameCircle(_ name: String) async throws -> FriendCircle? {
+        try await sendForCircle(path: "/api/v1/friends", method: "PATCH", body: ["name": name])
+    }
+
+    func changeOwnCircleName(_ name: String) async throws -> FriendCircle? {
+        try await sendForCircle(path: "/api/v1/friends/me", method: "PATCH", body: ["name": name])
+    }
+
+    /// Safe to repeat, also when in no circle.
+    func leaveCircle() async throws {
+        try await sendExpectingNoContent(makeRequest(path: "/api/v1/friends/me", method: "DELETE"))
+    }
+
+    /// Makes the circle's one link, turning off any earlier one. Never log it.
+    func makeCircleInvite() async throws -> CircleInvite {
+        try await send(makeRequest(path: "/api/v1/friends/invite", method: "POST"), savingReply: false)
+    }
+
+    /// What the caller would join. Changes nothing. A `404` covers every link
+    /// that can't be used.
+    func previewCircleInvite(_ token: InviteToken) async throws -> CirclePreview {
+        var request = try await makeRequest(path: "/api/v1/friends/preview", method: "POST")
+        request.httpBody = try encoder.encode(["token": token.value])
+        return try await send(request, savingReply: false)
+    }
+
+    /// Safe to repeat.
+    func joinCircle(_ token: InviteToken, memberName: String) async throws -> FriendCircle? {
+        try await sendForCircle(
+            path: "/api/v1/friends/join", method: "POST", body: ["token": token.value, "memberName": memberName]
+        )
+    }
+
+    /// Takes someone out and replaces the link. Returns the new link, or nil
+    /// when there was none to replace.
+    func removeFromCircle(memberId: String) async throws -> CircleInvite? {
+        let request = try await makeRequest(path: "/api/v1/friends/members/\(memberId)", method: "DELETE")
+        let body: RemovedFriendResponseBody = try await send(request, savingReply: false)
+        return body.invite
+    }
+
+    private func sendForCircle(
+        path: String, method: String, body: [String: String]? = nil
+    ) async throws -> FriendCircle? {
+        var request = try await makeRequest(path: path, method: method)
+        request.httpBody = try body.map(encoder.encode)
+        let reply: CircleResponseBody = try await send(request, savingReply: false)
+        return reply.circle
+    }
+
     // MARK: - Movie search
 
     public func searchMovies(query: String) async throws -> [MovieSearchResult] {
@@ -458,8 +525,9 @@ public final class APIClient {
         case 401:
             throw APIClientError.authenticationExpired
         default:
-            let message = (try? decoder.decode(APIErrorBody.self, from: data))?.error
-            throw mapErrorStatus(httpResponse.statusCode, message: message)
+            let body = try? decoder.decode(APIErrorBody.self, from: data)
+            if let refusal = body?.code.flatMap(CircleRefusal.init) { throw refusal }
+            throw mapErrorStatus(httpResponse.statusCode, message: body?.error)
         }
     }
 
@@ -509,6 +577,14 @@ private struct InviteLinkResponseBody: Decodable {
 
 private struct MembersResponseBody: Decodable {
     let members: [WatchlistMember]
+}
+
+private struct CircleResponseBody: Decodable {
+    let circle: FriendCircle?
+}
+
+private struct RemovedFriendResponseBody: Decodable {
+    let invite: CircleInvite?
 }
 
 private struct WatchedResponseBody: Decodable {
