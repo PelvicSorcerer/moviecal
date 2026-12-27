@@ -36,6 +36,10 @@ final class AppShellSnapshotTests: XCTestCase {
         assertSnapshot(of: view.environment(\.colorScheme, .dark), named: "SignIn-Dark")
         assertSnapshot(of: view.dynamicTypeSize(.accessibility3), named: "SignIn-LargeText")
 
+        let joinList = FakeInviteServer.makeViewModel()
+        XCTAssertTrue(joinList.open(URL(string: FakeInviteServer.link)!, isSignedIn: false))
+        assertSnapshot(of: view.environment(joinList), named: "SignIn-InviteWaiting")
+
         let viewModel = SignInViewModel(authStore: authStore)
         viewModel.email = "person@example.com"
         viewModel.password = "example-password"
