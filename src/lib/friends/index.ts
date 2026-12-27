@@ -32,7 +32,7 @@ interface Actor {
  * also refuses control characters, which Postgres can't always store, and a name
  * with nothing to see in it.
  */
-function normalizeName(value: unknown, what: string, maxLength: number): string {
+export function normalizeName(value: unknown, what: string, maxLength: number): string {
   const name = typeof value === 'string' ? value.trim().replace(/\s+/g, ' ') : '';
 
   // Counted by code point, like char_length() in Postgres.

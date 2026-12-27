@@ -15,6 +15,7 @@ export {
   getWatchlistDetail,
   listPersonalWatchlistItems,
   listWatchlistItems,
+  mapWatchlistMovieRow,
   mapWatchlistRow,
   normalizeSharedWatchlistName,
   removePersonalWatchlistItem,

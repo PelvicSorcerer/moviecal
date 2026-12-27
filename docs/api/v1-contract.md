@@ -269,6 +269,91 @@ Refusals carry a `code` beside `error`:
 
 `401` and `500` are as everywhere, without a `code`.
 
+### Movie plans
+
+Bearer-only (MOV-644). A plan is to see one movie with some of the caller's circle. Only the people in it can see it; once whoever started it is gone, the person in charge of the circle can too, and manages it. The rules are in `docs/technical/data-model.md`.
+
+A `Plan` is what the caller sees of it:
+
+```json
+{
+  "id": "11111111-1111-4111-8111-111111111111",
+  "movie": {
+    "id": 12, "tmdbId": 603, "title": "The Matrix", "releaseDate": "1999-03-31",
+    "posterPath": "/matrix.jpg", "overview": "A hacker discovers the truth.", "imdbId": "tt0133093"
+  },
+  "startedBy": "member-id",
+  "canManage": true,
+  "people": [
+    { "id": "member-id", "name": "Ana", "isYou": true, "answer": "times", "going": true }
+  ],
+  "times": [
+    {
+      "id": "time-id",
+      "theaterName": "Malco Cinema Grill",
+      "city": "Collierville",
+      "startsAt": "2027-01-08T19:00",
+      "timeZone": "America/Chicago",
+      "format": "IMAX",
+      "bookingUrl": null,
+      "ticketsUrl": "https://go.api-cinema.com/c/example",
+      "isPast": false,
+      "markedBy": ["member-id"]
+    }
+  ],
+  "pickedTimeId": "time-id",
+  "isOver": false,
+  "credits": [{ "name": "API Cinéma", "url": "https://api-cinema.com" }]
+}
+```
+
+- Every field is always present, except `movie.imdbId`, which is left out when unknown. `releaseDate`, `posterPath`, `overview`, `startedBy`, `going`, `city`, `format`, `bookingUrl`, `ticketsUrl` and `pickedTimeId` can be `null`.
+- `people`, `startedBy` and `markedBy` use the member ids and names of `GET /api/v1/friends`. `people` comes longest in the circle first. `startedBy` is `null` once that person is gone.
+- `canManage`: the caller can pick, change and cancel. Someone who manages a plan they were never asked to is not in `people`, and can't answer or go.
+- `answer` is `"none"`, `"times"` or `"not_this_time"`. `going` is `null` until a time is picked.
+- `times` comes soonest first. `startsAt` is the theater's own clock, with no offset; show it as it is. `isPast` is worked out with `timeZone`. Link `bookingUrl`, or else `ticketsUrl`.
+- Show every entry of `credits` wherever the plan's times are shown. It is `[]` when no time needs one.
+- `isOver` turns `true` the day after the picked time, or after the last time if none was picked.
+- No answer holds an email address or an account ID.
+
+| Request | Who | Body | Answer |
+| --- | --- | --- | --- |
+| `GET /api/v1/friends/plans` | anyone | | `200` `{ plans: Plan[] }`: those not over, the one coming up first at the top; `[]` for someone in no circle |
+| `POST /api/v1/friends/plans` | anyone in a circle | `{ id, tmdbId, memberIds, timeZone, times }` | `201` `{ plan }` |
+| `GET /api/v1/friends/plans/{id}` | who can see it | | `200` `{ plan }`, also when it is over |
+
+- **Starting.** The app makes up `id`, a UUID, and keeps it until it gets an answer: the same request again makes no second plan. A repeat adds any new times, but keeps the people first asked. `memberIds` are the friends to ask, at least one; the caller is always in the plan.
+- **Times.** 1 to 50 in a request, and 50 in a plan. `timeZone` is the phone's, such as `America/Chicago`. Each time is:
+
+  ```json
+  {
+    "theaterName": "Malco Cinema Grill",
+    "startsAt": "2027-01-08T19:00",
+    "format": null,
+    "city": "Collierville"
+  }
+  ```
+
+  - `format` and `city` can be left out. A theater's name has 1 to 120 characters, and the other two up to 80.
+  - Links in a request are ignored.
+  - The same theater, time and format is one time, whoever adds it.
+
+Refusals carry a `code` beside `error`:
+
+| Status | `code` | When |
+| --- | --- | --- |
+| `400` | `invalid_input` | A missing or bad field, or nobody asked |
+| `403` | `access_denied` | Starting while in no circle |
+| `404` | `plan_not_found` | No such plan, cancelled, or not the caller's to see: the same answer for all |
+| `404` | `member_not_found` | Someone asked is not in the circle |
+| `404` | `movie_not_found` | TMDb doesn't know the movie |
+| `409` | `time_past` | Offering a time that has started |
+| `409` | `too_many_times` | The plan would have more than 50 times |
+| `503` | `movie_unavailable` | The movie can't be looked up right now |
+| `503` | `try_again` | Someone was leaving the plan at that moment; nothing changed |
+
+`401` and `500` are as everywhere, without a `code`.
+
 ### New account from Sign in with Apple or Google
 
 Supabase makes a user as soon as an unknown Apple or Google account signs in. Before saving that session, the app checks `/api/v1/new-account` and asks the person whether they already have an account. See `docs/technical/auth-and-security.md`.

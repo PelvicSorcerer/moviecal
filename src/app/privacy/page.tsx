@@ -59,6 +59,11 @@ export default function PrivacyPage() {
             If you are in a friends circle: its name, the name you typed for your friends to see, when you
             joined and who else is in it.
           </li>
+          <li>
+            If you are in a movie plan with friends: the movie, who started it and who was asked, the
+            theaters and times offered, which times you marked or that you said not this time, the time
+            picked and whether you are going.
+          </li>
           <li>Your private calendar link, and the invite links for lists you share and for your circle.</li>
           <li>Records of when your account was created and when you signed in.</li>
         </List>
@@ -122,6 +127,27 @@ export default function PrivacyPage() {
           <li>
             If you leave, are removed or delete your account, your name is deleted from the circle and
             your friends stop seeing it. A circle is deleted when the last person goes.
+          </li>
+        </List>
+      </Section>
+
+      <Section title="Movie plans">
+        <List>
+          <li>
+            Only the people asked to a plan, and the person who started it, can see it. If that person
+            leaves the circle, whoever is in charge of the circle can see it too.
+          </li>
+          <li>
+            They see everything in it: the movie, the times, which ones each person marked, who said not
+            this time and who is going.
+          </li>
+          <li>
+            If you leave the circle, are removed or delete your account, your answers are deleted from
+            every plan. Times you added stay, with nothing recording that you added them.
+          </li>
+          <li>
+            A plan stops being listed the day after its time but is kept until it is cancelled or its
+            circle is deleted. Cancelling deletes it for everyone.
           </li>
         </List>
       </Section>
