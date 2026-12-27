@@ -1,6 +1,6 @@
 import Foundation
 
-/// The work behind the actions that open a movie, a list or a search.
+/// The work behind the actions that open a movie, a list, the friends or a search.
 @MainActor
 final class SiriOpenService {
     private let watchlist: SiriWatchlistService
@@ -68,6 +68,11 @@ final class SiriOpenService {
 
     func openLists() {
         if isSignedIn { navigator.open(nil as WatchlistSummary?) }
+    }
+
+    /// The tab itself says so when the person is in no circle.
+    func openFriends() {
+        if isSignedIn { navigator.openFriends() }
     }
 
     func search(for term: String) {
