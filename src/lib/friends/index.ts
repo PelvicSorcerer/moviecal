@@ -3,6 +3,7 @@ import {
   createWatchlistInviteToken,
   hashWatchlistInviteToken,
   inviteTokenHashOrNull,
+  mapWatchlistMovieRow,
   toUtcIsoString,
 } from '../watchlist';
 import { FriendsError, accessDenied } from './errors';
@@ -12,6 +13,7 @@ import type {
   CircleView,
   FriendsRepository,
   OwnCircle,
+  SharedMovie,
 } from './types';
 
 export { FriendsError, accessDenied } from './errors';
@@ -193,4 +195,43 @@ export async function removeMember(
   await args.repository.removeMember(memberId);
 
   return invite;
+}
+
+/** The movies the caller shares with their circle, soonest release first. */
+export async function listSharedMovies(repository: FriendsRepository): Promise<SharedMovie[]> {
+  const shared = await repository.listSharedMovies();
+  const rows = await repository.listMovies(shared.map(({ movieId }) => movieId));
+  const movies = new Map(rows.map((row) => [row.id, mapWatchlistMovieRow(row)]));
+
+  return shared
+    .flatMap(({ memberIds, movieId }) => {
+      const movie = movies.get(movieId);
+
+      return movie ? [{ memberIds, movie }] : [];
+    })
+    .sort((left, right) => (
+      (left.movie.releaseDate ?? '9999').localeCompare(right.movie.releaseDate ?? '9999')
+      || left.movie.id - right.movie.id
+    ));
+}
+
+/**
+ * The friends who want to see one movie too, by the same rule as
+ * `listSharedMovies`. Undefined when the caller is in no circle.
+ */
+export async function listFriendsForMovie(
+  args: Actor & { findMovieId: () => Promise<number | null> },
+): Promise<Array<{ id: string; name: string }> | undefined> {
+  const circle = await args.repository.getOwnCircle(args.userId);
+
+  if (!circle) {
+    return undefined;
+  }
+
+  const movieId = await args.findMovieId();
+  const [shared] = movieId === null ? [] : await args.repository.listSharedMovies(movieId);
+
+  return circle.members
+    .filter(({ id }) => shared?.memberIds.includes(id))
+    .map(({ id, name }) => ({ id, name }));
 }
