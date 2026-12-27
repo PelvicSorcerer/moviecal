@@ -8,6 +8,7 @@ struct FriendsView: View {
     private enum Place: Hashable {
         case circle
         case movie(MovieOpening)
+        case plan(MoviePlan.ID)
     }
 
     private enum Sheet: Int, Identifiable {
@@ -28,6 +29,8 @@ struct FriendsView: View {
                 shared: viewModel.shared.movies,
                 newIds: viewModel.shared.newIds,
                 sharedFailed: viewModel.shared.loadFailed,
+                plans: viewModel.plans.plans,
+                plansFailed: viewModel.plans.loadFailed,
                 onStart: { sheet = .start },
                 onJoin: { sheet = .join },
                 onOpen: { path = [.circle] },
@@ -36,6 +39,7 @@ struct FriendsView: View {
                     if viewModel.invite == nil, !viewModel.mayHaveSentLink { Task { await viewModel.makeLink() } }
                 },
                 onMovie: { path = [.movie(MovieOpening(movie: $0))] },
+                onPlan: { path = [.plan($0)] },
                 onRetry: { await viewModel.load() }
             )
             .mainTabTitle("Friends")
@@ -50,6 +54,8 @@ struct FriendsView: View {
                     )
                 case .movie(let opening):
                     MoviePageScreen(opening: opening, apiClient: apiClient, onChange: { await viewModel.load() })
+                case .plan(let id):
+                    PlanScreen(id: id, friends: viewModel)
                 }
             }
         }
@@ -96,12 +102,15 @@ struct FriendsContentView: View {
     var shared: [SharedMovie]?
     var newIds: Set<Int> = []
     var sharedFailed = false
+    var plans: [MoviePlan]?
+    var plansFailed = false
     var today = WatchlistArrangement.day()
     var onStart: () -> Void = {}
     var onJoin: () -> Void = {}
     var onOpen: () -> Void = {}
     var onInvite: () -> Void = {}
     var onMovie: (Movie) -> Void = { _ in }
+    var onPlan: (MoviePlan.ID) -> Void = { _ in }
     var onRetry: () async -> Void = {}
 
     var body: some View {
@@ -125,6 +134,7 @@ struct FriendsContentView: View {
                     Button(action: onOpen) { CircleRow(circle: circle) }
                         .accessibilityIdentifier("friends.circle")
                 }
+                PlansSection(plans: plans ?? [], loadFailed: plansFailed, onOpen: onPlan, onRetry: onRetry)
                 SharedMoviesSection(
                     circle: circle, movies: shared, newIds: newIds, loadFailed: sharedFailed, today: today,
                     onInvite: onInvite, onOpen: onMovie, onRetry: onRetry

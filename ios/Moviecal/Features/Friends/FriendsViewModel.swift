@@ -35,6 +35,7 @@ final class FriendsViewModel {
 
     /// The movies they all want to see.
     let shared: SharedMovies
+    let plans: MoviePlans
 
     private let apiClient: APIClient
     /// Answers that were asked for before a newer change are ignored.
@@ -45,6 +46,7 @@ final class FriendsViewModel {
     init(apiClient: APIClient, defaults: UserDefaults = .standard) {
         self.apiClient = apiClient
         shared = SharedMovies(apiClient: apiClient, defaults: defaults)
+        plans = MoviePlans(apiClient: apiClient)
     }
 
     var circle: FriendCircle? {
@@ -61,18 +63,22 @@ final class FriendsViewModel {
         errorMessage = nil
         dropLink()
         shared.clear()
+        plans.clear()
     }
 
-    /// Loads the circle, then the movies its people have in common.
+    /// Loads the circle, then its plans and the movies its people have in common.
     func load() async {
         guard activity == nil else { return }
         if state == .failed { state = .loading }
         let known = shared.membership
         await refresh()
         if shared.membership == known {
+            async let loadedPlans: Void = plans.load()
             await shared.load()
+            await loadedPlans
         } else {
             await shared.firstLoad?.value
+            await plans.firstLoad?.value
         }
         // Someone joined in between, so their name isn't known yet.
         let ids = Set(circle?.members.map(\.id) ?? [])
@@ -268,6 +274,7 @@ final class FriendsViewModel {
             state = .noCircle
         }
         shared.circleChanged(to: new?.you?.id)
+        plans.circleChanged(to: new?.you?.id)
     }
 
     private func dropLink() {

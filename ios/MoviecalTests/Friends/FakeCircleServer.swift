@@ -55,6 +55,8 @@ final class FakeCircleServer {
         switch key {
         case "GET ":
             break
+        case "GET /plans":
+            return #"{ "plans": [] }"#
         case "GET /movies":
             let all = movies.sorted { $0.key < $1.key }.map { id, friends in
                 """
