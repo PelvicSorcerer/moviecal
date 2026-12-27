@@ -61,12 +61,13 @@ function compareText(left: string, right: string): number {
  */
 export const THEATRICAL_RUN_DAYS = 45;
 
-function hasLeftTheaters(item: WatchlistItem, today: string): boolean {
+/** Whether the movie's run in theaters is probably over. */
+export function hasLeftTheaters(item: WatchlistItem, today: string): boolean {
   const cutoff = new Date(`${today}T00:00:00.000Z`);
   cutoff.setUTCDate(cutoff.getUTCDate() - THEATRICAL_RUN_DAYS);
 
   const { releaseDate } = item.movie;
-  return releaseDate !== null && releaseDate < cutoff.toISOString().slice(0, 10);
+  return releaseDate ? releaseDate < cutoff.toISOString().slice(0, 10) : false;
 }
 
 function matchesFilter(
@@ -81,27 +82,16 @@ function matchesFilter(
   return filter === 'upcoming' ? releaseDate > today : releaseDate <= today;
 }
 
-/** How many movies "soonest first" leaves out because they have left theaters. */
-export function countLeftTheaters(
-  items: readonly WatchlistItem[],
-  view: Pick<WatchlistView, 'filter' | 'sort'>,
-  today: string,
-): number {
-  if (view.sort !== 'release-soonest') return 0;
-  return items.filter((item) => (
-    matchesFilter(item, view.filter, today) && hasLeftTheaters(item, today)
-  )).length;
-}
-
+/**
+ * Sorts and filters a list. "Soonest first" ends with the movies that have left
+ * theaters, most recent first, below the ones with no release date.
+ */
 export function selectWatchlistItems(
   items: readonly WatchlistItem[],
   view: Pick<WatchlistView, 'filter' | 'sort'>,
   today: string,
 ): WatchlistItem[] {
-  return items.filter((item) => (
-    matchesFilter(item, view.filter, today)
-    && !(view.sort === 'release-soonest' && hasLeftTheaters(item, today))
-  )).sort((left, right) => {
+  return items.filter((item) => matchesFilter(item, view.filter, today)).sort((left, right) => {
     let comparison = 0;
 
     switch (view.sort) {
@@ -118,11 +108,19 @@ export function selectWatchlistItems(
       case 'release-latest': {
         const leftDate = left.movie.releaseDate;
         const rightDate = right.movie.releaseDate;
+        let latestFirst = view.sort === 'release-latest';
+
+        if (view.sort === 'release-soonest') {
+          const leftIsOver = hasLeftTheaters(left, today);
+
+          if (leftIsOver !== hasLeftTheaters(right, today)) return leftIsOver ? 1 : -1;
+          latestFirst = leftIsOver;
+        }
 
         if (!leftDate && rightDate) return 1;
         if (leftDate && !rightDate) return -1;
         comparison = compareText(leftDate ?? '', rightDate ?? '');
-        if (view.sort === 'release-latest') comparison *= -1;
+        if (latestFirst) comparison *= -1;
         break;
       }
     }

@@ -22,6 +22,7 @@ final class FriendsViewModel {
     }
 
     static let refreshFailedMessage = "We couldn’t check for changes. Try again."
+    static let alreadyInCircleMessage = "You’re already in a circle. To start or join another, leave that one first."
     static let deadLinkNote = " The link you had may no longer work."
 
     private(set) var state = State.loading
@@ -33,14 +34,20 @@ final class FriendsViewModel {
     private(set) var notice: String?
     private(set) var errorMessage: String?
 
-    private let apiClient: APIClient
+    /// The movies they all want to see.
+    let shared: SharedMovies
+    let plans: MoviePlans
+
+    let apiClient: APIClient
     /// Answers that were asked for before a newer change are ignored.
     private var latestLoad = 0
     /// Answers for someone who has since signed out are ignored.
     private var visit = 0
 
-    init(apiClient: APIClient) {
+    init(apiClient: APIClient, defaults: UserDefaults = .standard) {
         self.apiClient = apiClient
+        shared = SharedMovies(apiClient: apiClient, defaults: defaults)
+        plans = MoviePlans(apiClient: apiClient, defaults: defaults)
     }
 
     var circle: FriendCircle? {
@@ -56,22 +63,52 @@ final class FriendsViewModel {
         notice = nil
         errorMessage = nil
         dropLink()
+        shared.clear()
+        plans.clear()
     }
 
+    /// Loads the circle, then its plans and the movies its people have in common.
     func load() async {
         guard activity == nil else { return }
         if state == .failed { state = .loading }
+        let known = shared.membership
         await refresh()
+        if shared.membership == known {
+            async let loadedPlans: Void = plans.load()
+            await shared.load()
+            await loadedPlans
+        } else {
+            await shared.firstLoad?.value
+            await plans.firstLoad?.value
+        }
+        // Someone joined in between, so their name isn't known yet.
+        let ids = Set(circle?.members.map(\.id) ?? [])
+        if circle != nil, shared.movies?.contains(where: { !ids.isSuperset(of: $0.memberIds) }) == true {
+            await refresh()
+        }
+    }
+
+    /// The plan being made for a movie. Offers to ask everyone else in the circle.
+    func draft(for movie: Movie, wanting friends: [MovieFriend]) -> PlanDraft {
+        plans.draft(for: movie, people: others ?? friends, wanting: Set(friends.map(\.id))) { [weak self] in
+            await self?.refresh()
+            return self?.others
+        }
+    }
+
+    private var others: [MovieFriend]? {
+        circle?.members.filter { !$0.isYou }.map { MovieFriend(id: $0.id, name: $0.name) }
     }
 
     // MARK: - Starting, joining and names
 
     /// These return what went wrong, for the form to show, or nil when done.
     func start(name: String, memberName: String) async -> String? {
+        let current = visit
         let problem = await change("We couldn’t start your circle. Try again.") {
             try await self.apiClient.startCircle(name: name, memberName: memberName)
         }
-        if problem == nil { mayHaveSentLink = false }
+        if problem == nil, visit == current { mayHaveSentLink = false }
         return problem
     }
 
@@ -208,7 +245,7 @@ final class FriendsViewModel {
         case CircleRefusal.alreadyInCircle:
             // Shows that circle, which may be new to this phone.
             await refresh()
-            return "You’re already in a circle. To start or join another, leave that one first."
+            return Self.alreadyInCircleMessage
         case CircleRefusal.full:
             return "This circle is full. It can have 20 people."
         case APIClientError.accessDenied:
@@ -221,7 +258,8 @@ final class FriendsViewModel {
         }
     }
 
-    private func refresh() async {
+    /// Reads only the circle, not its movies and plans.
+    func refresh() async {
         latestLoad += 1
         let load = latestLoad
         do {
@@ -249,6 +287,8 @@ final class FriendsViewModel {
             if let circle { notice = "You’re no longer in \(circle.name)." }
             state = .noCircle
         }
+        shared.circleChanged(to: new?.you?.id)
+        plans.circleChanged(to: new?.you?.id)
     }
 
     private func dropLink() {

@@ -7,7 +7,8 @@ Key pages and API routes in the current web app. The shared-list operations belo
 - `/` — product overview with sign-up (while new accounts are open), sign-in and movie search links for signed-out visitors; a welcome with direct Search, Watchlists, and Calendar settings links for signed-in visitors.
 - `/privacy` — public privacy policy, linked from the footer of every page. Change it, and its date, whenever what the app stores or shares changes.
 - `/sign-in` — sign-in with email and password, or with Apple or Google when they are available. `?connect=apple` or `?connect=google` signs in and connects that account.
-- `/sign-up` — create an account with Apple, Google or an email address. Goes to `/sign-in` while new accounts are closed.
+- `/sign-up` — create an account with Apple, Google or an email address. Goes to `/sign-in` while new accounts are closed. The iPhone app opens it without `?next=`, and the sign-up then ends on `/open-app`; every link on this site must carry `?next=`.
+- `/open-app` — where a sign-up that began in the iPhone app ends, in whichever browser the emailed link was opened. Says to sign in to the app, with a button that opens it on an iPhone. Asks someone signed out to sign in.
 - `/auth/sign-up/check-email` — shown after every email sign-up, the same whether or not the address already has an account. Sends the confirmation email again. Only reachable right after signing up.
 - `/auth/sign-up/confirm` — where the emailed link leads: choose a password to finish creating the account.
 - `/forgot-password` — ask for a link to choose a new password. Goes to `/sign-in` unless `PASSWORD_RESET_EMAILS` is `on`.
@@ -17,9 +18,10 @@ Key pages and API routes in the current web app. The shared-list operations belo
 - `/search` — movie search UI. Each result shows which of the visitor's lists it is on, and adds it to or takes it off any list they can edit. A result opens the movie's page. `?list=` holds the list it was opened from: each result then adds to that list in one press, and the page links back to it.
 - `/movies/[tmdbId]` — public page for one movie: details, cast, trailer, and IMDb and Letterboxd links. Signed-in visitors also get showtimes, the lists it is on and their watched mark. `?from=` holds the list or search that the back link returns to.
 - `/watchlist` — authenticated index of the signed-in user's personal watchlist and the shared watchlists they belong to. Each row opens a list and says how many movies are left to watch and which comes out next. Shared lists are created here. It shows no list's movies.
-- `/watchlist/[watchlistId]` — authenticated page for one personal or shared watchlist the acting user is authorized to access. The only place a list's movies are shown, sorted and filtered. Each opens the movie's page. `?show=`, `?sort=` and `?filter=` hold the view. With no `?sort=`, a list opens on soonest first, which leaves out movies released more than 45 days ago and says how many.
+- `/watchlist/[watchlistId]` — authenticated page for one personal or shared watchlist the acting user is authorized to access. The only place a list's movies are shown, sorted and filtered. Each opens the movie's page. `?show=`, `?sort=` and `?filter=` hold the view. With no `?sort=`, a list opens on soonest first, which ends with the movies released more than 45 days ago, most recent first, under "Left theaters".
 - `/watchlist/import` — authenticated page for pasting a plain-text list, reviewing the matched movies, and saving them to an editable watchlist (`?list=` preselects one).
-- `/watchlist/invite/[token]` — authenticated preview and acceptance page for a valid shared-list invitation.
+- `/watchlist/invite/[token]` — authenticated preview and acceptance page for a valid shared-list invitation. On an iPhone or iPad, it and the sign-in page before it also say how to join in the app.
+- `/friends/join/[token]` — public page a friends circle's invite link opens in a browser. Says how to join in the iPhone app and what friends see, and copies the link. The same for any link: it never looks one up.
 - `/settings/calendar` — calendar token management and subscription URL.
 - `/settings/account` — authenticated page showing the account's email address and what deleting it does, naming each owned shared list and its next owner, with the delete button. Linked beside Sign out.
 - `/account-deleted` — public confirmation after deleting an account, with how to remove moviecal from an Apple or Google account when needed. Goes to `/settings/account` for someone signed in.
@@ -40,6 +42,7 @@ Key pages and API routes in the current web app. The shared-list operations belo
 
 ## API routes
 
+- `/.well-known/apple-app-site-association` — public file that tells iOS which links open the app: `/watchlist/invite/…` and `/friends/join/…` only.
 - `/api/movies/search?q=` — server-side movie search proxy backed by TMDb.
 - `/api/watchlist` — authenticated `GET` and `POST` watchlist operations. `POST` may target a specific authorized watchlist with `watchlist_id`; otherwise it falls back to the actor's personal watchlist.
 - `/api/showtimes` — authenticated `GET` for when one movie plays near a ZIP code on a day. See `docs/technical/showtimes.md`.

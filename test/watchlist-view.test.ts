@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
 import {
-  countLeftTheaters,
   DEFAULT_WATCHLIST_VIEW,
   parseWatchlistView,
   selectWatchlistItems,
@@ -87,22 +86,24 @@ describe('watchlist view', () => {
     // 45 days before 2026-06-20 is 2026-05-06.
     const list = [...items, released('day-45', '2026-05-06'), released('day-46', '2026-05-05'), released('old', '1999-03-31')];
 
-    it('leaves them out of soonest first, keeping day 45, upcoming and undated movies', () => {
+    it('puts them last in soonest first, most recent first, below day 45, upcoming and undated movies', () => {
       expect(selectWatchlistItems(list, { sort: 'release-soonest', filter: 'all' }, today)
-        .map((item) => item.id)).toEqual(['day-45', 'past', 'today', 'future', 'unknown']);
+        .map((item) => item.id)).toEqual(['day-45', 'past', 'today', 'future', 'unknown', 'day-46', 'old']);
     });
 
-    it.each(WATCHLIST_SORTS.filter((sort) => sort !== 'release-soonest'))('keeps them for %s', (sort) => {
-      expect(selectWatchlistItems(list, { sort, filter: 'all' }, today)).toHaveLength(list.length);
-      expect(countLeftTheaters(list, { sort, filter: 'all' }, today)).toBe(0);
+    it.each([
+      ['released', ['day-45', 'past', 'today', 'day-46', 'old']],
+      ['upcoming', ['future']],
+    ] as const)('keeps that order under the %s filter', (filter, expected) => {
+      expect(selectWatchlistItems(list, { sort: 'release-soonest', filter }, today)
+        .map((item) => item.id)).toEqual(expected);
     });
 
-    it.each([['all', 2], ['released', 2], ['upcoming', 0]] as const)(
-      'counts only the ones the %s filter would have shown',
-      (filter, expected) => {
-        expect(countLeftTheaters(list, { sort: 'release-soonest', filter }, today)).toBe(expected);
-      },
-    );
+    it('does not move them for latest first', () => {
+      expect(selectWatchlistItems(list, { sort: 'release-latest', filter: 'all' }, today)
+        .map((item) => item.id))
+        .toEqual(['future', 'today', 'past', 'day-45', 'day-46', 'old', 'unknown']);
+    });
   });
 
   it('sorts titles alphabetically without case sensitivity', () => {

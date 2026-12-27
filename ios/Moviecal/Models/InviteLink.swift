@@ -24,10 +24,14 @@ struct InviteToken: Equatable, CustomStringConvertible, CustomDebugStringConvert
         value = token
     }
 
-    /// Whether a tapped link is meant as an invite, even one with a bad token.
-    static func isInviteLink(_ link: URL, site: URL) -> Bool {
-        guard let parts = URLComponents(url: link, resolvingAgainstBaseURL: false) else { return false }
-        return isWebsite(parts, site: site) && parts.percentEncodedPath.hasPrefix("/watchlist/invite/")
+    /// What a tapped link is meant to invite to, even one with a bad token. Nil
+    /// if it isn't an invite.
+    static func kind(of link: URL, site: URL) -> Kind? {
+        guard let parts = URLComponents(url: link, resolvingAgainstBaseURL: false), isWebsite(parts, site: site)
+        else { return nil }
+        if parts.percentEncodedPath.hasPrefix("/watchlist/invite/") { return .list }
+        if parts.percentEncodedPath.hasPrefix("/friends/join/") { return .circle }
+        return nil
     }
 
     /// The website's address, and the one it had before.

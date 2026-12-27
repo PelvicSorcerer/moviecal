@@ -14,7 +14,7 @@ test.describe('auth and session smoke', () => {
   test('a failed sign-in explains the problem in plain words', async ({ page }) => {
     await page.goto('/sign-in?next=%2Fsettings%2Fcalendar');
     await page.getByLabel('Email').fill('e2e@example.com');
-    await page.getByLabel('Password').fill('wrong-password');
+    await page.getByLabel('Password', { exact: true }).fill('wrong-password');
     await page.getByRole('button', { name: 'Sign in' }).click();
 
     await expect(page).toHaveURL('/sign-in?error=invalid-credentials&next=%2Fsettings%2Fcalendar');
@@ -76,7 +76,7 @@ test.describe('auth and session smoke', () => {
     await expect(page.getByRole('main').getByRole('status'))
       .toContainText('This Apple account isn’t connected yet');
     await page.getByLabel('Email').fill('e2e@example.com');
-    await page.getByLabel('Password').fill('password123');
+    await page.getByLabel('Password', { exact: true }).fill('password123');
     await page.getByRole('button', { name: 'Sign in and connect Apple' }).click();
 
     await expect(page).toHaveURL('/settings/calendar');
@@ -109,7 +109,7 @@ test.describe('auth and session smoke', () => {
       await expect(page.getByRole('heading', { level: 1, name: 'Connect Apple to your account' }))
         .toBeVisible();
       await page.getByLabel('Email').fill('e2e@example.com');
-      await page.getByLabel('Password').fill('password123');
+      await page.getByLabel('Password', { exact: true }).fill('password123');
       await page.getByRole('button', { name: 'Sign in and connect Apple' }).click();
 
       await expect(page).toHaveURL('/settings/calendar');

@@ -21,11 +21,15 @@ struct CalendarSubscriptionView: View {
             appleCalendarFailed: viewModel.appleCalendarFailed,
             onCopyLink: {
                 viewModel.copyLink()
+                firstSteps?.end(.calendarSetUp)
                 AccessibilityNotification.Announcement(CopyCalendarLinkButton.copiedTitle).post()
             },
             onOpenAppleCalendar: {
                 viewModel.openInAppleCalendar { url, completion in
-                    openURL(url, completion: completion)
+                    openURL(url) { accepted in
+                        if accepted { firstSteps?.end(.calendarSetUp) }
+                        completion(accepted)
+                    }
                 }
             },
             onRetry: { await viewModel.load() },

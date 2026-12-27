@@ -298,6 +298,74 @@ public final class APIClient {
         return body.invite
     }
 
+    /// The movies the caller and someone in their circle both want to see.
+    /// Empty when they are in no circle.
+    func fetchSharedMovies() async throws -> [SharedMovie] {
+        let request = try await makeRequest(path: "/api/v1/friends/movies", method: "GET")
+        let body: SharedMoviesResponseBody = try await send(request, savingReply: false)
+        return body.movies
+    }
+
+    // MARK: - Movie plans
+
+    /// The caller's current plans, the one coming up first at the top.
+    func fetchPlans() async throws -> [MoviePlan] {
+        let body: PlansResponseBody = try await send(
+            makeRequest(path: "/api/v1/friends/plans", method: "GET"), savingReply: false
+        )
+        return body.plans
+    }
+
+    func fetchPlan(id: String) async throws -> MoviePlan {
+        let request = try await makeRequest(path: "/api/v1/friends/plans/\(id)", method: "GET")
+        let body: PlanResponseBody = try await send(request, savingReply: false)
+        return body.plan
+    }
+
+    /// Safe to repeat with the same id.
+    @discardableResult
+    func startPlan(_ plan: NewPlanRequest) async throws -> MoviePlan {
+        var request = try await makeRequest(path: "/api/v1/friends/plans", method: "POST")
+        request.httpBody = try encoder.encode(plan)
+        let body: PlanResponseBody = try await send(request, savingReply: false)
+        return body.plan
+    }
+
+    /// Offers more times, also after one is picked. Safe to repeat.
+    func addPlanTimes(id: String, _ times: [NewPlanTime], timeZone: String) async throws -> MoviePlan {
+        var request = try await makeRequest(path: "/api/v1/friends/plans/\(id)/times", method: "POST")
+        request.httpBody = try encoder.encode(PlanTimesRequestBody(timeZone: timeZone, times: times))
+        let body: PlanResponseBody = try await send(request, savingReply: false)
+        return body.plan
+    }
+
+    /// Replaces the caller's whole answer. Only before a time is picked.
+    func answerPlan(id: String, _ answer: PlanAnswer) async throws -> MoviePlan {
+        try await changePlan(id, "answer", answer)
+    }
+
+    /// Picks or changes the time. Only for who manages the plan.
+    func pickPlanTime(planId: String, timeId: String) async throws -> MoviePlan {
+        try await changePlan(planId, "pick", ["timeId": timeId])
+    }
+
+    /// Joins or drops out. `timeId` is the picked time the person saw.
+    func setGoing(_ going: Bool, planId: String, timeId: String) async throws -> MoviePlan {
+        try await changePlan(planId, "going", PlanGoingRequestBody(timeId: timeId, going: going))
+    }
+
+    /// Cancels the plan for everyone. Only for who manages it.
+    func cancelPlan(id: String) async throws {
+        try await sendExpectingNoContent(makeRequest(path: "/api/v1/friends/plans/\(id)", method: "DELETE"))
+    }
+
+    private func changePlan(_ id: String, _ part: String, _ body: some Encodable) async throws -> MoviePlan {
+        var request = try await makeRequest(path: "/api/v1/friends/plans/\(id)/\(part)", method: "PUT")
+        request.httpBody = try encoder.encode(body)
+        let reply: PlanResponseBody = try await send(request, savingReply: false)
+        return reply.plan
+    }
+
     private func sendForCircle(
         path: String, method: String, body: [String: String]? = nil
     ) async throws -> FriendCircle? {
@@ -319,9 +387,10 @@ public final class APIClient {
         return body.results
     }
 
-    /// One movie's details, the caller's lists that have it, and their mark.
+    /// One movie's details, the caller's lists that have it, their mark, and the
+    /// friends who want to see it. Not saved, because of the friends' names.
     func fetchMovieDetails(tmdbId: Int) async throws -> MovieDetailsResponse {
-        try await send(makeRequest(path: "/api/v1/movies/\(tmdbId)", method: "GET"))
+        try await send(makeRequest(path: "/api/v1/movies/\(tmdbId)", method: "GET"), savingReply: false)
     }
 
     // MARK: - Showtimes
@@ -527,6 +596,8 @@ public final class APIClient {
         default:
             let body = try? decoder.decode(APIErrorBody.self, from: data)
             if let refusal = body?.code.flatMap(CircleRefusal.init) { throw refusal }
+            if response.url?.path.contains("/friends/plans") == true,
+               let refusal = body?.code.flatMap(PlanRefusal.init) { throw refusal }
             throw mapErrorStatus(httpResponse.statusCode, message: body?.error)
         }
     }
@@ -585,6 +656,28 @@ private struct CircleResponseBody: Decodable {
 
 private struct RemovedFriendResponseBody: Decodable {
     let invite: CircleInvite?
+}
+
+private struct SharedMoviesResponseBody: Decodable {
+    let movies: [SharedMovie]
+}
+
+private struct PlanTimesRequestBody: Encodable {
+    let timeZone: String
+    let times: [NewPlanTime]
+}
+
+private struct PlanGoingRequestBody: Encodable {
+    let timeId: String
+    let going: Bool
+}
+
+private struct PlansResponseBody: Decodable {
+    let plans: [MoviePlan]
+}
+
+private struct PlanResponseBody: Decodable {
+    let plan: MoviePlan
 }
 
 private struct WatchedResponseBody: Decodable {

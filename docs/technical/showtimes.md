@@ -8,6 +8,7 @@ The Showtimes button on a list shows when a movie plays nearby, with links to th
 - With no source configured, the button is hidden and both routes answer 503.
 - The ZIP code stays in the browser's local storage, or in the app's preferences until sign-out. It is sent with each search and is not saved on the server beyond the cached lookup of its coordinates.
 - The button shows for movies released in the last 90 days or due within 30 (`mayBeInTheaters`). Nothing is looked up before it is pressed.
+- The app keeps each day's answer while its screen is open, so going back to a day asks nothing. Try Again asks again.
 
 ## Movie plans
 

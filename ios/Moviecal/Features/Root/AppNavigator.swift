@@ -8,7 +8,7 @@ import SwiftUI
 @MainActor
 final class AppNavigator {
     enum Tab {
-        case search, watchlist
+        case search, watchlist, friends
     }
 
     var tab = Tab.watchlist
@@ -18,6 +18,8 @@ final class AppNavigator {
     var searchTerm: String?
     /// The list open on the Watchlists tab, and what was opened from it.
     var watchlistPath = NavigationPath()
+    /// The plan to show on the Friends tab, which takes it and clears it.
+    var planToOpen: MoviePlan.ID?
     /// Whether Settings is open, over whichever tab is showing.
     var isShowingSettings = false
     /// Whether Settings has to stay when something is opened behind it, as while
@@ -27,6 +29,9 @@ final class AppNavigator {
     private(set) var arrivals = 0
     /// Counts the tapped invites, for the sheets that `arrivals` doesn't close.
     private(set) var invites = 0
+    /// Counts the requests to open the Friends tab, which then goes back to its
+    /// first page. A tapped invite leaves that tab's page alone.
+    private(set) var friendsOpenings = 0
     /// Whether something was opened since the last person signed in.
     @ObservationIgnored private var hasArrived = false
 
@@ -71,6 +76,14 @@ final class AppNavigator {
         arrive()
     }
 
+    /// Goes to the plan, or to the tab's first page.
+    func openFriends(plan: MoviePlan.ID? = nil) {
+        planToOpen = plan
+        friendsOpenings += 1
+        tab = .friends
+        arrive()
+    }
+
     /// Closes what would cover an invite, which shows once nothing else is open.
     func makeWayForInvite() {
         invites += 1
@@ -94,6 +107,7 @@ final class AppNavigator {
         tab = .watchlist
         searchPath = []
         searchTerm = nil
+        planToOpen = nil
         watchlistPath = NavigationPath()
     }
 }
