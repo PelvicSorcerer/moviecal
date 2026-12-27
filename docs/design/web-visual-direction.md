@@ -187,8 +187,9 @@ parent page above the title. `titleId` sets the `h1` id for `aria-labelledby`.
 ```
 
 Use it for every password box. It takes the same props as `TextField` except
-`type`, and adds a **Show password** button (only once JavaScript runs). Do not
-ask people to type a password twice.
+`type`, and adds an eye button inside the field, at its end, named **Show
+password** or **Hide password** for screen readers (only once JavaScript runs).
+Do not ask people to type a password twice.
 
 ### Alert
 

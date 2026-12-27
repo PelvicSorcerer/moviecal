@@ -40,12 +40,12 @@ for (const width of [390, 1280]) {
       await expect(main.getByRole('heading', { level: 1 })).toHaveText('Choose a password');
       expect(await fitsTheScreen()).toBe(true);
 
-      await main.getByLabel('Password').fill('short');
+      await main.getByLabel('Password', { exact: true }).fill('short');
       await main.getByRole('button', { name: 'Create my account' }).click();
       // The browser stops a short password before it is sent.
       await expect(main.getByRole('heading', { level: 1 })).toHaveText('Choose a password');
 
-      await main.getByLabel('Password').fill('long enough');
+      await main.getByLabel('Password', { exact: true }).fill('long enough');
       await main.getByRole('button', { name: 'Create my account' }).click();
       await expect(page).toHaveURL('/settings/calendar');
       await expect(page.getByRole('button', { name: 'Sign out' })).toBeVisible();
