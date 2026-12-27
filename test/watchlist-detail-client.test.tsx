@@ -35,13 +35,13 @@ describe('WatchlistDetailClient', () => {
     render(
       <WatchlistDetailClient
         initialItems={[]}
-        watchlist={buildWatchlistSummary({ kind, name: 'Movie night' })}
+        watchlist={buildWatchlistSummary({ id: 'list 1', kind, name: 'Movie night' })}
       />,
     );
 
     expect(screen.getByRole('heading', { name: 'This watchlist is empty' })).toBeTruthy();
     expect(screen.getByText('Search for a movie and add it to Movie night.')).toBeTruthy();
-    expect(screen.getByRole('link', { name: 'Search movies' }).getAttribute('href')).toBe('/search');
+    expect(screen.getByRole('link', { name: 'Search movies' }).getAttribute('href')).toBe('/search?list=list%201');
     expect(screen.queryByRole('button', { name: 'Remove' })).toBeNull();
     expect(fetch).not.toHaveBeenCalled();
   });
@@ -72,6 +72,19 @@ describe('WatchlistDetailClient', () => {
     expect(screen.getByRole('button', { name: 'Remove' })).toBeTruthy();
     expect(screen.queryByText('This watchlist is empty')).toBeNull();
     expect(screen.queryByRole('link', { name: 'Search movies' })).toBeNull();
+    expect(screen.getByRole('link', { name: 'Add movies' }).getAttribute('href'))
+      .toBe('/search?list=personal-watchlist-1');
+  });
+
+  it('does not offer to add movies to a list the person can only view', () => {
+    render(
+      <WatchlistDetailClient
+        initialItems={[buildWatchlistItem()]}
+        watchlist={buildWatchlistSummary({ kind: 'shared', canEdit: false })}
+      />,
+    );
+
+    expect(screen.queryByRole('link', { name: 'Add movies' })).toBeNull();
   });
 
   describe.each(['personal', 'shared'] as const)('%s watchlist release dates', (kind) => {

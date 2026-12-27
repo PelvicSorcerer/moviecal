@@ -37,6 +37,7 @@ export default async function SearchPage({
 }) {
   const params = (await searchParams) ?? {};
   const initialQuery = readQueryParam(params.q);
+  const listId = readQueryParam(params.list) || undefined;
   const session = await getOptionalPageSession();
   let availableWatchlists: WatchlistSummary[] = [];
   let savedMovies: SavedMovies = {};
@@ -65,6 +66,7 @@ export default async function SearchPage({
     <SearchPageClient
       initialQuery={initialQuery}
       isAuthenticated={Boolean(session)}
+      listId={listId}
       availableWatchlists={availableWatchlists}
       savedMovies={savedMovies}
       watchlistLoadFailed={watchlistLoadFailed}
