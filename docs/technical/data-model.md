@@ -225,7 +225,7 @@ Phones that get notifications (MOV-661, `20261227180000_mov_661_push_devices.sql
   | `register_push_device(target_user_id, device_token)` | Adds the phone, moves it from another account, or confirms it again. Then drops the account's phones confirmed longest ago, beyond 10. `23503` when the account is gone. |
   | `forget_push_device(target_user_id, device_token)` | Deletes the phone if it is that account's. Does not say whether it was. |
 
-- Name a token only in a function call, never in a PostgREST filter: a filter puts it in the request's address, and addresses are logged.
+- Name a token only in a function call, never in a PostgREST filter: a filter puts it in the request's address, and addresses are logged. To delete a phone only if it wasn't confirmed again meanwhile, filter by `user_id` and the exact `confirmed_at` that was read.
 - One account's registrations take turns, by an advisory lock, so two new phones at once can't leave 11.
 - To undo it, a new migration drops the two functions and the table. Nothing refers to them.
 
