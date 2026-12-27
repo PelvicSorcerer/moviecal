@@ -58,8 +58,7 @@ struct SearchView: View {
                 // Siri can put another movie's page in this one's place.
                 .id(opening.movie.tmdbId)
             }
-            .navigationTitle(target == nil ? "Search" : "Add Movies")
-            .navigationBarTitleDisplayMode(target == nil ? .automatic : .inline)
+            .mainTabTitle(target == nil ? "Search" : "Add Movies", isTab: target == nil)
             .searchable(
                 text: $viewModel.query,
                 isPresented: $isSearching,

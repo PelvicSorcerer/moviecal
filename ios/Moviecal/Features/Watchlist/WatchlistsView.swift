@@ -41,7 +41,7 @@ struct WatchlistsIndexScreen: View {
             overviews: viewModel.overviews,
             onRetry: { await viewModel.load() }
         )
-        .navigationTitle("Watchlists")
+        .mainTabTitle("Watchlists")
         .toolbar {
             AddListMenu(
                 onCreate: { isCreating = true },

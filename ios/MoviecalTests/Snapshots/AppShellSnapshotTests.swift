@@ -4,7 +4,7 @@ import XCTest
 
 /// Snapshot coverage for the stable app-shell screens added in the
 /// navigation-shell issue: the signed-out entry point and each of the
-/// three signed-in tabs' placeholder/content states.
+/// signed-in tabs' and Settings' content states.
 @MainActor
 final class AppShellSnapshotTests: XCTestCase {
     /// Resolves in milliseconds on an idle machine. The deadline only bounds a
@@ -272,7 +272,7 @@ final class AppShellSnapshotTests: XCTestCase {
         assertSnapshot(
             of: NavigationStack {
                 WatchlistsContentView(state: .loaded(sampleLists), onRetry: {})
-                    .navigationTitle("Watchlists")
+                    .mainTabTitle("Watchlists")
             },
             named: "Watchlists-WithoutCounts"
         )
@@ -282,7 +282,7 @@ final class AppShellSnapshotTests: XCTestCase {
         assertSnapshot(
             of: NavigationStack {
                 index(sampleLists)
-                    .navigationTitle("Watchlists")
+                    .mainTabTitle("Watchlists")
             },
             named: "Watchlists-Index"
         )
@@ -292,7 +292,7 @@ final class AppShellSnapshotTests: XCTestCase {
     func testMainTabHeaderSnapshots() {
         let watchlists = NavigationStack {
             index(sampleLists)
-                .navigationTitle("Watchlists")
+                .mainTabTitle("Watchlists")
                 .toolbar {
                     AddListMenu(onCreate: {}, onImport: {}, onJoin: {})
                     AccountButton()
@@ -310,7 +310,7 @@ final class AppShellSnapshotTests: XCTestCase {
         assertSnapshot(
             of: NavigationStack {
                 index([sampleLists[0]])
-                    .navigationTitle("Watchlists")
+                    .mainTabTitle("Watchlists")
             },
             named: "Watchlists-PersonalOnly"
         )
@@ -331,7 +331,7 @@ final class AppShellSnapshotTests: XCTestCase {
         assertSnapshot(
             of: NavigationStack {
                 index(sampleLists)
-                    .navigationTitle("Watchlists")
+                    .mainTabTitle("Watchlists")
             }
             .dynamicTypeSize(.accessibility3)
             .preferredColorScheme(.dark),
