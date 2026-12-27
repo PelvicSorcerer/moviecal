@@ -181,7 +181,7 @@ Counted lists (MOV-657, `20261227150000_mov_657_counted_lists.sql`):
 
 - `friend_circle_shared_movies()` uses the same conditions: the membership is accepted, is still theirs and is still for the list that was chosen. A friend is named once for a movie, however many of their lists have it.
 - **`already_known`** is true when, for every friend named on the movie, some shared list with that movie is counted by both that friend and the caller. Those movies are no news to the caller, so the Friends tab leaves them out; a movie's own page still names everyone.
-- Refusals: `42501` for no circle, a personal list, a list they aren't an accepted member of and one that doesn't exist, all alike; `22023` when `counts` is null; `55P03` when they are leaving the list or the circle at this very moment, so nothing changed and it can be tried again.
+- Refusals: `42501` for no circle, a personal list, a list they aren't an accepted member of and one that doesn't exist, all alike, so a caller that must tell these apart reads the circle first; `22023` when `counts` is null; `55P03` when they are leaving the list or the circle at this very moment, so nothing changed and it can be tried again.
 - Choosing waits for the circle's lock only, and takes the member and the membership with `NOWAIT`, for the reason given under movie plans. If deleting an account and removing the same person from the circle deadlock, Postgres cancels one, as above.
 - To undo it, a new migration drops the two functions and the table, and puts back `friend_circle_shared_movies()` from MOV-636.
 
