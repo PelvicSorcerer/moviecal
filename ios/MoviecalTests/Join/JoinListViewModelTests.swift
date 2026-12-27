@@ -117,7 +117,9 @@ final class JoinListViewModelTests: XCTestCase {
         XCTAssertFalse(viewModel.isPresented)
 
         server.status = 200
-        await viewModel.resumeAfterSignIn()
+        viewModel.resumeAfterSignIn()
+        viewModel.show()
+        await viewModel.linkCheck?.value
         XCTAssertTrue(viewModel.isPresented)
         XCTAssertEqual(viewModel.step, .invited(preview))
         // Signing in shows the invite again but never joins by itself.
@@ -139,7 +141,8 @@ final class JoinListViewModelTests: XCTestCase {
         XCTAssertEqual(viewModel.text, "")
 
         server.status = 200
-        await viewModel.resumeAfterSignIn()
+        viewModel.resumeAfterSignIn()
+        viewModel.show()
         XCTAssertFalse(viewModel.isPresented)
         XCTAssertEqual(server.requests.count, 1)
     }

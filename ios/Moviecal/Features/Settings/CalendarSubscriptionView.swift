@@ -1,9 +1,10 @@
 import SwiftUI
 
-/// The calendar subscription's page in Settings: add the link to a calendar
-/// app, copy it, share it and reset it.
+/// The calendar subscription's page, in Settings and from the calendar tip: add
+/// the link to a calendar app, copy it, share it and reset it.
 struct CalendarSubscriptionView: View {
     @Environment(\.openURL) private var openURL
+    @Environment(FirstSteps.self) private var firstSteps: FirstSteps?
     @State private var viewModel: CalendarSubscriptionViewModel
 
     init(apiClient: APIClient) {
@@ -20,11 +21,15 @@ struct CalendarSubscriptionView: View {
             appleCalendarFailed: viewModel.appleCalendarFailed,
             onCopyLink: {
                 viewModel.copyLink()
+                firstSteps?.end(.calendarSetUp)
                 AccessibilityNotification.Announcement(CopyCalendarLinkButton.copiedTitle).post()
             },
             onOpenAppleCalendar: {
                 viewModel.openInAppleCalendar { url, completion in
-                    openURL(url, completion: completion)
+                    openURL(url) { accepted in
+                        if accepted { firstSteps?.end(.calendarSetUp) }
+                        completion(accepted)
+                    }
                 }
             },
             onRetry: { await viewModel.load() },
@@ -33,6 +38,7 @@ struct CalendarSubscriptionView: View {
             onConfirmRotation: { await viewModel.confirmRotation() }
         )
         .task {
+            firstSteps?.end(.calendarTip)
             // Runs again on the way back from an app's steps.
             if viewModel.state == .idle { await viewModel.load() }
         }

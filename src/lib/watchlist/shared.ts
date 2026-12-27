@@ -175,7 +175,7 @@ export const INVITE_UNAVAILABLE_MESSAGE = 'Invite link is invalid or expired.';
  * unknown, rotated, revoked, and expired links all end in the same unavailable
  * result, so a caller cannot tell which case applied.
  */
-function inviteTokenHashOrNull(token: string): string | null {
+export function inviteTokenHashOrNull(token: string): string | null {
   return INVITE_TOKEN_PATTERN.test(token) ? hashWatchlistInviteToken(token) : null;
 }
 

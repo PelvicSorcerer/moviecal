@@ -126,8 +126,28 @@ The question about a new account, and creating or connecting one, are the same c
 - The invite page URL is the secret. Middleware sends `Cache-Control: private, no-store, max-age=0`, `Referrer-Policy: no-referrer`, and `X-Robots-Tag: noindex, nofollow` on the page and on its sign-in redirect, and the page repeats the referrer and robots policy in its metadata. The sign-in, create-account, and forgot-password pages, whose `next` parameter can carry the invite path, also set `no-referrer`. The page loads no third-party assets, and acceptance sends the token in a POST body rather than a URL. `next dev` replaces the page's `Cache-Control` with its own `no-cache, must-revalidate`; production keeps the middleware value.
 - `/.well-known/apple-app-site-association` lets iOS hand invite links, and no others, to the app with the matching team and bundle ID. Apple reads that file only; it holds no invite. The website's note about the app (`src/app/open-invite-in-app.tsx`) copies the link on the device, and never shows, logs or sends it.
 - The app previews and accepts links through `/api/v1/invites/preview` and `/api/v1/invites/accept` (MOV-345). Both need a signed-in bearer and take the token only in the POST body. The preview returns the list name and whether the caller has already joined, with no ids, members, or emails. Errors from a token lookup are not logged, because they can contain the hash.
+- A tapped `https://moviecal.pelvicsorcerer.com/watchlist/invite/…` link opens the iPhone app (MOV-649), through the Associated Domains entitlement and the website's association file. The app shows the list's name and joins nothing without a tap. It keeps the link in memory only, through signing in if needed, and never logs it, saves it or offers it to Siri. Other links the app is opened with go to Google sign-in.
 - Invite links must not imply user search, contact discovery, or a friend graph.
 - RLS should keep invite-link rows owner-scoped for interactive reads and writes; token resolution should happen through trusted server-side access.
+
+## Friends circles
+
+- `friend_circles`, `friend_circle_members` and `friend_circle_invite_links` (MOV-636) say who is friends with whom. They are not a way into a watchlist, and watchlist access must not be built on them.
+- **`friend_circle_shared_movies()` is the only way to read another person's interest.** For the signed-in person it returns the movies on their own personal list, unwatched, that someone in their circle also has on their personal list, unwatched, with the ids of those members. It never returns a movie the caller doesn't have, and shared lists never count. Anything that shows friends' interest must go through it, not read `watchlist_items` with the service role.
+- RLS lets a signed-in client read its own circle and that circle's members. `authenticated` has no privilege on `friend_circle_members.user_id`, so friends see a name and a member id, never an account id. It has no write privilege on any of the tables and none at all on the invite links. `select *` on the members is therefore refused; name the columns.
+- The functions are `SECURITY DEFINER`, take the person from `auth.uid()` only, and are executable by `authenticated` alone. The helpers they share are executable by no API role.
+- Invite tokens follow the rules for watchlist invites above: only a SHA-256 hash is stored, links last seven days, and malformed, unknown, replaced, revoked and expired links all give the same empty answer. The link is rechecked under the circle's lock, so one that is revoked or expires during a join adds nobody.
+- `/api/v1/friends` reads the caller's circle, renames, and previews links with the service role. It finds the circle only from the checked bearer's user id, never from the request, and drops account ids before answering. Database errors there are not logged, because they can contain a link's hash or a name.
+- Leaving, being removed and deleting an account take effect on the next request. The rules and the lock order are in `docs/technical/data-model.md`.
+
+## Movie plans
+
+- `friend_plans`, `friend_plan_people`, `friend_plan_times` and `friend_plan_marks` (MOV-643) are readable by the people in the plan, and by the person in charge of the circle once whoever started it is gone. Others in the circle can't see that a plan exists. People are member ids, never account ids.
+- `authenticated` can only `SELECT`. All writes go through `SECURITY DEFINER` functions that take the person from `auth.uid()` and are executable by `authenticated` alone; their helpers are executable by no API role. A plan that doesn't exist and one the caller may not touch get the same refusal.
+- **A link in a plan must come from the server's own showtimes lookup.** Anyone signed in can call the functions directly, so these take no link and refuse one. Only the service role can write `booking_url`, `tickets_url` and `source`. Never pass on a link that a client sent. The columns take only `https` addresses, and none without a source.
+- `/api/v1/friends/plans` (MOV-644) reads plans with the caller's own client, so row level security decides what they see, and uses the service role only for names, the movie, and those three columns. It logs no ZIP code, name or database error.
+- Theater, city and format are text that a friend may have typed. Escape them wherever they are shown.
+- Leaving, being removed and deleting an account take effect on the next request. The functions and the lock rule are in `docs/technical/data-model.md`.
 
 ## Calendar tokens
 

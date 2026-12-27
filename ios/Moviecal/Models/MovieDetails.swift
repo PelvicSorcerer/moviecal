@@ -50,6 +50,8 @@ struct MovieDetailsResponse: Decodable, Equatable {
     let movie: MovieDetails
     let lists: [MoviePlacement]
     let watchedAt: String?
+    /// Left out for someone in no circle, and when the server couldn't tell.
+    let friends: [MovieFriend]?
 }
 
 /// TMDb's pictures, at the size that suits where they are shown.

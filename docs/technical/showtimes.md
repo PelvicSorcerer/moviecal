@@ -8,6 +8,16 @@ The Showtimes button on a list shows when a movie plays nearby, with links to th
 - With no source configured, the button is hidden and both routes answer 503.
 - The ZIP code stays in the browser's local storage, or in the app's preferences until sign-out. It is sent with each search and is not saved on the server beyond the cached lookup of its coordinates.
 - The button shows for movies released in the last 90 days or due within 30 (`mayBeInTheaters`). Nothing is looked up before it is pressed.
+- The app keeps each day's answer while its screen is open, so going back to a day asks nothing. Try Again asks again.
+
+## Movie plans
+
+A friend can offer a showing as a time in a movie plan (MOV-644, `src/lib/friends/plan-times.ts`).
+
+- The app sends which showing it was and the search it came from. The server runs that search again, normally from the cache, and copies the theater, time, format and links from its own answer, so a link that an app made up never reaches anyone. A showing it can't confirm is saved as sent, without links.
+- Only starting a plan and adding times do this, for at most 14 different days and ZIP codes per request. Opening, answering and picking never search.
+- A plan with times from a source that requires a credit carries that credit. The ZIP code is not saved.
+- Showings have no time zone, so the phone's is saved with the time. For a theater across a zone line the time shown is still right, but when it counts as past is off by the difference.
 
 ## Adding a source
 
