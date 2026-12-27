@@ -15,7 +15,8 @@ final class FakeInviteServer {
 
     @MainActor
     static func makeViewModel() -> JoinListViewModel {
-        JoinListViewModel(apiClient: FakeImportServer.makeClient())
+        let apiClient = FakeImportServer.makeClient()
+        return JoinListViewModel(apiClient: apiClient, friends: FriendsViewModel(apiClient: apiClient))
     }
 
     func handle(_ request: URLRequest) throws -> (HTTPURLResponse, Data) {

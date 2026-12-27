@@ -1,8 +1,8 @@
 import Foundation
 import Observation
 
-/// Joins a friends circle from a pasted link. The link is only ever in memory,
-/// and goes when the sheet closes.
+/// Joins a friends circle from a pasted or tapped link. The link is only ever in
+/// memory, and goes when the sheet closes.
 @Observable
 @MainActor
 final class JoinCircleViewModel {
@@ -12,6 +12,10 @@ final class JoinCircleViewModel {
         case invited(CirclePreview)
         /// The server gives one answer for every link that can't be used.
         case unavailable
+        /// Only for a tapped link, which is kept while the person signs in.
+        case needsSignIn
+        /// Only for a tapped link. A link is pasted where there is no circle yet.
+        case inAnotherCircle(String, invitedTo: String)
     }
 
     static let malformedMessage = "That isn’t a friends circle link. Paste the whole link you were sent."
@@ -28,10 +32,31 @@ final class JoinCircleViewModel {
     private(set) var errorMessage: String?
 
     private let friends: FriendsViewModel
+    private let isTapped: Bool
     private var token: InviteToken?
 
     init(friends: FriendsViewModel) {
         self.friends = friends
+        isTapped = false
+    }
+
+    /// For a link that was tapped outside the app. One with a bad token can't be used.
+    init(friends: FriendsViewModel, tapped link: String) {
+        self.friends = friends
+        isTapped = true
+        if friends.token(pasted: link) == nil {
+            step = .unavailable
+        } else {
+            // Shown if the check fails, to try again.
+            text = link
+            step = .checking
+        }
+    }
+
+    /// Checks the tapped link without a tap on Continue. Joins nothing.
+    func checkTapped() async {
+        guard step == .checking, let token = friends.token(pasted: text) else { return }
+        await preview(token)
     }
 
     /// Shows what the link is for. Joins nothing.
@@ -41,13 +66,29 @@ final class JoinCircleViewModel {
             errorMessage = Self.malformedMessage
             return
         }
+        await preview(token)
+    }
+
+    private func preview(_ token: InviteToken) async {
         step = .checking
         errorMessage = nil
         do {
-            step = .invited(try await friends.preview(token))
+            let preview = try await friends.preview(token)
+            if isTapped, !preview.alreadyJoined {
+                // The Friends tab may not have loaded yet. If this fails, the
+                // server still says so when they join.
+                await friends.refresh()
+                if let circle = friends.circle {
+                    step = .inAnotherCircle(circle.name, invitedTo: preview.circle.name)
+                    return
+                }
+            }
+            step = .invited(preview)
             self.token = token
         } catch APIClientError.notFound {
             step = .unavailable
+        } catch where isTapped && error.needsSignIn {
+            step = .needsSignIn
         } catch {
             let message = await friends.explain(error, "We couldn’t check this link. Try again.")
             step = .paste
@@ -72,6 +113,8 @@ final class JoinCircleViewModel {
             return true
         } catch APIClientError.notFound {
             step = .unavailable
+        } catch where isTapped && error.needsSignIn {
+            step = .needsSignIn
         } catch {
             errorMessage = await friends.explain(error, "We couldn’t add you to this circle. Try again.")
         }

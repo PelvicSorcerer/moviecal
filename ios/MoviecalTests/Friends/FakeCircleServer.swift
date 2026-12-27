@@ -8,6 +8,8 @@ final class FakeCircleServer {
     /// The people in the circle, longest first, or nil for no circle.
     var members: [String]?
     var name = "Friday Crew"
+    /// The circle that the link is to.
+    var invitedTo = "Friday Crew"
     var you = "Ana"
     var hasLink = false
     var alreadyJoined = false
@@ -80,7 +82,7 @@ final class FakeCircleServer {
             return invite
         case "POST /preview":
             let names = #"["Sam", "Priya", "Leo", "Nina"]"#
-            return #"{ "alreadyJoined": \#(alreadyJoined), "circle": { "name": "\#(name)", "memberNames": \#(names) } }"#
+            return #"{ "alreadyJoined": \#(alreadyJoined), "circle": { "name": "\#(invitedTo)", "memberNames": \#(names) } }"#
         case "POST /join":
             (members, you) = (["Sam", body["memberName"]!], body["memberName"]!)
         default:

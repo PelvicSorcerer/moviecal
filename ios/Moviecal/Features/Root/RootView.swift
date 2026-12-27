@@ -38,7 +38,7 @@ struct RootView: View {
         self.openingPage = openingPage
         self.firstSteps = firstSteps
         self.friends = friends
-        _joinList = State(initialValue: JoinListViewModel(apiClient: apiClient))
+        _joinList = State(initialValue: JoinListViewModel(apiClient: apiClient, friends: friends))
     }
 
     var body: some View {
@@ -63,8 +63,21 @@ struct RootView: View {
             .environment(navigator)
             .environment(openingPage)
             .environment(firstSteps)
-            .sheet(isPresented: $joinList.isPresented) {
-                JoinListView(viewModel: joinList, onSignIn: { await authStore.endSession() })
+            .sheet(isPresented: $joinList.isPresented, onDismiss: joinList.closed) {
+                if let circle = joinList.circle {
+                    JoinCircleSheet(
+                        viewModel: circle,
+                        onClose: { joinList.isPresented = false },
+                        // The session may have ended while joining.
+                        onJoined: { if isSignedIn { navigator.openFriends() } },
+                        onSignIn: {
+                            joinList.waitForSignIn()
+                            Task { await authStore.endSession() }
+                        }
+                    )
+                } else {
+                    JoinListView(viewModel: joinList, onSignIn: { await authStore.endSession() })
+                }
             }
             // SwiftUI closes an open sheet, and drops the new one, when this
             // view shows a sheet over it. So the invite waits for its turn.
@@ -106,8 +119,9 @@ struct RootView: View {
             .contains { $0.rootViewController?.presentedViewController != nil }
     }
 
+    private var isSignedIn: Bool { if case .signedIn = authStore.state { true } else { false } }
+
     private func open(_ url: URL) {
-        var isSignedIn: Bool { if case .signedIn = authStore.state { true } else { false } }
         if joinList.open(url, isSignedIn: isSignedIn) {
             navigator.makeWayForInvite()
         } else {
