@@ -154,10 +154,10 @@ Friends circles (MOV-636, `20261227040000_mov_636_friend_circles.sql`):
   | `friend_circle_shared_movies()` | any member | `movie_id` and the `member_ids` who also want to see it |
   | `current_friend_circle_id()` | anyone | their circle, or null; the read policies use it |
 
-- No function renames a circle, changes a member's name, or previews a link. Signed-in clients can't do these directly either.
+- No function renames a circle, changes a member's name, or previews a link, and signed-in clients can't do these directly. The server does them with the service role, after checking the caller (`src/lib/friends`).
 - Refusals: `42501` not allowed (the same for someone in no circle), `22023` a bad name or hash, `MC001` already in a circle, `MC002` the circle has its 20 people.
 - Every function that writes to an existing circle locks its row `FOR UPDATE` first, so changes to one circle happen one at a time. Joining rechecks the link and counts the members under that lock.
-- Replacing the link does not remove anyone. Removing someone does not replace the link, so a person who still has a live link can join again until it is replaced.
+- Replacing the link does not remove anyone. Removing someone does not replace the link, so a person who still has a live link can join again until it is replaced. The API replaces it first when it removes someone.
 - An `AFTER DELETE` trigger on `friend_circle_members` deletes a circle with nobody left, and its link goes with it. It takes the same lock, so two last people going at once can't leave an empty circle. It also covers account deletion, which removes the membership through the foreign key.
 - If an account deletion and another change to its circle deadlock, Postgres cancels one; nothing is half done, and it can be tried again.
 - To undo it, a new migration drops the three tables and these functions. Undo movie plans (below) first, because they refer to circles and members.
