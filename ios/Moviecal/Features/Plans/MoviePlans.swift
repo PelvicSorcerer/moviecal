@@ -13,6 +13,8 @@ final class MoviePlans {
     @ObservationIgnored private(set) var firstLoad: Task<Void, Never>?
 
     private let apiClient: APIClient
+    /// What the person has seen of each plan.
+    private var looks: PlanLooks
     /// The person's id in their circle, or nil in no circle.
     @ObservationIgnored private var membership: String?
     /// By TMDb id. Closing the screen keeps the choices, and the plan's id, so
@@ -38,12 +40,18 @@ final class MoviePlans {
     /// Answers for someone who has since signed out are ignored.
     @ObservationIgnored private var visit = 0
 
-    init(apiClient: APIClient) {
+    /// Times being added, by plan. Kept like the drafts.
+    @ObservationIgnored private var additions: [MoviePlan.ID: PlanDraft] = [:]
+
+    init(apiClient: APIClient, defaults: UserDefaults = .standard) {
         self.apiClient = apiClient
+        looks = PlanLooks(defaults: defaults)
     }
 
     func circleChanged(to new: String?) {
         guard new != membership else { return }
+        // They left, or joined again under another id.
+        if let membership { looks.save(nil, for: membership) }
         clear()
         membership = new
         if new != nil { firstLoad = Task { await load() } }
@@ -57,6 +65,7 @@ final class MoviePlans {
         plans = nil
         loadFailed = false
         drafts = [:]
+        additions = [:]
         activity = [:]
         problems = [:]
         nextAnswer = [:]
@@ -74,6 +83,7 @@ final class MoviePlans {
             guard load == latestLoad else { return }
             plans = merge(loaded, askedAt: start)
             loadFailed = false
+            if let membership { looks.keepOnly(loaded.map(\.id), for: membership) }
         } catch {
             guard load == latestLoad, !Task.isCancelled else { return }
             loadFailed = true
@@ -113,10 +123,51 @@ final class MoviePlans {
             guard let self, let draft, self.drafts[movie.tmdbId] === draft else { return }
             self.drafts[movie.tmdbId] = nil
             self.show(plan, for: plan.id)
+            self.looked(at: plan.id)
         }
         drafts[movie.tmdbId] = draft
         return draft
     }
+
+    /// Times being added to a plan, with what was chosen before.
+    func draft(
+        addingTo plan: MoviePlan, savedZip: SavedZipCode = SavedZipCode(), today: String = WatchlistArrangement.day()
+    ) -> PlanDraft {
+        if let draft = additions[plan.id], draft.today == today {
+            draft.reopen(addingTo: plan)
+            return draft
+        }
+        let draft = PlanDraft(
+            movie: plan.movie, people: [], wanting: [], addingTo: plan, apiClient: apiClient, savedZip: savedZip,
+            today: today
+        )
+        draft.onAsked = { [weak self, weak draft] plan in
+            guard let self, let draft, self.additions[plan.id] === draft else { return }
+            self.additions[plan.id] = nil
+            self.show(plan, for: plan.id)
+        }
+        additions[plan.id] = draft
+        return draft
+    }
+
+    // MARK: - What's new
+
+    /// Whether the Friends tab gets a dot.
+    var hasNews: Bool { plans?.contains { news(of: $0) != nil } == true }
+
+    /// Nil once the person opened the plan as it is now, and when it is over.
+    func news(of plan: MoviePlan) -> PlanNews? {
+        plan.isOver ? nil : membership.flatMap { looks.news(of: plan, for: $0) }
+    }
+
+    /// The person has the plan on screen.
+    func looked(at id: MoviePlan.ID) {
+        guard let membership, let plan = plan(id) else { return }
+        looks.save(plan, for: membership)
+    }
+
+    /// After deleting the account. Others who use this phone lose only marks.
+    func forget() { looks.forget() }
 
     // MARK: - Answering and picking
 

@@ -117,6 +117,15 @@ final class FirstStepsTests: XCTestCase {
         XCTAssertEqual(step(launch(), [personal], ["p": empty]), .welcome)
     }
 
+    func testACalendarCountsAsSetUpForItsAccountOnly() {
+        XCTAssertFalse(launch().hasCalendar)
+        launch().end(.calendarTip)
+        XCTAssertFalse(launch().hasCalendar, "Only looked at the page")
+        launch().end(.calendarSetUp)
+        XCTAssertTrue(launch().hasCalendar)
+        XCTAssertFalse(launch(as: UUID()).hasCalendar)
+    }
+
     // MARK: - Accounts
 
     func testEachAccountOnThePhoneHasItsOwn() {

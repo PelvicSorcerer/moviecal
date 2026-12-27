@@ -191,7 +191,7 @@ struct WatchlistsContentView: View {
                     switch firstStep {
                     case .welcome: WelcomeSection(onAction: onFirstStep)
                     case .calendarTip: CalendarTipSection(onAction: onFirstStep)
-                    case nil: EmptyView()
+                    case .calendarSetUp, nil: EmptyView()
                     }
                 }
                 .listStyle(.insetGrouped)

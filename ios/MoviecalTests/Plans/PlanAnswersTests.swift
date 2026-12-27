@@ -204,11 +204,14 @@ final class PlanAnswersTests: XCTestCase {
 }
 
 /// One plan of Ana, who manages it, Sam and Leo. Sam marked the first time.
-private final class AnswerServer {
+final class AnswerServer {
     var marks: [String: [String]] = ["Sam": ["t0"]]
     private(set) var going: Set<String> = []
     private(set) var requests: [String] = []
     var isCancelled = false
+    /// Refuses the next times that are added.
+    var refusal: String?
+    private(set) var added: [[String: Any]] = []
     var isOffline = false
     /// Carries out the next change, but loses its reply.
     var losesReply = false
@@ -235,7 +238,7 @@ private final class AnswerServer {
         if isOffline { throw URLError(.notConnectedToInternet) }
         if url.lastPathComponent == "plans" { return try reply(url, ["plans": isCancelled ? [] : [plan]]) }
         if isCancelled { return refuse(url, 404, "plan_not_found") }
-        let body = request.httpMethod == "PUT"
+        let body = request.httpMethod == "PUT" || request.httpMethod == "POST"
             ? try JSONSerialization.jsonObject(with: FakeImportServer.body(of: request)) as! [String: Any] : [:]
         switch "\(request.httpMethod!) \(url.lastPathComponent)" {
         case "PUT answer":
@@ -247,6 +250,9 @@ private final class AnswerServer {
         case "PUT going":
             guard body["timeId"] as? String == picked else { return refuse(url, 409, "picked_time_changed") }
             if body["going"] as! Bool { going.insert("Ana") } else { going.remove("Ana") }
+        case "POST times":
+            if let refusal { return refuse(url, 409, refusal) }
+            added += body["times"] as! [[String: Any]]
         case "DELETE p":
             isCancelled = true
         default:
@@ -261,6 +267,7 @@ private final class AnswerServer {
 
     private var plan: [String: Any] {
         let times = [("t0", "2027-01-01T19:00", "AMC Riverside"), ("t1", "2027-01-02T14:10", "Malco Downtown")]
+            + added.enumerated().map { ("a\($0)", $1["startsAt"] as! String, $1["theaterName"] as! String) }
         return [
             "id": "p", "movie": ["id": 1, "tmdbId": 603, "title": "The Matrix"], "credits": [], "canManage": true,
             "isOver": false, "pickedTimeId": picked ?? NSNull(),

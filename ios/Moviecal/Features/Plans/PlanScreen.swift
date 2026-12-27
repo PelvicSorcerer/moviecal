@@ -7,6 +7,10 @@ struct PlanScreen: View {
 
     @State private var isPicking = false
     @State private var isCancelling = false
+    @State private var isSettingUpCalendar = false
+    @State private var adding: PlanDraft?
+    @State private var isShown = false
+    @Environment(FirstSteps.self) private var firstSteps: FirstSteps?
     @Environment(\.dismiss) private var dismiss
 
     private var plans: MoviePlans { friends.plans }
@@ -16,12 +20,20 @@ struct PlanScreen: View {
             if let plan = plans.plan(id) {
                 PlanContentView(
                     plan: plan, circle: friends.circle, activity: plans.activity[id], problem: plans.problems[id],
+                    hasCalendar: firstSteps?.hasCalendar == true,
                     onAnswer: { answer in Task { await plans.answer(id, answer) } },
                     onGoing: { going in Task { await plans.setGoing(going, in: id) } },
-                    onPick: { isPicking = true }
+                    onPick: { isPicking = true },
+                    onCalendar: { isSettingUpCalendar = true }
                 )
                 .refreshable { await plans.load() }
                 .toolbar {
+                    if !plan.isOver {
+                        ToolbarItem(placement: .topBarTrailing) {
+                            Button("Add Times", systemImage: "plus") { adding = plans.draft(addingTo: plan) }
+                                .accessibilityIdentifier("plan.add")
+                        }
+                    }
                     if plan.canManage { ToolbarItem(placement: .topBarTrailing) { menu(plan) } }
                 }
                 .alert("Cancel this plan?", isPresented: $isCancelling) {
@@ -47,7 +59,25 @@ struct PlanScreen: View {
         .onChange(of: plans.problems[id]) { _, problem in
             if let problem { AccessibilityNotification.Announcement(problem).post() }
         }
-        .onDisappear { plans.forgetProblem(id) }
+        .sheet(item: $adding) { draft in
+            NavigationStack { PlanTimesView(draft: draft, circle: friends.circle) }.closesWhenNavigating()
+        }
+        .sheet(isPresented: $isSettingUpCalendar) {
+            NavigationStack {
+                CalendarSubscriptionView(apiClient: friends.apiClient)
+                    .toolbar { ToolbarItem(placement: .topBarTrailing) { SheetCloseButton() } }
+            }
+            .closesWhenNavigating()
+        }
+        // Not while another tab is in front.
+        .onChange(of: isShown ? plans.plan(id) : nil, initial: true) { _, plan in
+            if plan != nil { plans.looked(at: id) }
+        }
+        .onAppear { isShown = true }
+        .onDisappear {
+            isShown = false
+            plans.forgetProblem(id)
+        }
     }
 
     private func menu(_ plan: MoviePlan) -> some View {
@@ -69,9 +99,11 @@ struct PlanContentView: View {
     let circle: FriendCircle?
     var activity: MoviePlans.Activity?
     var problem: String?
+    var hasCalendar = false
     var onAnswer: (PlanAnswer) -> Void = { _ in }
     var onGoing: (Bool) -> Void = { _ in }
     var onPick: () -> Void = {}
+    var onCalendar: () -> Void = {}
 
     @Environment(\.dynamicTypeSize) private var typeSize
 
@@ -153,6 +185,7 @@ struct PlanContentView: View {
                     .accessibilityIdentifier("plan.tickets")
             }
         }
+        if isGoing, !time.isPast { calendar }
         Section("Who’s going") {
             ForEach(plan.goingFirst) { person in
                 let layout = typeSize.isAccessibilitySize
@@ -164,6 +197,21 @@ struct PlanContentView: View {
                 }
                 .accessibilityElement(children: .combine)
             }
+        }
+    }
+
+    private var calendar: some View {
+        Section {
+            if hasCalendar {
+                Label("In your MovieCal calendar", systemImage: "calendar")
+            } else {
+                Button("Set Up Your MovieCal Calendar", systemImage: "calendar.badge.plus", action: onCalendar)
+                    .accessibilityIdentifier("plan.calendar")
+            }
+        } footer: {
+            Text(hasCalendar
+                ? "Calendar apps can take hours to show a new time."
+                : "This time is in it while you’re going. Calendar apps can take hours to show a new time.")
         }
     }
 

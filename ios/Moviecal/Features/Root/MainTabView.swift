@@ -15,6 +15,11 @@ struct MainTabView: View {
 
     private var isOnFriends: Bool { navigator.tab == .friends }
 
+    private var tabLabel: String {
+        let news = [friends.shared.hasNew ? "new movies" : nil, friends.plans.hasNews ? "news in your plans" : nil]
+        return (["Friends"] + news.compactMap { $0 }).joined(separator: ", ")
+    }
+
     var body: some View {
         TabView(selection: $navigator.tab) {
             SearchView(apiClient: apiClient, path: $navigator.searchPath, term: $navigator.searchTerm)
@@ -32,10 +37,10 @@ struct MainTabView: View {
             FriendsView(viewModel: friends, apiClient: apiClient)
                 .tabItem {
                     Label("Friends", systemImage: "person.2")
-                        .accessibilityLabel(friends.shared.hasNew ? "Friends, new movies" : "Friends")
+                        .accessibilityLabel(tabLabel)
                 }
                 // Without words, a badge is a dot.
-                .badge(friends.shared.hasNew ? Text(verbatim: "") : nil)
+                .badge(friends.shared.hasNew || friends.plans.hasNews ? Text(verbatim: "") : nil)
                 .tag(AppNavigator.Tab.friends)
         }
         // Here, so that the tab can say there is something new before it's opened.

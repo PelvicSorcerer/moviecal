@@ -331,6 +331,14 @@ public final class APIClient {
         return body.plan
     }
 
+    /// Offers more times, also after one is picked. Safe to repeat.
+    func addPlanTimes(id: String, _ times: [NewPlanTime], timeZone: String) async throws -> MoviePlan {
+        var request = try await makeRequest(path: "/api/v1/friends/plans/\(id)/times", method: "POST")
+        request.httpBody = try encoder.encode(PlanTimesRequestBody(timeZone: timeZone, times: times))
+        let body: PlanResponseBody = try await send(request, savingReply: false)
+        return body.plan
+    }
+
     /// Replaces the caller's whole answer. Only before a time is picked.
     func answerPlan(id: String, _ answer: PlanAnswer) async throws -> MoviePlan {
         try await changePlan(id, "answer", answer)
@@ -652,6 +660,11 @@ private struct RemovedFriendResponseBody: Decodable {
 
 private struct SharedMoviesResponseBody: Decodable {
     let movies: [SharedMovie]
+}
+
+private struct PlanTimesRequestBody: Encodable {
+    let timeZone: String
+    let times: [NewPlanTime]
 }
 
 private struct PlanGoingRequestBody: Encodable {

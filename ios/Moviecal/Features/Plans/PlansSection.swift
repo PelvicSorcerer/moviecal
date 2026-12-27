@@ -3,6 +3,7 @@ import SwiftUI
 /// "Plans" on the Friends tab: each plan and how many friends have answered.
 struct PlansSection: View {
     let plans: [MoviePlan]
+    var news: (MoviePlan) -> PlanNews? = { _ in nil }
     var loadFailed = false
     var onOpen: (MoviePlan.ID) -> Void = { _ in }
     var onRetry: () async -> Void = {}
@@ -32,6 +33,11 @@ struct PlansSection: View {
         }
     }
 
+    private func text(_ plan: MoviePlan) -> Text {
+        guard let news = news(plan) else { return Text(plan.answeredText) }
+        return Text("\(Text(news.rawValue).bold().foregroundStyle(Color.accentColor)) · \(plan.answeredText)")
+    }
+
     private func row(_ plan: MoviePlan) -> some View {
         HStack(spacing: 14) {
             Image(systemName: "calendar")
@@ -40,7 +46,7 @@ struct PlansSection: View {
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 Text(verbatim: plan.movie.title).font(.headline)
-                Text(plan.answeredText).font(.subheadline).foregroundStyle(.secondary)
+                text(plan).font(.subheadline).foregroundStyle(.secondary)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             RowChevron()

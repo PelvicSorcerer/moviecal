@@ -37,7 +37,7 @@ final class FriendsViewModel {
     let shared: SharedMovies
     let plans: MoviePlans
 
-    private let apiClient: APIClient
+    let apiClient: APIClient
     /// Answers that were asked for before a newer change are ignored.
     private var latestLoad = 0
     /// Answers for someone who has since signed out are ignored.
@@ -46,7 +46,7 @@ final class FriendsViewModel {
     init(apiClient: APIClient, defaults: UserDefaults = .standard) {
         self.apiClient = apiClient
         shared = SharedMovies(apiClient: apiClient, defaults: defaults)
-        plans = MoviePlans(apiClient: apiClient)
+        plans = MoviePlans(apiClient: apiClient, defaults: defaults)
     }
 
     var circle: FriendCircle? {

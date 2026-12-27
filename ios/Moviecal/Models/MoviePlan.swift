@@ -51,6 +51,11 @@ struct MoviePlan: Decodable, Equatable, Identifiable {
     var pickedTimeId: String?
     var isOver = false
 
+    /// Whether the plan has a time, as the server compares them.
+    func has(_ time: NewPlanTime) -> Bool {
+        times.contains { $0.startsAt == time.startsAt && $0.place.lowercased() == time.place.lowercased() }
+    }
+
     var friends: [Person] { people.filter { !$0.isYou } }
 
     /// The row on the Friends tab. The person's own answer doesn't count.
@@ -128,6 +133,7 @@ enum PlanRefusal: String, Error {
     case timePicked = "time_picked"
     case pickedTimeChanged = "picked_time_changed"
     case planOver = "plan_over"
+    case tooManyTimes = "too_many_times"
 }
 
 /// Reads and writes a theater's clock. Nothing is converted between time zones.

@@ -35,7 +35,7 @@ struct PlanSheetView: View {
 }
 
 /// Choosing times and asking. Closing it keeps the choices until they are asked about.
-private struct PlanTimesView: View {
+struct PlanTimesView: View {
     let draft: PlanDraft
     let circle: FriendCircle?
 
@@ -49,7 +49,7 @@ private struct PlanTimesView: View {
 
     var body: some View {
         Group {
-            if let plan = draft.plan {
+            if let plan = draft.plan, draft.existing == nil {
                 TellFriendsView(
                     title: "You asked \(plan.friends.map(\.name).inWords)",
                     text: "MovieCal doesn’t notify them, so tell your group chat. The plan is on the Friends tab.",
@@ -66,7 +66,7 @@ private struct PlanTimesView: View {
                 }
             }
         }
-        .navigationTitle("Plan a Time")
+        .navigationTitle(draft.existing == nil ? "Plan a Time" : "Add Times")
         .navigationBarTitleDisplayMode(.inline)
         .interactiveDismissDisabled(draft.isAsking)
         .sheet(item: $sheet) { sheet in
@@ -85,7 +85,9 @@ private struct PlanTimesView: View {
         .onChange(of: draft.errorMessage) { _, message in
             if let message { AccessibilityNotification.Announcement(message).post() }
         }
-        .onChange(of: draft.plan == nil) { AccessibilityNotification.ScreenChanged().post() }
+        .onChange(of: draft.plan == nil) {
+            if draft.existing == nil { AccessibilityNotification.ScreenChanged().post() } else { dismiss() }
+        }
     }
 }
 
@@ -131,7 +133,7 @@ struct PlanTimesContentView: View {
                 }
             }
             if !draft.chosen.isEmpty {
-                Section("Times you’ll ask about") {
+                Section(draft.existing == nil ? "Times you’ll ask about" : "Times you’ll add") {
                     ForEach(draft.chosen) { chosen($0) }
                 }
             }
@@ -173,7 +175,8 @@ struct PlanTimesContentView: View {
             let time = draft.time(for: showing, at: theater)
             let isChosen = draft.isChosen(time)
             let text = showing.timeText(on: day)
-            let problem = showing.soldOut ? "Sold out" : draft.isPast(showing.startsAt) ? "Started" : nil
+            let problem = draft.isOffered(time) ? "In the plan"
+                : showing.soldOut ? "Sold out" : draft.isPast(showing.startsAt) ? "Started" : nil
             Button { draft.toggle(time) } label: {
                 ShowtimeChip(time: [text, problem].compactMap { $0 }.joined(separator: " · "), format: showing.format)
                     .fontWeight(isChosen ? .semibold : nil)
@@ -215,20 +218,9 @@ struct PlanTimesContentView: View {
                     .foregroundStyle(.red)
                     .accessibilityIdentifier("plan.error")
             }
-            let layout = typeSize.isAccessibilitySize
-                ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout(spacing: 10))
-            layout {
-                FriendInitials(people: circle.initials(of: draft.askedPeople.map { ($0.id, $0.name) }))
-                Text(verbatim: draft.askingText).frame(maxWidth: .infinity, alignment: .leading)
-                Button("Change", action: onPeople)
-                    .buttonStyle(.borderless)
-                    .frame(minWidth: 44, minHeight: 44)
-                    .accessibilityLabel("Change who to ask")
-                    .accessibilityIdentifier("plan.people")
-            }
-            .font(.subheadline)
+            if draft.existing == nil { people }
             Button { Task { await draft.ask() } } label: {
-                Text(draft.isAsking ? "Asking…" : draft.askTitle).frame(maxWidth: .infinity)
+                Text(draft.isAsking ? "Sending…" : draft.askTitle).frame(maxWidth: .infinity)
             }
             .font(.headline)
             .controlSize(.large)
@@ -237,6 +229,21 @@ struct PlanTimesContentView: View {
             .disabled(!draft.canAsk)
             .accessibilityIdentifier("plan.ask")
         }
+    }
+
+    private var people: some View {
+        let layout = typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout(spacing: 10))
+        return layout {
+            FriendInitials(people: circle.initials(of: draft.askedPeople.map { ($0.id, $0.name) }))
+            Text(verbatim: draft.askingText).frame(maxWidth: .infinity, alignment: .leading)
+            Button("Change", action: onPeople)
+                .buttonStyle(.borderless)
+                .frame(minWidth: 44, minHeight: 44)
+                .accessibilityLabel("Change who to ask")
+                .accessibilityIdentifier("plan.people")
+        }
+        .font(.subheadline)
     }
 }
 
