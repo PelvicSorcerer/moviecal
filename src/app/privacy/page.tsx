@@ -65,6 +65,11 @@ export default function PrivacyPage() {
             picked and whether you are going.
           </li>
           <li>Your private calendar link, and the invite links for lists you share and for your circle.</li>
+          <li>
+            If you turn on notifications in the iPhone app: an address Apple gives the app for reaching it
+            on that phone, when you turned them on and when the app last confirmed it. We delete it when
+            you turn notifications off in the app, sign out on that phone or delete your account.
+          </li>
           <li>Records of when your account was created and when you signed in.</li>
         </List>
         <p>

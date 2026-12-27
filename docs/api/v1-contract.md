@@ -423,6 +423,18 @@ Supabase makes a user as soon as an unknown Apple or Google account signs in. Be
 - Afterwards the old bearer token gets `401` everywhere and the old calendar link returns `404`.
 - Both: `401` for a missing or invalid bearer. Cookies are never read.
 
+### Notifications on a phone
+
+Bearer-only (MOV-661). `/api/v1/push-device` says whether this phone gets the caller's notifications. Both requests take `{ "token": string }`: the device token Apple gave the app, in hexadecimal. Don't assume its length; up to 512 characters are accepted, in either case.
+
+The token is as private as a password. Send it only in the body, and don't log it. No answer holds it.
+
+- `PUT` answers `204`: the phone gets the caller's notifications, and no other account's. Send it again whenever the app starts with notifications on: that confirms it, and Apple can change the token.
+- `DELETE` answers `204`: the phone no longer gets them. Send it when the person turns notifications off, and before signing out. The answer is the same when the phone was not registered or belongs to another account, and then nothing changes.
+- An account has at most 10 phones. One more replaces the one confirmed longest ago.
+- Deleting the account forgets its phones.
+- `400` for a missing token or one that isn't hexadecimal. `401` and `500` are as everywhere.
+
 ### Calendar
 
 ### `GET /api/v1/calendar-token`
