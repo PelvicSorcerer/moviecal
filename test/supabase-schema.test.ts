@@ -533,3 +533,34 @@ describe('counted lists migration (MOV-657)', () => {
       .toEqual(['for key share;', 'for key share nowait;', 'for key share nowait;']);
   });
 });
+
+describe('push devices migration (MOV-661)', () => {
+  const sql = readFileSync('supabase/migrations/20261227180000_mov_661_push_devices.sql', 'utf8');
+  const functions = ['register_push_device', 'forget_push_device'];
+
+  it('only adds: it changes no existing table, function, or row, and adds no trigger', () => {
+    expect(sql).not.toMatch(/^(drop|update|delete|truncate|insert)\b|create or replace|create trigger/im);
+    expect(sql.match(/(?<=^(?:create|alter) table public\.)\w+/gm)).toEqual(['push_devices', 'push_devices']);
+  });
+
+  it('keeps the table and its functions for the server alone', () => {
+    expect(sql).toContain('alter table public.push_devices enable row level security;');
+    expect(sql).toContain('revoke all on table public.push_devices from public, anon, authenticated;');
+    expect(sql).not.toMatch(/^create policy|security definer|^to authenticated/m);
+    expect(sql.match(/^grant .* on table .*;$/gm))
+      .toEqual(['grant select, insert, update, delete on table public.push_devices to service_role;']);
+
+    expect([...sql.matchAll(/^create function public\.(\w+)\(/gm)].map(([, name]) => name)).toEqual(functions);
+    const revoked = sql.match(/^revoke all on function([\s\S]*?)from public, anon, authenticated, service_role;/m)?.[1];
+    const granted = sql.match(/^grant execute on function([\s\S]*?)to service_role;/m)?.[1];
+    for (const name of functions) {
+      expect(revoked).toContain(`public.${name}(`);
+      expect(granted).toContain(`public.${name}(`);
+    }
+    expect(sql.match(/^set search_path = ''$/gm)).toHaveLength(2);
+  });
+
+  it('deletes the phones with their account', () => {
+    expect(sql).toContain('user_id uuid not null references auth.users (id) on delete cascade');
+  });
+});
