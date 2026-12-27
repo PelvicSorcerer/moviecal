@@ -49,6 +49,10 @@ describe('Supabase migration ordering', () => {
     expect(migrations.indexOf(
       '20261227050000_mov_643_movie_plans.sql',
     )).toBeGreaterThan(migrations.indexOf('20261227040000_mov_636_friend_circles.sql'));
+    // Replaces the shared-movies function that the circles migration creates.
+    expect(migrations.indexOf(
+      '20261227150000_mov_657_counted_lists.sql',
+    )).toBeGreaterThan(migrations.indexOf('20261227040000_mov_636_friend_circles.sql'));
     expect(new Set(timestamps).size).toBe(timestamps.length);
   });
 });

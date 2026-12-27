@@ -40,6 +40,20 @@ export interface Database {
         };
         Relationships: [];
       };
+      friend_circle_counted_lists: {
+        Row: {
+          member_id: string;
+          membership_id: string;
+          watchlist_id: string;
+        };
+        Insert: {
+          member_id: string;
+          membership_id: string;
+          watchlist_id: string;
+        };
+        Update: Partial<Database['public']['Tables']['friend_circle_counted_lists']['Row']>;
+        Relationships: [];
+      };
       friend_circle_invite_links: {
         Row: {
           circle_id: string;
@@ -387,6 +401,17 @@ export interface Database {
         Args: Record<string, never>;
         Returns: string | null;
       };
+      current_friend_circle_counted_list_ids: {
+        Args: Record<string, never>;
+        Returns: string[];
+      };
+      set_friend_circle_list_counts: {
+        Args: {
+          counts: boolean;
+          target_watchlist_id: string;
+        };
+        Returns: undefined;
+      };
       add_friend_plan_times: {
         Args: {
           new_times: FriendPlanTimeInput[];
@@ -439,6 +464,7 @@ export interface Database {
       friend_circle_shared_movies: {
         Args: Record<string, never>;
         Returns: {
+          already_known: boolean;
           member_ids: string[];
           movie_id: number;
         }[];

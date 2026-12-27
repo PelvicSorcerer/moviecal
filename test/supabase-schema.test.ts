@@ -496,3 +496,40 @@ describe('movie plans migration (MOV-643)', () => {
     expect(waits).toEqual(['lock_friend_plan', 'start_friend_plan']);
   });
 });
+
+describe('counted lists migration (MOV-657)', () => {
+  const sql = readFileSync('supabase/migrations/20261227150000_mov_657_counted_lists.sql', 'utf8');
+  const functions = [
+    'set_friend_circle_list_counts', 'current_friend_circle_counted_list_ids', 'friend_circle_shared_movies',
+  ];
+
+  it('replaces the shared-movies function, and changes no existing table or row', () => {
+    expect(sql.match(/^drop .*$/gm)).toEqual(['drop function public.friend_circle_shared_movies();']);
+    expect(sql).not.toMatch(/^(update|delete|truncate|insert)\b|create or replace|create trigger/im);
+    expect(sql.match(/(?<=^(?:create|alter) table public\.)\w+/gm))
+      .toEqual(['friend_circle_counted_lists', 'friend_circle_counted_lists']);
+  });
+
+  it('keeps the table from every signed-in client', () => {
+    expect(sql).toContain('alter table public.friend_circle_counted_lists enable row level security;');
+    expect(sql).toContain('revoke all on table public.friend_circle_counted_lists from public, anon, authenticated;');
+    expect(sql).not.toMatch(/^create policy|on table [\w.]+ to authenticated/m);
+  });
+
+  it('revokes every function it creates, and grants them to signed-in people only', () => {
+    expect([...sql.matchAll(/^create function public\.(\w+)\(/gm)].map(([, name]) => name)).toEqual(functions);
+    const revoked = sql.match(/^revoke all on function([\s\S]*?)from public, anon, authenticated, service_role;/m)?.[1];
+    const granted = sql.match(/^grant execute on function([\s\S]*?)to authenticated;/m)?.[1];
+    for (const name of functions) {
+      expect(revoked).toContain(`public.${name}(`);
+      expect(granted).toContain(`public.${name}(`);
+    }
+    expect(sql.match(/^set search_path = ''$/gm)).toHaveLength(3);
+  });
+
+  // Anything that waits while holding the circle can deadlock with an account deletion.
+  it('waits for the circle only', () => {
+    expect(sql.match(/^\s*for (?:update|key share).*;$/gm)?.map((line) => line.trim()))
+      .toEqual(['for key share;', 'for key share nowait;', 'for key share nowait;']);
+  });
+});

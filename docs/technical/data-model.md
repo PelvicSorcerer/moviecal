@@ -77,6 +77,12 @@ friend_circle_invite_links
 - revoked_at TIMESTAMP WITH TIME ZONE NULL
 - UNIQUE(circle_id) WHERE revoked_at IS NULL
 
+friend_circle_counted_lists
+- member_id UUID NOT NULL REFERENCES friend_circle_members(id)
+- membership_id UUID NOT NULL REFERENCES watchlist_memberships(id) ON UPDATE CASCADE
+- watchlist_id UUID NOT NULL (the list that was chosen)
+- PRIMARY KEY (member_id, membership_id)
+
 friend_plans
 - id UUID PRIMARY KEY (chosen by the caller)
 - circle_id UUID NOT NULL REFERENCES friend_circles(id)
@@ -139,7 +145,7 @@ Ownership invariants (enforced in the database by `20260924000000_mov_330_watchl
 
 Friends circles (MOV-636, `20261227040000_mov_636_friend_circles.sql`):
 
-- A circle is separate from watchlists: it gives nobody access to a list. Interest in a movie is having it on your personal list, unwatched, so nothing about interest is stored here.
+- A circle is separate from watchlists: it gives nobody access to a list. Interest in a movie is having it, unwatched, on your personal list or on a shared list you chose to count (MOV-657, below).
 - The unique `user_id` is what keeps a person in one circle, also when they join two at once.
 - The person in charge is the member with the earliest `joined_at`, ties broken by `friend_circle_members.id`. It is never stored. Anything that says who is in charge must use this same rule.
 - Signed-in clients write only through these functions. Each acts as the JWT subject, on that person's own circle:
@@ -151,7 +157,7 @@ Friends circles (MOV-636, `20261227040000_mov_636_friend_circles.sql`):
   | `join_friend_circle(invite_token_hash, member_name)` | anyone in no circle, or already in this one | `joined`, `circle_id`, `circle_name`; no row for an unavailable link |
   | `leave_friend_circle()` | any member | false if they were in no circle |
   | `remove_friend_circle_member(target_member_id)` | person in charge | false if nobody in the circle has that id |
-  | `friend_circle_shared_movies()` | any member | `movie_id` and the `member_ids` who also want to see it |
+  | `friend_circle_shared_movies()` | any member | `movie_id`, the `member_ids` who also want to see it, and `already_known` (below) |
   | `current_friend_circle_id()` | anyone | their circle, or null; the read policies use it |
 
 - No function renames a circle, changes a member's name, or previews a link, and signed-in clients can't do these directly. The server does them with the service role, after checking the caller (`src/lib/friends`).
@@ -160,7 +166,24 @@ Friends circles (MOV-636, `20261227040000_mov_636_friend_circles.sql`):
 - Replacing the link does not remove anyone. Removing someone does not replace the link, so a person who still has a live link can join again until it is replaced. The API replaces it first when it removes someone.
 - An `AFTER DELETE` trigger on `friend_circle_members` deletes a circle with nobody left, and its link goes with it. It takes the same lock, so two last people going at once can't leave an empty circle. It also covers account deletion, which removes the membership through the foreign key.
 - If an account deletion and another change to its circle deadlock, Postgres cancels one; nothing is half done, and it can be tried again.
-- To undo it, a new migration drops the three tables and these functions. Undo movie plans (below) first, because they refer to circles and members.
+- To undo it, a new migration drops the three tables and these functions. Undo counted lists and movie plans (below) first, because they refer to circles and members.
+
+Counted lists (MOV-657, `20261227150000_mov_657_counted_lists.sql`):
+
+- The personal list always counts and is never stored. A row in `friend_circle_counted_lists` means that one person counts one shared list; no row means off, which is how every shared list starts.
+- A choice belongs to a place in the circle and a membership of the list. Leaving or being removed from either, deleting the list and deleting the account all delete it through the foreign keys, so joining again starts off. The account-deletion handover keeps the memberships of those who stay, and so their choices.
+- Signed-in clients can't touch the table. They use two functions, which act as the JWT subject:
+
+  | Function | Who | Does |
+  | --- | --- | --- |
+  | `set_friend_circle_list_counts(target_watchlist_id, counts)` | anyone in a circle, for a shared list they are an accepted member of | Turns the list on or off for them. Repeating it changes nothing. |
+  | `current_friend_circle_counted_list_ids()` | anyone | The shared lists they count. |
+
+- `friend_circle_shared_movies()` uses the same conditions: the membership is accepted, is still theirs and is still for the list that was chosen. A friend is named once for a movie, however many of their lists have it.
+- **`already_known`** is true when, for every friend named on the movie, some shared list with that movie is counted by both that friend and the caller. Those movies are no news to the caller, so the Friends tab leaves them out; a movie's own page still names everyone.
+- Refusals: `42501` for no circle, a personal list, a list they aren't an accepted member of and one that doesn't exist, all alike, so a caller that must tell these apart reads the circle first; `22023` when `counts` is null; `55P03` when they are leaving the list or the circle at this very moment, so nothing changed and it can be tried again.
+- Choosing waits for the circle's lock only, and takes the member and the membership with `NOWAIT`, for the reason given under movie plans. If deleting an account and removing the same person from the circle deadlock, Postgres cancels one, as above.
+- To undo it, a new migration drops the two functions and the table, and puts back `friend_circle_shared_movies()` from MOV-636.
 
 Movie plans (MOV-643, `20261227050000_mov_643_movie_plans.sql`):
 

@@ -1,5 +1,5 @@
 /**
- * MOV-636 and MOV-643: friends circles and movie plans, called the way a signed-in
+ * MOV-636, MOV-643 and MOV-657: friends circles, movie plans and counted lists, called the way a signed-in
  * person's client can.
  *
  * Two people acting at the same moment is tested with one transaction held open
@@ -335,7 +335,7 @@ describe('friends circles — real database', () => {
     await want(outsider, ...movies);
     await watched(ana, anaWatched);
     await watched(ben, benWatched);
-    // Ben has this one only on a shared list, which never counts.
+    // Ben has this one only on a shared list, which doesn't count unless they turn it on.
     const list = await ok(admin.from('watchlists')
       .insert({ kind: 'shared', name: 'MOV-636', owner_user_id: ben.id }).select('id').single());
     await ok(admin.from('watchlist_items').insert({ movie_id: onSharedList, watchlist_id: list!.id }));
@@ -530,6 +530,327 @@ describe('friends circles — real database', () => {
       await open.commit();
       expect(await ok(leaving)).toBe(true);
       expect(await memberIds(id)).toEqual([ben.id]);
+    }, 60_000);
+  });
+});
+
+// Counted lists (MOV-657).
+
+const setCounts = (user: User, target_watchlist_id: string, counts: boolean) =>
+  user.client.rpc('set_friend_circle_list_counts', { counts, target_watchlist_id });
+const countedBy = async (user: User) =>
+  (await ok(user.client.rpc('current_friend_circle_counted_list_ids')))!.sort();
+
+/** A shared list that holds these movies. Its first person owns it. */
+async function makeList(people: User[], ...movies: number[]) {
+  const [owner, ...others] = people;
+  const list = (await ok(admin.from('watchlists')
+    .insert({ kind: 'shared', name: 'MOV-657', owner_user_id: owner.id }).select('id').single()))!.id;
+  for (const other of others) await addToList(list, other);
+  if (movies.length) {
+    await ok(admin.from('watchlist_items').insert(movies.map((movie_id) => ({ movie_id, watchlist_id: list }))));
+  }
+  return list;
+}
+
+const addToList = (watchlist_id: string, user: User, accepted_at: string | null = new Date().toISOString()) =>
+  ok(admin.from('watchlist_memberships').insert({ accepted_at, role: 'editor', user_id: user.id, watchlist_id }));
+const leaveList = (watchlist_id: string, user: User) => ok(admin.from('watchlist_memberships').delete()
+  .eq('watchlist_id', watchlist_id).eq('user_id', user.id));
+const choicesAbout = async (watchlist_id: string) =>
+  (await ok(admin.from('friend_circle_counted_lists').select().eq('watchlist_id', watchlist_id)))!;
+
+/** The movies someone shares that everyone named already shares a counted list for. */
+const knownTo = async (user: User) => (await ok(user.client.rpc('friend_circle_shared_movies')))!
+  .filter((row) => row.already_known).map((row) => row.movie_id).sort();
+
+describe('counted lists — real database', () => {
+  it('counts a chosen shared list for the person who chose it, in both directions', async () => {
+    const [ana, ben, cat, outsider] = await makeUsers(4);
+    const { id } = await makeCircle(ana, ben, cat);
+    const [a, b, c] = (await memberRows(id))!.map((row) => row.id);
+    const [both, benOnly, onTwoLists, unmatched] = await Promise.all(Array.from({ length: 4 }, makeMovie));
+    // Ana's lists are shared with Cat, who never chooses either.
+    const list = await makeList([ana, cat, outsider], both, onTwoLists, unmatched);
+    const second = await makeList([ana, cat], onTwoLists);
+    const bens = await makeList([ben], onTwoLists);
+    await want(ben, both, benOnly);
+    await want(ana, onTwoLists);
+    for (const user of [ana, ben, cat]) {
+      expect(await sharedBy(user)).toEqual({});
+      expect(await countedBy(user)).toEqual([]);
+    }
+
+    // On My Watchlist for one and a counted list for the other.
+    await ok(setCounts(ana, list, true));
+    await ok(setCounts(ana, list, true));
+    expect(await countedBy(ana)).toEqual([list]);
+    expect(await sharedBy(ana)).toEqual({ [both]: [b] });
+    expect(await sharedBy(ben)).toEqual({ [both]: [a] });
+
+    // On a counted list for each, and on three of Ana's: Ana is named once.
+    await ok(setCounts(ana, second, true));
+    await ok(setCounts(ben, bens, true));
+    expect(await countedBy(ana)).toEqual([list, second].sort());
+    expect(await sharedBy(ana)).toEqual({ [both]: [b], [onTwoLists]: [b] });
+    expect(await sharedBy(ben)).toEqual({ [both]: [a], [onTwoLists]: [a] });
+    expect(await knownTo(ana)).toEqual([]);
+
+    // Cat is on both of Ana's lists. Nothing counts for them, and they aren't told.
+    expect(await sharedBy(cat)).toEqual({});
+    expect(await countedBy(cat)).toEqual([]);
+    expect(JSON.stringify([await sharedBy(ana), await sharedBy(ben)])).not.toContain(c);
+    // The rows hold a movie, members and a flag: nothing that names a list.
+    for (const row of (await ok(ben.client.rpc('friend_circle_shared_movies')))!) {
+      expect(Object.keys(row).sort()).toEqual(['already_known', 'member_ids', 'movie_id']);
+    }
+
+    await ok(setCounts(ana, list, false));
+    await ok(setCounts(ana, list, false));
+    expect(await countedBy(ana)).toEqual([second]);
+    expect(await sharedBy(ana)).toEqual({ [onTwoLists]: [b] });
+    expect(await sharedBy(ben)).toEqual({ [onTwoLists]: [a] });
+  }, 60_000);
+
+  it('knows which movies two people share only through a list they both count', async () => {
+    const [ana, ben, cat] = await makeUsers(3);
+    const { id } = await makeCircle(ana, ben, cat);
+    const [a, b, c] = (await memberRows(id))!.map((row) => row.id);
+    const [movieA, movieB] = await Promise.all([makeMovie(), makeMovie()]);
+    const list = await makeList([ana, ben, cat], movieA, movieB);
+    await ok(setCounts(ana, list, true));
+    await ok(setCounts(ben, list, true));
+    // Having it on My Watchlist as well doesn't make it news.
+    await want(ana, movieA);
+    await want(ben, movieA);
+
+    expect(await sharedBy(ana)).toEqual({ [movieA]: [b], [movieB]: [b] });
+    expect(await knownTo(ana)).toEqual([movieA, movieB].sort());
+    expect(await knownTo(ben)).toEqual([movieA, movieB].sort());
+
+    // A third friend wants one another way: news to everyone, naming everyone.
+    await want(cat, movieA);
+    expect(await sharedBy(ana)).toEqual({ [movieA]: [b, c], [movieB]: [b] });
+    expect(await sharedBy(cat)).toEqual({ [movieA]: [a, b] });
+    expect(await knownTo(ana)).toEqual([movieB]);
+    expect(await knownTo(ben)).toEqual([movieB]);
+    expect(await knownTo(cat)).toEqual([]);
+
+    // Known again once Cat counts the list too, or through a different list for each.
+    await ok(setCounts(cat, list, true));
+    expect(await knownTo(cat)).toEqual([movieA, movieB].sort());
+    await ok(setCounts(cat, list, false));
+    const other = await makeList([cat, ana], movieA);
+    await ok(setCounts(cat, other, true));
+    await ok(setCounts(ana, other, true));
+    expect(await knownTo(ana)).toEqual([movieA, movieB].sort());
+    // Ben and Cat have no list in common that both count.
+    expect(await knownTo(ben)).toEqual([movieB]);
+
+    // Watched by one: it stops counting for them only.
+    await watched(ben, movieA);
+    expect(await sharedBy(ben)).toEqual({ [movieB]: [a] });
+    expect(await sharedBy(ana)).toEqual({ [movieA]: [c], [movieB]: [b] });
+    expect(await sharedBy(cat)).toEqual({ [movieA]: [a] });
+  }, 60_000);
+
+  it('forgets a choice with the list, the membership, the circle or the account', async () => {
+    const [ana, ben, cat] = await makeUsers(3);
+    const { hash } = await makeCircle(ana, ben);
+    const target = await makeMovie();
+    await want(ana, target);
+    const list = await makeList([cat, ben], target);
+    const matches = async () => Object.keys(await sharedBy(ana)).length;
+    const countIt = async () => {
+      await ok(setCounts(ben, list, true));
+      expect(await matches()).toBe(1);
+    };
+    const expectForgotten = async () => {
+      expect(await choicesAbout(list)).toEqual([]);
+      expect(await matches()).toBe(0);
+    };
+
+    // The list: leaving it and being removed from it are the same delete.
+    await countIt();
+    await leaveList(list, ben);
+    await expectForgotten();
+    await addToList(list, ben);
+    await expectForgotten();
+    expect(await countedBy(ben)).toEqual([]);
+
+    // The circle: leaving, then being removed.
+    await countIt();
+    await ok(leave(ben));
+    await expectForgotten();
+    expect(await countedBy(ben)).toEqual([]);
+    await ok(join(ben, hash));
+    await expectForgotten();
+    await countIt();
+    await ok(remove(ana, await memberIdOf(ben)));
+    await expectForgotten();
+    await ok(join(ben, hash));
+    await expectForgotten();
+
+    await countIt();
+    await ok(admin.from('watchlists').delete().eq('id', list));
+    await expectForgotten();
+
+    const last = await makeList([ben], target);
+    await ok(setCounts(ben, last, true));
+    expect(await matches()).toBe(1);
+    expect(await deleteAccount(ben)).toBeNull();
+    expect(await matches()).toBe(0);
+    expect(await choicesAbout(last)).toEqual([]);
+  }, 60_000);
+
+  it('keeps the choices of those who stay when a list is passed on', async () => {
+    const [owner, ben, cat, dan] = await makeUsers(4);
+    const { id } = await makeCircle(owner, ben, cat, dan);
+    const rows = (await memberRows(id))!.map((row) => row.id);
+    const target = await makeMovie();
+    await want(dan, target);
+    const list = await makeList([owner, ben, cat], target);
+    for (const user of [owner, ben, cat]) await ok(setCounts(user, list, true));
+
+    expect(await deleteAccount(owner)).toBeNull();
+    expect(await ok(admin.from('watchlists').select('owner_user_id').eq('id', list)))
+      .toEqual([{ owner_user_id: ben.id }]);
+    expect(await choicesAbout(list)).toHaveLength(2);
+    expect(await countedBy(ben)).toEqual([list]);
+    expect(await countedBy(cat)).toEqual([list]);
+    expect(await sharedBy(dan)).toEqual({ [target]: [rows[1], rows[2]] });
+  }, 60_000);
+
+  it('refuses lists that are not theirs to count, with one answer', async () => {
+    const [ana, ben, pending, loner] = await makeUsers(4);
+    await makeCircle(ana, ben, pending);
+    const target = await makeMovie();
+    await want(ana, target);
+    const personal = (await ok(admin.rpc('ensure_personal_watchlist_for_user', { target_user_id: ben.id })))!;
+    const list = await makeList([ben, loner], target);
+    await addToList(list, pending, null);
+
+    const refused = await Promise.all([
+      setCounts(ana, list, true), setCounts(ana, randomUUID(), true), setCounts(ana, null as never, true),
+      setCounts(ana, personal, true), setCounts(ben, personal, true), setCounts(ben, personal, false),
+      setCounts(pending, list, true), setCounts(loner, list, true),
+    ]);
+    expect(new Set(refused.map(({ error }) => `${error?.code} ${error?.message}`)))
+      .toEqual(new Set([`${DENIED} Friends circle access denied.`]));
+    expect(await refusal(setCounts(ben, list, null as never))).toBe(INVALID);
+    expect(await choicesAbout(list)).toEqual([]);
+
+    // A choice stored for someone whose membership is pending still doesn't count.
+    const membership = (await ok(admin.from('watchlist_memberships').select('id')
+      .eq('watchlist_id', list).eq('user_id', pending.id).single()))!.id;
+    await ok(admin.from('friend_circle_counted_lists')
+      .insert({ member_id: await memberIdOf(pending), membership_id: membership, watchlist_id: list }));
+    expect(await sharedBy(ana)).toEqual({});
+    expect(await sharedBy(pending)).toEqual({});
+    expect(await countedBy(pending)).toEqual([]);
+  }, 60_000);
+
+  it('gives nobody a way to read or change the choices of others', async () => {
+    const [ana, ben] = await makeUsers(2);
+    await makeCircle(ana, ben);
+    const target = await makeMovie();
+    await want(ana, target);
+    // Ana owns the list, so they may update its memberships.
+    const list = await makeList([ana, ben], target);
+    const other = await makeList([ana], target);
+    await ok(setCounts(ben, list, true));
+    const [choice] = await choicesAbout(list);
+    const anon = createClient<Database>(url, anonKey, options);
+
+    for (const client of [ana.client, ben.client, anon]) {
+      const table = () => client.from('friend_circle_counted_lists');
+      expect(await refusal(table().select('watchlist_id'))).toBe(DENIED);
+      expect(await refusal(table().insert(choice))).toBe(DENIED);
+      expect(await refusal(table().update({ watchlist_id: other }).eq('watchlist_id', list))).toBe(DENIED);
+      expect(await refusal(table().delete().eq('watchlist_id', list))).toBe(DENIED);
+    }
+    for (const client of [anon, admin]) {
+      expect(await refusal(setCounts({ id: '', client }, list, true))).toBe(DENIED);
+      expect(await refusal(client.rpc('current_friend_circle_counted_list_ids'))).toBe(DENIED);
+    }
+    expect(await countedBy(ana)).toEqual([]);
+    expect(await choicesAbout(list)).toEqual([choice]);
+
+    // Changing a membership's id must not fail, because that would tell Ana that Ben counts the list.
+    const memberships = () => ana.client.from('watchlist_memberships');
+    const id = randomUUID();
+    await ok(memberships().update({ id }).eq('id', choice.membership_id));
+    expect(await countedBy(ben)).toEqual([list]);
+    // Pointing it at another list doesn't make Ben count that one.
+    await ok(memberships().update({ watchlist_id: other }).eq('id', id));
+    expect(await countedBy(ben)).toEqual([]);
+    expect(await sharedBy(ben)).toEqual({});
+    expect(await sharedBy(ana)).toEqual({});
+  }, 60_000);
+
+  describe.skipIf(!hasPsql)('at the same moment', () => {
+    /** Ana and Ben in a circle, and a list that Ben is on. */
+    async function setUp() {
+      const [ana, ben] = await makeUsers(2);
+      await makeCircle(ana, ben);
+      const target = await makeMovie();
+      await want(ana, target);
+      return { ana, ben, list: await makeList([ana, ben], target) };
+    }
+
+    it.each([
+      ['they leave the circle', (ben: User) => actingAs(ben, 'public.leave_friend_circle()')],
+      ['their account is deleted', (ben: User) => `delete from auth.users where id = '${ben.id}'`],
+    ])('refuses a choice that waited while %s', async (_what, statement) => {
+      const { ana, ben, list } = await setUp();
+      const open = await openTransaction(statement(ben));
+      const choosing = start(setCounts(ben, list, true));
+      await open.blocks();
+      await open.commit();
+      expect(await refusal(choosing)).toBe(DENIED);
+      expect(await choicesAbout(list)).toEqual([]);
+      expect(await sharedBy(ana)).toEqual({});
+    }, 60_000);
+
+    it.each([
+      ['they leave the list', (list: string, ben: User) =>
+        `delete from public.watchlist_memberships where watchlist_id = '${list}' and user_id = '${ben.id}'`],
+      ['the list is deleted', (list: string) => `delete from public.watchlists where id = '${list}'`],
+    ])('never makes a choice wait while %s, and leaves none behind', async (_what, statement) => {
+      const { ana, ben, list } = await setUp();
+      const open = await openTransaction(statement(list, ben));
+      expect(await refusal(setCounts(ben, list, true))).toBe('55P03');
+      await open.commit();
+      expect(await refusal(setCounts(ben, list, true))).toBe(DENIED);
+      expect(await choicesAbout(list)).toEqual([]);
+      expect(await sharedBy(ana)).toEqual({});
+    }, 60_000);
+
+    it.each(['leaving the circle', 'leaving the list', 'deleting the list', 'deleting the account'])(
+      'clears a choice made just before %s', async (how) => {
+        const { ana, ben, list } = await setUp();
+        const open = await openTransaction(actingAs(ben, `public.set_friend_circle_list_counts('${list}', true)`));
+        const going = start<unknown>({
+          'leaving the circle': () => ok(leave(ben)),
+          'leaving the list': () => leaveList(list, ben),
+          'deleting the list': () => ok(admin.from('watchlists').delete().eq('id', list)),
+          'deleting the account': () => deleteAccount(ben),
+        }[how]!());
+        await open.blocks();
+        await open.commit();
+        expect(await going).toBe(how === 'leaving the circle' ? true : null);
+        expect(await choicesAbout(list)).toEqual([]);
+        expect(await sharedBy(ana)).toEqual({});
+      }, 60_000);
+
+    it('takes the same choice twice', async () => {
+      const { ben, list } = await setUp();
+      const open = await openTransaction(actingAs(ben, `public.set_friend_circle_list_counts('${list}', true)`));
+      const again = start(setCounts(ben, list, true));
+      await open.blocks();
+      await open.commit();
+      await ok(again);
+      expect(await countedBy(ben)).toEqual([list]);
     }, 60_000);
   });
 });
