@@ -19,7 +19,7 @@ import type { FriendsRepository, OwnCircle } from './types';
 /** Who is asking, by their checked bearer token. */
 interface PlanActor {
   /** Tells others about a change that was made, after the request is answered. */
-  notify: (news: PlanNews) => void;
+  notify: (news: PlanNews | null) => void;
   plans: FriendPlansRepository;
   repository: FriendsRepository;
   userId: string;
@@ -45,12 +45,6 @@ function managerOf({ startedBy }: { startedBy: string | null }, circle: OwnCircl
 
 const canManage = (plan: StoredPlan, circle: OwnCircle) =>
   managerOf(plan, circle) === circle.ownMemberId;
-
-function tell({ notify }: PlanActor, news: PlanNews | null): void {
-  if (news) {
-    notify(news);
-  }
-}
 
 function toView(plan: StoredPlan, circle: OwnCircle): PlanView {
   const people = circle.members.flatMap(({ id, name }) => {
@@ -243,7 +237,7 @@ export async function startPlan(args: PlanActor & {
   const timeIds = await plans.start({ id, memberIds: asked, movieId, times });
   await saveLinks(plans, id, timeIds, times);
   const started = await getPlan({ ...args, planId: id });
-  tell(args, isNew ? startedNews(started) : null);
+  args.notify(isNew ? startedNews(started) : null);
 
   return started;
 }
@@ -293,7 +287,7 @@ export async function answerPlan(
   requireNotPast(marked.filter(({ id }) => !me.markedTimeIds.includes(id)));
   await args.plans.answer(plan.id, marked.map(({ id }) => id), args.notThisTime);
   const answered = await getPlan(args);
-  tell(args, answeredNews(toView(plan, circle), answered, managerOf(answered, circle)));
+  args.notify(answeredNews(toView(plan, circle), answered, managerOf(answered, circle)));
 
   return answered;
 }
@@ -315,7 +309,7 @@ export async function pickPlanTime(args: OnePlan & { timeId: unknown }): Promise
   // Also for the time that looks picked already: it may have changed since.
   await args.plans.pick(found.plan.id, time.id);
   const picked = await getPlan(args);
-  tell(args, pickedNews(toView(found.plan, found.circle), picked, time.id));
+  args.notify(pickedNews(toView(found.plan, found.circle), picked, time.id));
 
   return picked;
 }
@@ -356,5 +350,5 @@ export async function cancelPlan(args: OnePlan): Promise<void> {
   const found = await requirePlan(args);
   requireManager(found);
   await args.plans.cancel(found.plan.id);
-  tell(args, cancelledNews(toView(found.plan, found.circle)));
+  args.notify(cancelledNews(toView(found.plan, found.circle)));
 }

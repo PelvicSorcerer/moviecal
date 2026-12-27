@@ -180,17 +180,14 @@ describe('sending', () => {
     expect(logs).toEqual(['["Apple did not answer about some notifications.",{"sent":3,"unanswered":2}]']);
   });
 
-  it('survives a connection that ends halfway', async () => {
+  it('survives a connection that ends halfway or can’t be made', async () => {
     answer = () => {
       sessions[0].destroy();
       return null;
     };
 
     expect(await send()).toEqual([null, null, null]);
-  });
-
-  it('survives when Apple can’t be reached', async () => {
     expect(await send({ origin: 'http://127.0.0.1:1' })).toEqual([null, null, null]);
-    expect(logs).toHaveLength(1);
+    expect(logs).toHaveLength(2);
   });
 });

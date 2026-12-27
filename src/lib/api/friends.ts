@@ -11,9 +11,9 @@ import { createServerSupabaseServiceRoleClient } from '../supabase/server';
 import { apiError, handleDomainError } from './response';
 
 /** Tells people on their phones once the request has been answered. Never fails. */
-function notifyLater(news: PlanNews): void {
+function notifyLater(news: PlanNews | null): void {
   try {
-    after(() => sendPlanNews(news));
+    if (news) after(() => sendPlanNews(news));
   } catch (error) {
     console.error('Could not schedule notifications about a movie plan.', error);
   }
@@ -26,7 +26,7 @@ function notifyLater(news: PlanNews): void {
 export async function withFriendsActor(
   request: Request,
   operation: (actor: {
-    notify: (news: PlanNews) => void;
+    notify: (news: PlanNews | null) => void;
     plans: FriendPlansRepository;
     repository: FriendsRepository;
     userId: string;

@@ -205,7 +205,6 @@ describe('v1 movie plan routes — real database', () => {
     })).body.plan.times[2].id;
     await call(ana, answerRoute.PUT, { notThisTime: false, timeIds: [first, second] });
     const answered = await call(ben, answerRoute.PUT, { notThisTime: false, timeIds: [second, third] });
-    expect(await pushesSent()).toEqual([`answered ${anaPhone}`]);
     expect(answered.body.plan.people).toMatchObject([{ answer: 'times' }, { answer: 'times' }]);
     expect(answered.body.plan.times.map(({ markedBy }: { markedBy: string[] }) => markedBy.length))
       .toEqual([1, 2, 1]);
@@ -215,7 +214,6 @@ describe('v1 movie plan routes — real database', () => {
     expect((await call(ben, pickRoute.PUT, { timeId: third })).body.code).toBe('access_denied');
     const picked = (await call(ana, pickRoute.PUT, { timeId: second })).body.plan;
     expect(picked.pickedTimeId).toBe(second);
-    expect(await pushesSent()).toEqual([`picked ${benPhone}`]);
     expect(goingOf(picked)).toEqual([['Ana', true], ['Ben', true]]);
     const [anaShowing, benShowing] = [await showingsOf(ana), await showingsOf(ben)];
     expect(anaShowing).toHaveLength(1);
@@ -245,7 +243,10 @@ describe('v1 movie plan routes — real database', () => {
     expect((await call(ana, goingRoute.PUT, { going: true, timeId: second })).body.code)
       .toBe('picked_time_changed');
     expect((await call(ben, plansRoute.GET)).body.plans).toHaveLength(1);
-    expect(await pushesSent()).toEqual(Array(3).fill(`changed ${benPhone}`));
+    // All that happened since the start.
+    expect(await pushesSent()).toEqual([
+      `answered ${anaPhone}`, ...Array(3).fill(`changed ${benPhone}`), `picked ${benPhone}`,
+    ]);
 
     // Ana leaves, so Ben has been in the circle longest and manages it.
     await call(ana, goingRoute.PUT, { going: true, timeId: third });

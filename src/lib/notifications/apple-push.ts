@@ -93,24 +93,12 @@ export function getProviderToken(now = Date.now()): string | null {
   return signed.token;
 }
 
-function readAnswer(status: number, body: string): PushAnswer {
-  let fields: { reason?: unknown; timestamp?: unknown } = {};
-
-  try {
-    fields = JSON.parse(body) ?? {};
-  } catch {
-    // Apple sends no body when all is well.
-  }
-
-  const { reason, timestamp } = fields;
-
-  return {
-    // It is logged, so only what can be one of Apple's names.
-    reason: typeof reason === 'string' && /^[A-Za-z]{1,60}$/.test(reason) ? reason : null,
-    status,
-    timestamp: typeof timestamp === 'number' ? timestamp : null,
-  };
-}
+/** The reason is logged, so only what can be one of Apple's names is taken. */
+const readAnswer = (status: number, body: string): PushAnswer => ({
+  reason: /"reason"\s*:\s*"([A-Za-z]{1,60})"/.exec(body)?.[1] ?? null,
+  status,
+  timestamp: Number(/"timestamp"\s*:\s*(\d+)/.exec(body)?.[1]) || null,
+});
 
 /** Null when no answer came, for whatever reason. */
 function post(

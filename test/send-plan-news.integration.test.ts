@@ -60,11 +60,10 @@ beforeEach(async () => {
   phones = PHONES;
   databaseStatus = 200;
   vi.useFakeTimers({ now: NOW, toFake: ['Date'] });
-  vi.stubEnv('NEXT_PUBLIC_SUPABASE_URL', 'https://project.example.co');
-  vi.stubEnv('NEXT_PUBLIC_SUPABASE_ANON_KEY', 'anon-key');
-  vi.stubEnv('SUPABASE_SERVICE_ROLE_KEY', 'service-key');
-  vi.stubEnv('APPLE_PUSH_PRIVATE_KEY', PEM);
-  vi.stubEnv('APPLE_PUSH_KEY_ID', 'ABC123DEFG');
+  for (const [name, value] of Object.entries({
+    APPLE_PUSH_KEY_ID: 'ABC123DEFG', APPLE_PUSH_PRIVATE_KEY: PEM, NEXT_PUBLIC_SUPABASE_ANON_KEY: 'anon-key',
+    NEXT_PUBLIC_SUPABASE_URL: 'https://project.example.co', SUPABASE_SERVICE_ROLE_KEY: 'service-key',
+  })) vi.stubEnv(name, value);
   for (const level of ['error', 'warn', 'info', 'log'] as const) {
     vi.spyOn(console, level).mockImplementation((...parts) => void logs.push(
       parts.map((part) => (part instanceof Error ? part.stack : JSON.stringify(part))).join(' '),
@@ -166,22 +165,17 @@ describe('sendPlanNews', () => {
 
     expect(pushed).toHaveLength(3);
     expect(forgotten()).toEqual([]);
-    expect(logs).toEqual([expect.stringContaining(`{"answer":"${status} ${reason}","phones":2}`)]);
+    expect(logs).toEqual([expect.stringContaining(`["${status} ${reason}","${status} ${reason}"]`)]);
   });
 
-  it('asks nothing of Apple when nobody has notifications on', async () => {
+  it('sends nothing when nobody has notifications on, and looks nobody up without the key', async () => {
     phones = [];
     await sendPlanNews(news);
+    expect([calls.length, pushed, logs]).toEqual([2, [], []]);
 
-    expect(pushed).toEqual([]);
-    expect(logs).toEqual([]);
-  });
-
-  it('does nothing without the key', async () => {
     vi.stubEnv('APPLE_PUSH_PRIVATE_KEY', '');
     await sendPlanNews(news);
-
-    expect([calls, pushed]).toEqual([[], []]);
+    expect([calls.length, pushed]).toEqual([2, []]);
   });
 
   it('never fails when the database or Apple does', async () => {

@@ -440,10 +440,7 @@ The token is as private as a password. Send it only in the body, and don't log i
 ```json
 {
   "aps": {
-    "alert": {
-      "title": "Dune: Part Three: Sat, Jan 9 at 7:00 PM",
-      "body": "You’re going. Can’t make it? Drop out in the app."
-    },
+    "alert": { "title": "Dune: Part Three: Sat, Jan 9 at 7:00 PM", "body": "You’re going. …" },
     "category": "movie-plan",
     "sound": "default"
   },

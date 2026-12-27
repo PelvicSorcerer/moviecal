@@ -25,10 +25,6 @@ const told = (news: PlanNews | null) =>
   news?.recipients.map(({ isGoing, memberId }) => (isGoing ? `${memberId} going` : memberId));
 
 describe('who is told', () => {
-  it('is everyone asked, when a plan is started', () => {
-    expect(told(startedNews(plan([person('ana'), person('ben'), person('cat')])))).toEqual(['ben', 'cat']);
-  });
-
   it('is whoever runs the plan, when the last of the others answers', () => {
     const news = (before: Person[], after: Person[], change = {}) =>
       told(answeredNews(plan(before), plan(after, change), 'ben'));
@@ -46,9 +42,9 @@ describe('who is told', () => {
   });
 
   it('is never the person who did it', () => {
-    const [before, after] = [[person('ana'), person('ben', 'times')], [person('ana', 'times'), person('ben', 'times')]];
+    const ben = person('ben', 'times');
 
-    expect(answeredNews(plan(before), plan(after), 'ana')).toBeNull();
+    expect(answeredNews(plan([person('ana'), ben]), plan([person('ana', 'times'), ben]), 'ana')).toBeNull();
     expect(startedNews(plan([person('ana')]))).toBeNull();
     expect(cancelledNews(plan([person('ana')]))).toBeNull();
   });

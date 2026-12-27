@@ -77,12 +77,10 @@ export function pickedNews(before: PlanView, after: PlanView, timeId: string): P
     return null;
   }
 
-  return newsFor(
-    after,
-    before.pickedTimeId === null ? 'picked' : 'changed',
-    othersInterested(after, before),
-    { startsAt: time.startsAt, timeZone: time.timeZone },
-  );
+  const kind = before.pickedTimeId === null ? 'picked' : 'changed';
+  const { startsAt, timeZone } = time;
+
+  return newsFor(after, kind, othersInterested(after, before), { startsAt, timeZone });
 }
 
 export function cancelledNews(plan: PlanView): PlanNews | null {

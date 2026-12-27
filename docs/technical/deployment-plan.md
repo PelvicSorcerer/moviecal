@@ -92,7 +92,7 @@ The server sends notifications about movie plans straight to Apple, once it has 
 
 As with the key above, lost line breaks don't matter, and "could not be read as an Apple key" in the logs means to copy it again. The key does not expire.
 
-To replace it, make a new key at Apple, change both values in Vercel, redeploy, and only then revoke the old one. "Apple refused the push key" in the logs, with Apple's reason, means that the key was revoked, or that the key and its ID don't belong together. No phone is forgotten because of that.
+To replace it, make a new key at Apple, change both values in Vercel, redeploy, and only then revoke the old one. A `403` under "Apple refused some notifications" in the logs means that the key was revoked, or that the key and its ID don't belong together. No phone is forgotten because of that.
 
 ## Turning on Sign in with Google
 

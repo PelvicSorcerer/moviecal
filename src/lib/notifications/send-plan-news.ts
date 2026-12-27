@@ -33,23 +33,13 @@ function isGone({ reason, status, timestamp }: PushAnswer, { confirmedAt }: Memb
   return status === 400 && (reason === 'BadDeviceToken' || reason === 'DeviceTokenNotForTopic');
 }
 
-/** One line for each kind of refusal, with Apple's reason and nothing about a phone. */
+/** Only Apple's short reasons, such as "403 InvalidProviderToken" for our key. */
 function logRefusals(answers: Array<PushAnswer | null>): void {
-  const counts = new Map<string, number>();
+  const refusals = answers.flatMap((answer) => (answer && answer.status !== 200
+    ? [`${answer.status} ${answer.reason ?? 'without a reason'}`] : []));
 
-  for (const answer of answers) {
-    if (answer && answer.status !== 200) {
-      const what = `${answer.status} ${answer.reason ?? 'without a reason'}`;
-      counts.set(what, (counts.get(what) ?? 0) + 1);
-    }
-  }
-
-  for (const [answer, phones] of counts) {
-    if (answer.startsWith('403')) {
-      console.error('Apple refused the push key. No phone was forgotten.', { answer, phones });
-    } else {
-      console.warn('Apple refused a notification.', { answer, phones });
-    }
+  if (refusals.length > 0) {
+    console.error('Apple refused some notifications.', { refusals });
   }
 }
 
@@ -74,11 +64,11 @@ export async function sendPlanNews(news: PlanNews): Promise<void> {
       return;
     }
 
-    const going = new Set(news.recipients.filter(({ isGoing }) => isGoing)
-      .map(({ memberId }) => memberId));
     const answers = await sendPushes(
       phones.map(({ memberId, token }) => ({
-        deviceToken: token, payload: payloadOf(news, going.has(memberId)),
+        deviceToken: token,
+        payload: payloadOf(news, news.recipients.some((person) =>
+          person.memberId === memberId && person.isGoing)),
       })),
       { collapseId: news.planId, expiresAt: expiryOf(news), providerToken },
     );

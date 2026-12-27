@@ -166,7 +166,7 @@ The question about a new account, and creating or connecting one, are the same c
 - The rows go when the app turns notifications off or signs out, with the account, and when Apple says that the phone can't be reached any more.
 - **Sending** (MOV-662, `src/lib/notifications`) happens after the request about a plan has been answered. It uses the service role and looks people up at that moment, so someone who has left the circle gets nothing.
 - What leaves for Apple: the device token, the plan's id, the kind of change, and the text, with the name of the friend who did it, the movie and the picked time. Never the theater, the circle's name, who else is in the plan, an email address, or an account or member id.
-- Requests to Apple are signed with `APPLE_PUSH_PRIVATE_KEY`, as a token used for 40 minutes. The key, that token, device tokens and the text are never logged; for a refused notification, only the status, Apple's short reason and the number of phones are.
+- Requests to Apple are signed with `APPLE_PUSH_PRIVATE_KEY`, as a token used for 40 minutes. The key, that token, device tokens and the text are never logged; for a refused notification, only the status and Apple's short reason are.
 
 ## Calendar tokens
 
