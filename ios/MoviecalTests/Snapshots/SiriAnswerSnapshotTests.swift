@@ -18,4 +18,20 @@ extension AppShellSnapshotTests {
         assertSnapshot(of: AnswerCard(answer: answer), named: "Siri-Answer", size: size)
         assertSnapshot(of: AnswerCard(answer: answer).preferredColorScheme(.dark), named: "Siri-Answer-Dark", size: size)
     }
+
+    func testSiriFriendsCardSnapshots() {
+        let answer = SiriAnswer(
+            spoken: "",
+            heading: "Friends want to see these too",
+            lines: [
+                .init(title: "Dune: Part Three", detail: "Sam, Priya, Leo, Nina, Bartholomew, Alexandra, Christopher, Maximilian"),
+                .init(title: "The Lord of the Rings: The Hunt for Gollum", detail: "Sam"),
+            ],
+            hidden: 3,
+            putsDetailsBelow: true
+        )
+        let size = CGSize(width: 360, height: 220)
+        assertSnapshot(of: AnswerCard(answer: answer), named: "Siri-Friends", size: size)
+        assertSnapshot(of: AnswerCard(answer: answer).preferredColorScheme(.dark), named: "Siri-Friends-Dark", size: size)
+    }
 }
