@@ -399,6 +399,24 @@ final class WatchlistDetailViewModelTests: XCTestCase {
         }
     }
 
+    func testOnlyAListThePersonCanEditOffersAdding() {
+        func summary(canEdit: Bool) -> WatchlistSummary {
+            WatchlistSummary(
+                id: "s", kind: .shared, name: "Movie Night", ownerUserId: "u", role: .editor, canEdit: canEdit
+            )
+        }
+        func loaded(canEdit: Bool) -> WatchlistDetailViewModel.LoadState {
+            .loaded(WatchlistDetail(watchlist: summary(canEdit: canEdit), items: []))
+        }
+
+        XCTAssertTrue(WatchlistDetailViewModel.LoadState.loading.canAdd(to: summary(canEdit: true)))
+        XCTAssertFalse(WatchlistDetailViewModel.LoadState.loading.canAdd(to: summary(canEdit: false)))
+        XCTAssertFalse(WatchlistDetailViewModel.LoadState.unavailable.canAdd(to: summary(canEdit: true)))
+        // The loaded list knows better than the row it was opened from.
+        XCTAssertFalse(loaded(canEdit: false).canAdd(to: summary(canEdit: true)))
+        XCTAssertTrue(loaded(canEdit: true).canAdd(to: summary(canEdit: false)))
+    }
+
     func testOwnersManageMembersAndEditorsLeave() {
         func list(_ kind: WatchlistSummary.Kind, _ role: WatchlistSummary.Role) -> WatchlistSummary {
             WatchlistSummary(id: "x", kind: kind, name: "X", ownerUserId: "u1", role: role, canEdit: true)

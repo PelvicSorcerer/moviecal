@@ -30,6 +30,13 @@ public struct WatchlistSummary: Codable, Equatable, Hashable, Identifiable {
         self.canEdit = canEdit
     }
 
+    /// The same list under the name the app shows for it.
+    func named(_ name: String) -> WatchlistSummary {
+        WatchlistSummary(
+            id: id, kind: kind, name: name, ownerUserId: ownerUserId, role: role, canEdit: canEdit
+        )
+    }
+
     /// Only a shared list's owner may invite people. The server enforces the same.
     var canInvite: Bool { kind == .shared && role == .owner }
 

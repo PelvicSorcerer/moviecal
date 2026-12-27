@@ -310,6 +310,26 @@ final class SearchViewModelTests: XCTestCase {
         XCTAssertEqual(siriDonations.log, ["added 603 The Matrix", "removed 603"])
     }
 
+    /// The add screen of a list changes that list only.
+    func testAddScreenOffersOnlyItsOwnList() {
+        func screen(_ lists: SearchViewModel.ListsState, target: WatchlistSummary?) -> SearchContentView {
+            SearchContentView(state: .idle, listsState: lists, target: target, onRetry: {})
+        }
+        let both = SearchViewModel.ListsState.loaded([personal, shared])
+
+        XCTAssertEqual(screen(both, target: shared).rowLists, [shared])
+        XCTAssertEqual(screen(both, target: shared).targetNote, "Adding to Movie Night")
+        XCTAssertEqual(screen(.loading, target: shared).targetNote, "Adding to Movie Night")
+
+        XCTAssertEqual(screen(.loaded([personal]), target: shared).rowLists, [])
+        XCTAssertEqual(
+            screen(.loaded([personal]), target: shared).targetNote, "Movie Night is no longer available to you."
+        )
+
+        XCTAssertEqual(screen(both, target: nil).rowLists, [personal, shared])
+        XCTAssertNil(screen(both, target: nil).targetNote)
+    }
+
     func testAddingTwiceSucceeds() async {
         _ = serve(lists: { [self.personal] }, write: { _ in (200, self.itemJSON(id: "item-1")) })
         let viewModel = await searchedViewModel()

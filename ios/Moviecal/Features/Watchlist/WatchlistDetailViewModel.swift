@@ -13,6 +13,15 @@ final class WatchlistDetailViewModel {
         case failed(String)
         /// The list no longer exists or the caller lost access (`403`/`404`).
         case unavailable
+
+        /// Whether to offer adding movies. `summary` answers until the list loads.
+        func canAdd(to summary: WatchlistSummary) -> Bool {
+            switch self {
+            case .unavailable: false
+            case .loaded(let detail): detail.watchlist.canEdit
+            case .idle, .loading, .failed: summary.canEdit
+            }
+        }
     }
 
     private(set) var state: LoadState = .idle

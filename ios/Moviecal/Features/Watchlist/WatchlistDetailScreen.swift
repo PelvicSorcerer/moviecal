@@ -11,6 +11,7 @@ struct WatchlistDetailScreen: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(SiriLibrary.self) private var siriLibrary: SiriLibrary?
     @State private var isRenaming = false
+    @State private var isAdding = false
     @State private var showtimesMovie: Movie?
     @State private var isInviting = false
     @State private var isShowingMembers = false
@@ -54,7 +55,8 @@ struct WatchlistDetailScreen: View {
             },
             arrangement: viewModel.arrangement,
             onArrange: { viewModel.arrange($0) },
-            onShowtimes: { showtimesMovie = $0 }
+            onShowtimes: { showtimesMovie = $0 },
+            onAdd: canAdd ? { isAdding = true } : nil
         )
         .navigationDestination(for: WatchlistItem.self) { item in
             let placement = MoviePlacement(watchlistId: summary.id, name: displayName, itemId: item.id)
@@ -69,11 +71,27 @@ struct WatchlistDetailScreen: View {
         .navigationTitle(displayName)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            if summary.kind == .shared && summary.canEdit && viewModel.state != .unavailable {
+            if canAdd {
                 ToolbarItem(placement: .primaryAction) {
-                    Button("Rename") { isRenaming = true }
-                        .accessibilityIdentifier("rename-shared-list-button")
-                        .disabled(isEnding)
+                    Button {
+                        isAdding = true
+                    } label: {
+                        Label("Add Movies", systemImage: "plus")
+                    }
+                    .accessibilityIdentifier("add-movies-button")
+                    .disabled(isEnding)
+                }
+            }
+            if summary.kind == .shared && summary.canEdit && viewModel.state != .unavailable {
+                // In the More menu, so that the list's name fits beside Add.
+                ToolbarItem(placement: .secondaryAction) {
+                    Button {
+                        isRenaming = true
+                    } label: {
+                        Label("Rename", systemImage: "pencil")
+                    }
+                    .accessibilityIdentifier("rename-shared-list-button")
+                    .disabled(isEnding)
                 }
             }
             if summary.canInvite && viewModel.state != .unavailable {
@@ -110,7 +128,7 @@ struct WatchlistDetailScreen: View {
                 }
             }
             if summary.canDelete && viewModel.state != .unavailable {
-                // Kept in the More menu, away from Rename.
+                // Last in the More menu, away from Rename.
                 ToolbarItem(placement: .secondaryAction) {
                     Button(role: .destructive) {
                         isConfirmingDelete = true
@@ -174,6 +192,10 @@ struct WatchlistDetailScreen: View {
         // went back is not taken out of another list.
         .onChange(of: viewModel.isListDeleted || viewModel.hasLeftList) { _, hasEnded in
             if hasEnded { dismiss() }
+        }
+        .sheet(isPresented: $isAdding, onDismiss: { Task { await viewModel.load() } }) {
+            AddMoviesView(list: summary.named(displayName), apiClient: apiClient)
+                .closesWhenNavigating()
         }
         .sheet(isPresented: $isShowingMembers) {
             ListMembersView(
@@ -246,6 +268,8 @@ struct WatchlistDetailScreen: View {
         }
     }
 
+    private var canAdd: Bool { viewModel.state.canAdd(to: summary) }
+
     /// The list is being deleted or left.
     private var isEnding: Bool { viewModel.isDeletingList || viewModel.isLeavingList }
 
@@ -272,6 +296,8 @@ struct WatchlistDetailContentView: View {
     var arrangement = WatchlistArrangement()
     var onArrange: (WatchlistArrangement) -> Void = { _ in }
     var onShowtimes: (Movie) -> Void = { _ in }
+    /// Opens the add screen, or `nil` for someone who can't add.
+    var onAdd: (() -> Void)?
     var today = WatchlistArrangement.day()
 
     var body: some View {
@@ -286,11 +312,16 @@ struct WatchlistDetailContentView: View {
                     description: Text("This watchlist was removed or you no longer have access.")
                 )
             case .loaded(let detail) where detail.items.isEmpty:
-                ContentUnavailableView(
-                    "No Movies Yet",
-                    systemImage: "bookmark",
-                    description: Text("Movies added to this list appear here.")
-                )
+                ContentUnavailableView {
+                    Label("No Movies Yet", systemImage: "bookmark")
+                } description: {
+                    Text("Movies added to this list appear here.")
+                } actions: {
+                    if let onAdd {
+                        Button("Add Movies", action: onAdd)
+                            .buttonStyle(.borderedProminent)
+                    }
+                }
                 .safeAreaInset(edge: .top) {
                     if detail.watchlist.kind == .shared {
                         Text(detail.watchlist.roleDescription)
