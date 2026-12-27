@@ -30,6 +30,75 @@ export interface Database {
         };
         Relationships: [];
       };
+      friend_circle_invite_links: {
+        Row: {
+          circle_id: string;
+          created_at: string;
+          expires_at: string;
+          id: string;
+          revoked_at: string | null;
+          token_hash: string;
+        };
+        Insert: {
+          circle_id: string;
+          created_at?: string;
+          expires_at?: string;
+          id?: string;
+          revoked_at?: string | null;
+          token_hash: string;
+        };
+        Update: {
+          circle_id?: string;
+          created_at?: string;
+          expires_at?: string;
+          id?: string;
+          revoked_at?: string | null;
+          token_hash?: string;
+        };
+        Relationships: [];
+      };
+      friend_circle_members: {
+        Row: {
+          circle_id: string;
+          display_name: string;
+          id: string;
+          joined_at: string;
+          user_id: string;
+        };
+        Insert: {
+          circle_id: string;
+          display_name: string;
+          id?: string;
+          joined_at?: string;
+          user_id: string;
+        };
+        Update: {
+          circle_id?: string;
+          display_name?: string;
+          id?: string;
+          joined_at?: string;
+          user_id?: string;
+        };
+        Relationships: [];
+      };
+      friend_circles: {
+        Row: {
+          created_at: string;
+          id: string;
+          name: string;
+        };
+        Insert: {
+          created_at?: string;
+          id?: string;
+          name: string;
+        };
+        Update: {
+          created_at?: string;
+          id?: string;
+          name?: string;
+        };
+        Relationships: [];
+      };
       movies: {
         Row: {
           id: number;
@@ -216,6 +285,51 @@ export interface Database {
           owner_user_id: string;
           watchlist_id: string;
         }[];
+      };
+      create_friend_circle: {
+        Args: {
+          circle_name: string;
+          member_name: string;
+        };
+        Returns: string;
+      };
+      current_friend_circle_id: {
+        Args: Record<string, never>;
+        Returns: string | null;
+      };
+      friend_circle_shared_movies: {
+        Args: Record<string, never>;
+        Returns: {
+          member_ids: string[];
+          movie_id: number;
+        }[];
+      };
+      join_friend_circle: {
+        Args: {
+          invite_token_hash: string;
+          member_name: string;
+        };
+        Returns: {
+          circle_id: string;
+          circle_name: string;
+          joined: boolean;
+        }[];
+      };
+      leave_friend_circle: {
+        Args: Record<string, never>;
+        Returns: boolean;
+      };
+      remove_friend_circle_member: {
+        Args: {
+          target_member_id: string;
+        };
+        Returns: boolean;
+      };
+      rotate_friend_circle_invite_link: {
+        Args: {
+          new_token_hash: string | null;
+        };
+        Returns: string | null;
       };
       rotate_watchlist_invite_link: {
         Args: {

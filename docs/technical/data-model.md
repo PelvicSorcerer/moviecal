@@ -56,6 +56,27 @@ watched_movies
 - watched_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now()
 - PRIMARY KEY (user_id, movie_id)
 
+friend_circles
+- id UUID PRIMARY KEY DEFAULT gen_random_uuid()
+- name TEXT NOT NULL (trimmed, 1–80 characters)
+- created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now()
+
+friend_circle_members
+- id UUID PRIMARY KEY DEFAULT gen_random_uuid()
+- circle_id UUID NOT NULL REFERENCES friend_circles(id)
+- user_id UUID NOT NULL REFERENCES users(id) UNIQUE
+- display_name TEXT NOT NULL (trimmed, 1–40 characters)
+- joined_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT clock_timestamp()
+
+friend_circle_invite_links
+- id UUID PRIMARY KEY DEFAULT gen_random_uuid()
+- circle_id UUID NOT NULL REFERENCES friend_circles(id)
+- token_hash TEXT NOT NULL UNIQUE (SHA-256, lowercase hex)
+- created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now()
+- expires_at TIMESTAMP WITH TIME ZONE NOT NULL (at most seven days after created_at)
+- revoked_at TIMESTAMP WITH TIME ZONE NULL
+- UNIQUE(circle_id) WHERE revoked_at IS NULL
+
 calendar_tokens
 - id UUID PRIMARY KEY DEFAULT gen_random_uuid()
 - user_id UUID REFERENCES users(id) UNIQUE
@@ -84,6 +105,30 @@ Ownership invariants (enforced in the database by `20260924000000_mov_330_watchl
 - `ensure_personal_watchlist_for_user()` refuses an authenticated caller that passes anyone else's id. A null `auth.uid()` — service role, cron, migrations, psql — remains the trusted server-only path.
 - The authenticated RPC helpers `is_watchlist_owner()`, `is_active_watchlist_member()`, and `can_edit_watchlist()` bind their user argument to `auth.uid()`, so callers cannot probe another user's ownership or membership.
 - `watchlist_invite_links` stores hashed invite tokens, not raw tokens. Links expire within seven days of creation. A partial unique index permits one unrevoked row per list; the authenticated-owner `rotate_watchlist_invite_link` RPC locks the parent list and atomically revokes/replaces or revokes only. Invite links are bearer credentials and must not expose broader user or watchlist discovery.
+
+Friends circles (MOV-636, `20261227040000_mov_636_friend_circles.sql`):
+
+- A circle is separate from watchlists: it gives nobody access to a list. Interest in a movie is having it on your personal list, unwatched, so nothing about interest is stored here.
+- The unique `user_id` is what keeps a person in one circle, also when they join two at once.
+- The person in charge is the member with the earliest `joined_at`, ties broken by `friend_circle_members.id`. It is never stored. Anything that says who is in charge must use this same rule.
+- Signed-in clients write only through these functions. Each acts as the JWT subject, on that person's own circle:
+
+  | Function | Who | Returns |
+  | --- | --- | --- |
+  | `create_friend_circle(circle_name, member_name)` | anyone in no circle | the circle's id |
+  | `rotate_friend_circle_invite_link(new_token_hash)` | person in charge | when the new link expires; a null hash only revokes, and returns null |
+  | `join_friend_circle(invite_token_hash, member_name)` | anyone in no circle, or already in this one | `joined`, `circle_id`, `circle_name`; no row for an unavailable link |
+  | `leave_friend_circle()` | any member | false if they were in no circle |
+  | `remove_friend_circle_member(target_member_id)` | person in charge | false if nobody in the circle has that id |
+  | `friend_circle_shared_movies()` | any member | `movie_id` and the `member_ids` who also want to see it |
+  | `current_friend_circle_id()` | anyone | their circle, or null; the read policies use it |
+
+- Refusals: `42501` not allowed (the same for someone in no circle), `22023` a bad name or hash, `MC001` already in a circle, `MC002` the circle has its 20 people.
+- Every function that writes to an existing circle locks its row `FOR UPDATE` first, so changes to one circle happen one at a time. Joining rechecks the link and counts the members under that lock.
+- Replacing the link does not remove anyone. Removing someone does not replace the link, so a person who still has a live link can join again until it is replaced.
+- An `AFTER DELETE` trigger on `friend_circle_members` deletes a circle with nobody left, and its link goes with it. It takes the same lock, so two last people going at once can't leave an empty circle. It also covers account deletion, which removes the membership through the foreign key.
+- If an account deletion and another change to its circle deadlock, Postgres cancels one; nothing is half done, and it can be tried again.
+- To undo it, a new migration drops the three tables and these functions. No other table refers to them.
 
 Shared-list creation and RETURNING policy audit (MOV-407):
 
