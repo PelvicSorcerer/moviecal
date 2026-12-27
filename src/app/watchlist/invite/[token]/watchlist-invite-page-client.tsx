@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 
+import { OpenInviteInApp } from '../../../open-invite-in-app';
 import { Alert, Button, ButtonLink, Card, PageHeader } from '../../../ui';
 
 const JOIN_ERROR_MESSAGE = 'We couldn’t add you to this list. Try again.';
@@ -17,6 +18,8 @@ interface AcceptInviteResponse {
 
 export interface WatchlistInvitePageClientProps {
   canAccept: boolean;
+  /** Whether to say how to join in the iPhone app instead. */
+  offerApp?: boolean;
   token: string;
   watchlistId: string | null;
   watchlistName: string | null;
@@ -24,6 +27,7 @@ export interface WatchlistInvitePageClientProps {
 
 export function WatchlistInvitePageClient({
   canAccept,
+  offerApp = false,
   token,
   watchlistId,
   watchlistName,
@@ -107,6 +111,8 @@ export function WatchlistInvitePageClient({
           {isAccepting ? 'Joining…' : `Join ${watchlistName ?? 'this list'}`}
         </Button>
       </Card>
+
+      {offerApp ? <OpenInviteInApp invitePath={`/watchlist/invite/${token}`} /> : null}
     </div>
   );
 }
