@@ -18,6 +18,7 @@ struct RootView: View {
     @State private var joinList: JoinListViewModel
     /// Signing out clears it.
     let friends: FriendsViewModel
+    @Environment(PlanNotifications.self) private var notifications: PlanNotifications?
     @Environment(\.scenePhase) private var scenePhase
 
     init(
@@ -106,6 +107,7 @@ struct RootView: View {
                         friends.lists.forget()
                         friends.plans.forget()
                         firstSteps.forget()
+                        notifications?.forget()
                     }
                 case .unknown: break
                 }

@@ -173,6 +173,14 @@ The question about a new account, and creating or connecting one, are the same c
 - Allow users to rotate tokens; rotation invalidates the previous URL.
 - Do not log full token values.
 
+## Notifications in the iOS app
+
+- The app (MOV-663) registers a phone only for someone who is signed in, turned movie plan notifications on, and allowed them in iOS. Apple's question appears only after a tap on Turn On or the switch in Settings.
+- Apple's device token is only in memory. The app asks Apple for it at every start, and never saves or logs it. The phone keeps each account's choice by account ID, and the account the server last confirmed the phone for.
+- **Every way of being signed out unregisters the phone with Apple, on the phone itself**, so it works offline and when the server still has the phone. The switch and Sign Out also tell the server, which signing out waits for at most two seconds.
+- If registering fails for an account that the server hasn't confirmed on this phone, the app unregisters again. The server could still have the phone under the previous person.
+- Debug builds don't register: the server sends only through Apple's production service. A signed build needs Push Notifications turned on for the app's ID at Apple.
+
 ## Server secrets
 
 Use environment variables and hosting-provider secret stores. The placeholder names are listed in `.env.example`.
