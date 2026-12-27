@@ -120,11 +120,7 @@ export interface Database {
           plan_id: string;
           time_id: string;
         };
-        Update: {
-          member_id?: string;
-          plan_id?: string;
-          time_id?: string;
-        };
+        Update: Partial<Database['public']['Tables']['friend_plan_marks']['Row']>;
         Relationships: [];
       };
       friend_plan_people: {
@@ -140,12 +136,7 @@ export interface Database {
           member_id: string;
           plan_id: string;
         };
-        Update: {
-          answer?: 'none' | 'times' | 'not_this_time';
-          going?: boolean | null;
-          member_id?: string;
-          plan_id?: string;
-        };
+        Update: Partial<Database['public']['Tables']['friend_plan_people']['Row']>;
         Relationships: [];
       };
       friend_plan_times: {
@@ -175,19 +166,7 @@ export interface Database {
           tickets_url?: string | null;
           time_zone: string;
         };
-        Update: {
-          booking_url?: string | null;
-          city?: string | null;
-          created_at?: string;
-          format?: string | null;
-          id?: string;
-          plan_id?: string;
-          source?: string | null;
-          starts_at_local?: string;
-          theater_name?: string;
-          tickets_url?: string | null;
-          time_zone?: string;
-        };
+        Update: Partial<Database['public']['Tables']['friend_plan_times']['Row']>;
         Relationships: [];
       };
       friend_plans: {
@@ -207,14 +186,7 @@ export interface Database {
           picked_time_id?: string | null;
           started_by?: string | null;
         };
-        Update: {
-          circle_id?: string;
-          created_at?: string;
-          id?: string;
-          movie_id?: number;
-          picked_time_id?: string | null;
-          started_by?: string | null;
-        };
+        Update: Partial<Database['public']['Tables']['friend_plans']['Row']>;
         Relationships: [];
       };
       movies: {
