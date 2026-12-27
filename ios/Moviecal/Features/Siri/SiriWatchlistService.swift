@@ -91,6 +91,9 @@ final class SiriWatchlistService {
         guard authClient.currentSession != nil else { throw SiriError.signedOut }
     }
 
+    /// Whose answers these are.
+    var account: UUID? { authClient.currentSession?.user.id }
+
     /// The first `limit` results, or all that the search returned.
     func movies(matching title: String, limit: Int? = matchLimit) async throws -> [MovieSearchResult] {
         try requireSignedIn()
