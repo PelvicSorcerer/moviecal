@@ -11,6 +11,9 @@ struct MainTabView: View {
     @Bindable var navigator: AppNavigator
 
     @Environment(JoinListViewModel.self) private var joinList: JoinListViewModel?
+    @Environment(\.scenePhase) private var scenePhase
+
+    private var isOnFriends: Bool { navigator.tab == .friends }
 
     var body: some View {
         TabView(selection: $navigator.tab) {
@@ -26,11 +29,22 @@ struct MainTabView: View {
                 }
                 .tag(AppNavigator.Tab.watchlist)
 
-            FriendsView(viewModel: friends)
+            FriendsView(viewModel: friends, apiClient: apiClient)
                 .tabItem {
                     Label("Friends", systemImage: "person.2")
+                        .accessibilityLabel(friends.shared.hasNew ? "Friends, new movies" : "Friends")
                 }
+                // Without words, a badge is a dot.
+                .badge(friends.shared.hasNew ? Text(verbatim: "") : nil)
                 .tag(AppNavigator.Tab.friends)
+        }
+        // Here, so that the tab can say there is something new before it's opened.
+        // Also catches being removed while the app was in the background.
+        .task(id: [scenePhase == .active, isOnFriends]) {
+            if scenePhase == .active { await friends.load() }
+        }
+        .onChange(of: isOnFriends && scenePhase != .background, initial: true) { _, isLooking in
+            friends.shared.setLooking(isLooking)
         }
         .sheet(isPresented: $navigator.isShowingSettings) {
             SettingsView(apiClient: apiClient, authStore: authStore, links: siteLinks)

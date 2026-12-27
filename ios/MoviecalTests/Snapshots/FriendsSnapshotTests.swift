@@ -15,9 +15,26 @@ extension AppShellSnapshotTests {
         })
     }
 
-    private func tab(_ state: FriendsViewModel.State, notice: String? = nil) -> some View {
+    /// One movie of each kind, in the order the server gives them.
+    private static let shared: [SharedMovie] = [
+        ("Arrival", "2016-11-11", ["Leo"]),
+        ("Paddington 2", "2018-01-12", ["Priya"]),
+        ("Dune: Part Three", "2026-12-18", ["Sam", "Priya", "Leo", "Nina"]),
+        ("Sonic the Hedgehog 4", "2027-03-19", ["Sam", "Nina"]),
+    ].enumerated().map { id, movie in
+        SharedMovie(
+            movie: Movie(id: id, tmdbId: id, title: movie.0, releaseDate: movie.1, posterPath: nil, overview: nil),
+            memberIds: movie.2
+        )
+    }
+
+    private func tab(
+        _ state: FriendsViewModel.State, notice: String? = nil, shared: [SharedMovie]? = [], failed: Bool = false
+    ) -> some View {
         NavigationStack {
-            FriendsContentView(state: state, notice: notice)
+            FriendsContentView(
+                state: state, notice: notice, shared: shared, newIds: [3], sharedFailed: failed, today: "2026-12-26"
+            )
                 .mainTabTitle("Friends")
                 .toolbar { AccountButton() }
         }
@@ -40,10 +57,19 @@ extension AppShellSnapshotTests {
     func testFriendsTabSnapshots() {
         assertSnapshot(of: tab(.noCircle), named: "Friends-NoCircle")
         assertSnapshot(of: tab(.noCircle, notice: "You’re no longer in Friday Crew."), named: "Friends-Removed")
-        assertSnapshot(of: tab(.inCircle(circle(you: "Adam"))), named: "Friends-InCircle")
+    }
+
+    func testSharedMoviesSnapshots() {
+        let inCircle = FriendsViewModel.State.inCircle(circle(you: "Adam"))
+        assertSnapshot(of: tab(inCircle, shared: Self.shared), named: "Friends-Movies")
         assertSnapshot(
-            of: tab(.inCircle(circle(you: "Adam"))).dynamicTypeSize(.accessibility5), named: "Friends-InCircle-LargeText"
+            of: tab(inCircle, shared: Self.shared).dynamicTypeSize(.accessibility5), named: "Friends-Movies-LargeText",
+            size: Self.tall
         )
+        assertSnapshot(of: tab(inCircle), named: "Friends-NothingShared")
+        assertSnapshot(of: tab(inCircle, shared: nil, failed: true), named: "Friends-MoviesFailed")
+        let alone = FriendCircle(name: "Friday Crew", isInCharge: true, members: [.init(id: "Adam", name: "Adam", isYou: true)])
+        assertSnapshot(of: tab(.inCircle(alone)), named: "Friends-Alone")
     }
 
     func testCircleSnapshots() {

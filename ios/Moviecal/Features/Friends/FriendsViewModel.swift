@@ -33,14 +33,18 @@ final class FriendsViewModel {
     private(set) var notice: String?
     private(set) var errorMessage: String?
 
+    /// The movies they all want to see.
+    let shared: SharedMovies
+
     private let apiClient: APIClient
     /// Answers that were asked for before a newer change are ignored.
     private var latestLoad = 0
     /// Answers for someone who has since signed out are ignored.
     private var visit = 0
 
-    init(apiClient: APIClient) {
+    init(apiClient: APIClient, defaults: UserDefaults = .standard) {
         self.apiClient = apiClient
+        shared = SharedMovies(apiClient: apiClient, defaults: defaults)
     }
 
     var circle: FriendCircle? {
@@ -56,12 +60,25 @@ final class FriendsViewModel {
         notice = nil
         errorMessage = nil
         dropLink()
+        shared.clear()
     }
 
+    /// Loads the circle, then the movies its people have in common.
     func load() async {
         guard activity == nil else { return }
         if state == .failed { state = .loading }
+        let known = shared.membership
         await refresh()
+        if shared.membership == known {
+            await shared.load()
+        } else {
+            await shared.firstLoad?.value
+        }
+        // Someone joined in between, so their name isn't known yet.
+        let ids = Set(circle?.members.map(\.id) ?? [])
+        if circle != nil, shared.movies?.contains(where: { !ids.isSuperset(of: $0.memberIds) }) == true {
+            await refresh()
+        }
     }
 
     // MARK: - Starting, joining and names
@@ -250,6 +267,7 @@ final class FriendsViewModel {
             if let circle { notice = "You’re no longer in \(circle.name)." }
             state = .noCircle
         }
+        shared.circleChanged(to: new?.you?.id)
     }
 
     private func dropLink() {

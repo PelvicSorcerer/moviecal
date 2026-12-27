@@ -58,6 +58,7 @@ struct RootView: View {
             // iOS hands over invite links here too, also when one starts the app.
             .onOpenURL { open($0) }
             .environment(joinList)
+            .environment(friends)
             .environment(navigator)
             .environment(openingPage)
             .environment(firstSteps)
@@ -87,6 +88,7 @@ struct RootView: View {
                     joinList.signedOut()
                     if authStore.deletedAccount != nil {
                         openingPage.forget()
+                        friends.shared.forget()
                         firstSteps.forget()
                     }
                 case .unknown: break

@@ -5,6 +5,7 @@ struct MoviePageScreen: View {
     @State private var viewModel: MoviePageViewModel
     @State private var isShowingShowtimes = false
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(FriendsViewModel.self) private var friends: FriendsViewModel?
     private let apiClient: APIClient
 
     init(opening: MovieOpening, apiClient: APIClient, onChange: @escaping () async -> Void) {
@@ -18,6 +19,7 @@ struct MoviePageScreen: View {
         MoviePageContentView(
             viewModel: viewModel,
             websiteURL: apiClient.websiteURL,
+            circle: friends?.circle,
             onShowtimes: { isShowingShowtimes = true }
         )
         .showsToSiri(viewModel.movie)
@@ -50,6 +52,7 @@ struct MoviePageScreen: View {
 struct MoviePageContentView: View {
     let viewModel: MoviePageViewModel
     let websiteURL: URL
+    var circle: FriendCircle?
     var onShowtimes: () -> Void = {}
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -82,6 +85,7 @@ struct MoviePageContentView: View {
                 heading
             }
             buttons
+            friendsBox
             standing
             about
         }
@@ -99,6 +103,7 @@ struct MoviePageContentView: View {
             VStack(alignment: .leading, spacing: 24) {
                 heading
                 buttons
+                friendsBox
                 about
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -133,6 +138,10 @@ struct MoviePageContentView: View {
             guard let shown, let spoken, !shown.isEmpty else { return nil }
             return (shown, spoken)
         }
+    }
+
+    @ViewBuilder private var friendsBox: some View {
+        if !viewModel.friends.isEmpty { MovieFriendsBox(friends: viewModel.friends, circle: circle) }
     }
 
     // MARK: - Buttons

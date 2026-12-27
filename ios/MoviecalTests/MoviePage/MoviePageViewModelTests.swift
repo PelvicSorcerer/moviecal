@@ -43,6 +43,31 @@ final class MoviePageViewModelTests: XCTestCase {
         XCTAssertEqual(page.editableLists?.map(\.id), ["p1", "s1"], "A list that can't be edited isn't offered")
     }
 
+    func testFriendsShowOnlyWhileThePersonWantsToSeeIt() async {
+        let page = server.page()
+        server.items = ["p1": "a", "s1": "b"]
+        await page.load()
+        XCTAssertEqual(page.friends, [], "Someone in no circle")
+        XCTAssertFalse(page.loadFailed)
+
+        server.friends = #"[{"id":"m2","name":"Sam"}]"#
+        await page.load()
+        XCTAssertEqual(page.friends, [MovieFriend(id: "m2", name: "Sam")])
+
+        server.detailsStatus = 503
+        await page.setOnList(editable(page, "s1"), onList: false)
+        XCTAssertEqual(page.friends.count, 1, "A shared list doesn't count")
+        await page.setWatched(true)
+        XCTAssertEqual(page.friends, [])
+
+        server.detailsStatus = 200
+        await page.load()
+        XCTAssertEqual(page.friends.count, 1)
+        server.detailsStatus = 503
+        await page.setOnList(editable(page, "p1"), onList: false)
+        XCTAssertEqual(page.friends, [])
+    }
+
     func testMissingDetailsDecodeAndKeepWhatTheRowKnew() async {
         server.movie = FakeMovieServer.bare
         let page = server.page()

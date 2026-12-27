@@ -215,7 +215,7 @@ struct JoinCircleContentView: View {
     private func invited(_ preview: CirclePreview) -> some View {
         Form {
             VStack(spacing: 12) {
-                FriendInitials(names: preview.circle.memberNames, isLarge: true)
+                FriendInitials(names: preview.circle.memberNames, size: .large)
                 Text(preview.alreadyJoined ? "You’re in \(preview.circle.name)" : "Join \(preview.circle.name)?")
                     .font(.title.bold())
                     .accessibilityAddTraits(.isHeader)
