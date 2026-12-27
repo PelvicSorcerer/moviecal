@@ -625,6 +625,7 @@ A worker invocation is one-shot — there is no resume across turns, so the brie
 Branch prefixes are the machine-readable registry in `docs/operators/branch-prefixes.json`, enforced against CI workflow `branches:` filters by `npm run check:branch-ci`. Current prefixes:
 
 - `agent/**` — all agent-authored implementation work (any worker binary)
+- `agent/ios/**` — project-thread work that changes only `ios/` and `docs/`; Vercel makes no preview for it. The dispatcher doesn't use it (see `docs/operators/branch-and-ci-conventions.md` §iPhone-only branches)
 - `docs/**` — documentation/governance-only changes
 - `chore/**` — maintenance changes not tied to a specific Linear issue
 
