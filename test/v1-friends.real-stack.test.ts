@@ -1,20 +1,22 @@
 /**
- * MOV-637: three people create, join and leave a circle through the v1
+ * MOV-637: three people create, join, share and leave a circle through the v1
  * routes, against a real database.
  *
  * Lane: real-stack (npm run lane:real-stack)
  */
-import { randomUUID } from 'node:crypto';
+import { randomInt, randomUUID } from 'node:crypto';
 
 import { createClient } from '@supabase/supabase-js';
-import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import * as circleRoute from '../src/app/api/v1/friends/route';
 import * as inviteRoute from '../src/app/api/v1/friends/invite/route';
 import * as joinRoute from '../src/app/api/v1/friends/join/route';
 import * as meRoute from '../src/app/api/v1/friends/me/route';
 import * as memberRoute from '../src/app/api/v1/friends/members/[memberId]/route';
+import * as moviesRoute from '../src/app/api/v1/friends/movies/route';
 import * as previewRoute from '../src/app/api/v1/friends/preview/route';
+import * as movieRoute from '../src/app/api/v1/movies/[tmdbId]/route';
 import type { Database } from '../src/lib/supabase/database';
 
 const url = process.env.NEXT_PUBLIC_SUPABASE_URL!;
@@ -29,6 +31,7 @@ type Person = { email: string; id: string; token: string };
 type Handler = (request: Request) => Promise<Response>;
 
 const people: Person[] = [];
+const movies: Array<{ id: number; tmdbId: number }> = [];
 let answers = '';
 
 async function call(person: Person, handler: Handler, body?: unknown) {
@@ -48,9 +51,24 @@ const join = (person: Person, token: string, memberName: string) =>
   call(person, joinRoute.POST, { memberName, token });
 const remove = (person: Person, memberId: string) => call(person, (request) =>
   memberRoute.DELETE(request, { params: Promise.resolve({ memberId }) }));
+const shared = async (person: Person) => Object.fromEntries(
+  (await call(person, moviesRoute.GET)).body.movies.map((entry: {
+    memberIds: string[]; movie: { tmdbId: number };
+  }) => [entry.movie.tmdbId, entry.memberIds]),
+);
+const friendsOn = async (person: Person, tmdbId: number) => (await call(person, (request) =>
+  movieRoute.GET(request, { params: Promise.resolve({ tmdbId: String(tmdbId) }) }))).body.friends;
+
+async function want(person: Person, ...wanted: typeof movies) {
+  const list = await admin.rpc('ensure_personal_watchlist_for_user', { target_user_id: person.id });
+  expect((await admin.from('watchlist_items').insert(
+    wanted.map(({ id }) => ({ movie_id: id, watchlist_id: list.data! })),
+  )).error).toBeNull();
+}
 
 describe('v1 friends routes — real database', () => {
   beforeAll(async () => {
+    vi.stubEnv('TMDB_API_KEY', 'tmdb-key-for-tests');
     for (let index = 0; index < 3; index += 1) {
       const runId = randomUUID();
       const credentials = { email: `rs-mov637-${runId}@moviecal.test`, password: `Moviecal-${runId}-Aa1!` };
@@ -61,7 +79,24 @@ describe('v1 friends routes — real database', () => {
       const signedIn = await createClient(url, anonKey, options).auth.signInWithPassword(credentials);
       expect(signedIn.error).toBeNull();
       person.token = signedIn.data.session!.access_token;
+
+      const tmdbId = 1_500_000_000 + randomInt(100_000_000);
+      const movie = await admin.from('movies').insert({
+        release_date: '2027-05-14', title: 'MOV-637', tmdb_id: tmdbId,
+      }).select('id').single();
+      expect(movie.error).toBeNull();
+      movies.push({ id: movie.data!.id, tmdbId });
     }
+
+    // TMDb is the one thing here that isn't real.
+    const realFetch = globalThis.fetch;
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+      const target = new URL(input instanceof Request ? input.url : input);
+
+      return target.host === 'api.themoviedb.org'
+        ? Response.json({ id: Number(target.pathname.split('/').pop()), title: 'MOV-637' })
+        : realFetch(input, init);
+    });
   }, 60_000);
 
   afterEach(() => {
@@ -72,12 +107,21 @@ describe('v1 friends routes — real database', () => {
   });
 
   afterAll(async () => {
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
     for (const { id } of people) await admin.auth.admin.deleteUser(id);
+    await admin.from('movies').delete().in('id', movies.map(({ id }) => id));
   }, 60_000);
 
-  it('creates, joins, renames, removes and leaves', async () => {
+  it('creates, joins, shares, renames, removes and leaves', async () => {
     const [ana, ben, cat] = people;
+    const [all, two, onlyBen] = movies;
+    await want(ana, all, two);
+    await want(ben, all, two, onlyBen);
+    await want(cat, all);
+
     expect(await show(ana)).toBeNull();
+    expect(await friendsOn(ana, all.tmdbId)).toBeUndefined();
     expect((await call(ana, circleRoute.POST, { memberName: 'Ana', name: 'Film club' })).status).toBe(201);
     expect((await call(ana, circleRoute.POST, { memberName: 'Ana', name: 'Second' })))
       .toMatchObject({ body: { code: 'already_in_circle' }, status: 409 });
@@ -97,7 +141,17 @@ describe('v1 friends routes — real database', () => {
       ],
       name: 'Film club',
     });
-    const [, , catId] = circle.members.map(({ id }: { id: string }) => id);
+    const [anaId, benId, catId] = circle.members.map(({ id }: { id: string }) => id);
+
+    expect(await shared(ana)).toEqual({ [all.tmdbId]: [benId, catId], [two.tmdbId]: [benId] });
+    expect(await shared(ben)).toEqual({ [all.tmdbId]: [anaId, catId], [two.tmdbId]: [anaId] });
+    expect(await friendsOn(ana, all.tmdbId))
+      .toEqual([{ id: benId, name: 'Ben' }, { id: catId, name: 'Cat' }]);
+    expect(await friendsOn(ana, onlyBen.tmdbId)).toEqual([]);
+
+    // A new watched mark counts on the next request, and is not mentioned.
+    expect((await admin.from('watched_movies').insert({ movie_id: all.id, user_id: cat.id })).error).toBeNull();
+    expect(await shared(ana)).toEqual({ [all.tmdbId]: [benId], [two.tmdbId]: [benId] });
 
     expect((await call(ben, circleRoute.PATCH, { name: 'Mine' })).status).toBe(403);
     expect((await call(ben, inviteRoute.POST)).status).toBe(403);
@@ -117,5 +171,6 @@ describe('v1 friends routes — real database', () => {
     expect((await call(ana, meRoute.DELETE)).status).toBe(204);
     expect((await call(ana, meRoute.DELETE)).status).toBe(204);
     expect(await show(ben)).toMatchObject({ isInCharge: true, members: [{ name: 'Benny' }] });
+    expect(await shared(ben)).toEqual({});
   }, 60_000);
 });

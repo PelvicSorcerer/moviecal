@@ -112,8 +112,13 @@ export default function PrivacyPage() {
             charge, which is whoever has been in it longest.
           </li>
           <li>
-            Friends cannot see your email address, your movies, what you have marked as watched or the names
-            of your lists.
+            If a movie is on your My Watchlist and you have not marked it as watched, friends who also
+            have it on theirs, unwatched, see your name on it. When you mark it as watched or remove it,
+            your name stops showing on it.
+          </li>
+          <li>
+            Friends cannot see your email address, the rest of your list, what you have marked as watched
+            or the names of your lists. Movies that are only on shared lists do not count.
           </li>
           <li>
             Anyone who has the circle’s invite link can sign in, see the circle’s name and the names of

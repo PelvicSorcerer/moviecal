@@ -3,6 +3,12 @@ import type { PostgrestError, PostgrestSingleResponse } from '@supabase/supabase
 import { FriendsError, accessDenied, type FriendsRepository } from '../friends';
 import { WatchlistDataError } from '../watchlist';
 import type { ServerSupabaseClient } from './server';
+import { assertWatchlistMovieRow } from './watchlist/items';
+
+/** Ids per request, so a long list cannot outgrow the URL or the row limit. */
+const MOVIE_ID_BATCH_SIZE = 200;
+/** Rows per request, the most the database API returns at once. */
+const SHARED_MOVIE_PAGE_SIZE = 1000;
 
 /**
  * The database's refusals (`docs/technical/data-model.md`). Errors here are never
@@ -99,6 +105,35 @@ export function createSupabaseFriendsRepository({ adminClient, userClient }: {
 
     async leaveCircle() {
       await run(userClient.rpc('leave_friend_circle'));
+    },
+
+    async listMovies(movieIds) {
+      const batches: number[][] = [];
+
+      for (let start = 0; start < movieIds.length; start += MOVIE_ID_BATCH_SIZE) {
+        batches.push(movieIds.slice(start, start + MOVIE_ID_BATCH_SIZE));
+      }
+
+      const rows = await Promise.all(batches.map((batch) => run(adminClient.from('movies')
+        .select('id, tmdb_id, title, release_date, raw_json, updated_at').in('id', batch))));
+
+      return rows.flat().map(assertWatchlistMovieRow);
+    },
+
+    async listSharedMovies(movieId) {
+      const shared = () => userClient.rpc('friend_circle_shared_movies');
+      const rows: Awaited<ReturnType<typeof readPage>> = [];
+      const readPage = (start: number) => run(movieId === undefined
+        ? shared().order('movie_id').range(start, start + SHARED_MOVIE_PAGE_SIZE - 1)
+        : shared().eq('movie_id', movieId));
+      let page;
+
+      do {
+        page = await readPage(rows.length);
+        rows.push(...page);
+      } while (page.length === SHARED_MOVIE_PAGE_SIZE);
+
+      return rows.map((row) => ({ memberIds: row.member_ids, movieId: row.movie_id }));
     },
 
     async removeMember(memberId) {
