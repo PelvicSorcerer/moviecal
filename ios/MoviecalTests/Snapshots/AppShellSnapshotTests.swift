@@ -262,7 +262,7 @@ final class AppShellSnapshotTests: XCTestCase {
         assertSnapshot(
             of: NavigationStack {
                 WatchlistsContentView(state: .loaded(sampleLists), onRetry: {})
-                    .navigationTitle("Watchlist")
+                    .navigationTitle("Watchlists")
             },
             named: "Watchlists-WithoutCounts"
         )
@@ -272,7 +272,7 @@ final class AppShellSnapshotTests: XCTestCase {
         assertSnapshot(
             of: NavigationStack {
                 index(sampleLists)
-                    .navigationTitle("Watchlist")
+                    .navigationTitle("Watchlists")
             },
             named: "Watchlists-Index"
         )
@@ -282,7 +282,7 @@ final class AppShellSnapshotTests: XCTestCase {
         assertSnapshot(
             of: NavigationStack {
                 index([sampleLists[0]])
-                    .navigationTitle("Watchlist")
+                    .navigationTitle("Watchlists")
             },
             named: "Watchlists-PersonalOnly"
         )
@@ -303,7 +303,7 @@ final class AppShellSnapshotTests: XCTestCase {
         assertSnapshot(
             of: NavigationStack {
                 index(sampleLists)
-                    .navigationTitle("Watchlist")
+                    .navigationTitle("Watchlists")
             }
             .dynamicTypeSize(.accessibility3)
             .preferredColorScheme(.dark),

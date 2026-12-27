@@ -46,7 +46,7 @@ final class SignInToMainTabsUITests: XCTestCase {
 
         let tabBar = app.tabBars.firstMatch
         XCTAssertTrue(tabBar.buttons["Search"].waitForExistence(timeout: Self.elementWaitTimeout))
-        XCTAssertTrue(tabBar.buttons["Watchlist"].exists)
+        XCTAssertTrue(tabBar.buttons["Watchlists"].exists)
         XCTAssertTrue(tabBar.buttons["Settings"].exists)
     }
 }
