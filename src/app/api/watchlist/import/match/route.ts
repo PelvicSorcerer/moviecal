@@ -47,7 +47,7 @@ export async function GET(request: NextRequest) {
     }
 
     if (error instanceof TMDbRequestError) {
-      return respond(apiError(error.message, error.status));
+      return respond(apiError(error.message, error.status, error.code));
     }
 
     return respond(handleDomainError(error));

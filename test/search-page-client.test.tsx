@@ -247,6 +247,24 @@ describe('SearchPageClient', () => {
     expect(screen.queryByRole('heading', { name: 'Search results' })).toBeNull();
   });
 
+  it('says to wait when there are too many lookups', async () => {
+    const limited = () => Response.json({ error: 'no', code: 'rate_limited' }, { status: 503 });
+    vi.mocked(fetch)
+      .mockResolvedValueOnce(limited())
+      .mockResolvedValueOnce(Response.json({
+        results: buildTmdbSearchResponse([TEST_TMDB_IDS.MATRIX]).results, page: 1, totalPages: 2,
+      }))
+      .mockResolvedValueOnce(limited());
+    render(<SearchPageClient availableWatchlists={[]} initialQuery="matrix" isAuthenticated={false} />);
+
+    expect(await screen.findByText(/^Too many movie lookups .* Wait a minute/)).toBeTruthy();
+    expect(screen.queryByText(/another title/)).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Load more' }));
+    expect((await screen.findByRole('alert')).textContent).toMatch(/^Too many movie lookups/);
+  });
+
   it.each(['network', 'invalid-json'])(
     'retries the submitted query after a %s failure, without submitting an edited title',
     async (failure) => {
@@ -431,6 +449,13 @@ describe('SearchPageClient', () => {
       expect((await screen.findByRole('alert')).textContent)
         .toBe('Could not add this movie to My watchlist. Try again.');
       expect(choice('My watchlist').checked).toBe(false);
+
+      vi.mocked(fetch).mockResolvedValueOnce(
+        Response.json({ error: 'no', code: 'rate_limited' }, { status: 503 }),
+      );
+      fireEvent.click(choice('My watchlist'));
+      expect(await screen.findByText(/^Could not add this movie to My watchlist\. Too many movie lookups/))
+        .toBeTruthy();
 
       vi.mocked(fetch).mockRejectedValueOnce(new Error('offline'));
       fireEvent.click(choice('Movie Watch List'));

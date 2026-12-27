@@ -252,6 +252,12 @@ describe('GET /api/showtimes', () => {
     expect(JSON.stringify(vi.mocked(console.error).mock.calls)).not.toContain('amc-key-for-tests');
   });
 
+  it('tells a limit at AMC apart from an outage', async () => {
+    fetchMock.mockImplementation(async () => new Response('{}', { status: 429 }));
+
+    expect((await (await get()).json()).sources).toEqual([{ source: 'amc', status: 'busy', theaters: [] }]);
+  });
+
   it('passes on that TMDb does not know the movie', async () => {
     mocks.getMovieDetails.mockRejectedValue(new TMDbRequestError('Movie not found.', 404));
 

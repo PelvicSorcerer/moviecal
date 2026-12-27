@@ -3,6 +3,7 @@ import { cookies } from 'next/headers';
 import { notFound } from 'next/navigation';
 import { cache } from 'react';
 
+import { TOO_MANY_LOOKUPS } from '../../../lib/api/rate-limit';
 import { getOptionalPageSession } from '../../../lib/auth/session';
 import {
   findE2EUserById,
@@ -38,7 +39,7 @@ interface MoviePageProps {
 /** Cached for the request, because the title and the page both need it. */
 const loadMovie = cache(async (
   rawId: string,
-): Promise<MoviePageDetails | 'missing' | 'unavailable'> => {
+): Promise<MoviePageDetails | 'missing' | 'rate-limited' | 'unavailable'> => {
   const tmdbId = parseMovieId(rawId);
 
   if (tmdbId === null) {
@@ -53,7 +54,9 @@ const loadMovie = cache(async (
     return await getMoviePageDetails(tmdbId);
   } catch (error) {
     if (error instanceof TMDbRequestError) {
-      return error.status === 404 ? 'missing' : 'unavailable';
+      if (error.status === 404) return 'missing';
+
+      return error.code ? 'rate-limited' : 'unavailable';
     }
 
     if (error instanceof TMDbEnvironmentError) {
@@ -126,7 +129,7 @@ export default async function MoviePage({ params, searchParams }: MoviePageProps
 
   const origin = readMoviePageOrigin(from);
 
-  if (movie === 'unavailable') {
+  if (typeof movie === 'string') {
     return (
       <div className="flex flex-col gap-6">
         <PageHeader
@@ -134,7 +137,7 @@ export default async function MoviePage({ params, searchParams }: MoviePageProps
           back={{ href: origin?.href ?? '/search', label: 'Back' }}
         />
         <Alert tone="error" title="We couldn’t load this movie">
-          Refresh the page to try again.
+          {movie === 'rate-limited' ? TOO_MANY_LOOKUPS : 'Refresh the page to try again.'}
         </Alert>
       </div>
     );

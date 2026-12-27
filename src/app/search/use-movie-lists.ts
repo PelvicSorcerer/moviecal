@@ -3,6 +3,7 @@
 import { useRouter } from 'next/navigation';
 import { useRef, useState } from 'react';
 
+import { RateLimitedError, readRequestError } from '../../lib/api/rate-limit';
 import type { SavedMovies, WatchlistSummary } from '../../lib/watchlist';
 
 /** One movie on one list. */
@@ -55,7 +56,7 @@ export function useMovieLists(savedMovies: SavedMovies): MovieListsState {
       });
 
       if (!response.ok) {
-        throw new Error('Could not add the movie.');
+        throw await readRequestError(response);
       }
 
       return ((await response.json()) as { item: { id: string } }).item.id;
@@ -97,11 +98,13 @@ export function useMovieLists(savedMovies: SavedMovies): MovieListsState {
       setAnnouncement(onList ? `Added to ${watchlist.name}.` : `Removed from ${watchlist.name}.`);
       // Otherwise Back and Forward show the pages as they were before.
       router.refresh();
-    } catch {
+    } catch (error) {
+      const advice = error instanceof RateLimitedError ? error.message : 'Try again.';
+
       setErrors((current) => ({
         ...current,
         [tmdbId]: onList
-          ? `Could not add this movie to ${watchlist.name}. Try again.`
+          ? `Could not add this movie to ${watchlist.name}. ${advice}`
           : `Could not remove this movie from ${watchlist.name}. Try again.`,
       }));
     }

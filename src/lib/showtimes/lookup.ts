@@ -13,6 +13,7 @@ export interface ShowtimesRequest {
 }
 
 export interface ShowtimesFailure {
+  code?: string;
   error: string;
   status: number;
 }
@@ -61,7 +62,7 @@ export async function lookUpShowtimes(
     });
   } catch (error) {
     return error instanceof TMDbRequestError
-      ? { error: error.message, status: error.status }
+      ? { code: error.code, error: error.message, status: error.status }
       : { error: 'Showtimes are unavailable right now.', status: 503 };
   }
 }

@@ -196,13 +196,25 @@ describe('GET /api/showtimes with API Cinéma', () => {
   });
 
   it.each([
-    ['weekly_quota_exceeded', 429, 'limit-reached'],
-    ['rate_limited', 429, 'unavailable'],
-    ['unauthorized', 401, 'unavailable'],
-  ])('answers %s with a %i as %s, without logging the key', async (code, status, expected) => {
+    ['2027-01-03T23:59:59Z', '2027-01-04T00:00:00.000Z'],
+    ['2027-01-04T00:00:00Z', '2027-01-11T00:00:00.000Z'],
+  ])('with the weekly limit reached at %s, starts again at %s', async (now, resetsAt) => {
+    vi.setSystemTime(new Date(now));
+    fetchMock.mockResolvedValueOnce(
+      Response.json({ error: { code: 'weekly_quota_exceeded' } }, { status: 429 }),
+    );
+
+    expect(await results()).toMatchObject([{ status: 'limit-reached', resetsAt }]);
+  });
+
+  it.each([
+    ['weekly_quota_exceeded', 429, { status: 'limit-reached', resetsAt: '2026-12-28T00:00:00.000Z' }],
+    ['rate_limited', 429, { status: 'busy' }],
+    ['unauthorized', 401, { status: 'unavailable' }],
+  ])('answers %s with a %i as %o, without logging the key', async (code, status, expected) => {
     fetchMock.mockResolvedValueOnce(Response.json({ error: { code } }, { status }));
 
-    expect(await results()).toEqual([{ source: 'api-cinema', status: expected, theaters: [] }]);
+    expect(await results()).toEqual([{ source: 'api-cinema', ...expected, theaters: [] }]);
     expect(JSON.stringify(vi.mocked(console.error).mock.calls)).not.toContain(KEY);
   });
 });

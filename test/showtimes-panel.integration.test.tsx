@@ -141,6 +141,8 @@ describe('showtimes on a list', () => {
 
   it.each([
     ['the source is unavailable', answer('unavailable'), 200, /aren’t available right now/],
+    ['the source is busy', answer('busy'), 200, /^Too many people are looking up showtimes/],
+    ['TMDb limits requests', { code: 'rate_limited' }, 503, /^Too many people are looking up showtimes/],
     ['the request fails', {}, 500, /couldn’t get showtimes/],
   ])('offers to try again when %s', async (_case, body, status, message) => {
     window.localStorage.setItem('moviecal:showtimes-zip', '66062');
@@ -189,7 +191,42 @@ describe('showtimes on a list', () => {
 
     expect(await screen.findByText('AMC Test Town 12')).toBeTruthy();
     expect(screen.getByText(/some theaters are missing/)).toBeTruthy();
-    expect(screen.getByText(/start again on Monday/)).toBeTruthy();
+    expect(screen.getByText(/other than AMC are used up.*start again on Monday/)).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
+  });
+
+  // Written without an offset, so it is this time in whatever zone the test runs in.
+  const resetsAt = new Date('2027-01-03T18:00:00').toISOString();
+  const limited = { source: 'api-cinema', status: 'limit-reached', resetsAt, theaters: [] };
+
+  it.each([
+    ['alone', [limited]],
+    ['next to a source that does not know the ZIP code', [...answer('unknown-area').sources, limited]],
+  ])('says when searches start again with the weekly limit reached %s', async (_case, sources) => {
+    window.localStorage.setItem('moviecal:showtimes-zip', '66062');
+    respond({ sources });
+    renderList();
+    press('Showtimes');
+
+    expect((await screen.findByText(/showtimes searches are used up/)).textContent).toBe(
+      'All of this week’s showtimes searches are used up. They start again on Sunday, January 3, '
+      + 'at 6:00 PM. Until then, check the theater’s own website.',
+    );
+    expect(screen.queryByText(/other than AMC|ZIP code 66062/)).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
+  });
+
+  it.each([
+    ['a limit', limited, /other than AMC are used up/],
+    ['too many lookups', { source: 'api-cinema', status: 'busy', theaters: [] }, /Too many people/],
+  ])('does not pass %s at one source off as no showtimes', async (_case, source, message) => {
+    window.localStorage.setItem('moviecal:showtimes-zip', '66062');
+    respond({ sources: [...answer('ok').sources, source] });
+    renderList();
+    press('Showtimes');
+
+    expect(await screen.findByText(/theaters we could check near 66062 have no showtimes/)).toBeTruthy();
+    expect(screen.getByText(message)).toBeTruthy();
+    expect(screen.queryByText(/No showtimes found/)).toBeNull();
   });
 });

@@ -44,9 +44,12 @@ export interface ShowtimesSourceResult {
   source: ShowtimesSourceId;
   /**
    * "unknown-area" means the source does not know the ZIP code. "limit-reached"
-   * means it answers no more searches until next week.
+   * means it answers no more searches until `resetsAt`. "busy" means it got too
+   * many at once, and answers again within minutes.
    */
-  status: 'ok' | 'unknown-area' | 'limit-reached' | 'unavailable';
+  status: 'ok' | 'unknown-area' | 'limit-reached' | 'busy' | 'unavailable';
+  /** With "limit-reached": when searches start again, as an ISO 8601 moment. */
+  resetsAt?: string;
   /** There were too many showings nearby to list them all. */
   isPartial?: boolean;
   /** Only nearby theaters that show the movie that day. */
@@ -57,6 +60,9 @@ export interface ShowtimesSourceResult {
    */
   nearestFarther?: TheaterShowtimes;
 }
+
+/** Thrown by a source whose service refuses because it was asked too often just now. */
+export class ShowtimesBusyError extends Error {}
 
 export interface ShowtimesResponse {
   sources: ShowtimesSourceResult[];

@@ -87,7 +87,7 @@ export async function POST(
     }
 
     if (error instanceof TMDbRequestError) {
-      return apiError(error.message, error.status);
+      return apiError(error.message, error.status, error.code);
     }
 
     return handleDomainError(error);

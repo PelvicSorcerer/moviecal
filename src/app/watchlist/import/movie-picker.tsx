@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 
+import { RateLimitedError, readRequestError } from '../../../lib/api/rate-limit';
 import { formatReleaseDate } from '../../../lib/format-release-date';
 import type { NormalizedMovieSummary } from '../../../lib/tmdb/client';
 import { MAX_IMPORT_SUGGESTIONS } from '../../../lib/watchlist/import';
@@ -36,14 +37,16 @@ export function MoviePicker({
         cache: 'no-store',
       });
 
-      if (!response.ok) throw new Error('search failed');
+      if (!response.ok) throw await readRequestError(response);
 
       const payload = (await response.json()) as { results?: NormalizedMovieSummary[] };
       const results = (payload.results ?? []).slice(0, MAX_IMPORT_SUGGESTIONS * 2);
       setFound(results);
       setMessage(results.length === 0 ? 'No movies matched that search.' : '');
-    } catch {
-      setMessage('Movie search is unavailable right now. Try again.');
+    } catch (error) {
+      setMessage(error instanceof RateLimitedError
+        ? error.message
+        : 'Movie search is unavailable right now. Try again.');
     } finally {
       setIsSearching(false);
     }
