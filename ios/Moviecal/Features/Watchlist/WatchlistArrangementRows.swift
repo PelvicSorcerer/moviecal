@@ -53,50 +53,17 @@ struct WatchlistArrangementMenu: View {
     }
 }
 
-/// Says that "soonest first" left movies out, and offers the order that has them.
-struct LeftTheatersNotice: View {
-    let count: Int
-    let onShowLatest: () -> Void
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(
-                (count == 1 ? "1 movie is left out because it has" : "\(count) movies are left out because they have")
-                    + " probably left theaters (released more than \(WatchlistArrangement.theatricalRunDays) days ago)."
-            )
-            .foregroundStyle(.secondary)
-            Button("Show latest first", action: onShowLatest)
-                .frame(minHeight: 44)
-        }
-        .font(.subheadline)
-        .buttonStyle(.borderless)
-    }
-}
-
-/// In place of the rows when sorting and filtering leave none.
+/// In place of the rows when the filter leaves none.
 struct ArrangementEmptyRow: View {
-    let countLeftTheaters: Int
-    let onShowLatest: () -> Void
     let onClearFilter: () -> Void
 
     var body: some View {
         ContentUnavailableView {
-            Label(
-                countLeftTheaters > 0 ? "These Movies Have Probably Left Theaters" : "No Movies Match This Filter",
-                systemImage: countLeftTheaters > 0 ? "film" : "line.3.horizontal.decrease.circle"
-            )
+            Label("No Movies Match This Filter", systemImage: "line.3.horizontal.decrease.circle")
         } description: {
-            Text(
-                countLeftTheaters > 0
-                    ? "Soonest first leaves out movies released more than \(WatchlistArrangement.theatricalRunDays) days ago. Latest first includes them."
-                    : "Choose All to see every movie you still have to watch."
-            )
+            Text("Choose All to see every movie you still have to watch.")
         } actions: {
-            if countLeftTheaters > 0 {
-                Button("Show latest first", action: onShowLatest)
-            } else {
-                Button("Clear filter", action: onClearFilter)
-            }
+            Button("Clear filter", action: onClearFilter)
         }
         .buttonStyle(.borderless)
         .listRowSeparator(.hidden)
