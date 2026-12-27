@@ -288,6 +288,24 @@ final class AppShellSnapshotTests: XCTestCase {
         )
     }
 
+    /// The title with the + menu and the account button, which have to fit beside it.
+    func testMainTabHeaderSnapshots() {
+        let watchlists = NavigationStack {
+            index(sampleLists)
+                .navigationTitle("Watchlists")
+                .toolbar {
+                    AddListMenu(onCreate: {}, onImport: {}, onJoin: {})
+                    AccountButton()
+                }
+        }
+        assertSnapshot(of: watchlists, named: "Header-Watchlists")
+        assertSnapshot(of: watchlists.dynamicTypeSize(.accessibility3), named: "Header-Watchlists-LargeText")
+        assertSnapshot(
+            of: SearchView(apiClient: makeAPIClient(), path: .constant([]), term: .constant(nil)),
+            named: "Header-Search"
+        )
+    }
+
     func testWatchlistsIndexPersonalOnlySnapshot() {
         assertSnapshot(
             of: NavigationStack {
