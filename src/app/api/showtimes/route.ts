@@ -31,6 +31,6 @@ export async function GET(request: NextRequest) {
   const result = await lookUpShowtimes(query);
 
   return respond('error' in result
-    ? apiError(result.error, result.status)
+    ? apiError(result.error, result.status, result.code)
     : NextResponse.json(result));
 }

@@ -8,10 +8,11 @@ import {
 } from '../watchlist';
 
 /**
- * Constructs a JSON error response with shape `{ error: message }`.
+ * Constructs a JSON error response with shape `{ error: message }`, and a `code`
+ * when a client has to tell this failure from others with the same status.
  */
-export function apiError(message: string, status: number): NextResponse {
-  return NextResponse.json({ error: message }, { status });
+export function apiError(message: string, status: number, code?: string): NextResponse {
+  return NextResponse.json({ error: message, ...(code ? { code } : {}) }, { status });
 }
 
 /**
