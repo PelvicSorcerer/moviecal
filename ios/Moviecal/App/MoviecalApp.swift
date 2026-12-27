@@ -1,6 +1,5 @@
 import AppIntents
 import Foundation
-import GoogleSignIn
 import SwiftUI
 
 /// `authStore`/`apiClient` depend on parsing the app's Info.plist
@@ -61,12 +60,14 @@ private struct AppDependencies {
         let siriShowtimes = SiriShowtimesService(apiClient: apiClient, watchlist: siriWatchlist)
         let siriOpener = SiriOpenService(watchlist: siriWatchlist, lists: siriLists, navigator: navigator, library: library)
         let siriAnswers = SiriAnswerService(apiClient: apiClient, watchlist: siriWatchlist, opener: siriOpener)
+        let siriFriends = SiriFriendsService(apiClient: apiClient, watchlist: siriWatchlist)
         AppDependencyManager.shared.add(dependency: siriWatchlist)
         AppDependencyManager.shared.add(dependency: siriLists)
         AppDependencyManager.shared.add(dependency: siriRemoval)
         AppDependencyManager.shared.add(dependency: siriShowtimes)
         AppDependencyManager.shared.add(dependency: siriOpener)
         AppDependencyManager.shared.add(dependency: siriAnswers)
+        AppDependencyManager.shared.add(dependency: siriFriends)
         AppDependencyManager.shared.add(dependency: library)
     }
 
@@ -108,7 +109,6 @@ struct MoviecalApp: App {
                 .onChange(of: scenePhase, initial: true) { _, phase in
                     if phase == .active { dependencies.siriLibrary.scheduleSync() }
                 }
-                .onOpenURL { GIDSignIn.sharedInstance.handle($0) }
             case .failure(let error):
                 ConfigurationErrorView(error: error)
             }

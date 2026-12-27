@@ -12,6 +12,8 @@ import type {
   AuthorizedWatchlistAccess,
   WatchlistDetail,
   WatchlistItem,
+  WatchlistMovie,
+  WatchlistMovieRow,
   WatchlistRepository,
   WatchlistRow,
 } from './types';
@@ -55,32 +57,33 @@ export function normalizeSharedWatchlistName(name: string): string {
   return normalizedName;
 }
 
-export function mapWatchlistRow(row: WatchlistRow): WatchlistItem {
-  if (!row.movie) {
-    throw new WatchlistDataError('Watchlist item is missing movie metadata.');
-  }
-
+/** A stored movie the way every endpoint shows it. */
+export function mapWatchlistMovieRow(row: WatchlistMovieRow): WatchlistMovie {
   const metadata =
-    typeof row.movie.raw_json === 'object' &&
-    row.movie.raw_json !== null &&
-    !Array.isArray(row.movie.raw_json)
-      ? row.movie.raw_json
+    typeof row.raw_json === 'object' &&
+    row.raw_json !== null &&
+    !Array.isArray(row.raw_json)
+      ? row.raw_json
       : {};
   const imdbId = readImdbId(metadata.imdb_id);
 
   return {
     id: row.id,
-    addedAt: row.added_at,
-    movie: {
-      id: row.movie.id,
-      tmdbId: row.movie.tmdb_id,
-      ...(imdbId ? { imdbId } : {}),
-      title: row.movie.title,
-      releaseDate: row.movie.release_date,
-      posterPath: readOptionalString(metadata.poster_path),
-      overview: readOptionalString(metadata.overview),
-    },
+    tmdbId: row.tmdb_id,
+    ...(imdbId ? { imdbId } : {}),
+    title: row.title,
+    releaseDate: row.release_date,
+    posterPath: readOptionalString(metadata.poster_path),
+    overview: readOptionalString(metadata.overview),
   };
+}
+
+export function mapWatchlistRow(row: WatchlistRow): WatchlistItem {
+  if (!row.movie) {
+    throw new WatchlistDataError('Watchlist item is missing movie metadata.');
+  }
+
+  return { id: row.id, addedAt: row.added_at, movie: mapWatchlistMovieRow(row.movie) };
 }
 
 export async function requireWatchlistAccess(args: {

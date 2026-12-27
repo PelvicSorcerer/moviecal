@@ -23,6 +23,9 @@ export default defineConfig({
     // they are excluded from the unit lane (vitest.unit.config.ts) and are
     // only executed by this config when `npm run lane:real-stack` is run.
     include: ['test/**/*.real-stack.test.ts'],
+    // One file at a time: they share one database, and some hold a transaction
+    // open or add a trigger, which blocks or deadlocks the others (MOV-637).
+    fileParallelism: false,
     // Inject local Supabase defaults so tests can connect to a `supabase start`
     // stack without requiring the caller to set env vars manually.
     env: {

@@ -12,11 +12,13 @@ import {
   createSharedWatchlistReadRepository,
   personalWatchlistIdFor,
 } from './support';
+import { createFriendsWorld } from './support/mocks/friends-world';
 
 const mocks = vi.hoisted(() => ({
   resolveAuthTokensWithClient: vi.fn(),
   createServerSupabaseClient: vi.fn(),
   createServerSupabaseServiceRoleClient: vi.fn(),
+  createSupabaseFriendsRepository: vi.fn(),
   createSupabaseWatchlistRepository: vi.fn(),
 }));
 
@@ -31,6 +33,10 @@ vi.mock('../src/lib/supabase/server', () => ({
 
 vi.mock('../src/lib/supabase/watchlist', () => ({
   createSupabaseWatchlistRepository: mocks.createSupabaseWatchlistRepository,
+}));
+
+vi.mock('../src/lib/supabase/friends', () => ({
+  createSupabaseFriendsRepository: mocks.createSupabaseFriendsRepository,
 }));
 
 const { MATRIX, INCEPTION } = TEST_TMDB_IDS;
@@ -62,12 +68,15 @@ const findItemByMovieIdForWatchlist = vi.fn(async (watchlistId: string, movieId:
 ));
 const fetchMock = vi.fn();
 
+let friends = createFriendsWorld();
+
 function setup(userId: string | null, overrides: Partial<WatchlistRepository> = {}): void {
   mocks.resolveAuthTokensWithClient.mockResolvedValue({
     refreshedSession: null,
     shouldClearCookies: false,
     user: userId ? { id: userId } : null,
   });
+  mocks.createSupabaseFriendsRepository.mockReturnValue(friends.repositoryFor(userId ?? ''));
   mocks.createSupabaseWatchlistRepository.mockReturnValue(createSharedWatchlistReadRepository({
     findItemByMovieIdForWatchlist,
     async findMovieByTmdbId(tmdbId) {
@@ -108,6 +117,7 @@ async function readMovie(tmdbId: number | string, token?: string | null) {
 describe('v1 movie details route (mobile Bearer surface)', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    friends = createFriendsWorld();
     vi.stubEnv('TMDB_API_KEY', 'tmdb-key-for-tests');
     vi.stubGlobal('fetch', fetchMock);
     fetchMock.mockImplementation(async (url: URL) => Response.json({
@@ -229,6 +239,46 @@ describe('v1 movie details route (mobile Bearer surface)', () => {
         .toEqual([personalWatchlistIdFor(userId)]);
     },
   );
+
+  describe('for someone in a friends circle', () => {
+    const { COLLABORATOR, OUTSIDER, OWNER } = TEST_USER_IDS;
+
+    beforeEach(async () => {
+      await friends.repositoryFor(OWNER).createCircle('Film club', 'Ana');
+      await friends.repositoryFor(OWNER).rotateInviteLink('hash');
+      await friends.repositoryFor(COLLABORATOR).joinCircle('hash', 'Ben');
+      await friends.repositoryFor(OUTSIDER).joinCircle('hash', 'Cat');
+      friends.setWants(OWNER, [movieIdOf(MATRIX)]);
+      friends.setWants(COLLABORATOR, [movieIdOf(MATRIX), movieIdOf(INCEPTION)]);
+    });
+
+    it('names the friends who want to see the movie too, as friends/movies does', async () => {
+      const shared = await friends.repositoryFor(OWNER).listSharedMovies();
+      const body = await (await readMovie(MATRIX)).json();
+
+      expect(body.friends).toEqual([{ id: friends.memberIdOf(COLLABORATOR), name: 'Ben' }]);
+      expect(shared).toEqual([{ memberIds: [body.friends[0].id], movieId: movieIdOf(MATRIX) }]);
+      // Ben wants Inception, but the owner doesn't. Nobody has saved the last one.
+      expect((await (await readMovie(INCEPTION)).json()).friends).toEqual([]);
+      expect((await (await readMovie(UNSAVED)).json()).friends).toEqual([]);
+    });
+
+    it('still loads, without friends, when that part fails', async () => {
+      const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+      mocks.createSupabaseFriendsRepository.mockReturnValue({
+        getOwnCircle: async () => { throw new Error('secret'); },
+      });
+
+      const response = await readMovie(MATRIX);
+
+      expect(response.status).toBe(200);
+      const body = await response.json();
+      expect(body).toMatchObject({ movie: { tmdbId: MATRIX }, watchedAt: '2026-12-25T10:00:00.000Z' });
+      expect(body).not.toHaveProperty('friends');
+      expect(logged.mock.calls.flat().join()).not.toContain('secret');
+      logged.mockRestore();
+    });
+  });
 
   it.each(['abc', '0', '-1', '1.5', '1e3', '2147483648'])('answers 400 for the id %s', async (id) => {
     const response = await readMovie(id);

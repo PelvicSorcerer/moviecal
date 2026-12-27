@@ -1,7 +1,7 @@
 import Foundation
 import Observation
 
-/// Joins a shared list from a pasted invite link. It lives above the sign-in
+/// Joins a shared list from an invite link, pasted or tapped. It lives above the sign-in
 /// screen, so the link survives signing in again. The link is only ever in
 /// memory, and closing the sheet drops it.
 @Observable
@@ -22,7 +22,7 @@ final class JoinListViewModel {
 
     var isPresented = false {
         didSet {
-            if !isPresented, !isWaitingForSignIn { reset() }
+            if !isPresented, !isWaitingForSignIn, !isWaitingToShow { reset() }
         }
     }
     var text = "" {
@@ -38,7 +38,12 @@ final class JoinListViewModel {
 
     private let apiClient: APIClient
     private var token: InviteToken?
-    private var isWaitingForSignIn = false
+    /// Whether a link is being kept until someone signs in.
+    private(set) var isWaitingForSignIn = false
+    /// Whether an invite is ready but may not cover what is open now.
+    private(set) var isWaitingToShow = false
+    /// Exposed so tests can await the check of a link that wasn't pasted.
+    private(set) var linkCheck: Task<Void, Never>?
     /// Answers to a link that was since dropped are ignored.
     private var run = 0
 
@@ -48,9 +53,45 @@ final class JoinListViewModel {
 
     func start() {
         isWaitingForSignIn = false
+        isWaitingToShow = false
         joined = nil
         reset()
         isPresented = true
+    }
+
+    /// Takes a link that was tapped outside the app, in place of any other one.
+    /// It shows once someone has signed in and nothing else is open. Returns
+    /// false if it isn't an invite link, and never logs it.
+    func open(_ link: URL, isSignedIn: Bool) -> Bool {
+        guard InviteToken.isInviteLink(link, site: apiClient.websiteURL) else { return false }
+        // The answer to a join must reach the person who asked for it.
+        guard !isJoining else { return true }
+        isWaitingForSignIn = false
+        reset()
+        token = InviteToken(pasted: link.absoluteString, site: apiClient.websiteURL)
+        if token == nil {
+            step = .unavailable
+        } else {
+            // Shown if the check fails, to try again.
+            text = link.absoluteString
+        }
+        if token != nil, !isSignedIn {
+            hold()
+        } else {
+            isWaitingToShow = true
+            if isPresented { show() }
+        }
+        return true
+    }
+
+    /// Opens the sheet for an invite that was waiting, and checks its link.
+    func show() {
+        guard isWaitingToShow else { return }
+        isWaitingToShow = false
+        isPresented = true
+        guard let token else { return }
+        step = .checking
+        linkCheck = Task { await preview(token) }
     }
 
     func pasteAnother() {
@@ -95,18 +136,22 @@ final class JoinListViewModel {
     /// Closes the sheet but keeps the link, so the sign-in screen can show.
     func waitForSignIn() {
         guard step == .needsSignIn else { return }
-        isWaitingForSignIn = true
-        isPresented = false
+        hold()
     }
 
-    /// Picks up where `waitForSignIn()` left off. The link is checked again,
+    /// Keeps an open link when the session ends, as when an account is deleted
+    /// while the invite waits behind Settings.
+    func signedOut() {
+        guard token != nil, step != .unavailable, !isJoining, !isWaitingForSignIn else { return }
+        hold()
+    }
+
+    /// Picks up a link that was kept for signing in. The link is checked again,
     /// since this may be another account, and nothing is joined without a tap.
-    func resumeAfterSignIn() async {
-        guard isWaitingForSignIn, let token else { return }
+    func resumeAfterSignIn() {
+        guard isWaitingForSignIn else { return }
         isWaitingForSignIn = false
-        step = .checking
-        isPresented = true
-        await preview(token)
+        isWaitingToShow = true
     }
 
     func clearJoined() {
@@ -114,6 +159,13 @@ final class JoinListViewModel {
     }
 
     // MARK: - Private
+
+    private func hold() {
+        run += 1
+        isWaitingForSignIn = true
+        isWaitingToShow = false
+        isPresented = false
+    }
 
     private func preview(_ token: InviteToken) async {
         let currentRun = run
