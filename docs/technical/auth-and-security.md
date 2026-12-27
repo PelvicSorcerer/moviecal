@@ -94,7 +94,7 @@ The question about a new account, and creating or connecting one, are the same c
   - `apple=skip` deletes without Apple. The final page then links Apple's steps for removing the app.
   - No Google token is held, so nothing is revoked there. The final page says where to remove access.
 - Any other trouble with Apple, including a missing key or code, never stops the deletion. The answer then tells the client to explain how to remove moviecal from the Apple Account by hand.
-- In the iOS app (MOV-611), **Settings > Delete Account** shows the preview before anything can be deleted, and offers no delete button if it can't load.
+- In the iOS app (MOV-611), **Settings > Delete Account**, behind the account button at the top of Search and Watchlists, shows the preview before anything can be deleted, and offers no delete button if it can't load.
   - After the confirmation, a person who uses Apple approves its sheet, which asks for no name or email. If they close it, nothing is deleted. If they can't use Apple on that device, they can delete without a code and are told how to remove moviecal from their Apple Account.
   - The app then signs out on the device only, which clears what a normal sign-out clears and doesn't depend on the server.
   - Revoking makes iOS report the Apple credential as revoked. `AuthStore` ignores that while a deletion is running or its outcome is unknown, so the person sees what happened.

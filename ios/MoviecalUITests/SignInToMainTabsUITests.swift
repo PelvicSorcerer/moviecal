@@ -47,6 +47,30 @@ final class SignInToMainTabsUITests: XCTestCase {
         let tabBar = app.tabBars.firstMatch
         XCTAssertTrue(tabBar.buttons["Search"].waitForExistence(timeout: Self.elementWaitTimeout))
         XCTAssertTrue(tabBar.buttons["Watchlists"].exists)
-        XCTAssertTrue(tabBar.buttons["Settings"].exists)
+        XCTAssertFalse(tabBar.buttons["Settings"].exists)
+
+        // iOS may offer to save the password, over everything else.
+        let notNow = app.buttons["Not Now"]
+        if notNow.waitForExistence(timeout: 5) { notNow.tap() }
+
+        // Settings is behind the account button on both tabs.
+        for tab in ["Search", "Watchlists"] {
+            tabBar.buttons[tab].tap()
+            let account = app.buttons["account-button"]
+            XCTAssertTrue(account.waitForExistence(timeout: Self.elementWaitTimeout))
+            XCTAssertEqual(account.label, "Account and Settings")
+            account.tap()
+            XCTAssertTrue(app.buttons["settings.deleteAccount"].waitForExistence(timeout: Self.elementWaitTimeout))
+            app.buttons["settings.done"].tap()
+            XCTAssertTrue(app.buttons["settings.done"].waitForNonExistence(timeout: Self.elementWaitTimeout))
+        }
+
+        // Signing out takes Settings away with it.
+        app.buttons["account-button"].tap()
+        let signOut = app.buttons["settings.signOut"]
+        XCTAssertTrue(signOut.waitForExistence(timeout: Self.elementWaitTimeout))
+        signOut.tap()
+        XCTAssertTrue(app.textFields["signIn.email"].waitForExistence(timeout: Self.elementWaitTimeout))
+        XCTAssertFalse(signOut.exists)
     }
 }

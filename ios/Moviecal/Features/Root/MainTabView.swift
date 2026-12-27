@@ -1,7 +1,8 @@
 import SwiftUI
 
-/// The signed-in app shell: standard `TabView` navigation across the three
-/// v1 feature areas, each in its own `NavigationStack` per HIG guidance.
+/// The signed-in app shell: standard `TabView` navigation across the two
+/// main areas, each in its own `NavigationStack` per HIG guidance, with Settings
+/// as a sheet over them.
 struct MainTabView: View {
     let apiClient: APIClient
     let authStore: AuthStore
@@ -23,12 +24,9 @@ struct MainTabView: View {
                     Label("Watchlists", systemImage: "bookmark")
                 }
                 .tag(AppNavigator.Tab.watchlist)
-
+        }
+        .sheet(isPresented: $navigator.isShowingSettings) {
             SettingsView(apiClient: apiClient, authStore: authStore, links: siteLinks)
-                .tabItem {
-                    Label("Settings", systemImage: "gearshape")
-                }
-                .tag(AppNavigator.Tab.settings)
         }
         // Someone who had to sign in again starts on their opening page. All lists
         // have to show for the joined one to open.

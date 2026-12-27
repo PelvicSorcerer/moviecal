@@ -175,13 +175,36 @@ final class SiriOpenServiceTests: XCTestCase {
     func testOpensAFoundMoviesPage() async throws {
         stub(listed: [], found: [(4, "Alien", "1979-05-25")])
         try await assertMatch("Alien", clear: true, [4])
-        navigator.tab = .settings
+        navigator.tab = .watchlist
+        navigator.isShowingSettings = true
 
         opener.open(tmdbId: 4)
 
         XCTAssertEqual(navigator.tab, .search)
         XCTAssertEqual(navigator.searchPath.map(\.movie.title), ["Alien"])
         XCTAssertNil(navigator.searchPath.first?.placements, "The page loads its lists itself")
+        XCTAssertFalse(navigator.isShowingSettings, "Settings would cover the page")
+    }
+
+    func testSettingsStaysOpenWhileTheAccountIsBeingDeleted() {
+        var isDeleting = true
+        navigator.keepsSettingsOpen = { isDeleting }
+        navigator.isShowingSettings = true
+
+        navigator.search(for: "Dune")
+        XCTAssertTrue(navigator.isShowingSettings)
+        XCTAssertEqual(navigator.searchTerm, "Dune")
+
+        isDeleting = false
+        navigator.search(for: "Heat")
+        XCTAssertFalse(navigator.isShowingSettings)
+    }
+
+    func testSigningOutClosesSettingsEvenAfterADeletion() {
+        navigator.keepsSettingsOpen = { true }
+        navigator.isShowingSettings = true
+        navigator.reset()
+        XCTAssertFalse(navigator.isShowingSettings)
     }
 
     func testSignedOutFindsAndOpensNothing() async {
