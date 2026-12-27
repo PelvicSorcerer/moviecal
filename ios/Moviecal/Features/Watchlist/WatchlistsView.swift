@@ -24,9 +24,13 @@ struct WatchlistsIndexScreen: View {
     @Environment(\.scenePhase) private var scenePhase
     @State private var isCreating = false
     @State private var isImporting = false
+    @State private var addingTo: WatchlistSummary?
+    @State private var isSettingUpCalendar = false
     @Binding private var path: NavigationPath
     @Environment(JoinListViewModel.self) private var joinList: JoinListViewModel?
     @Environment(AppNavigator.self) private var navigator: AppNavigator?
+    @Environment(FirstSteps.self) private var firstSteps: FirstSteps?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     private let apiClient: APIClient
 
     init(apiClient: APIClient, path: Binding<NavigationPath>) {
@@ -39,7 +43,9 @@ struct WatchlistsIndexScreen: View {
         WatchlistsContentView(
             state: viewModel.state,
             overviews: viewModel.overviews,
-            onRetry: { await viewModel.load() }
+            firstStep: firstStep,
+            onFirstStep: act,
+            onRetry: { await load() }
         )
         .mainTabTitle("Watchlists")
         .toolbar {
@@ -53,17 +59,30 @@ struct WatchlistsIndexScreen: View {
         .sheet(isPresented: $isCreating) {
             WatchlistNameEditorView(
                 viewModel: WatchlistNameEditorViewModel(mode: .create, apiClient: apiClient),
-                onFinish: { _ in await viewModel.load() }
+                onFinish: { _ in await load() }
             )
         }
-        .sheet(isPresented: $isImporting, onDismiss: { Task { await viewModel.load() } }) {
+        .sheet(isPresented: $isImporting, onDismiss: { Task { await load() } }) {
             ImportListView(apiClient: apiClient)
+        }
+        .sheet(item: $addingTo, onDismiss: { Task { await load() } }) { list in
+            AddMoviesView(list: list.named("My Watchlist"), apiClient: apiClient)
+                .closesWhenNavigating()
+        }
+        .sheet(isPresented: $isSettingUpCalendar) {
+            NavigationStack {
+                CalendarSubscriptionView(apiClient: apiClient)
+                    .toolbar {
+                        ToolbarItem(placement: .topBarTrailing) { SheetCloseButton() }
+                    }
+            }
+            .closesWhenNavigating()
         }
         // Siri can put another list in this one's place.
         .navigationDestination(for: WatchlistSummary.self) { detail($0).id($0.id) }
         .task(id: joinList?.joined) {
             guard let joined = joinList?.joined else { return }
-            await viewModel.load()
+            await load()
             guard !Task.isCancelled else { return }
             joinList?.clearJoined()
             if case .loaded(let lists) = viewModel.state,
@@ -73,12 +92,37 @@ struct WatchlistsIndexScreen: View {
         }
         .task(id: scenePhase) {
             if scenePhase == .active {
-                await viewModel.load()
+                await load()
             }
         }
         // A list can be renamed or deleted in Settings, on the way to deleting the account.
         .onChange(of: navigator?.isShowingSettings) { _, isShowing in
-            if isShowing == false { Task { await viewModel.load() } }
+            if isShowing == false { Task { await load() } }
+        }
+    }
+
+    private var lists: [WatchlistSummary] {
+        if case .loaded(let lists) = viewModel.state { lists } else { [] }
+    }
+
+    private var firstStep: FirstSteps.Step? {
+        firstSteps?.step(for: lists, overviews: viewModel.overviews)
+    }
+
+    /// Every load says whether the person has started.
+    private func load() async {
+        let account = firstSteps?.account
+        await viewModel.load()
+        firstSteps?.loaded(lists, overviews: viewModel.overviews, for: account)
+    }
+
+    private func act(_ action: FirstSteps.Action) {
+        switch action {
+        case .findMovie: addingTo = lists.first { $0.kind == .personal }
+        case .joinList: joinList?.start()
+        case .importList: isImporting = true
+        case .setUpCalendar: isSettingUpCalendar = true
+        case .closeTip: withAnimation(reduceMotion ? nil : .default) { firstSteps?.end(.calendarTip) }
         }
     }
 
@@ -86,7 +130,7 @@ struct WatchlistsIndexScreen: View {
         WatchlistDetailScreen(
             summary: summary,
             apiClient: apiClient,
-            onListChanged: { await viewModel.load() }
+            onListChanged: { await load() }
         )
     }
 }
@@ -119,6 +163,8 @@ struct WatchlistsContentView: View {
     var overviews: [String: WatchlistOverview] = [:]
     /// The phone's date, which picks each list's next release.
     var today = WatchlistOverview.day()
+    var firstStep: FirstSteps.Step?
+    var onFirstStep: (FirstSteps.Action) -> Void = { _ in }
     let onRetry: () async -> Void
 
     var body: some View {
@@ -133,10 +179,19 @@ struct WatchlistsContentView: View {
                     description: Text("Your watchlists appear here.")
                 )
             case .loaded(let lists):
-                List(lists) { summary in
-                    NavigationLink(value: summary) {
-                        WatchlistSummaryRow(summary: summary, overview: overviews[summary.id], today: today)
-                            .showsToSiri(summary)
+                List {
+                    Section {
+                        ForEach(lists) { summary in
+                            NavigationLink(value: summary) {
+                                WatchlistSummaryRow(summary: summary, overview: overviews[summary.id], today: today)
+                                    .showsToSiri(summary)
+                            }
+                        }
+                    }
+                    switch firstStep {
+                    case .welcome: WelcomeSection(onAction: onFirstStep)
+                    case .calendarTip: CalendarTipSection(onAction: onFirstStep)
+                    case nil: EmptyView()
                     }
                 }
                 .listStyle(.insetGrouped)

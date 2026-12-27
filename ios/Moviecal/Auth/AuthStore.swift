@@ -25,7 +25,7 @@ public final class AuthStore {
     private let appleUsers: AppleUserStore
     private let savedZip: SavedZipCode
     private let siriDonations: SiriAddDonations
-    private let onAccount: (UUID?) -> Void
+    private let onAccount: (User?) -> Void
     private let appleCredentialState: AppleCredentialStateCheck
     // `Task.cancel()` is safe to call from any thread, and `deinit` on a
     // `@MainActor` class runs nonisolated — this property must be too so
@@ -37,7 +37,7 @@ public final class AuthStore {
         appleUsers: AppleUserStore = AppleUserStore(storage: InMemoryAuthStorage()),
         savedZip: SavedZipCode = SavedZipCode(),
         siriDonations: SiriAddDonations = SiriAddDonations(),
-        onAccount: @escaping (UUID?) -> Void = { _ in },
+        onAccount: @escaping (User?) -> Void = { _ in },
         appleCredentialState: @escaping AppleCredentialStateCheck = systemAppleCredentialState
     ) {
         self.authClient = authClient
@@ -124,7 +124,7 @@ public final class AuthStore {
 
     private func apply(session: Session?) {
         appleUserID = session.flatMap { appleUsers.appleUserID(for: $0.user.id) }
-        onAccount(session?.user.id)
+        onAccount(session?.user)
         state = session.map { .signedIn(email: $0.user.email) } ?? .signedOut
     }
 }
