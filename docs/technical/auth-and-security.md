@@ -128,6 +128,15 @@ The question about a new account, and creating or connecting one, are the same c
 - Invite links must not imply user search, contact discovery, or a friend graph.
 - RLS should keep invite-link rows owner-scoped for interactive reads and writes; token resolution should happen through trusted server-side access.
 
+## Friends circles
+
+- `friend_circles`, `friend_circle_members` and `friend_circle_invite_links` (MOV-636) say who is friends with whom. They are not a way into a watchlist, and watchlist access must not be built on them.
+- **`friend_circle_shared_movies()` is the only way to read another person's interest.** For the signed-in person it returns the movies on their own personal list, unwatched, that someone in their circle also has on their personal list, unwatched, with the ids of those members. It never returns a movie the caller doesn't have, and shared lists never count. Anything that shows friends' interest must go through it, not read `watchlist_items` with the service role.
+- RLS lets a signed-in client read its own circle and that circle's members. `authenticated` has no privilege on `friend_circle_members.user_id`, so friends see a name and a member id, never an account id. It has no write privilege on any of the tables and none at all on the invite links. `select *` on the members is therefore refused; name the columns.
+- The functions are `SECURITY DEFINER`, take the person from `auth.uid()` only, and are executable by `authenticated` alone. The helpers they share are executable by no API role.
+- Invite tokens follow the rules for watchlist invites above: only a SHA-256 hash is stored, links last seven days, and malformed, unknown, replaced, revoked and expired links all give the same empty answer. The link is rechecked under the circle's lock, so one that is revoked or expires during a join adds nobody.
+- Leaving, being removed and deleting an account take effect on the next request. The rules and the lock order are in `docs/technical/data-model.md`.
+
 ## Calendar tokens
 
 - Calendar feed URLs are bearer credentials.
