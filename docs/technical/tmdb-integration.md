@@ -25,7 +25,7 @@ Caching and rate limits
 - Server-side search and detail requests retry network failures, HTTP 429, and HTTP 5xx, with at most three attempts total. Other HTTP errors (including 404) and invalid JSON are not retried.
 - Backoff uses equal jitter: 125–250 ms before the second attempt and 250–500 ms before the third. On 429, a non-negative integer `Retry-After` in seconds overrides backoff, capped at two seconds; invalid values fall back to backoff.
 - One ten-second budget covers fetching, response-body parsing, and delays across all attempts. The deadline aborts in-flight fetches and rejects even if an injected fetch ignores abort. A retry is skipped if its delay cannot fit in the remaining budget.
-- Public errors remain unchanged: 404 is `Movie not found.` (404), exhausted 429 is `TMDb is temporarily unavailable.` (503), and network/other HTTP failures are `TMDb request failed.` (502). Deadline exhaustion preserves the last failure, defaulting to the network error.
+- Public errors remain unchanged: 404 is `Movie not found.` (404), exhausted 429 is `TMDb is temporarily unavailable.` (503, with `"code": "rate_limited"` so that screens can say to wait a minute), and network/other HTTP failures are `TMDb request failed.` (502). Deadline exhaustion preserves the last failure, defaulting to the network error.
 - Existing callers need no changes. Tests can pass optional trailing `{ sleep, random }` dependencies to `searchMovies`, `searchMoviesPage`, and `getMovieDetails` for immediate, deterministic retries.
 
 Mapping

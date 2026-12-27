@@ -3,6 +3,7 @@
 import { useRouter } from 'next/navigation';
 import { useRef, useState } from 'react';
 
+import { RateLimitedError, readRequestError, TOO_MANY_LOOKUPS } from '../../../lib/api/rate-limit';
 import { formatReleaseDate } from '../../../lib/format-release-date';
 import type { NormalizedMovieSummary } from '../../../lib/tmdb/client';
 import type { WatchlistSummary } from '../../../lib/watchlist';
@@ -20,7 +21,7 @@ const PARALLEL_MATCHES = 4;
 
 export interface ImportRow extends ImportQuery {
   id: number;
-  status: 'matching' | 'ready' | 'failed';
+  status: 'matching' | 'ready' | 'failed' | 'limited';
   /** The film that will be saved for this line. */
   movie: NormalizedMovieSummary | null;
   suggestions: NormalizedMovieSummary[];
@@ -60,7 +61,13 @@ export function ImportClient({
   /** How many movies the current save has worked through, or null when not saving. */
   const [savingDone, setSavingDone] = useState<number | null>(null);
   const isSaving = savingDone !== null;
-  const [saved, setSaved] = useState<{ added: number; existing: number; listId: string } | null>(null);
+  const [saved, setSaved] = useState<{
+    added: number;
+    existing: number;
+    /** Whether some weren't saved because of too many lookups. */
+    isLimited: boolean;
+    listId: string;
+  } | null>(null);
   const router = useRouter();
   const run = useRef(0);
   const checkList = useRef<HTMLUListElement>(null);
@@ -105,7 +112,7 @@ export function ImportClient({
         if (row.year !== null) params.set('year', String(row.year));
         const response = await fetch(`/api/watchlist/import/match?${params}`, { cache: 'no-store' });
 
-        if (!response.ok) throw new Error('match failed');
+        if (!response.ok) throw await readRequestError(response);
 
         const match = (await response.json()) as ImportMatch;
         changes = {
@@ -113,8 +120,8 @@ export function ImportClient({
           suggestions: match.candidates,
           movie: match.candidates.find((movie) => movie.tmdbId === match.confidentId) ?? null,
         };
-      } catch {
-        changes = { status: 'failed' };
+      } catch (error) {
+        changes = { status: error instanceof RateLimitedError ? 'limited' : 'failed' };
       }
 
       if (run.current === currentRun) update(row.id, changes);
@@ -165,6 +172,7 @@ export function ImportClient({
     const tmdbIds = [...new Set((rows ?? []).flatMap((row) => row.movie?.tmdbId ?? []))];
     const done = new Set<number>();
     let added = 0;
+    let isLimited = false;
 
     setSavingDone(0);
     setSaved(null);
@@ -184,6 +192,8 @@ export function ImportClient({
           const payload = (await response.json()) as { created?: boolean };
           done.add(tmdbId);
           if (payload.created) added += 1;
+        } else if (await readRequestError(response) instanceof RateLimitedError) {
+          isLimited = true;
         }
       } catch {
         // Left in the review list below, so it can be saved again.
@@ -197,7 +207,7 @@ export function ImportClient({
       if (!row.movie || !tmdbIds.includes(row.movie.tmdbId)) return [row];
       return done.has(row.movie.tmdbId) ? [] : [{ ...row, saveFailed: true }];
     }));
-    setSaved({ added, existing: done.size - added, listId: watchlistId });
+    setSaved({ added, existing: done.size - added, isLimited, listId: watchlistId });
     setSavingDone(null);
     // Otherwise Back and Forward show the pages as they were before.
     if (done.size > 0) router.refresh();
@@ -259,7 +269,7 @@ export function ImportClient({
   const matching = rows.filter((row) => row.status === 'matching').length;
   const needsPick = rows.filter((row) => row.status !== 'matching' && !row.movie);
   const matched = rows.filter((row) => row.movie);
-  const failed = rows.filter((row) => row.status === 'failed' && !row.movie);
+  const failed = rows.filter((row) => (row.status === 'failed' || row.status === 'limited') && !row.movie);
   const movieTotal = new Set(matched.map((row) => row.movie!.tmdbId)).size;
   let statusText = '';
 
@@ -289,7 +299,9 @@ export function ImportClient({
         >
           Added {count(saved.added, 'movie')}.
           {saved.existing > 0 ? ` ${saved.existing} already on the list.` : ''}
-          {rows.some((row) => row.saveFailed) ? ' Some could not be saved. Try saving again.' : ''}
+          {rows.some((row) => row.saveFailed)
+            ? ` Some could not be saved. ${saved.isLimited ? TOO_MANY_LOOKUPS : 'Try saving again.'}`
+            : ''}
         </Alert>
       ) : null}
 
@@ -331,6 +343,9 @@ export function ImportClient({
                 </div>
                 {row.status === 'failed' ? (
                   <p className="text-sm text-danger">The search for this line failed.</p>
+                ) : null}
+                {row.status === 'limited' ? (
+                  <p className="text-sm text-danger">{TOO_MANY_LOOKUPS}</p>
                 ) : null}
                 <MoviePicker
                   initialQuery={row.title}

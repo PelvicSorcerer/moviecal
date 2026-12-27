@@ -14,6 +14,7 @@ export type FriendsErrorCode =
   | 'time_past'
   | 'time_picked'
   | 'picked_time_changed'
+  | 'rate_limited'
   | 'too_many_times'
   | 'try_again';
 
@@ -33,6 +34,7 @@ const STATUS: Record<FriendsErrorCode, number> = {
   time_past: 409,
   time_picked: 409,
   picked_time_changed: 409,
+  rate_limited: 503,
   too_many_times: 409,
   try_again: 503,
 };

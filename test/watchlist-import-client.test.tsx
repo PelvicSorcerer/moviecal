@@ -24,13 +24,16 @@ const lists = [
 let saves: { tmdb_id: number; watchlist_id: string }[];
 let failSaves: Set<number>;
 let failMatches: Set<string>;
+let limited: boolean;
 
 beforeEach(() => {
   saves = [];
   failSaves = new Set();
   failMatches = new Set();
+  limited = false;
   vi.stubGlobal('fetch', vi.fn(async (input: string, init?: RequestInit) => {
     const url = new URL(input, 'http://localhost');
+    if (limited) return Response.json({ error: 'no', code: 'rate_limited' }, { status: 503 });
 
     if (url.pathname === '/api/watchlist/import/match') {
       const title = url.searchParams.get('title')!;
@@ -156,6 +159,21 @@ describe('ImportClient', () => {
     failMatches.clear();
     click('Retry failed searches');
     expect(await screen.findByRole('heading', { name: 'Matched (1)' })).toBeTruthy();
+  });
+
+  it('says to wait when there are too many lookups', async () => {
+    limited = true;
+    await importLines('Heat');
+    expect(screen.getByText(/^Too many movie lookups/)).toBeTruthy();
+    expect(screen.queryByText('The search for this line failed.')).toBeNull();
+
+    limited = false;
+    click('Retry failed searches');
+    await screen.findByRole('heading', { name: 'Matched (1)' });
+
+    limited = true;
+    click(/^Save/);
+    expect(await screen.findByText(/Some could not be saved\. Too many movie lookups/)).toBeTruthy();
   });
 
   it('explains when there is no list to import into', () => {

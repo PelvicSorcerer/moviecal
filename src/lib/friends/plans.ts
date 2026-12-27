@@ -162,8 +162,12 @@ async function requireMovieId(plans: FriendPlansRepository, tmdbId: number): Pro
   }
 
   const detail = await getMovieDetails(tmdbId).catch((error: unknown) => {
-    throw error instanceof TMDbRequestError && error.status === 404
-      ? new FriendsError('movie_not_found', 'Movie not found.')
+    if (error instanceof TMDbRequestError && error.status === 404) {
+      throw new FriendsError('movie_not_found', 'Movie not found.');
+    }
+
+    throw error instanceof TMDbRequestError && error.code
+      ? new FriendsError(error.code, 'Too many movies are being looked up right now.')
       : new FriendsError('movie_unavailable', 'That movie can’t be looked up right now.');
   });
 

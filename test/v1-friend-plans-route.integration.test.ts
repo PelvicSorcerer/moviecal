@@ -240,6 +240,8 @@ describe('v1 movie plan routes', () => {
     expect(await start(ANA)).toMatchObject({ body: { code: 'movie_not_found' }, status: 404 });
     mocks.getMovieDetails.mockRejectedValueOnce(new Error('secret'));
     expect(await start(ANA)).toMatchObject({ body: { code: 'movie_unavailable' }, status: 503 });
+    mocks.getMovieDetails.mockRejectedValueOnce(new TMDbRequestError('Limited.', 503, 'rate_limited'));
+    expect(await start(ANA)).toMatchObject({ body: { code: 'rate_limited' }, status: 503 });
   });
 
   it('gives everyone outside the plan the answer for a plan that does not exist', async () => {

@@ -3,6 +3,7 @@ import zipCoordinates from 'us-zips/object';
 import { readAmcApiKey } from './amc';
 import {
   SHOWTIMES_RADIUS_MILES,
+  ShowtimesBusyError,
   type Showing,
   type ShowtimesQuery,
   type ShowtimesSourceResult,
@@ -41,6 +42,15 @@ type JsonRecord = Record<string, unknown>;
 
 class WeeklyLimitError extends Error {}
 
+/** The weekly limit starts over on Monday at 00:00 UTC. */
+function nextWeeklyReset(now = new Date()): string {
+  const daysLeft = 7 - ((now.getUTCDay() + 6) % 7);
+
+  return new Date(
+    Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + daysLeft),
+  ).toISOString();
+}
+
 export function readApiCinemaKey(): string | null {
   const key = process.env.API_CINEMA_KEY?.trim();
   return key && key !== PLACEHOLDER_KEY ? key : null;
@@ -72,6 +82,8 @@ async function requestPage(params: Record<string, string>, page: number): Promis
   if (response.status === 429) {
     const body = asRecord(await response.json().catch(() => null));
     if (asRecord(body.error).code === 'weekly_quota_exceeded') throw new WeeklyLimitError();
+    // The other limit is 60 requests a minute.
+    throw new ShowtimesBusyError('API Cinéma got too many requests at once.');
   }
 
   if (!response.ok) throw new Error(`API Cinéma answered with ${response.status}.`);
@@ -227,7 +239,10 @@ export async function findApiCinemaShowtimes(
       ...(theaters.length === 0 && !isPartial && found.length > 0 ? { nearestFarther: found[0] } : {}),
     };
   } catch (error) {
-    if (error instanceof WeeklyLimitError) return { status: 'limit-reached', theaters: [] };
+    if (error instanceof WeeklyLimitError) {
+      return { status: 'limit-reached', resetsAt: nextWeeklyReset(), theaters: [] };
+    }
+
     throw error;
   }
 }

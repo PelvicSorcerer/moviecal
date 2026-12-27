@@ -2,6 +2,7 @@
 
 import { useEffect, useState, type FormEvent } from 'react';
 
+import { RateLimitedError, readRequestError } from '../../lib/api/rate-limit';
 import {
   formatShowingTime,
   isZipCode,
@@ -9,6 +10,7 @@ import {
   SHOWTIMES_RADIUS_MILES,
   SHOWTIMES_SOURCE_NAMES,
   type ShowtimesResponse,
+  type ShowtimesSourceResult,
   type TheaterShowtimes,
 } from '../../lib/showtimes/shared';
 import type { WatchlistItem } from '../../lib/watchlist';
@@ -18,7 +20,7 @@ const ZIP_STORAGE_KEY = 'moviecal:showtimes-zip';
 
 type Search =
   | { status: 'loading' }
-  | { status: 'failed' }
+  | { status: 'failed'; isLimited: boolean }
   | { status: 'done'; response: ShowtimesResponse };
 
 // Storage can be turned off in the browser. The ZIP code is then asked for each time.
@@ -116,18 +118,55 @@ function Theater({ date, heading: Heading, movieTitle, theater }: {
   );
 }
 
-const LIMIT_REACHED = 'This week’s searches for theaters other than AMC are used up. They start again on Monday.';
+const BUSY = 'Too many people are looking up showtimes right now. Wait a few minutes, then try again.';
+
+/** Such as "on Sunday, January 3, at 6:00 PM", on the visitor's own clock. */
+function describeReset(sources: ShowtimesSourceResult[]): string {
+  const resetsAt = sources.find(({ status }) => status === 'limit-reached')?.resetsAt;
+
+  if (!resetsAt) return 'on Monday';
+
+  const moment = new Date(resetsAt);
+  const day = moment.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' });
+  const time = moment.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })
+    .replace(/\s/g, ' ');
+
+  return `on ${day}, at ${time}`;
+}
+
+/**
+ * Whether the weekly limit is all there is to say. A source that reached it knew
+ * the ZIP code, so it counts for more than another that doesn't.
+ */
+function isOnlyLimited(sources: ShowtimesSourceResult[]): boolean {
+  return sources.some(({ status }) => status === 'limit-reached')
+    && sources.every(({ status }) => status === 'limit-reached' || status === 'unknown-area');
+}
+
+const hasNoAnswer = ({ status }: ShowtimesSourceResult) =>
+  status === 'unavailable' || status === 'busy' || status === 'limit-reached';
 
 function describeSearch(search: Search, zip: string, theaterCount: number): string {
   if (search.status === 'loading') return 'Looking for showtimes…';
-  if (search.status === 'failed') return 'We couldn’t get showtimes. Try again.';
+  if (search.status === 'failed') return search.isLimited ? BUSY : 'We couldn’t get showtimes. Try again.';
   if (theaterCount > 0) return `Showtimes at ${theaterCount} ${theaterCount === 1 ? 'theater' : 'theaters'}.`;
 
   const { sources } = search.response;
 
-  if (sources.every(({ status }) => status === 'limit-reached')) return LIMIT_REACHED;
+  if (isOnlyLimited(sources)) {
+    return 'All of this week’s showtimes searches are used up. '
+      + `They start again ${describeReset(sources)}. Until then, check the theater’s own website.`;
+  }
 
-  if (sources.every(({ status }) => status === 'unavailable' || status === 'limit-reached')) {
+  // One that is busy could still know a ZIP code that another doesn't.
+  if (
+    sources.some(({ status }) => status === 'busy')
+    && sources.every((source) => hasNoAnswer(source) || source.status === 'unknown-area')
+  ) {
+    return BUSY;
+  }
+
+  if (sources.every(hasNoAnswer)) {
     return 'Showtimes aren’t available right now. Try again in a few minutes.';
   }
 
@@ -136,9 +175,13 @@ function describeSearch(search: Search, zip: string, theaterCount: number): stri
       + 'This is the nearest theater we found with this movie.';
   }
 
-  return sources.some(({ status }) => status === 'ok')
-    ? `No showtimes found near ${zip} on this day.`
-    : `We couldn’t find ZIP code ${zip}. Check it and try again.`;
+  if (sources.some(({ status }) => status === 'ok')) {
+    return sources.some(hasNoAnswer)
+      ? `The theaters we could check near ${zip} have no showtimes on this day.`
+      : `No showtimes found near ${zip} on this day.`;
+  }
+
+  return `We couldn’t find ZIP code ${zip}. Check it and try again.`;
 }
 
 /** Where and when one movie plays nearby. Nothing is looked up until this is on screen. */
@@ -174,11 +217,13 @@ export function ShowtimesPanel({
       try {
         const params = new URLSearchParams({ date, tmdb_id: String(tmdbId), zip });
         const response = await fetch(`/api/showtimes?${params}`, { signal: controller.signal });
-        if (!response.ok) throw new Error('Showtimes request failed.');
+        if (!response.ok) throw await readRequestError(response);
         const body = await response.json() as ShowtimesResponse;
         if (!controller.signal.aborted) setSearch({ status: 'done', response: body });
-      } catch {
-        if (!controller.signal.aborted) setSearch({ status: 'failed' });
+      } catch (error) {
+        if (!controller.signal.aborted) {
+          setSearch({ status: 'failed', isLimited: error instanceof RateLimitedError });
+        }
       }
     })();
 
@@ -214,13 +259,17 @@ export function ShowtimesPanel({
     : [];
   const shown = theaters.length > 0 ? theaters : farther;
   const missing = sources
-    .filter(({ status }) => status === 'unavailable')
+    .filter(({ status }) => status === 'unavailable' || status === 'busy')
     .map(({ source }) => SHOWTIMES_SOURCE_NAMES[source]);
-  const isLimitReached = sources.some(({ status }) => status === 'limit-reached');
+  const isBusy = sources.some(({ status }) => status === 'busy');
+  // Without theaters, the message above already says it when no source answered.
+  const showsMissing = missing.length > 0
+    && (shown.length > 0 || sources.some(({ status }) => status === 'ok'));
   const credits = sources
     .filter((result) => result.theaters.length > 0
       || (farther.length > 0 && result.nearestFarther === farther[0]))
     .flatMap(({ source }) => SHOWTIMES_CREDITS[source] ?? []);
+  const isProblem = search.status === 'failed' || sources.some(hasNoAnswer);
   const canRetry = search.status === 'failed' || missing.length > 0;
 
   return (
@@ -245,7 +294,7 @@ export function ShowtimesPanel({
       </div>
 
       {date ? (
-        <p role="status" className={theaters.length > 0 ? 'sr-only' : undefined}>
+        <p role="status" className={theaters.length > 0 ? 'sr-only' : isProblem ? 'font-medium text-ink' : undefined}>
           {describeSearch(search, zip, theaters.length)}
         </p>
       ) : null}
@@ -263,7 +312,6 @@ export function ShowtimesPanel({
               />
             ))}
           </ul>
-          {missing.length > 0 ? <p>{missing.join(' and ')} times aren’t available right now.</p> : null}
           {sources.some(({ isPartial }) => isPartial)
             ? <p>There are too many showings nearby to list them all, so some theaters are missing.</p>
             : null}
@@ -279,9 +327,16 @@ export function ShowtimesPanel({
         </>
       ) : null}
 
-      {isLimitReached && sources.some(({ status }) => status !== 'limit-reached')
-        ? <p>{LIMIT_REACHED}</p>
-        : null}
+      {showsMissing ? (
+        <p>{missing.join(' and ')} times aren’t available right now.{isBusy ? ` ${BUSY}` : ''}</p>
+      ) : null}
+
+      {sources.some(({ status }) => status === 'limit-reached') && !isOnlyLimited(sources) ? (
+        <p>
+          This week’s searches for theaters other than AMC are used up. They start again{' '}
+          {describeReset(sources)}.
+        </p>
+      ) : null}
 
       {canRetry ? (
         <div><Button onClick={() => setAttempt((current) => current + 1)}>Try again</Button></div>
