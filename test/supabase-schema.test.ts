@@ -388,3 +388,111 @@ describe('shared list handover migration (MOV-613)', () => {
     );
   });
 });
+
+describe('friend circles migration (MOV-636)', () => {
+  const sql = readFileSync(
+    'supabase/migrations/20261227040000_mov_636_friend_circles.sql',
+    'utf8',
+  );
+  const bodyOf = (name: string) => {
+    const start = sql.indexOf(`create function public.${name}(`);
+    expect(start).toBeGreaterThan(0);
+    return sql.slice(start, sql.indexOf('$$;', start));
+  };
+
+  it('only adds: it changes no existing table, function, or row', () => {
+    const tables = ['friend_circles', 'friend_circle_members', 'friend_circle_invite_links'];
+
+    expect(sql).not.toMatch(/^(drop|update|delete|truncate|insert)\b|create or replace/im);
+    expect(sql.match(/(?<=^(?:create|alter) table public\.)\w+/gm)).toEqual([...tables, ...tables]);
+    expect(sql.match(/^create trigger[\s\S]*?;/gm)).toHaveLength(1);
+    expect(sql).toContain('after delete on public.friend_circle_members');
+  });
+
+  it('allows one circle per person and one unrevoked link per circle', () => {
+    expect(sql).toContain('constraint friend_circle_members_user_id_key unique (user_id)');
+    expect(sql).toMatch(
+      /create unique index \w+\s+on public\.friend_circle_invite_links \(circle_id\)\s+where revoked_at is null;/,
+    );
+  });
+
+  it('lets clients read only their circle, never an account id or a link', () => {
+    for (const table of ['friend_circles', 'friend_circle_members', 'friend_circle_invite_links']) {
+      expect(sql).toContain(`alter table public.${table} enable row level security;`);
+      expect(sql).toContain(`revoke all on table public.${table} from public, anon, authenticated;`);
+    }
+    expect(sql.match(/^grant .*(?:\n.*)?to authenticated;/gm)).toEqual([
+      'grant select on table public.friend_circles to authenticated;',
+      'grant select (id, circle_id, display_name, joined_at)\n  on table public.friend_circle_members to authenticated;',
+    ]);
+    expect(sql.match(/^\s+for \w+$/gm)?.map((line) => line.trim())).toEqual(['for select', 'for select']);
+  });
+
+  it('revokes every function it creates from every API role', () => {
+    const created = [...sql.matchAll(/^create function public\.(\w+)\(/gm)].map(([, name]) => name);
+    const revoked = sql.match(/^revoke all on function([\s\S]*?)from public, anon, authenticated, service_role;/m)?.[1];
+
+    expect(created).toHaveLength(11);
+    for (const name of created) {
+      expect(revoked).toContain(`public.${name}(`);
+      expect(bodyOf(name)).toContain("set search_path = ''");
+    }
+  });
+
+  it('rechecks the link after locking the circle, and counts under the same lock', () => {
+    const body = bodyOf('join_friend_circle');
+    const steps = [
+      body.search(/where circles\.id = target_circle_id\s+for update;/),
+      body.indexOf('links.expires_at > clock_timestamp()'),
+      body.indexOf('>= 20'),
+      body.indexOf('insert into public.friend_circle_members'),
+    ];
+
+    expect(steps[0]).toBeGreaterThan(0);
+    expect(steps).toEqual([...steps].sort((a, b) => a - b));
+  });
+});
+
+describe('movie plans migration (MOV-643)', () => {
+  const sql = readFileSync('supabase/migrations/20261227050000_mov_643_movie_plans.sql', 'utf8');
+  const tables = ['friend_plans', 'friend_plan_people', 'friend_plan_times', 'friend_plan_marks'];
+
+  it('only adds: it changes no existing table, function, or row, and adds no trigger', () => {
+    expect(sql).not.toMatch(/^(drop|update|delete|truncate|insert)\b|create or replace|create trigger/im);
+    expect(sql.match(/(?<=^create table public\.)\w+/gm)).toEqual(tables);
+    for (const name of sql.match(/(?<=^alter table public\.)\w+/gm) ?? []) expect(tables).toContain(name);
+  });
+
+  it('lets clients read through one rule, and write nothing', () => {
+    for (const table of tables) {
+      expect(sql).toContain(`alter table public.${table} enable row level security;`);
+      expect(sql).toContain(`revoke all on table public.${table} from public, anon, authenticated;`);
+    }
+    expect(sql.match(/^grant .* on table .* to authenticated;/gm))
+      .toEqual(tables.map((table) => `grant select on table public.${table} to authenticated;`));
+    expect(sql.match(/^  for \w+$/gm)).toEqual(tables.map(() => '  for select'));
+    expect(sql.match(/^  using \(\w+ in \(select public\.current_friend_plan_ids\(\)\)\);$/gm)).toHaveLength(4);
+  });
+
+  it('revokes every function it creates, and grants only those people call', () => {
+    const created = [...sql.matchAll(/^create function public\.(\w+)\(/gm)].map(([, name]) => name);
+    const revoked = sql.match(/^revoke all on function([\s\S]*?)from public, anon, authenticated, service_role;/m)?.[1];
+    const granted = sql.match(/^grant execute on function([\s\S]*?)to authenticated;/m)?.[1];
+
+    expect(created).toHaveLength(9);
+    for (const name of created) {
+      expect(revoked).toContain(`public.${name}(`);
+      expect(granted?.includes(`public.${name}(`))
+        .toBe(!['lock_friend_plan', 'insert_friend_plan_times'].includes(name));
+    }
+    expect(sql.match(/^set search_path = ''$/gm)).toHaveLength(9);
+  });
+
+  // Anything that waits while holding the plan can deadlock with an account deletion.
+  it('waits for only its first lock', () => {
+    const waits = [...sql.matchAll(/^\s*for (?:update|key share);$/gm)].map(({ index }) =>
+      [...sql.slice(0, index).matchAll(/^create function public\.(\w+)\(/gm)].at(-1)?.[1]);
+
+    expect(waits).toEqual(['lock_friend_plan', 'start_friend_plan']);
+  });
+});

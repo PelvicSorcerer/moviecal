@@ -1,4 +1,5 @@
 import type { Metadata } from 'next';
+import { headers } from 'next/headers';
 import { redirect } from 'next/navigation';
 
 import { sanitizeNextPath } from '../../lib/auth/cookies';
@@ -7,7 +8,9 @@ import { isPasswordResetOn } from '../../lib/auth/password-reset';
 import { isSocialProvider, PROVIDER_NAMES, type SocialProvider } from '../../lib/auth/providers';
 import type { SignInError } from '../../lib/auth/redirects';
 import { getSignedInRedirect } from '../../lib/auth/session';
+import { isIosBrowser, readInvitePath } from '../../lib/ios-app';
 import { ContinueWith } from '../continue-with';
+import { OpenInviteInApp } from '../open-invite-in-app';
 import { Alert, Button, Card, PageHeader, PasswordField, TextField, TextLink } from '../ui';
 
 export const metadata: Metadata = {
@@ -69,6 +72,7 @@ export default async function SignInPage({
   const requested = readSearchParam(params.connect);
   const connecting = isSocialProvider(requested) && providers.includes(requested) ? requested : undefined;
   const connectingName = connecting && PROVIDER_NAMES[connecting];
+  const invitePath = isIosBrowser((await headers()).get('user-agent')) ? readInvitePath(nextPath) : null;
   const notConnected = error === 'apple-not-connected' || error === 'google-not-connected';
 
   return (
@@ -89,6 +93,8 @@ export default async function SignInPage({
           {errorMessages[error]}
         </Alert>
       ) : null}
+
+      {invitePath && !connecting ? <OpenInviteInApp invitePath={invitePath} className="mt-6" /> : null}
 
       <form action="/auth/sign-in" method="post" className="mt-6 flex flex-col gap-4">
         <input type="hidden" name="next" value={nextPath ?? '/watchlist'} />

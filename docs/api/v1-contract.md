@@ -220,6 +220,156 @@ The token is a secret. Send it only in the body, never in a path or query string
   Safe to repeat: the owner or an accepted member gets `joined: false` and nothing changes. It calls the same `acceptWatchlistInvite` operation, and so the same `accept_watchlist_invite` transaction (MOV-332), as the cookie-session `/api/watchlist/invite/accept` route. A link revoked or replaced after the preview can no longer add anyone.
 - Both: a missing, malformed, unknown, replaced, revoked, or expired token, and a link to a deleted list, all return the same `404` `{ "error": "Invite link is invalid or expired." }`, even to someone who is already a member. A missing or invalid bearer returns `401` before the token is read, so the app can keep the link, sign the user in, and try again.
 
+### Friends circles
+
+Bearer-only (MOV-637). A person is in one circle at most, so every endpoint acts on the caller's own circle and none takes a circle's id. The rules are in `docs/technical/data-model.md`.
+
+A `Circle` is what the caller sees of it:
+
+```json
+{
+  "name": "Film club",
+  "isInCharge": true,
+  "members": [
+    { "id": "member-id", "name": "Ana", "joinedAt": "2026-12-27T03:00:00.000Z", "isYou": true }
+  ]
+}
+```
+
+Members come longest in the circle first, and the first is in charge. `id` belongs to this circle; it is not an account ID and changes if the person joins again. No answer holds an email address, an account ID, a watched mark, or a list's name.
+
+| Request | Body | Answer |
+| --- | --- | --- |
+| `GET /api/v1/friends` | | `200` `{ circle: Circle \| null }` |
+| `POST /api/v1/friends` | `{ name, memberName }` | `201` `{ circle }`, with the caller in charge |
+| `PATCH /api/v1/friends` (in charge) | `{ name }` | `200` `{ circle }` |
+| `PATCH /api/v1/friends/me` | `{ name }` | `200` `{ circle }`, with the caller's new name |
+| `DELETE /api/v1/friends/me` | | `204`; leaves, also when in no circle |
+| `POST /api/v1/friends/invite` (in charge) | | `201` `{ inviteUrl, expiresAt }`; any earlier link stops working |
+| `DELETE /api/v1/friends/invite` (in charge) | | `204`; revokes the link, also when there is none |
+| `POST /api/v1/friends/preview` | `{ token }` | `200` `{ alreadyJoined, circle: { name, memberNames } }`; joins nothing |
+| `POST /api/v1/friends/join` | `{ token, memberName }` | `200` `{ joined, circle }`; `joined` is `false`, and nothing changes, for someone already in it |
+| `DELETE /api/v1/friends/members/{id}` (in charge) | | `200` `{ invite: { inviteUrl, expiresAt } \| null }` |
+| `GET /api/v1/friends/movies` | | `200` `{ movies: { movie, memberIds }[] }` |
+
+- A circle's name has 1 to 80 characters and a person's 1 to 40. Spaces are tidied first.
+- `inviteUrl` is `{site}/friends/join/{token}` and lasts seven days. It is a secret, returned only once and never logged. Send the token only in a body.
+- Removing someone also replaces the link, so that they can't come back with it. `invite` is the new link, or `null` when there was no live one. If the removal fails after that, the old link has already stopped working.
+- `movies` holds each movie on the caller's My Watchlist, unwatched, that someone else in the circle also has there, unwatched. `movie` has the usual shape and `memberIds` says who. Soonest release first, unknown dates last. `[]` for someone in no circle.
+- Leaving, being removed, and deleting an account take effect on everyone's next request.
+
+Refusals carry a `code` beside `error`:
+
+| Status | `code` | When |
+| --- | --- | --- |
+| `400` | `invalid_input` | A missing or bad name, or removing yourself (leave instead) |
+| `403` | `access_denied` | Not in charge, or in no circle: the same answer for both |
+| `404` | `member_not_found` | Nobody in the circle has that ID |
+| `404` | `invite_unavailable` | A malformed, unknown, replaced, revoked, or expired link: the same answer for all |
+| `409` | `already_in_circle` | Creating or joining while in another circle; leave it first |
+| `409` | `circle_full` | The circle has its 20 people |
+
+`401` and `500` are as everywhere, without a `code`.
+
+### Movie plans
+
+Bearer-only (MOV-644, MOV-653). A plan is to see one movie with some of the caller's circle. Only the people in it can see it; once whoever started it is gone, the person in charge of the circle can too, and manages it. The rules are in `docs/technical/data-model.md`.
+
+A `Plan` is what the caller sees of it:
+
+```json
+{
+  "id": "11111111-1111-4111-8111-111111111111",
+  "movie": {
+    "id": 12, "tmdbId": 603, "title": "The Matrix", "releaseDate": "1999-03-31",
+    "posterPath": "/matrix.jpg", "overview": "A hacker discovers the truth.", "imdbId": "tt0133093"
+  },
+  "startedBy": "member-id",
+  "canManage": true,
+  "people": [
+    { "id": "member-id", "name": "Ana", "isYou": true, "answer": "times", "going": true }
+  ],
+  "times": [
+    {
+      "id": "time-id",
+      "theaterName": "Malco Cinema Grill",
+      "city": "Collierville",
+      "startsAt": "2027-01-08T19:00",
+      "timeZone": "America/Chicago",
+      "format": "IMAX",
+      "bookingUrl": null,
+      "ticketsUrl": "https://go.api-cinema.com/c/example",
+      "isPast": false,
+      "markedBy": ["member-id"]
+    }
+  ],
+  "pickedTimeId": "time-id",
+  "isOver": false,
+  "credits": [{ "name": "API Cinéma", "url": "https://api-cinema.com" }]
+}
+```
+
+- Every field is always present, except `movie.imdbId`, which is left out when unknown. `releaseDate`, `posterPath`, `overview`, `startedBy`, `going`, `city`, `format`, `bookingUrl`, `ticketsUrl` and `pickedTimeId` can be `null`.
+- `people`, `startedBy` and `markedBy` use the member ids and names of `GET /api/v1/friends`. `people` comes longest in the circle first. `startedBy` is `null` once that person is gone.
+- `canManage`: the caller can pick, change and cancel. Someone who manages a plan they were never asked to is not in `people`, and can't answer or go.
+- `answer` is `"none"`, `"times"` or `"not_this_time"`. `going` is `null` until a time is picked.
+- `times` comes soonest first. `startsAt` is the theater's own clock, with no offset; show it as it is. `isPast` is worked out with `timeZone`. Link `bookingUrl`, or else `ticketsUrl`.
+- Show every entry of `credits` wherever the plan's times are shown. It is `[]` when no time needs one.
+- `isOver` turns `true` the day after the picked time, or after the last time if none was picked.
+- No answer holds an email address or an account ID.
+
+| Request | Who | Body | Answer |
+| --- | --- | --- | --- |
+| `GET /api/v1/friends/plans` | anyone | | `200` `{ plans: Plan[] }`: those not over, the one coming up first at the top; `[]` for someone in no circle |
+| `POST /api/v1/friends/plans` | anyone in a circle | `{ id, tmdbId, memberIds, timeZone, times }` | `201` `{ plan }` |
+| `GET /api/v1/friends/plans/{id}` | who can see it | | `200` `{ plan }`, also when it is over |
+| `DELETE /api/v1/friends/plans/{id}` | who manages it | | `204`; cancels it for everyone |
+| `POST /api/v1/friends/plans/{id}/times` | who can see it | `{ timeZone, times }` | `200` `{ plan }`; also after a pick |
+| `PUT /api/v1/friends/plans/{id}/answer` | people in it | `{ timeIds, notThisTime }` | `200` `{ plan }` |
+| `PUT /api/v1/friends/plans/{id}/pick` | who manages it | `{ timeId }` | `200` `{ plan }` |
+| `PUT /api/v1/friends/plans/{id}/going` | people in it | `{ timeId, going }` | `200` `{ plan }` |
+
+- **Starting.** The app makes up `id`, a UUID, and keeps it until it gets an answer: the same request again makes no second plan. A repeat adds any new times, but keeps the people first asked. `memberIds` are the friends to ask, at least one; the caller is always in the plan.
+- **Times.** 1 to 50 in a request, and 50 in a plan. `timeZone` is the phone's, such as `America/Chicago`. Each time is:
+
+  ```json
+  {
+    "theaterName": "Malco Cinema Grill",
+    "startsAt": "2027-01-08T19:00",
+    "format": null,
+    "city": "Collierville",
+    "showing": { "source": "api-cinema", "id": "api-cinema-2", "zip": "38017", "date": "2027-01-08" }
+  }
+  ```
+
+  - For a time that was typed in, leave out `showing`, and `format` and `city` if there are none. A theater's name has 1 to 120 characters, and the other two up to 80.
+  - For a time from `GET /api/v1/showtimes`, send what it said, and `showing` with the source's `source`, the showing's `id`, and the `zip` and `date` of the search. The server finds it in its own lookup and takes the theater, time, format and links from there. If it can't, the time is saved as sent, without links. Links in a request are ignored.
+  - The same theater, time and format is one time, whoever adds it.
+- **Answering** replaces the whole answer, so send every time the person is in for. `notThisTime: true` goes with an empty `timeIds`. An empty `timeIds` and `false` takes the answer back. A past time can't be newly marked, but a mark made before stays if it is sent again.
+- **Picking** makes exactly those who marked that time `going`. Picking another time starts again from its marks. Picking the same one again changes nothing.
+- **Going**: `timeId` is the picked time the person saw. `false` drops out and `true` joins, also without having marked it.
+- Only starting and adding times with a `showing` can search for showtimes. Everything works with the weekly limit used up and with no source set up.
+
+Refusals carry a `code` beside `error`:
+
+| Status | `code` | When |
+| --- | --- | --- |
+| `400` | `invalid_input` | A missing or bad field, or nobody asked |
+| `403` | `access_denied` | Starting while in no circle; managing a plan someone else runs; answering or going without having been asked |
+| `404` | `plan_not_found` | No such plan, cancelled, or not the caller's to see: the same answer for all. After `DELETE`, treat it as done |
+| `404` | `member_not_found` | Someone asked is not in the circle |
+| `404` | `movie_not_found` | TMDb doesn't know the movie |
+| `404` | `time_not_found` | The plan has no such time |
+| `409` | `time_past` | Offering, marking, picking or joining a time that has started |
+| `409` | `time_picked` | Answering after a time was picked; read the plan again |
+| `409` | `picked_time_changed` | `going` for a time that isn't the picked one; read the plan again |
+| `409` | `plan_over` | Changing a plan that is over. It can still be cancelled |
+| `409` | `too_many_times` | The plan would have more than 50 times |
+| `503` | `movie_unavailable` | The movie can't be looked up right now |
+| `503` | `try_again` | Someone was leaving the plan at that moment; nothing changed |
+
+`401` and `500` are as everywhere, without a `code`.
+
 ### New account from Sign in with Apple or Google
 
 Supabase makes a user as soon as an unknown Apple or Google account signs in. Before saving that session, the app checks `/api/v1/new-account` and asks the person whether they already have an account. See `docs/technical/auth-and-security.md`.
@@ -353,11 +503,13 @@ Everything the movie page shows about one movie, and where it stands for the cal
     "lists": [
       { "watchlistId": "list-id", "name": "My watchlist", "itemId": "item-id" }
     ],
-    "watchedAt": "2026-12-25T10:00:00.000Z"
+    "watchedAt": "2026-12-25T10:00:00.000Z",
+    "friends": [{ "id": "member-id", "name": "Ben" }]
   }
   ```
 
-- Every field is always present. In `movie`, only `tmdbId` and `title` are sure to have a value: an unknown value is `null` and an unknown list is `[]`. `imdbId` is `null` here when unknown, where endpoints that return items leave it out. In a cast member, `character` and `profilePath` can be `null`.
+- `friends` holds the people in the caller's circle who want to see the movie too, under the same rule as `GET /api/v1/friends/movies`. It is left out when the caller is in no circle, and when that part could not be read. `[]` means nobody.
+- Every other field is always present. In `movie`, only `tmdbId` and `title` are sure to have a value: an unknown value is `null` and an unknown list is `[]`. `imdbId` is `null` here when unknown, where endpoints that return items leave it out. In a cast member, `character` and `profilePath` can be `null`.
 - `cast` has at most 15 people, in TMDb's order. `profilePath` is a TMDb image path, like `posterPath`.
 - `trailerUrl` is always a YouTube link.
 - `lists` holds the caller's lists that have the movie, personal list first, under the same access rules as `GET /api/v1/movies/saved`. `itemId` is the ID that the item and watched endpoints take. A list the caller cannot open never appears.

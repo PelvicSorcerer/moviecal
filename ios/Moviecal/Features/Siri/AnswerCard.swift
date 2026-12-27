@@ -13,28 +13,47 @@ struct AnswerCard: View {
                     .font(.headline)
                     .lineLimit(1)
                 ForEach(Array(answer.lines.enumerated()), id: \.offset) { _, line in
-                    HStack(alignment: .firstTextBaseline) {
-                        Text(line.title)
-                            .lineLimit(1)
-                        Spacer(minLength: 12)
-                        Text(line.detail)
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
-                            .layoutPriority(1)
-                    }
-                    .font(.subheadline)
-                    .accessibilityElement(children: .combine)
+                    row(line)
+                        .font(.subheadline)
+                        .accessibilityElement(children: .combine)
                 }
                 if answer.hidden > 0 {
                     Text("\(answer.hidden) more. See them all in MovieCal.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
+                if !answer.credits.isEmpty {
+                    ShowtimesCredits(credits: answer.credits)
+                        .font(.caption)
+                }
             }
             .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding()
             .background(Color(.systemBackground))
+        }
+    }
+
+    @ViewBuilder private func row(_ line: SiriAnswer.Line) -> some View {
+        if answer.putsDetailsBelow {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(line.title)
+                    .lineLimit(1)
+                Text(line.detail)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(2)
+            }
+        } else {
+            HStack(alignment: .firstTextBaseline) {
+                Text(line.title)
+                    .lineLimit(1)
+                Spacer(minLength: 12)
+                Text(line.detail)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .layoutPriority(1)
+            }
         }
     }
 }

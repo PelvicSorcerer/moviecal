@@ -38,7 +38,9 @@ struct ShowtimesContentView: View {
                 ShowtimesZipSection(viewModel: viewModel)
             } else {
                 searchSection
-                results
+                ShowtimesResults(viewModel: viewModel) { theater in
+                    TheaterShowtimesView(theater: theater, date: viewModel.date, movieTitle: viewModel.movie.title)
+                }
             }
         }
         .navigationTitle("Showtimes")
@@ -57,8 +59,33 @@ struct ShowtimesContentView: View {
         }
     }
 
-    @ViewBuilder
-    private var results: some View {
+    private var firstDay: Date {
+        Calendar.current.startOfDay(for: Self.noon(viewModel.today))
+    }
+
+    private var selectedDay: Binding<Date> {
+        Binding(
+            get: { Self.noon(viewModel.date) },
+            set: { viewModel.changeDate(WatchlistArrangement.day($0)) }
+        )
+    }
+
+    /// Midday on a `yyyy-MM-dd` day here, which exists on every day of the year.
+    private static func noon(_ day: String) -> Date {
+        let parts = day.split(separator: "-").compactMap { Int($0) }
+        guard parts.count == 3 else { return .now }
+        return Calendar(identifier: .gregorian)
+            .date(from: DateComponents(year: parts[0], month: parts[1], day: parts[2], hour: 12)) ?? .now
+    }
+}
+
+/// The theaters found, or why there are none, with the notes and credits that go
+/// with them.
+struct ShowtimesResults<Theater: View>: View {
+    let viewModel: ShowtimesViewModel
+    @ViewBuilder let theater: (TheaterShowtimes) -> Theater
+
+    var body: some View {
         switch viewModel.state {
         case .loading:
             Section {
@@ -85,9 +112,7 @@ struct ShowtimesContentView: View {
             Section { Text(viewModel.statusText) }
         }
         ForEach(theaters) { theater in
-            Section {
-                TheaterShowtimesView(theater: theater, date: viewModel.date, movieTitle: viewModel.movie.title)
-            }
+            Section { self.theater(theater) }
         }
         Section {
             if !theaters.isEmpty {
@@ -96,14 +121,7 @@ struct ShowtimesContentView: View {
                     Text("There are too many showings nearby to list them all, so some theaters are missing.")
                 }
                 Text("Times can change. Check with the theater before you go.")
-                ForEach(response.credits, id: \.name) { credit in
-                    if let link = credit.link {
-                        Link("Some showtimes by \(credit.name)", destination: link)
-                            .accessibilityHint("Opens in your browser")
-                    } else {
-                        Text("Some showtimes by \(credit.name)")
-                    }
-                }
+                ShowtimesCredits(credits: response.credits)
             }
             if let limit = response.limitText { Text(limit) }
             if response.canRetry { retryButton }
@@ -114,28 +132,25 @@ struct ShowtimesContentView: View {
     private var retryButton: some View {
         Button("Try Again") { viewModel.retry() }
     }
+}
 
-    private var firstDay: Date {
-        Calendar.current.startOfDay(for: Self.noon(viewModel.today))
-    }
+/// What a source's terms ask for wherever its times are shown.
+struct ShowtimesCredits: View {
+    let credits: [ShowtimesSource.Credit]
 
-    private var selectedDay: Binding<Date> {
-        Binding(
-            get: { Self.noon(viewModel.date) },
-            set: { viewModel.changeDate(WatchlistArrangement.day($0)) }
-        )
-    }
-
-    /// Midday on a `yyyy-MM-dd` day here, which exists on every day of the year.
-    private static func noon(_ day: String) -> Date {
-        let parts = day.split(separator: "-").compactMap { Int($0) }
-        guard parts.count == 3 else { return .now }
-        return Calendar(identifier: .gregorian)
-            .date(from: DateComponents(year: parts[0], month: parts[1], day: parts[2], hour: 12)) ?? .now
+    var body: some View {
+        ForEach(credits, id: \.name) { credit in
+            if let link = credit.link {
+                Link("Some showtimes by \(credit.name)", destination: link)
+                    .accessibilityHint("Opens in your browser")
+            } else {
+                Text("Some showtimes by \(credit.name)")
+            }
+        }
     }
 }
 
-private struct ShowtimesZipSection: View {
+struct ShowtimesZipSection: View {
     @Bindable var viewModel: ShowtimesViewModel
     @FocusState private var isFocused: Bool
 
@@ -172,6 +187,44 @@ private struct TheaterShowtimesView: View {
     let date: String
     let movieTitle: String
 
+    var body: some View {
+        TheaterTimes(theater: theater) { showing($0) } footer: {
+            if let link = theater.ticketsLink {
+                Link("Get tickets", destination: link)
+                    .frame(minHeight: 44)
+                    .accessibilityLabel("Get tickets at \(theater.name)")
+                    .accessibilityHint("Opens in your browser")
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func showing(_ showing: TheaterShowtimes.Showing) -> some View {
+        let time = showing.timeText(on: date)
+        let label = [time, showing.format].compactMap { $0 }.joined(separator: ", ")
+        if let link = showing.bookingLink {
+            Link(destination: link) {
+                ShowtimeChip(time: time, format: showing.format)
+                    .background(Color.accentColor.opacity(0.15), in: .rect(cornerRadius: 8))
+            }
+            .accessibilityLabel(label)
+            .accessibilityHint("Books \(movieTitle) at \(theater.name) in your browser")
+        } else {
+            ShowtimeChip(time: showing.soldOut ? "\(time) · Sold out" : time, format: showing.format)
+                .foregroundStyle(.secondary)
+                .background(Color(.secondarySystemFill), in: .rect(cornerRadius: 8))
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(showing.soldOut ? "\(label), sold out" : label)
+        }
+    }
+}
+
+/// A theater's name and place, over a grid of its times.
+struct TheaterTimes<Chip: View, Footer: View>: View {
+    let theater: TheaterShowtimes
+    @ViewBuilder let chip: (TheaterShowtimes.Showing) -> Chip
+    @ViewBuilder let footer: Footer
+
     /// Wide enough for "10:30 PM" at any text size.
     @ScaledMetric(relativeTo: .subheadline) private var showingWidth = 96
 
@@ -192,41 +245,21 @@ private struct TheaterShowtimesView: View {
                 alignment: .leading,
                 spacing: 12
             ) {
-                ForEach(theater.showings) { showing($0) }
+                ForEach(theater.showings) { chip($0) }
             }
-            if let link = theater.ticketsLink {
-                Link("Get tickets", destination: link)
-                    .frame(minHeight: 44)
-                    .accessibilityLabel("Get tickets at \(theater.name)")
-                    .accessibilityHint("Opens in your browser")
-            }
+            footer
         }
         // Each link responds by itself, not the whole row.
         .buttonStyle(.borderless)
         .padding(.vertical, 4)
     }
+}
 
-    @ViewBuilder
-    private func showing(_ showing: TheaterShowtimes.Showing) -> some View {
-        let time = showing.timeText(on: date)
-        let label = [time, showing.format].compactMap { $0 }.joined(separator: ", ")
-        if let link = showing.bookingLink {
-            Link(destination: link) {
-                chip(time, format: showing.format)
-                    .background(Color.accentColor.opacity(0.15), in: .rect(cornerRadius: 8))
-            }
-            .accessibilityLabel(label)
-            .accessibilityHint("Books \(movieTitle) at \(theater.name) in your browser")
-        } else {
-            chip(showing.soldOut ? "\(time) · Sold out" : time, format: showing.format)
-                .foregroundStyle(.secondary)
-                .background(Color(.secondarySystemFill), in: .rect(cornerRadius: 8))
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel(showing.soldOut ? "\(label), sold out" : label)
-        }
-    }
+struct ShowtimeChip: View {
+    let time: String
+    let format: String?
 
-    private func chip(_ time: String, format: String?) -> some View {
+    var body: some View {
         VStack(spacing: 2) {
             Text(time)
                 .font(.subheadline)

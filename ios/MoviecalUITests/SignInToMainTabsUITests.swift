@@ -53,8 +53,8 @@ final class SignInToMainTabsUITests: XCTestCase {
         XCTAssertTrue(tabBar.buttons["Watchlists"].exists)
         XCTAssertFalse(tabBar.buttons["Settings"].exists)
 
-        // Settings is behind the account button on both tabs.
-        for tab in ["Search", "Watchlists"] {
+        // Settings is behind the account button on every tab.
+        for tab in ["Search", "Watchlists", "Friends"] {
             tabBar.buttons[tab].tap()
             let account = app.buttons["account-button"]
             XCTAssertTrue(account.waitForExistence(timeout: Self.elementWaitTimeout))

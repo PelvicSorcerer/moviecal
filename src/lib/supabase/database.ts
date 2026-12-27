@@ -6,6 +6,16 @@ export type Json =
   | { [key: string]: Json | undefined }
   | Json[];
 
+/** A time given to start_friend_plan and add_friend_plan_times. Links are not accepted there. */
+export type FriendPlanTimeInput = {
+  city?: string | null;
+  format?: string | null;
+  /** YYYY-MM-DDTHH:mm on the theater's clock, with no offset. */
+  starts_at_local: string;
+  theater_name: string;
+  time_zone: string;
+};
+
 export interface Database {
   public: {
     Tables: {
@@ -28,6 +38,155 @@ export interface Database {
           token?: string;
           user_id?: string;
         };
+        Relationships: [];
+      };
+      friend_circle_invite_links: {
+        Row: {
+          circle_id: string;
+          created_at: string;
+          expires_at: string;
+          id: string;
+          revoked_at: string | null;
+          token_hash: string;
+        };
+        Insert: {
+          circle_id: string;
+          created_at?: string;
+          expires_at?: string;
+          id?: string;
+          revoked_at?: string | null;
+          token_hash: string;
+        };
+        Update: {
+          circle_id?: string;
+          created_at?: string;
+          expires_at?: string;
+          id?: string;
+          revoked_at?: string | null;
+          token_hash?: string;
+        };
+        Relationships: [];
+      };
+      friend_circle_members: {
+        Row: {
+          circle_id: string;
+          display_name: string;
+          id: string;
+          joined_at: string;
+          user_id: string;
+        };
+        Insert: {
+          circle_id: string;
+          display_name: string;
+          id?: string;
+          joined_at?: string;
+          user_id: string;
+        };
+        Update: {
+          circle_id?: string;
+          display_name?: string;
+          id?: string;
+          joined_at?: string;
+          user_id?: string;
+        };
+        Relationships: [];
+      };
+      friend_circles: {
+        Row: {
+          created_at: string;
+          id: string;
+          name: string;
+        };
+        Insert: {
+          created_at?: string;
+          id?: string;
+          name: string;
+        };
+        Update: {
+          created_at?: string;
+          id?: string;
+          name?: string;
+        };
+        Relationships: [];
+      };
+      friend_plan_marks: {
+        Row: {
+          member_id: string;
+          plan_id: string;
+          time_id: string;
+        };
+        Insert: {
+          member_id: string;
+          plan_id: string;
+          time_id: string;
+        };
+        Update: Partial<Database['public']['Tables']['friend_plan_marks']['Row']>;
+        Relationships: [];
+      };
+      friend_plan_people: {
+        Row: {
+          answer: 'none' | 'times' | 'not_this_time';
+          going: boolean | null;
+          member_id: string;
+          plan_id: string;
+        };
+        Insert: {
+          answer?: 'none' | 'times' | 'not_this_time';
+          going?: boolean | null;
+          member_id: string;
+          plan_id: string;
+        };
+        Update: Partial<Database['public']['Tables']['friend_plan_people']['Row']>;
+        Relationships: [];
+      };
+      friend_plan_times: {
+        Row: {
+          booking_url: string | null;
+          city: string | null;
+          created_at: string;
+          format: string | null;
+          id: string;
+          plan_id: string;
+          source: string | null;
+          starts_at_local: string;
+          theater_name: string;
+          tickets_url: string | null;
+          time_zone: string;
+        };
+        Insert: {
+          booking_url?: string | null;
+          city?: string | null;
+          created_at?: string;
+          format?: string | null;
+          id?: string;
+          plan_id: string;
+          source?: string | null;
+          starts_at_local: string;
+          theater_name: string;
+          tickets_url?: string | null;
+          time_zone: string;
+        };
+        Update: Partial<Database['public']['Tables']['friend_plan_times']['Row']>;
+        Relationships: [];
+      };
+      friend_plans: {
+        Row: {
+          circle_id: string;
+          created_at: string;
+          id: string;
+          movie_id: number;
+          picked_time_id: string | null;
+          started_by: string | null;
+        };
+        Insert: {
+          circle_id: string;
+          created_at?: string;
+          id: string;
+          movie_id: number;
+          picked_time_id?: string | null;
+          started_by?: string | null;
+        };
+        Update: Partial<Database['public']['Tables']['friend_plans']['Row']>;
         Relationships: [];
       };
       movies: {
@@ -216,6 +375,100 @@ export interface Database {
           owner_user_id: string;
           watchlist_id: string;
         }[];
+      };
+      create_friend_circle: {
+        Args: {
+          circle_name: string;
+          member_name: string;
+        };
+        Returns: string;
+      };
+      current_friend_circle_id: {
+        Args: Record<string, never>;
+        Returns: string | null;
+      };
+      add_friend_plan_times: {
+        Args: {
+          new_times: FriendPlanTimeInput[];
+          target_plan_id: string;
+        };
+        Returns: string[];
+      };
+      answer_friend_plan: {
+        Args: {
+          marked_time_ids: string[];
+          not_this_time: boolean;
+          target_plan_id: string;
+        };
+        Returns: undefined;
+      };
+      cancel_friend_plan: {
+        Args: {
+          target_plan_id: string;
+        };
+        Returns: undefined;
+      };
+      current_friend_plan_ids: {
+        Args: Record<string, never>;
+        Returns: string[];
+      };
+      pick_friend_plan_time: {
+        Args: {
+          target_plan_id: string;
+          target_time_id: string;
+        };
+        Returns: undefined;
+      };
+      set_friend_plan_going: {
+        Args: {
+          is_going: boolean;
+          target_plan_id: string;
+          target_time_id: string;
+        };
+        Returns: undefined;
+      };
+      start_friend_plan: {
+        Args: {
+          asked_member_ids: string[];
+          new_plan_id: string;
+          new_times: FriendPlanTimeInput[];
+          target_movie_id: number;
+        };
+        Returns: string[];
+      };
+      friend_circle_shared_movies: {
+        Args: Record<string, never>;
+        Returns: {
+          member_ids: string[];
+          movie_id: number;
+        }[];
+      };
+      join_friend_circle: {
+        Args: {
+          invite_token_hash: string;
+          member_name: string;
+        };
+        Returns: {
+          circle_id: string;
+          circle_name: string;
+          joined: boolean;
+        }[];
+      };
+      leave_friend_circle: {
+        Args: Record<string, never>;
+        Returns: boolean;
+      };
+      remove_friend_circle_member: {
+        Args: {
+          target_member_id: string;
+        };
+        Returns: boolean;
+      };
+      rotate_friend_circle_invite_link: {
+        Args: {
+          new_token_hash: string | null;
+        };
+        Returns: string | null;
       };
       rotate_watchlist_invite_link: {
         Args: {
