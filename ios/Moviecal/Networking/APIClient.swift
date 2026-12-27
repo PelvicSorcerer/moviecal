@@ -306,6 +306,16 @@ public final class APIClient {
         return body.movies
     }
 
+    // MARK: - Movie plans
+
+    /// The caller's current plans, the one coming up first at the top.
+    func fetchPlans() async throws -> [MoviePlan] {
+        let body: PlansResponseBody = try await send(
+            makeRequest(path: "/api/v1/friends/plans", method: "GET"), savingReply: false
+        )
+        return body.plans
+    }
+
     private func sendForCircle(
         path: String, method: String, body: [String: String]? = nil
     ) async throws -> FriendCircle? {
@@ -598,6 +608,10 @@ private struct RemovedFriendResponseBody: Decodable {
 
 private struct SharedMoviesResponseBody: Decodable {
     let movies: [SharedMovie]
+}
+
+private struct PlansResponseBody: Decodable {
+    let plans: [MoviePlan]
 }
 
 private struct WatchedResponseBody: Decodable {

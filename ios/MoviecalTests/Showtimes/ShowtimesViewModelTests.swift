@@ -59,6 +59,23 @@ final class ShowtimesViewModelTests: XCTestCase {
         XCTAssertEqual(viewModel.statusText, "Showtimes at 1 theater.")
     }
 
+    func testGoingBackToADayAsksNothingUntilTryAgain() async {
+        savedZip.save("38017")
+        let viewModel = makeViewModel()
+        await viewModel.load()
+        viewModel.changeDate("2026-12-26")
+        await viewModel.load()
+
+        viewModel.changeDate("2026-12-25")
+        XCTAssertNotEqual(viewModel.state, .loading)
+        await viewModel.load()
+        XCTAssertEqual(requests.count, 2)
+
+        viewModel.retry()
+        await viewModel.load()
+        XCTAssertEqual(requests.count, 3)
+    }
+
     func testRejectsAnInvalidZipCode() {
         let viewModel = makeViewModel()
         viewModel.zipDraft = "3801"

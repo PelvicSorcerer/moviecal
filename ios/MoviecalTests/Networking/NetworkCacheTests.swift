@@ -33,7 +33,7 @@ final class NetworkCacheTests: XCTestCase {
             requests[path] = request
             let body = path.hasSuffix("/members")
                 ? #"{"members":[{"id":"m1","userId":"u1","role":"editor","email":"sam@example.com","acceptedAt":null}]}"#
-                : #"{"items":[],"movies":[]}"#
+                : #"{"items":[],"movies":[],"plans":[]}"#
             let response = HTTPURLResponse(
                 url: request.url!, statusCode: 200, httpVersion: "HTTP/1.1",
                 // What the live API sends.
@@ -50,6 +50,7 @@ final class NetworkCacheTests: XCTestCase {
         let members = try await client.fetchMembers(watchlistId: "s1")
         XCTAssertEqual(members.map(\.email), ["sam@example.com"])
         _ = try await client.fetchSharedMovies()
+        _ = try await client.fetchPlans()
         // This body isn't a movie's details, which doesn't matter to the cache.
         _ = try? await client.fetchMovieDetails(tmdbId: 603)
         // Saved the usual way, which shows this cache would have kept the others too.
@@ -60,7 +61,7 @@ final class NetworkCacheTests: XCTestCase {
             try await Task.sleep(for: .milliseconds(100))
         }
         XCTAssertNotNil(cache.cachedResponse(for: watchlist))
-        for path in ["watchlists/s1/members", "friends/movies", "movies/603"] {
+        for path in ["watchlists/s1/members", "friends/movies", "friends/plans", "movies/603"] {
             XCTAssertNil(cache.cachedResponse(for: try XCTUnwrap(requests["/api/v1/\(path)"])), path)
         }
     }

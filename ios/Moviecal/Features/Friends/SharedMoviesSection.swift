@@ -102,7 +102,7 @@ struct MovieFriendsBox: View {
 }
 
 /// Initials with the names beside them, or under them when they need the width.
-private struct FriendNames: View {
+struct FriendNames: View {
     let names: String
     let people: [FriendInitials.Person]
     var size = FriendInitials.Size.regular
