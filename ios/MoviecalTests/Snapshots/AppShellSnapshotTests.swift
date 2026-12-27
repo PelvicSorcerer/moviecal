@@ -315,6 +315,10 @@ final class AppShellSnapshotTests: XCTestCase {
         .loaded(WatchlistDetail(watchlist: summary, items: items))
     }
 
+    /// The Matrix's release date, so that lists opened in their default order,
+    /// soonest first, still show it.
+    private let matrixDay = "1999-03-31"
+
     private var sampleItem: WatchlistItem {
         WatchlistItem(
             id: "i1",
@@ -326,7 +330,7 @@ final class AppShellSnapshotTests: XCTestCase {
     func testSharedDetailOwnerSnapshot() {
         assertSnapshot(
             of: NavigationStack {
-                WatchlistDetailContentView(state: sampleDetail(sampleLists[1], items: [sampleItem]), onRetry: {})
+                WatchlistDetailContentView(state: sampleDetail(sampleLists[1], items: [sampleItem]), onRetry: {}, today: matrixDay)
                     .navigationTitle("Movie Night")
                     .navigationBarTitleDisplayMode(.inline)
             },
@@ -337,7 +341,7 @@ final class AppShellSnapshotTests: XCTestCase {
     func testSharedDetailEditorSnapshot() {
         assertSnapshot(
             of: NavigationStack {
-                WatchlistDetailContentView(state: sampleDetail(sampleLists[2], items: [sampleItem]), onRetry: {})
+                WatchlistDetailContentView(state: sampleDetail(sampleLists[2], items: [sampleItem]), onRetry: {}, today: matrixDay)
                     .navigationTitle("Family Picks")
                     .navigationBarTitleDisplayMode(.inline)
             },
@@ -467,7 +471,7 @@ final class AppShellSnapshotTests: XCTestCase {
 
     private func personalList(_ items: [WatchlistItem]) -> some View {
         NavigationStack {
-            WatchlistDetailContentView(state: sampleDetail(sampleLists[0], items: items), onRetry: {})
+            WatchlistDetailContentView(state: sampleDetail(sampleLists[0], items: items), onRetry: {}, today: matrixDay)
                 .navigationTitle("My Watchlist")
                 .navigationBarTitleDisplayMode(.inline)
         }
@@ -542,7 +546,8 @@ final class AppShellSnapshotTests: XCTestCase {
                    
                     onRetry: {},
                     show: show,
-                    recentChanges: recent
+                    recentChanges: recent,
+                    today: matrixDay
                 )
                 .navigationTitle("My Watchlist")
                 .navigationBarTitleDisplayMode(.inline)
