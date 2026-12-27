@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 
 import { GET } from '../src/app/.well-known/apple-app-site-association/route';
-import { OpenInviteInApp } from '../src/app/open-invite-in-app';
+import { CopyInviteLink, OpenInviteInApp } from '../src/app/open-invite-in-app';
 import { isIosBrowser, readInvitePath } from '../src/lib/ios-app';
 
 const INVITE_PATH = '/watchlist/invite/made-up-token-for-tests';
@@ -20,7 +20,7 @@ describe('apple-app-site-association', () => {
         details: [
           {
             appIDs: ['6KP4VA8F3S.com.pelvicsorcerer.moviecal'],
-            components: [{ '/': '/watchlist/invite/?*' }],
+            components: [{ '/': '/watchlist/invite/?*' }, { '/': '/friends/join/?*' }],
           },
         ],
       },
@@ -89,5 +89,21 @@ describe('OpenInviteInApp', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Copy invite link' }));
 
     expect(await screen.findByText(/That didn’t copy\./)).toBeTruthy();
+    expect(screen.queryByRole('textbox')).toBeNull();
+  });
+
+  it('selects the link instead where the page asks for it', async () => {
+    stubClipboard(async () => {
+      throw new Error('refused');
+    });
+    render(<CopyInviteLink invitePath={INVITE_PATH} selectOnFailure />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Copy invite link' }));
+
+    const field = await screen.findByRole<HTMLInputElement>('textbox', { name: 'Invite link' });
+    const link = `${window.location.origin}${INVITE_PATH}`;
+    expect(field.value).toBe(link);
+    expect(document.activeElement).toBe(field);
+    expect([field.selectionStart, field.selectionEnd]).toEqual([0, link.length]);
   });
 });
