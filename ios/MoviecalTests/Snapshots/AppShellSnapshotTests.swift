@@ -4,7 +4,7 @@ import XCTest
 
 /// Snapshot coverage for the stable app-shell screens added in the
 /// navigation-shell issue: the signed-out entry point and each of the
-/// three signed-in tabs' placeholder/content states.
+/// signed-in tabs' and Settings' content states.
 @MainActor
 final class AppShellSnapshotTests: XCTestCase {
     /// Resolves in milliseconds on an idle machine. The deadline only bounds a
@@ -285,6 +285,24 @@ final class AppShellSnapshotTests: XCTestCase {
                     .mainTabTitle("Watchlists")
             },
             named: "Watchlists-Index"
+        )
+    }
+
+    /// The title with the + menu and the account button, which have to fit beside it.
+    func testMainTabHeaderSnapshots() {
+        let watchlists = NavigationStack {
+            index(sampleLists)
+                .mainTabTitle("Watchlists")
+                .toolbar {
+                    AddListMenu(onCreate: {}, onImport: {}, onJoin: {})
+                    AccountButton()
+                }
+        }
+        assertSnapshot(of: watchlists, named: "Header-Watchlists")
+        assertSnapshot(of: watchlists.dynamicTypeSize(.accessibility3), named: "Header-Watchlists-LargeText")
+        assertSnapshot(
+            of: SearchView(apiClient: makeAPIClient(), path: .constant([]), term: .constant(nil)),
+            named: "Header-Search"
         )
     }
 

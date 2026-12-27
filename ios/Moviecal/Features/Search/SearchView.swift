@@ -11,6 +11,7 @@ struct SearchView: View {
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.hasVerticalToolbar) private var hasVerticalToolbar
     @Environment(\.dismiss) private var dismiss
+    @Environment(AppNavigator.self) private var navigator: AppNavigator?
     /// The add screen opens ready to type.
     @State private var isSearching: Bool
     @Binding private var path: [MovieOpening]
@@ -72,11 +73,18 @@ struct SearchView: View {
                         Button("Done") { dismiss() }
                             .accessibilityIdentifier("add-movies-done-button")
                     }
+                } else {
+                    AccountButton()
                 }
             }
             // The lists may have changed on another tab.
             .onAppear {
                 guard case .loaded = viewModel.state else { return }
+                Task { await viewModel.refreshLists() }
+            }
+            // So may they in Settings, on the way to deleting the account.
+            .onChange(of: navigator?.isShowingSettings) { _, isShowing in
+                guard isShowing == false, case .loaded = viewModel.state else { return }
                 Task { await viewModel.refreshLists() }
             }
         }

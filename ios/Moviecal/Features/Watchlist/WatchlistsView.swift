@@ -26,6 +26,7 @@ struct WatchlistsIndexScreen: View {
     @State private var isImporting = false
     @Binding private var path: NavigationPath
     @Environment(JoinListViewModel.self) private var joinList: JoinListViewModel?
+    @Environment(AppNavigator.self) private var navigator: AppNavigator?
     private let apiClient: APIClient
 
     init(apiClient: APIClient, path: Binding<NavigationPath>) {
@@ -42,30 +43,12 @@ struct WatchlistsIndexScreen: View {
         )
         .mainTabTitle("Watchlists")
         .toolbar {
-            ToolbarItem(placement: .primaryAction) {
-                Button {
-                    isCreating = true
-                } label: {
-                    Label("New Shared List", systemImage: "plus")
-                }
-                .accessibilityIdentifier("new-shared-list-button")
-            }
-            ToolbarItem(placement: .primaryAction) {
-                Button {
-                    isImporting = true
-                } label: {
-                    Label("Import a List", systemImage: "square.and.arrow.down")
-                }
-                .accessibilityIdentifier("import-list-button")
-            }
-            ToolbarItem(placement: .primaryAction) {
-                Button {
-                    joinList?.start()
-                } label: {
-                    Label("Join with an Invite Link", systemImage: "link")
-                }
-                .accessibilityIdentifier("join-list-button")
-            }
+            AddListMenu(
+                onCreate: { isCreating = true },
+                onImport: { isImporting = true },
+                onJoin: { joinList?.start() }
+            )
+            AccountButton()
         }
         .sheet(isPresented: $isCreating) {
             WatchlistNameEditorView(
@@ -93,6 +76,10 @@ struct WatchlistsIndexScreen: View {
                 await viewModel.load()
             }
         }
+        // A list can be renamed or deleted in Settings, on the way to deleting the account.
+        .onChange(of: navigator?.isShowingSettings) { _, isShowing in
+            if isShowing == false { Task { await viewModel.load() } }
+        }
     }
 
     private func detail(_ summary: WatchlistSummary) -> some View {
@@ -101,6 +88,29 @@ struct WatchlistsIndexScreen: View {
             apiClient: apiClient,
             onListChanged: { await viewModel.load() }
         )
+    }
+}
+
+/// The ways to get another list, in one menu so that the title has room.
+struct AddListMenu: ToolbarContent {
+    let onCreate: () -> Void
+    let onImport: () -> Void
+    let onJoin: () -> Void
+
+    var body: some ToolbarContent {
+        ToolbarItem(placement: .primaryAction) {
+            Menu {
+                Button("New Shared List", systemImage: "person.2", action: onCreate)
+                    .accessibilityIdentifier("new-shared-list-button")
+                Button("Import a List", systemImage: "square.and.arrow.down", action: onImport)
+                    .accessibilityIdentifier("import-list-button")
+                Button("Join with an Invite Link", systemImage: "link", action: onJoin)
+                    .accessibilityIdentifier("join-list-button")
+            } label: {
+                Label("Add a List", systemImage: "plus")
+            }
+            .accessibilityIdentifier("add-list-menu")
+        }
     }
 }
 

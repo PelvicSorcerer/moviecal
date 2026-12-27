@@ -148,11 +148,13 @@ final class OpeningPageSettingTests: XCTestCase {
     func testARefreshedSessionMovesNothing() {
         launch().choose(.search)
         let setting = launch()
-        navigator.tab = .settings
+        navigator.tab = .watchlist
+        navigator.isShowingSettings = true
 
         setting.accountChanged(to: account)
 
-        XCTAssertEqual(navigator.tab, .settings)
+        XCTAssertEqual(navigator.tab, .watchlist)
+        XCTAssertTrue(navigator.isShowingSettings)
     }
 
     func testADeletedAccountLeavesNothingBehind() {

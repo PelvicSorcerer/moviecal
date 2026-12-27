@@ -8,7 +8,7 @@ import SwiftUI
 @MainActor
 final class AppNavigator {
     enum Tab {
-        case search, watchlist, settings
+        case search, watchlist
     }
 
     var tab = Tab.watchlist
@@ -18,6 +18,11 @@ final class AppNavigator {
     var searchTerm: String?
     /// The list open on the Watchlists tab, and what was opened from it.
     var watchlistPath = NavigationPath()
+    /// Whether Settings is open, over whichever tab is showing.
+    var isShowingSettings = false
+    /// Whether Settings has to stay when something is opened behind it, as while
+    /// an account is being deleted: the person needs to see how that ends.
+    @ObservationIgnored var keepsSettingsOpen: () -> Bool = { false }
     /// Counts the requests to open something, so that a sheet can get out of the way.
     private(set) var arrivals = 0
     /// Whether something was opened since the last person signed in.
@@ -67,11 +72,13 @@ final class AppNavigator {
     private func arrive() {
         arrivals += 1
         hasArrived = true
+        if !keepsSettingsOpen() { isShowingSettings = false }
     }
 
     /// The next person to sign in starts fresh.
     func reset() {
         hasArrived = false
+        isShowingSettings = false
         tab = .watchlist
         searchPath = []
         searchTerm = nil

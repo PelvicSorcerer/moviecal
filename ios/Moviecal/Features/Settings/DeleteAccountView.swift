@@ -93,6 +93,7 @@ struct DeleteAccountContentView<ListScreen: View>: View {
         .navigationTitle("Delete Account")
         .navigationBarTitleDisplayMode(.inline)
         .navigationBarBackButtonHidden(isDeleting)
+        .interactiveDismissDisabled(isDeleting)
     }
 
     private func accountSection(_ account: AccountDeletionPreview) -> some View {

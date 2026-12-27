@@ -37,6 +37,7 @@ private struct AppDependencies {
             opening.accountChanged(to: account)
         })
         authStore = store
+        navigator.keepsSettingsOpen = { [weak store] in store?.isDeletingAccount == true }
         socialSignIn = SocialSignInViewModel(
             authStore: store,
             unsavedClient: LiveUnsavedAuthClient(configuration: try SupabaseAuthConfiguration.fromInfoPlist()),
