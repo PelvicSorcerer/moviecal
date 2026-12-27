@@ -27,7 +27,7 @@ for (const width of [375, 1280]) {
       await expect(main).toContainText('Release dates stay up to date as they change.');
       await expect(main.getByRole('link')).toHaveCount(3);
       await main.getByRole('link', { name: 'Create an account' }).click();
-      await expect(page).toHaveURL('/sign-up');
+      await expect(page).toHaveURL('/sign-up?next=%2Fwatchlist');
       await expect(page).toHaveTitle('Create an account | moviecal');
 
       await page.goto('/');

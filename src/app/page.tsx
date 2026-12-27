@@ -79,7 +79,7 @@ export default async function Home() {
         <div className="flex flex-col gap-3 sm:flex-row">
           {signUp ? (
             <>
-              <ButtonLink href="/sign-up" variant="primary">Create an account</ButtonLink>
+              <ButtonLink href="/sign-up?next=%2Fwatchlist" variant="primary">Create an account</ButtonLink>
               <ButtonLink href="/sign-in">Sign in</ButtonLink>
             </>
           ) : (

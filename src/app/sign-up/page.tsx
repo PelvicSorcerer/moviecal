@@ -1,10 +1,12 @@
 import type { Metadata } from 'next';
+import { headers } from 'next/headers';
 import { redirect } from 'next/navigation';
 
 import { sanitizeNextPath } from '../../lib/auth/cookies';
 import { getAuthOptions } from '../../lib/auth/options';
 import { getSignedInRedirect } from '../../lib/auth/session';
 import type { SignUpError } from '../../lib/auth/sign-up';
+import { defaultSignUpEnd } from '../../lib/open-app';
 import { ContinueWith } from '../continue-with';
 import { Alert, Button, Card, PageHeader, TextField, TextLink } from '../ui';
 
@@ -35,7 +37,9 @@ export default async function SignUpPage({
   searchParams?: Promise<Record<string, string | string[] | undefined>>;
 }) {
   const params = (await searchParams) ?? {};
-  const nextPath = sanitizeNextPath(readSearchParam(params.next));
+  const nextPath = sanitizeNextPath(
+    readSearchParam(params.next) ?? defaultSignUpEnd((await headers()).get('user-agent')),
+  );
   const signedInRedirect = await getSignedInRedirect(nextPath);
 
   if (signedInRedirect) {

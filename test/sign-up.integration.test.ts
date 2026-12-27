@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+
 import { NextRequest } from 'next/server';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -8,17 +10,20 @@ import { POST as finish } from '../src/app/auth/sign-up/finish/route';
 import { POST as resend } from '../src/app/auth/sign-up/resend/route';
 import { POST as signUp } from '../src/app/auth/sign-up/route';
 import HomePage from '../src/app/page';
+import OpenAppPage from '../src/app/open-app/page';
 import SignInPage from '../src/app/sign-in/page';
 import SignUpPage from '../src/app/sign-up/page';
-import { ACCESS_TOKEN_COOKIE } from '../src/lib/auth/cookies';
+import { ACCESS_TOKEN_COOKIE, REFRESH_TOKEN_COOKIE } from '../src/lib/auth/cookies';
 import { CONFIRMED_COOKIE, readConfirmedSignUp, readPendingSignUp, SIGN_UP_COOKIE } from '../src/lib/auth/sign-up';
 
 const pageCookies = new Map<string, string>();
+let userAgent = '';
 
 vi.mock('next/headers', () => ({
   cookies: async () => ({
     get: (name: string) => (pageCookies.has(name) ? { value: pageCookies.get(name) } : undefined),
   }),
+  headers: async () => new Headers({ 'user-agent': userAgent }),
 }));
 
 const USER_ID = '11111111-1111-4111-8111-111111111111';
@@ -48,6 +53,7 @@ const callsTo = (key: string) => calls.filter((call) => call.key === key);
 beforeEach(() => {
   calls = [];
   pageCookies.clear();
+  userAgent = '';
   answers = {
     'GET /auth/v1/settings': () => json(settings),
     'POST /auth/v1/signup': () => json(newUser),
@@ -373,6 +379,59 @@ describe('the pages', () => {
   it('sends the check-your-email page back to the start without a sign-up', async () => {
     await expect(CheckEmailPage(params({}))).rejects.toMatchObject({
       digest: expect.stringContaining('/sign-up'),
+    });
+  });
+});
+
+describe('a sign-up that began in the iPhone app', () => {
+  const iPhone = 'Mozilla/5.0 (iPhone; CPU iPhone OS 26_1 like Mac OS X) AppleWebKit/605.1.15 Version/26.1 Mobile/15E148 Safari/604.1';
+  const mac = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 Version/26.1 Safari/605.1.15';
+  const endOfSignUp = async (query: Record<string, string>) =>
+    /name="next" value="([^"]*)"/.exec(renderToStaticMarkup(
+      await SignUpPage({ searchParams: Promise.resolve(query) }),
+    ))?.[1];
+  const signedIn = () => {
+    answers['GET /auth/v1/user'] = () => json(newUser);
+    pageCookies.set(ACCESS_TOKEN_COOKIE, 'access');
+    pageCookies.set(REFRESH_TOKEN_COOKIE, 'refresh');
+  };
+
+  it('ends on the page that leads back to the app', async () => {
+    userAgent = iPhone;
+    expect(await endOfSignUp({})).toBe('/open-app');
+  });
+
+  it('leaves sign-ups that began on the website alone', async () => {
+    expect(renderToStaticMarkup(await HomePage())).toContain('href="/sign-up?next=%2Fwatchlist"');
+
+    userAgent = iPhone;
+    expect(await endOfSignUp({ next: '/watchlist' })).toBe('/watchlist');
+    userAgent = mac;
+    expect(await endOfSignUp({})).toBe('/watchlist');
+  });
+
+  it('offers to open the app only on an iPhone, with nothing about the person in the link', async () => {
+    signedIn();
+    userAgent = iPhone;
+
+    const html = renderToStaticMarkup(await OpenAppPage());
+    const [, scheme, rest] = /href="(com\.[^:"]*):([^"]*)"/.exec(html) ?? [];
+    const project = readFileSync('ios/Moviecal.xcodeproj/project.pbxproj', 'utf8');
+    const clients = [...project.matchAll(/MOVIECAL_GOOGLE_IOS_CLIENT = "([^"]+)"/g)].map((match) => match[1]);
+
+    expect(new Set(clients)).toEqual(new Set([scheme.replace('com.googleusercontent.apps.', '')]));
+    expect(rest).toBe('//open');
+
+    userAgent = mac;
+    const onMac = renderToStaticMarkup(await OpenAppPage());
+
+    expect(onMac).toContain('on your iPhone or iPad');
+    expect(onMac).not.toContain('com.googleusercontent');
+  });
+
+  it('asks someone signed out to sign in first', async () => {
+    await expect(OpenAppPage()).rejects.toMatchObject({
+      digest: expect.stringContaining('/sign-in?next=%2Fopen-app'),
     });
   });
 });
