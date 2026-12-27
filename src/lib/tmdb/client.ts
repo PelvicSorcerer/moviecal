@@ -321,6 +321,13 @@ function readNames(records: Record<string, unknown>[]): string[] {
   return [...new Set(records.flatMap(({ name }) => normalizeOptionalString(name) ?? []))];
 }
 
+/** The running time in a movie's TMDb details, which answer 0 when it is unknown. */
+export function readRuntimeMinutes(details: unknown): number | null {
+  const runtime = isJsonRecord(details) ? details.runtime : null;
+
+  return typeof runtime === 'number' && Number.isInteger(runtime) && runtime > 0 ? runtime : null;
+}
+
 /** The first YouTube trailer, preferring those TMDb marks as official. */
 function readTrailerUrl(videos: Record<string, unknown>[]): string | null {
   const trailers = videos.filter(({ key, site, type }) => (
@@ -339,16 +346,13 @@ function normalizeMoviePageResponse(payload: unknown): MoviePageDetails {
     throw new TMDbRequestError('TMDb returned an invalid response.');
   }
 
-  const { runtime } = payload;
   const credits = isJsonRecord(payload.credits) ? payload.credits : {};
   const videos = isJsonRecord(payload.videos) ? payload.videos : {};
 
   return {
     ...movie,
     imdbId: readImdbId(payload.imdb_id) ?? null,
-    // TMDb answers 0 for a runtime it does not know.
-    runtimeMinutes: typeof runtime === 'number' && Number.isInteger(runtime) && runtime > 0
-      ? runtime : null,
+    runtimeMinutes: readRuntimeMinutes(payload),
     genres: readNames(readRecords(payload.genres)),
     directors: readNames(readRecords(credits.crew).filter(({ job }) => job === 'Director')),
     cast: readRecords(credits.cast).flatMap((member): MovieCastMember[] => {

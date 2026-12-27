@@ -5,6 +5,7 @@ const mocks = vi.hoisted(() => ({
   createSupabaseCalendarTokenRepository: vi.fn(),
   createSupabaseWatchlistRepository: vi.fn(),
   resolveCalendarTokenOwner: vi.fn(),
+  listCalendarShowings: vi.fn(),
   listCalendarWatchlistItems: vi.fn(),
   buildCalendarFeed: vi.fn(),
 }));
@@ -22,6 +23,10 @@ vi.mock('../src/lib/supabase/calendar-tokens', () => ({
 vi.mock('../src/lib/supabase/watchlist', () => ({
   createSupabaseWatchlistRepository:
     mocks.createSupabaseWatchlistRepository,
+}));
+
+vi.mock('../src/lib/supabase/calendar-showings', () => ({
+  listCalendarShowings: mocks.listCalendarShowings,
 }));
 
 vi.mock('../src/lib/calendar-tokens', () => ({
@@ -69,11 +74,13 @@ describe('calendar feed route', () => {
     await expect(response.text()).resolves.toBe('Not Found');
     expect(mocks.createSupabaseWatchlistRepository).not.toHaveBeenCalled();
     expect(mocks.listCalendarWatchlistItems).not.toHaveBeenCalled();
+    expect(mocks.listCalendarShowings).not.toHaveBeenCalled();
     expect(mocks.buildCalendarFeed).not.toHaveBeenCalled();
   });
 
   it('returns the token owner calendar payload for a valid token', async () => {
     mocks.resolveCalendarTokenOwner.mockResolvedValue('user-1');
+    mocks.listCalendarShowings.mockResolvedValue([{ planId: 'plan-1' }]);
     mocks.listCalendarWatchlistItems.mockResolvedValue([
       {
         id: 'watchlist-item-1',
@@ -123,6 +130,10 @@ describe('calendar feed route', () => {
       repository: { name: 'watchlist-repository' },
       userId: 'user-1',
     });
+    expect(mocks.listCalendarShowings).toHaveBeenCalledWith({
+      adminClient: { name: 'service-role-client' },
+      userId: 'user-1',
+    });
     expect(mocks.buildCalendarFeed).toHaveBeenCalledWith({
       items: [
         {
@@ -138,6 +149,7 @@ describe('calendar feed route', () => {
           },
         },
       ],
+      showings: [{ planId: 'plan-1' }],
       userId: 'user-1',
     });
   });

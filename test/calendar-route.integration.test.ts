@@ -1,6 +1,8 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { createHash } from 'node:crypto';
 
-import { foldCalendarLine } from '../src/lib/calendar-feed';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { type CalendarShowing, foldCalendarLine } from '../src/lib/calendar-feed';
 import { rotateCalendarToken } from '../src/lib/calendar-tokens';
 import { TEST_USER_IDS, TEST_WATCHLIST_IDS } from '../src/lib/test-data/catalog';
 import {
@@ -17,6 +19,7 @@ const mocks = vi.hoisted(() => ({
   createSupabaseWatchlistRepository: vi.fn(),
   isE2ECalendarTokenActive: vi.fn(),
   isE2ETestModeEnabled: vi.fn(),
+  listCalendarShowings: vi.fn(),
 }));
 
 vi.mock('../src/lib/supabase/server', () => ({
@@ -27,6 +30,10 @@ vi.mock('../src/lib/supabase/server', () => ({
 vi.mock('../src/lib/supabase/calendar-tokens', () => ({
   createSupabaseCalendarTokenRepository:
     mocks.createSupabaseCalendarTokenRepository,
+}));
+
+vi.mock('../src/lib/supabase/calendar-showings', () => ({
+  listCalendarShowings: mocks.listCalendarShowings,
 }));
 
 vi.mock('../src/lib/supabase/watchlist', () => ({
@@ -136,7 +143,36 @@ function createWatchlistRepositoryForRoute() {
   });
 }
 
+const showing: CalendarShowing = {
+  city: 'Memphis',
+  format: 'IMAX',
+  link: 'https://go.api-cinema.com/c/x',
+  planCreatedAt: '2026-06-19T00:00:00.000Z',
+  planId: '11111111-1111-4111-8111-111111111111',
+  runtimeMinutes: 136,
+  source: 'api-cinema',
+  startsAt: '2026-06-25T19:00',
+  theaterName: 'Malco Paradiso',
+  timeZone: 'America/Chicago',
+  title: 'The Matrix',
+};
+
+async function getFeed(validator?: string) {
+  const { GET } = await import('../src/app/api/calendar/[token]/route');
+
+  return GET(
+    new Request('https://moviecal.test/api/calendar/valid-token', {
+      headers: validator ? { 'If-None-Match': validator } : {},
+    }),
+    { params: Promise.resolve({ token: 'valid-token' }) },
+  );
+}
+
 describe('calendar feed route integration seam', () => {
+  beforeEach(() => {
+    mocks.listCalendarShowings.mockResolvedValue([]);
+  });
+
   afterEach(() => {
     vi.useRealTimers();
     vi.resetModules();
@@ -326,5 +362,63 @@ describe('calendar feed route integration seam', () => {
     expect(rotatedBody).toContain(stableUid);
     expect(rotatedBody).toContain('SUMMARY:The Matrix');
     expect(rotatedBody).toContain('SUMMARY:Inception');
+  });
+
+  describe('with movie plans', () => {
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ['Date'] });
+      vi.setSystemTime(new Date('2026-06-20T12:00:00Z'));
+      mocks.createSupabaseCalendarTokenRepository.mockReturnValue(
+        createCalendarTokenRepositoryForRoute(),
+      );
+      mocks.createSupabaseWatchlistRepository.mockReturnValue(
+        createWatchlistRepositoryForRoute(),
+      );
+      mocks.isE2ETestModeEnabled.mockReturnValue(false);
+    });
+
+    it('is byte for byte what it was before plans when there are none', async () => {
+      const response = await getFeed();
+      const digest = createHash('sha256').update(await response.text()).digest('hex');
+
+      // From the feed these same lists gave before MOV-645.
+      expect(digest).toBe('70213c4679dd059d70f78280140f32a195e81be5525924a247715b7631d81423');
+      expect(response.headers.get('etag')).toBe(`"${digest}"`);
+    });
+
+    it('adds, moves and takes away a showing at the next request', async () => {
+      const before = await (await getFeed()).text();
+
+      mocks.listCalendarShowings.mockResolvedValue([showing]);
+      const going = await getFeed();
+      const etag = going.headers.get('etag')!;
+      const body = await going.text();
+      const start = body.lastIndexOf('BEGIN:VEVENT');
+      const event = body.slice(start, body.indexOf('END:VCALENDAR'));
+      expect(event).toContain('DTSTART:20260626T000000Z\r\nDTEND:20260626T021600Z');
+      // The release dates stay exactly as they are.
+      expect(body.replace(event, '')).toBe(before);
+      expect((await getFeed(etag)).status).toBe(304);
+
+      mocks.listCalendarShowings.mockResolvedValue([{ ...showing, startsAt: '2026-06-26T21:30' }]);
+      const moved = await getFeed(etag);
+      expect(moved.status).toBe(200);
+      const movedBody = await moved.text();
+      expect(movedBody).toContain('DTSTART:20260627T023000Z');
+      expect(movedBody.match(/BEGIN:VEVENT/g)).toHaveLength(3);
+      const uids = (text: string) => text.replace(/\r\n /g, '').match(/UID:.*/g);
+      expect(uids(movedBody)).toEqual(uids(body));
+
+      // Dropped out, cancelled, or left the circle.
+      mocks.listCalendarShowings.mockResolvedValue([]);
+      const gone = await getFeed(moved.headers.get('etag')!);
+      expect(gone.status).toBe(200);
+      expect(await gone.text()).toBe(before);
+    });
+
+    it('fails when plans can’t be read, instead of leaving them out', async () => {
+      mocks.listCalendarShowings.mockRejectedValue(new Error('Supabase request failed.'));
+      await expect(getFeed()).rejects.toThrow('Supabase request failed.');
+    });
   });
 });
