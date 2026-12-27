@@ -1,14 +1,15 @@
 import SwiftUI
 
-/// Settings tab: account info, the page the app opens on, the calendar subscription's own page
-/// (MOV-602), the privacy policy, sign-out and
-/// deleting the account.
+/// Settings, a sheet opened from the account button: account info, the page the
+/// app opens on, the calendar subscription's own page (MOV-602), the privacy
+/// policy, sign-out and deleting the account.
 struct SettingsView: View {
     let apiClient: APIClient
     let authStore: AuthStore
     let links: SiteLinks
 
     @Environment(OpeningPageSetting.self) private var openingPage: OpeningPageSetting?
+    @Environment(\.dismiss) private var dismiss
     @State private var openPage: SitePage?
     @State private var isSigningOut = false
     @State private var errorMessage: String?
@@ -70,7 +71,14 @@ struct SettingsView: View {
                     .accessibilityIdentifier("settings.deleteAccount")
                 }
             }
-            .mainTabTitle("Settings")
+            .navigationTitle("Settings")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") { dismiss() }
+                        .accessibilityIdentifier("settings.done")
+                }
+            }
             .sitePageSheet($openPage)
         }
     }
