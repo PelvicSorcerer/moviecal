@@ -2,6 +2,8 @@ import { NextResponse } from 'next/server';
 
 import { resolveBearerIdentity } from '../auth/bearer-identity';
 import { FriendsError, type FriendsRepository } from '../friends';
+import type { FriendPlansRepository } from '../friends/plan-types';
+import { createSupabaseFriendPlansRepository } from '../supabase/friend-plans';
 import { createSupabaseFriendsRepository } from '../supabase/friends';
 import { createServerSupabaseServiceRoleClient } from '../supabase/server';
 import { apiError, handleDomainError } from './response';
@@ -12,7 +14,11 @@ import { apiError, handleDomainError } from './response';
  */
 export async function withFriendsActor(
   request: Request,
-  operation: (actor: { repository: FriendsRepository; userId: string }) => Promise<NextResponse>,
+  operation: (actor: {
+    plans: FriendPlansRepository;
+    repository: FriendsRepository;
+    userId: string;
+  }) => Promise<NextResponse>,
 ): Promise<NextResponse> {
   const identity = await resolveBearerIdentity(request);
 
@@ -21,11 +27,14 @@ export async function withFriendsActor(
   }
 
   try {
+    const clients = {
+      adminClient: createServerSupabaseServiceRoleClient(),
+      userClient: identity.userClient,
+    };
+
     return await operation({
-      repository: createSupabaseFriendsRepository({
-        adminClient: createServerSupabaseServiceRoleClient(),
-        userClient: identity.userClient,
-      }),
+      plans: createSupabaseFriendPlansRepository(clients),
+      repository: createSupabaseFriendsRepository(clients),
       userId: identity.user.id,
     });
   } catch (error) {
