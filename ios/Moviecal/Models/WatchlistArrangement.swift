@@ -52,17 +52,22 @@ struct WatchlistArrangement: Equatable {
 
     /// The items to show, in order. `today` comes from `day(_:timeZone:)`.
     func apply(to items: [WatchlistItem], today: String) -> [WatchlistItem] {
-        let cutoff = Self.theatersCutoff(today: today)
-        return items
-            .filter { matches($0, today: today) && !(sort == .releaseSoonest && Self.hasLeftTheaters($0, cutoff: cutoff)) }
-            .sorted(by: isOrderedBefore)
+        let groups = groups(of: items, today: today)
+        return groups.current + groups.leftTheaters
     }
 
-    /// How many movies "soonest first" leaves out because they have left theaters.
-    func countLeftTheaters(in items: [WatchlistItem], today: String) -> Int {
-        guard sort == .releaseSoonest else { return 0 }
+    /// The items to show, in order. "Soonest first" puts the movies that have left
+    /// theaters in their own group below the rest, most recent first. The other
+    /// orders keep every movie in `current`.
+    func groups(of items: [WatchlistItem], today: String) -> (current: [WatchlistItem], leftTheaters: [WatchlistItem]) {
+        let shown = items.filter { matches($0, today: today) }
+        guard sort == .releaseSoonest else { return (shown.sorted(by: isOrderedBefore), []) }
         let cutoff = Self.theatersCutoff(today: today)
-        return items.filter { matches($0, today: today) && Self.hasLeftTheaters($0, cutoff: cutoff) }.count
+        let latestFirst = WatchlistArrangement(sort: .releaseLatest)
+        return (
+            shown.filter { !Self.hasLeftTheaters($0, cutoff: cutoff) }.sorted(by: isOrderedBefore),
+            shown.filter { Self.hasLeftTheaters($0, cutoff: cutoff) }.sorted(by: latestFirst.isOrderedBefore)
+        )
     }
 
     private func matches(_ item: WatchlistItem, today: String) -> Bool {
