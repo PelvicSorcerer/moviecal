@@ -65,13 +65,13 @@ struct PlanScreen: View {
         .navigationTitle("Plan")
         .navigationBarTitleDisplayMode(.inline)
         .sheet(isPresented: $isPicking) {
-            PickTimeView(id: id, friends: friends).closesWhenNavigating()
+            PickTimeView(id: id, friends: friends)
         }
         .onChange(of: plans.problems[id]) { _, problem in
             if let problem { AccessibilityNotification.Announcement(problem).post() }
         }
         .sheet(item: $adding) { draft in
-            NavigationStack { PlanTimesView(draft: draft, circle: friends.circle) }.closesWhenNavigating()
+            NavigationStack { PlanTimesView(draft: draft, circle: friends.circle) }
         }
         .sheet(isPresented: $isSettingUpCalendar) {
             NavigationStack {

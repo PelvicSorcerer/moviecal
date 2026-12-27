@@ -64,10 +64,9 @@ struct FriendsView: View {
         // circle's screen closes behind it.
         .sheet(item: $sheet) { form($0) }
         // At first too, because Siri can ask for a plan before this tab exists.
-        .onChange(of: navigator?.arrivals, initial: true) {
-            guard let navigator, navigator.tab == .friends else { return }
-            path = navigator.planToOpen.map { [.plan($0)] } ?? []
-            navigator.planToOpen = nil
+        .onChange(of: navigator?.friendsOpenings, initial: true) {
+            path = navigator?.planToOpen.map { [.plan($0)] } ?? []
+            navigator?.planToOpen = nil
         }
         .onChange(of: viewModel.circle == nil) { _, isGone in
             if isGone { path = [] }

@@ -276,6 +276,9 @@ final class SiriFriendsServiceTests: XCTestCase {
         XCTAssertEqual(navigator.tab, .friends)
         XCTAssertEqual(navigator.arrivals, 1)
         XCTAssertFalse(navigator.isShowingSettings)
+        XCTAssertEqual(navigator.friendsOpenings, 1)
+        navigator.makeWayForInvite()
+        XCTAssertEqual(navigator.friendsOpenings, 1, "An invite leaves the tab's page alone")
     }
 
     func testEveryActionNeedsAnUnlockedPhone() {

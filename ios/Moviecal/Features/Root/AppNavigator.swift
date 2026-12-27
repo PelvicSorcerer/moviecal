@@ -27,6 +27,11 @@ final class AppNavigator {
     @ObservationIgnored var keepsSettingsOpen: () -> Bool = { false }
     /// Counts the requests to open something, so that a sheet can get out of the way.
     private(set) var arrivals = 0
+    /// Counts the tapped invites, for the sheets that `arrivals` doesn't close.
+    private(set) var invites = 0
+    /// Counts the requests to open the Friends tab, which then goes back to its
+    /// first page. A tapped invite leaves that tab's page alone.
+    private(set) var friendsOpenings = 0
     /// Whether something was opened since the last person signed in.
     @ObservationIgnored private var hasArrived = false
 
@@ -71,16 +76,27 @@ final class AppNavigator {
         arrive()
     }
 
-    /// The Friends tab goes to the plan, or back to its first page, itself.
+    /// Goes to the plan, or to the tab's first page.
     func openFriends(plan: MoviePlan.ID? = nil) {
         planToOpen = plan
+        friendsOpenings += 1
         tab = .friends
         arrive()
     }
 
+    /// Closes what would cover an invite, which shows once nothing else is open.
+    func makeWayForInvite() {
+        invites += 1
+        closeSheets()
+    }
+
     private func arrive() {
-        arrivals += 1
         hasArrived = true
+        closeSheets()
+    }
+
+    private func closeSheets() {
+        arrivals += 1
         if !keepsSettingsOpen() { isShowingSettings = false }
     }
 
@@ -102,6 +118,12 @@ extension View {
     func closesWhenNavigating() -> some View {
         modifier(ClosesWhenNavigating())
     }
+
+    /// For a sheet where people type: closes it when an invite is tapped, unless
+    /// that would lose something. Then it says that the invite is waiting.
+    func makesWayForInvite(hasUnsavedWork: Bool) -> some View {
+        modifier(MakesWayForInvite(hasUnsavedWork: hasUnsavedWork))
+    }
 }
 
 private struct ClosesWhenNavigating: ViewModifier {
@@ -110,5 +132,34 @@ private struct ClosesWhenNavigating: ViewModifier {
 
     func body(content: Content) -> some View {
         content.onChange(of: navigator?.arrivals) { dismiss() }
+    }
+}
+
+private struct MakesWayForInvite: ViewModifier {
+    static let message = "Your invite is waiting. It opens when you close this."
+
+    let hasUnsavedWork: Bool
+
+    @Environment(AppNavigator.self) private var navigator: AppNavigator?
+    @Environment(JoinListViewModel.self) private var joinList: JoinListViewModel?
+    @Environment(\.dismiss) private var dismiss
+
+    func body(content: Content) -> some View {
+        content
+            .onChange(of: navigator?.invites) {
+                if !hasUnsavedWork { dismiss() }
+            }
+            // Not an alert, which can't open over a sheet that this one opened.
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                if joinList?.isWaitingToShow == true, hasUnsavedWork {
+                    Label(Self.message, systemImage: "person.2")
+                        .font(.subheadline)
+                        .frame(maxWidth: .infinity)
+                        .padding()
+                        .background(.bar)
+                        .accessibilityIdentifier("invite-waiting")
+                        .onAppear { AccessibilityNotification.Announcement(Self.message).post() }
+                }
+            }
     }
 }
