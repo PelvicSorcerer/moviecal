@@ -1,5 +1,10 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
+  "git": {
+    "deploymentEnabled": {
+      "agent/ios/**": false
+    }
+  },
   "crons": [
     {
       "path": "/api/cron/refresh-releases",
