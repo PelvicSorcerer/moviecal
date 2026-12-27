@@ -3,6 +3,7 @@ import {
   accessDenied,
   type FriendsRepository,
 } from '../../../src/lib/friends';
+import type { WatchlistMovieRow } from '../../../src/lib/watchlist';
 
 interface Member { circleId: string; id: string; joinedAt: string; name: string; userId: string }
 
@@ -10,9 +11,10 @@ interface Member { circleId: string; id: string; joinedAt: string; name: string;
  * Friends circles in memory, following the rules of the database functions
  * (`docs/technical/data-model.md`), for as many people as a test needs.
  */
-export function createFriendsWorld() {
+export function createFriendsWorld(movies: WatchlistMovieRow[] = []) {
   const circles = new Map<string, string>();
   const links: Array<{ circleId: string; expiresAt: number; hash: string; revoked: boolean }> = [];
+  const wants = new Map<string, number[]>();
   let members: Member[] = [];
   let count = 0;
 
@@ -78,6 +80,18 @@ export function createFriendsWorld() {
         return true;
       },
       async leaveCircle() { drop(own(actorId)?.id); },
+      async listMovies(ids) { return movies.filter(({ id }) => ids.includes(id)); },
+      async listSharedMovies(movieId) {
+        const friends = peopleIn(own(actorId)?.circleId).filter(({ userId }) => userId !== actorId);
+        return (own(actorId) ? wants.get(actorId) ?? [] : [])
+          .filter((id) => movieId === undefined || id === movieId)
+          .map((id) => ({
+            memberIds: friends.filter(({ userId }) => wants.get(userId)?.includes(id))
+              .map((friend) => friend.id),
+            movieId: id,
+          }))
+          .filter(({ memberIds }) => memberIds.length > 0);
+      },
       async removeMember(memberId) {
         const circleId = requireCircleInCharge();
         if (peopleIn(circleId).some(({ id }) => id === memberId)) drop(memberId);
@@ -103,5 +117,7 @@ export function createFriendsWorld() {
     expireLinks() { for (const link of links) link.expiresAt = Date.now() - 1; },
     memberIdOf: (userId: string) => own(userId)!.id,
     repositoryFor,
+    /** The ids of the unwatched movies on someone's My Watchlist. */
+    setWants(userId: string, movieIds: number[]) { wants.set(userId, movieIds); },
   };
 }

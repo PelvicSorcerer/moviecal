@@ -56,4 +56,22 @@ final class InviteTokenTests: XCTestCase {
             XCTAssertFalse(text.contains(parsed.value), text)
         }
     }
+
+    func testWhichTappedLinksAreInvites() {
+        let site = URL(string: "https://moviecal.test")!
+        let invites = [
+            FakeInviteServer.link,
+            "https://moviecal.pelvicsorcerer.com/watchlist/invite/short",
+            "https://moviecal.test/watchlist/invite/\(token)",
+        ]
+        let others = [
+            "https://example.com/watchlist/invite/\(token)",
+            "https://moviecal.pelvicsorcerer.com/watchlist/\(token)",
+            "https://moviecal.pelvicsorcerer.com/friends/invite/\(token)",
+            "http://moviecal.pelvicsorcerer.com/watchlist/invite/\(token)",
+            "com.googleusercontent.apps.123-abc:/oauth2redirect/google?code=made-up",
+        ]
+        for link in invites { XCTAssertTrue(InviteToken.isInviteLink(URL(string: link)!, site: site), link) }
+        for link in others { XCTAssertFalse(InviteToken.isInviteLink(URL(string: link)!, site: site), link) }
+    }
 }

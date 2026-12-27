@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { buildWatchlistRow } from './support';
 import { createFriendsWorld } from './support/mocks/friends-world';
 
 const mocks = vi.hoisted(() => ({
@@ -23,6 +24,7 @@ import * as inviteRoute from '../src/app/api/v1/friends/invite/route';
 import * as joinRoute from '../src/app/api/v1/friends/join/route';
 import * as meRoute from '../src/app/api/v1/friends/me/route';
 import * as memberRoute from '../src/app/api/v1/friends/members/[memberId]/route';
+import * as moviesRoute from '../src/app/api/v1/friends/movies/route';
 import * as previewRoute from '../src/app/api/v1/friends/preview/route';
 
 const ANA = 'account-ana';
@@ -30,8 +32,13 @@ const BEN = 'account-ben';
 const CAT = 'account-cat';
 const DENIED = { code: 'access_denied', error: 'Friends circle access denied.' };
 const UNAVAILABLE = { code: 'invite_unavailable', error: 'Invite link is invalid or expired.' };
+const MOVIES = [
+  { ...buildWatchlistRow(603).movie!, id: 1, release_date: '2027-03-01', tmdb_id: 101 },
+  { ...buildWatchlistRow(603).movie!, id: 2, release_date: null, tmdb_id: 102 },
+  { ...buildWatchlistRow(603).movie!, id: 3, release_date: '2027-01-01', tmdb_id: 103 },
+];
 
-let world = createFriendsWorld();
+let world = createFriendsWorld(MOVIES);
 /** Every answer a test got, to check what none of them may hold. */
 let answers: string[] = [];
 
@@ -89,6 +96,7 @@ const EVERY_ROUTE: Array<[string, Handler]> = [
   ['DELETE invite', inviteRoute.DELETE],
   ['POST preview', previewRoute.POST],
   ['POST join', joinRoute.POST],
+  ['GET movies', moviesRoute.GET],
   ['DELETE member', (request) =>
     memberRoute.DELETE(request, { params: Promise.resolve({ memberId: 'x' }) })],
 ];
@@ -99,7 +107,7 @@ describe('v1 friends routes (mobile Bearer surface)', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
-    world = createFriendsWorld();
+    world = createFriendsWorld(MOVIES);
     answers = [];
   });
 
@@ -293,5 +301,24 @@ describe('v1 friends routes (mobile Bearer surface)', () => {
     expect((await show(BEN)).body.circle.isInCharge).toBe(true);
     expect((await show(CAT)).body.circle.isInCharge).toBe(false);
     expect((await call(BEN, inviteRoute.POST)).status).toBe(201);
+  });
+
+  it('lists only movies the caller wants too, soonest first, until someone goes', async () => {
+    await circleOf([BEN, 'Ben'], [CAT, 'Cat']);
+    world.setWants(ANA, [1, 2, 3]);
+    world.setWants(BEN, [1, 2, 3, 4]);
+    world.setWants(CAT, [3]);
+    const [ben, cat] = [world.memberIdOf(BEN), world.memberIdOf(CAT)];
+
+    const { body } = await call(ANA, moviesRoute.GET);
+    expect(body.movies.map(({ memberIds, movie }: {
+      memberIds: string[]; movie: { tmdbId: number };
+    }) => [movie.tmdbId, memberIds])).toEqual([[103, [ben, cat]], [101, [ben]], [102, [ben]]]);
+    expect(Object.keys(body.movies[0].movie).sort())
+      .toEqual(['id', 'overview', 'posterPath', 'releaseDate', 'title', 'tmdbId']);
+
+    await call(BEN, meRoute.DELETE);
+    expect((await call(ANA, moviesRoute.GET)).body.movies).toMatchObject([{ memberIds: [cat] }]);
+    expect((await call(BEN, moviesRoute.GET)).body).toEqual({ movies: [] });
   });
 });

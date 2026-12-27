@@ -1,3 +1,5 @@
+import type { WatchlistMovie, WatchlistMovieRow } from '../watchlist';
+
 /**
  * Someone in a circle, as the others see them. `id` belongs to this circle only.
  * It is not an account id, which no answer may carry.
@@ -35,6 +37,17 @@ export interface CirclePreview {
   circle: { memberNames: string[]; name: string };
 }
 
+/** A movie the caller wants to see, and who else in the circle does. */
+export interface SharedMovie {
+  memberIds: string[];
+  movie: WatchlistMovie;
+}
+
+export interface SharedMovieRow {
+  memberIds: string[];
+  movieId: number;
+}
+
 /**
  * The signed-in person's circle in the database. The database works out who that
  * is from their access token, except for the methods that take a `userId` or a
@@ -50,6 +63,9 @@ export interface FriendsRepository {
   /** False if they were already in this circle, and null for an unavailable link. */
   joinCircle(tokenHash: string, memberName: string): Promise<boolean | null>;
   leaveCircle(): Promise<void>;
+  listMovies(movieIds: number[]): Promise<WatchlistMovieRow[]>;
+  /** The only way to read what a friend wants to see. */
+  listSharedMovies(movieId?: number): Promise<SharedMovieRow[]>;
   removeMember(memberId: string): Promise<void>;
   renameCircle(circleId: string, name: string): Promise<void>;
   renameMember(userId: string, name: string): Promise<void>;
