@@ -244,6 +244,30 @@ describe('middleware public-route pass-through', () => {
   });
 });
 
+describe('/friends/join/:token — public secret URL', () => {
+  const url = 'https://moviecal.test/friends/join/secret-invite-token-0123456789a';
+
+  it.each([
+    ['signed out', () => mocks.resolveAuthTokens.mockResolvedValue({
+      user: null, refreshedSession: null, shouldClearCookies: false,
+    })],
+    ['signed in', () => mocks.resolveAuthTokens.mockResolvedValue({
+      user: { id: 'user-123', email: 'user@example.com' }, refreshedSession: null, shouldClearCookies: false,
+    })],
+    ['sign-in unavailable', () => mocks.resolveAuthTokens.mockRejectedValue(
+      new SupabaseEnvironmentError('Supabase is not configured.'),
+    )],
+  ])('opens without signing in, and stays private: %s', async (_, arrange) => {
+    arrange();
+    const response = await middleware(new NextRequest(url));
+
+    expect(isPassThrough(response)).toBe(true);
+    expect(response.headers.get('cache-control')).toBe('private, no-store, max-age=0');
+    expect(response.headers.get('referrer-policy')).toBe('no-referrer');
+    expect(response.headers.get('x-robots-tag')).toBe('noindex, nofollow');
+  });
+});
+
 describe('middleware matcher', () => {
   const runsOn = (path: string) => unstable_doesMiddlewareMatch({
     config,
@@ -258,6 +282,11 @@ describe('middleware matcher', () => {
   it('still guards the watchlists and the account page', () => {
     expect(runsOn('/watchlist')).toBe(true);
     expect(runsOn('/settings/account')).toBe(true);
+  });
+
+  it('runs on friends invites, and not on the app\'s friends routes', () => {
+    expect(runsOn('/friends/join/secret')).toBe(true);
+    expect(runsOn('/api/v1/friends/join')).toBe(false);
   });
 
   it('runs on movie pages, and not on the app\'s movie routes', () => {
