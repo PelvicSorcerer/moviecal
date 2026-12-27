@@ -40,7 +40,7 @@ struct WatchlistsIndexScreen: View {
             overviews: viewModel.overviews,
             onRetry: { await viewModel.load() }
         )
-        .navigationTitle("Watchlists")
+        .mainTabTitle("Watchlists")
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
                 Button {

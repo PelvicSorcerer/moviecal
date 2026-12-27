@@ -70,7 +70,7 @@ struct SettingsView: View {
                     .accessibilityIdentifier("settings.deleteAccount")
                 }
             }
-            .navigationTitle("Settings")
+            .mainTabTitle("Settings")
             .sitePageSheet($openPage)
         }
     }
