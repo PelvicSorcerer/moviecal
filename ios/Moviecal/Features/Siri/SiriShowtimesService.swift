@@ -30,7 +30,7 @@ struct SiriShowtimes: Equatable {
             }
         }
         if response.isPartial { sentences.append("Some theaters are missing.") }
-        sentences += [response.missingText, response.limitText].compactMap { $0 }
+        sentences += [response.missingText, response.busyText, response.limitText].compactMap { $0 }
         return sentences.joined(separator: " ")
     }
 

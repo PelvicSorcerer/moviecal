@@ -134,6 +134,22 @@ final class ShowtimesViewModelTests: XCTestCase {
         XCTAssertEqual(viewModel.statusText, "Showtimes at 1 theater.")
     }
 
+    func testTooManyMovieLookupsSaysToWait() async {
+        savedZip.save("38017")
+        MockURLProtocol.requestHandler = { request in
+            let response = HTTPURLResponse(url: request.url!, statusCode: 503, httpVersion: nil, headerFields: nil)!
+            return (response, Data(#"{ "error": "TMDb is temporarily unavailable.", "code": "rate_limited" }"#.utf8))
+        }
+        let viewModel = makeViewModel()
+        await viewModel.load()
+        XCTAssertEqual(viewModel.statusText, ShowtimesResponse.busyText)
+
+        answer(200)
+        viewModel.retry()
+        await viewModel.load()
+        XCTAssertEqual(viewModel.statusText, "Showtimes at 1 theater.")
+    }
+
     func testAnOlderSearchNeverReplacesANewerOne() async {
         savedZip.save("38017")
         let viewModel = makeViewModel()

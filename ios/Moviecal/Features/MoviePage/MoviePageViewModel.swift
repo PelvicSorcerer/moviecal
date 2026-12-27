@@ -37,6 +37,8 @@ final class MoviePageViewModel {
     private(set) var friends: [MovieFriend] = []
     /// The details or the lists are missing because they couldn't be loaded.
     private(set) var loadFailed = false
+    /// Why, when it was too many movie lookups.
+    private(set) var tooManyLookupsText: String?
     private(set) var savingListIds: Set<String> = []
     private(set) var isSavingWatched = false
     private(set) var errorMessage: String?
@@ -99,11 +101,20 @@ final class MoviePageViewModel {
         latestLoad += 1
         let load = latestLoad
         loadFailed = false
-        async let fetchedDetails = try? apiClient.fetchMovieDetails(tmdbId: known.tmdbId)
+        async let fetchedDetails = apiClient.fetchMovieDetails(tmdbId: known.tmdbId)
         async let fetchedLists = try? apiClient.fetchWatchlists()
-        let (response, lists) = await (fetchedDetails, fetchedLists)
+        var limitText: String?
+        let response: MovieDetailsResponse?
+        do {
+            response = try await fetchedDetails
+        } catch {
+            response = nil
+            limitText = error.tooManyLookupsText
+        }
+        let lists = await fetchedLists
         guard load == latestLoad, !Task.isCancelled else { return }
 
+        tooManyLookupsText = limitText
         if let lists { editableLists = lists.filter(\.canEdit) }
         if let response {
             details = response.movie
@@ -129,6 +140,7 @@ final class MoviePageViewModel {
         savingListIds.insert(list.id)
         var saved = true
         var mayBeLost = false
+        var advice = "Try again."
         do {
             if let itemId, !onList {
                 do {
@@ -158,6 +170,7 @@ final class MoviePageViewModel {
             mayBeLost = true
         } catch {
             saved = false
+            advice = error.tooManyLookupsText ?? advice
         }
         savingListIds.remove(list.id)
 
@@ -168,7 +181,7 @@ final class MoviePageViewModel {
         }
         guard saved else {
             errorMessage = onList
-                ? "Couldn't add to \(list.name). Try again."
+                ? "Couldn't add to \(list.name). \(advice)"
                 : "Couldn't remove from \(list.name). Try again."
             return nil
         }

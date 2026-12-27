@@ -4,7 +4,7 @@ import Foundation
 /// `docs/api/v1-contract.md`.
 public struct APIErrorBody: Codable, Equatable {
     public let error: String
-    /// Tells apart the refusals of a friends request.
+    /// Tells apart refusals that share a status.
     public let code: String?
 
     public init(error: String, code: String? = nil) {

@@ -112,10 +112,11 @@ final class SearchViewModel {
     }
 
     private static func errorMessage(for error: Error) -> String {
+        if let text = error.tooManyLookupsText { return text }
         if let apiError = error as? APIClientError {
             switch apiError {
             case .serviceUnavailable:
-                return "Movie search is unavailable until TMDb is configured. Try again later."
+                return "Movie search is unavailable right now. Try again later."
             case .invalidRequest:
                 return "That search couldn't be completed. Try a different query."
             default:
@@ -195,8 +196,9 @@ final class SearchViewModel {
             changeErrors[tmdbId] = message
             return message
         } catch {
-            changeErrors[tmdbId] = failure
-            return failure
+            let message = error.tooManyLookupsText.map { "Couldn't add to \(list.name). \($0)" } ?? failure
+            changeErrors[tmdbId] = message
+            return message
         }
     }
 

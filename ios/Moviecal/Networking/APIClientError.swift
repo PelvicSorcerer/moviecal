@@ -16,10 +16,21 @@ public enum APIClientError: Error, Equatable {
     case serverError(message: String)
     /// `503` — a dependency (TMDb) is not configured.
     case serviceUnavailable(message: String)
+    /// `503` with the code `rate_limited`: TMDb had too many requests just now.
+    case rateLimited
     /// Any HTTP status the `v1` contract does not define.
     case unexpectedStatus(code: Int, message: String?)
     /// The response body did not decode into the expected model.
     case decodingFailed(message: String)
     /// A transport-level failure (offline, timeout, DNS, etc).
     case transportFailed(message: String)
+}
+
+extension Error {
+    /// What to say, in the website's words, when too many movie lookups are why a
+    /// request failed. Nil for any other failure.
+    var tooManyLookupsText: String? {
+        guard case APIClientError.rateLimited = self as any Error else { return nil }
+        return "Too many movie lookups are happening right now. Wait a minute, then try again."
+    }
 }

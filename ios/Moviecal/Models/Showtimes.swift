@@ -13,6 +13,8 @@ struct ShowtimesSource: Decodable, Equatable {
         case ok
         case unknownArea = "unknown-area"
         case limitReached = "limit-reached"
+        /// Too many searches at once. It answers again within minutes.
+        case busy
         case unavailable
 
         /// A status this version doesn't know counts as no answer.
@@ -40,6 +42,11 @@ struct ShowtimesSource: Decodable, Equatable {
     var nearestFarther: TheaterShowtimes?
     /// The source's id, to refer to one of its showings.
     var source: String?
+    /// When a source that reached its limit can be searched again, in UTC.
+    var resetsAt: String?
+
+    /// Whether it says nothing about there being showtimes.
+    var hasNoAnswer: Bool { [.unavailable, .busy, .limitReached].contains(status) }
 }
 
 struct TheaterShowtimes: Decodable, Equatable, Identifiable {
@@ -116,38 +123,78 @@ extension ShowtimesResponse {
 
     var isPartial: Bool { sources.contains { $0.isPartial == true } }
 
-    var canRetry: Bool { sources.contains { $0.status == .unavailable } }
+    var canRetry: Bool { has(.unavailable) || has(.busy) }
+
+    static let busyText = "Too many people are looking up showtimes right now. Wait a few minutes, then try again."
 
     /// Says which times are missing from the ones shown.
     var missingText: String? {
         names(of: .unavailable).map { "\($0) times aren’t available right now." }
     }
 
-    /// Set when only some of the sources have used up their searches.
+    /// Set when some sources are busy and the summary doesn't say so.
+    var busyText: String? {
+        guard has(.ok) else { return nil }
+        return names(of: .busy).map { "\($0) times aren’t available right now. \(Self.busyText)" }
+    }
+
+    /// Set when some sources have used up their searches and the summary doesn't say so.
     var limitText: String? {
-        guard sources.contains(where: { $0.status != .limitReached }) else { return nil }
+        guard !isOnlyLimited else { return nil }
         return names(of: .limitReached).map {
-            "\($0) searches are used up for this week. They start again on Monday."
+            "\($0) searches are used up for this week. They start again \(resetText ?? "on Monday")."
         }
+    }
+
+    /// Whether the weekly limit is why there is nothing to show.
+    var isEmptyFromLimit: Bool { shownTheaters.isEmpty && has(.limitReached) }
+
+    /// Whether the weekly limit is all there is to say. A source that reached it
+    /// knew the ZIP code, so it counts for more than another that doesn't.
+    private var isOnlyLimited: Bool {
+        has(.limitReached) && sources.allSatisfy { $0.status == .limitReached || $0.status == .unknownArea }
+    }
+
+    /// "on Sunday, January 3, at 6:00 PM", on the phone's own clock.
+    private var resetText: String? {
+        guard let text = sources.first(where: { $0.status == .limitReached })?.resetsAt,
+              let moment = (try? Date(text, strategy: Date.ISO8601FormatStyle(includingFractionalSeconds: true)))
+                ?? (try? Date(text, strategy: .iso8601))
+        else { return nil }
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "'on' EEEE, MMMM d, 'at' h:mm a"
+        return formatter.string(from: moment)
     }
 
     func summary(zip: String) -> String {
         let count = nearbyTheaters.count
         if count > 0 { return "Showtimes at \(count) \(count == 1 ? "theater" : "theaters")." }
-        if sources.allSatisfy({ $0.status == .limitReached }) {
-            return "This week’s showtimes searches are used up. They start again on Monday."
+        if isOnlyLimited {
+            guard let resetText else {
+                return "This week’s showtimes searches are used up. They start again on Monday."
+            }
+            return "All of this week’s showtimes searches are used up. They start again \(resetText). "
+                + "Until then, check the theater’s own website."
         }
-        if sources.allSatisfy({ $0.status == .unavailable || $0.status == .limitReached }) {
+        // One that is busy could still know a ZIP code that another doesn't.
+        if has(.busy), sources.allSatisfy({ $0.hasNoAnswer || $0.status == .unknownArea }) {
+            return Self.busyText
+        }
+        if sources.allSatisfy(\.hasNoAnswer) {
             return "Showtimes aren’t available right now. Try again in a few minutes."
         }
         if fartherSource != nil {
             return "No showtimes found within \(radiusMiles.formatted()) miles of \(zip) on this day. "
                 + "This is the nearest theater we found with this movie."
         }
-        return sources.contains { $0.status == .ok }
-            ? "No showtimes found near \(zip) on this day."
-            : "We couldn’t find ZIP code \(zip). Check it and try again."
+        guard has(.ok) else { return "We couldn’t find ZIP code \(zip). Check it and try again." }
+        return has(.busy) || has(.limitReached)
+            ? "The theaters we could check near \(zip) have no showtimes on this day."
+            : "No showtimes found near \(zip) on this day."
     }
+
+    private func has(_ status: ShowtimesSource.Status) -> Bool { sources.contains { $0.status == status } }
 
     private var fartherSource: ShowtimesSource? {
         sources

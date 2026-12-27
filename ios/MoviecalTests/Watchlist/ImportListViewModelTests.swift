@@ -110,6 +110,26 @@ final class ImportListViewModelTests: XCTestCase {
         XCTAssertEqual(viewModel.saveResult?.added, 1)
     }
 
+    func testTooManyLookupsSaysToWait() async {
+        let wait = "Too many movie lookups are happening right now. Wait a minute, then try again."
+        server.failingLines = ["Heat"]
+        let viewModel = await pasted("Heat\nArrival")
+        XCTAssertEqual(viewModel.needsCheck.map(\.failureText), ["The search for this line failed."])
+
+        server.isLimited = true
+        viewModel.retryFailedSearches()
+        await viewModel.matchTask?.value
+        XCTAssertEqual(viewModel.needsCheck.map(\.failureText), [wait])
+
+        await viewModel.save()
+        XCTAssertEqual(viewModel.saveResultText, "Added 0 movies to My Watchlist. Some could not be saved. \(wait)")
+
+        server.isLimited = false
+        server.failingAdds = [FakeImportServer.id("Arrival")]
+        await viewModel.save()
+        XCTAssertEqual(viewModel.saveResultText, "Added 0 movies to My Watchlist. Some could not be saved. Try saving again.")
+    }
+
     func testChooseRemoveAndStartOver() async throws {
         let viewModel = await pasted("Ambiguous\nHeat")
         let check = try XCTUnwrap(viewModel.needsCheck.first)

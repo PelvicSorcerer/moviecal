@@ -328,6 +328,45 @@ final class APIClientTests: XCTestCase {
         }
     }
 
+    func testRateLimitedCodeMapsToItsOwnErrorOnAnyRoute() async throws {
+        let body = Data(#"{ "error": "TMDb is temporarily unavailable.", "code": "rate_limited" }"#.utf8)
+        MockURLProtocol.requestHandler = { request in
+            (self.jsonResponse(statusCode: 503, url: request.url!, body: body), body)
+        }
+
+        for request in [
+            { _ = try await self.client.searchMovies(query: "matrix") },
+            { _ = try await self.client.fetchMovieDetails(tmdbId: 603) },
+            { _ = try await self.client.addWatchlistItem(tmdbId: 603) },
+        ] as [() async throws -> Void] {
+            do {
+                try await request()
+                XCTFail("Expected rateLimited to be thrown")
+            } catch {
+                XCTAssertEqual(error as? APIClientError, .rateLimited)
+                XCTAssertEqual(error.tooManyLookupsText, "Too many movie lookups are happening right now. Wait a minute, then try again.")
+            }
+        }
+        XCTAssertNil(APIClientError.serviceUnavailable(message: "No.").tooManyLookupsText)
+    }
+
+    func testShowtimesLimitsDecode() async throws {
+        let body = Data("""
+        { "radiusMiles": 30, "sources": [
+          { "name": "Other theater", "credit": null, "status": "limit-reached", "resetsAt": "2027-01-04T00:00:00.000Z", "theaters": [] },
+          { "name": "AMC", "credit": null, "status": "busy", "theaters": [] }
+        ] }
+        """.utf8)
+        MockURLProtocol.requestHandler = { request in
+            (self.jsonResponse(statusCode: 200, url: request.url!, body: body), body)
+        }
+
+        let answer = try await client.fetchShowtimes(tmdbId: 603, zip: "02134", date: "2026-12-26")
+
+        XCTAssertEqual(answer.sources.map(\.status), [.limitReached, .busy])
+        XCTAssertEqual(answer.sources.map(\.resetsAt), ["2027-01-04T00:00:00.000Z", nil])
+    }
+
     func testMalformedResponseBodyMapsToDecodingFailed() async throws {
         let body = #"{ "items": "not-an-array" }"#.data(using: .utf8)!
         MockURLProtocol.requestHandler = { request in

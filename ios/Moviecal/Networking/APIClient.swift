@@ -647,6 +647,7 @@ public final class APIClient {
             if let refusal = body?.code.flatMap(CircleRefusal.init) { throw refusal }
             if response.url?.path.contains("/friends/plans") == true,
                let refusal = body?.code.flatMap(PlanRefusal.init) { throw refusal }
+            if httpResponse.statusCode == 503, body?.code == "rate_limited" { throw APIClientError.rateLimited }
             throw mapErrorStatus(httpResponse.statusCode, message: body?.error)
         }
     }

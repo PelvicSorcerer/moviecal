@@ -14,4 +14,13 @@ extension Error {
             false
         }
     }
+
+    /// What to say, in the website's words, when Supabase refused a password
+    /// because of too many tries. Nil for any other failure.
+    var tooManyTriesText: String? {
+        guard case let AuthError.api(_, code, _, response) = self as any Error,
+              code == .overRequestRateLimit || response.statusCode == 429
+        else { return nil }
+        return "There have been too many tries in a short time. Wait a few minutes, then try again."
+    }
 }

@@ -20,6 +20,8 @@ final class ImportListViewModel {
         /// What the server read as the title; the line itself until it answers.
         var title: String
         var status = Status.matching
+        /// Set when the search for this line failed.
+        var failureText: String?
         /// The movie that will be saved for this line.
         var movie: MovieSearchResult?
         var suggestions: [MovieSearchResult] = []
@@ -36,6 +38,8 @@ final class ImportListViewModel {
         var added: Int
         var existing: Int
         var listName: String
+        /// Set when too many movie lookups kept some from being saved.
+        var tooManyLookupsText: String?
     }
 
     var text = "" {
@@ -116,7 +120,9 @@ final class ImportListViewModel {
         guard let saveResult else { return "" }
         var text = "Added \(Self.count(saveResult.added, "movie")) to \(saveResult.listName)."
         if saveResult.existing > 0 { text += " \(saveResult.existing) already on the list." }
-        if rows?.contains(where: \.saveFailed) == true { text += " Some could not be saved. Try saving again." }
+        if rows?.contains(where: \.saveFailed) == true {
+            text += " Some could not be saved. \(saveResult.tooManyLookupsText ?? "Try saving again.")"
+        }
         return text
     }
 
@@ -207,17 +213,18 @@ final class ImportListViewModel {
 
     private func match(_ row: Row, run currentRun: Int) async {
         guard run == currentRun else { return }
-        let result: ImportMatch?
+        let result: ImportMatch
         do {
             result = try await apiClient.matchMovie(line: row.line)
         } catch {
-            result = nil
-        }
-        guard run == currentRun else { return }
-        guard let result else {
-            update(row.id) { $0.status = .failed }
+            guard run == currentRun else { return }
+            update(row.id) {
+                $0.status = .failed
+                $0.failureText = error.tooManyLookupsText ?? "The search for this line failed."
+            }
             return
         }
+        guard run == currentRun else { return }
         guard let query = result.query else {
             // A line with no title, such as a lone rating.
             remove(row.id)
@@ -265,6 +272,7 @@ final class ImportListViewModel {
         let name = listName
         var saved: Set<Int> = []
         var added = 0
+        var tooManyLookupsText: String?
         savingTotal = ids.count
         savingDone = 0
         saveResult = nil
@@ -277,6 +285,7 @@ final class ImportListViewModel {
                 saved.insert(tmdbId)
             } catch {
                 // Stays on the check step, so it can be saved again.
+                tooManyLookupsText = error.tooManyLookupsText ?? tooManyLookupsText
             }
             savingDone = (savingDone ?? 0) + 1
         }
@@ -286,7 +295,9 @@ final class ImportListViewModel {
         for row in matched {
             update(row.id) { $0.saveFailed = true }
         }
-        saveResult = SaveResult(added: added, existing: saved.count - added, listName: name)
+        saveResult = SaveResult(
+            added: added, existing: saved.count - added, listName: name, tooManyLookupsText: tooManyLookupsText
+        )
         savingDone = nil
     }
 }
