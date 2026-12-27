@@ -39,6 +39,14 @@ private struct AppDependencies {
         let notifications = PlanNotifications(apiClient: apiClient, system: .live)
         self.notifications = notifications
         AppDelegate.onDeviceToken = notifications.received
+        let friends = FriendsViewModel(apiClient: apiClient)
+        self.friends = friends
+        friends.plans.onOpened = NotificationSystem.live.clearPlan
+        let opener = PlanNotificationOpener(
+            friends: friends, navigator: navigator, isCovered: { UIApplication.shared.isCovered }
+        )
+        AppDelegate.onTap = opener.tapped
+        AppDelegate.onArrival = opener.arrived
         let store = AuthStore(
             authClient: authClient, appleUsers: .keychain, aroundSignOut: notifications.signOut
         ) { user in
@@ -46,6 +54,7 @@ private struct AppDependencies {
             steps.accountChanged(to: user?.id, createdAt: user?.createdAt)
             opening.accountChanged(to: user?.id)
             notifications.accountChanged(to: user?.id)
+            opener.accountChanged(to: user?.id)
         }
         authStore = store
         navigator.keepsSettingsOpen = { [weak store] in store?.isDeletingAccount == true }
@@ -60,9 +69,6 @@ private struct AppDependencies {
                 )
             }
         )
-
-        let friends = FriendsViewModel(apiClient: apiClient)
-        self.friends = friends
 
         // Siri's actions run in this process and share its one auth client.
         let siriWatchlist = SiriWatchlistService(apiClient: apiClient, authClient: authClient, library: library)

@@ -182,6 +182,8 @@ The question about a new account, and creating or connecting one, are the same c
 - Apple's device token is only in memory. The app asks Apple for it at every start, and never saves or logs it. The phone keeps each account's choice by account ID, and the account the server last confirmed the phone for.
 - **Every way of being signed out unregisters the phone with Apple, on the phone itself**, so it works offline and when the server still has the phone. The switch and Sign Out also tell the server, which signing out waits for at most two seconds.
 - If registering fails for an account that the server hasn't confirmed on this phone, the app unregisters again. The server could still have the phone under the previous person.
+- **What is in a notification is untrusted** (MOV-664). The app takes only a well-formed plan ID from it, asks the server for that plan as the signed-in person, and never shows the notification's text in its own screens. A tap while signed out opens nothing, also after someone signs in.
+- With previews hidden in iOS, the lock screen shows only "Movie plan".
 - Debug builds don't register: the server sends only through Apple's production service. A signed build needs Push Notifications turned on for the app's ID at Apple.
 
 ## Server secrets

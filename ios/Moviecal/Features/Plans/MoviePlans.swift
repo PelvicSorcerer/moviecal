@@ -43,6 +43,11 @@ final class MoviePlans {
     /// Times being added, by plan. Kept like the drafts.
     @ObservationIgnored private var additions: [MoviePlan.ID: PlanDraft] = [:]
 
+    /// The plans on screen. One that is being replaced can still be in here.
+    @ObservationIgnored private var onScreen: [MoviePlan.ID] = []
+    /// The person has the plan in front of them, however they got there.
+    @ObservationIgnored var onOpened: (MoviePlan.ID) -> Void = { _ in }
+
     init(apiClient: APIClient, defaults: UserDefaults = .standard) {
         self.apiClient = apiClient
         looks = PlanLooks(defaults: defaults)
@@ -88,6 +93,25 @@ final class MoviePlans {
             guard load == latestLoad, !Task.isCancelled else { return }
             loadFailed = true
         }
+    }
+
+    /// Reads one plan again, and takes it out when it's gone. Returns false when
+    /// that didn't work.
+    func read(_ id: MoviePlan.ID) async -> Bool {
+        guard membership != nil else { return true }
+        let (current, start) = (visit, changes)
+        let now: MoviePlan?
+        do {
+            now = try await apiClient.fetchPlan(id: id)
+        } catch PlanRefusal.planNotFound {
+            now = nil
+        } catch {
+            return visit != current
+        }
+        // A change made here in the meantime is newer.
+        guard visit == current, activity[id] == nil, changed[id, default: 0] <= start else { return true }
+        show(now, for: id)
+        return true
     }
 
     /// Keeps the plans that changed here since the load was asked for.
@@ -166,6 +190,14 @@ final class MoviePlans {
     /// Nil once the person opened the plan as it is now, and when it is over.
     func news(of plan: MoviePlan) -> PlanNews? {
         plan.isOver ? nil : membership.flatMap { looks.news(of: plan, for: $0) }
+    }
+
+    func isOnScreen(_ id: MoviePlan.ID) -> Bool { onScreen.contains(id) }
+
+    func appeared(_ id: MoviePlan.ID) { onScreen.append(id) }
+
+    func disappeared(_ id: MoviePlan.ID) {
+        if let index = onScreen.firstIndex(of: id) { onScreen.remove(at: index) }
     }
 
     /// The person has the plan on screen.

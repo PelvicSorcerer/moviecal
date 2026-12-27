@@ -27,7 +27,7 @@ final class AppNavigator {
     @ObservationIgnored var keepsSettingsOpen: () -> Bool = { false }
     /// Counts the requests to open something, so that a sheet can get out of the way.
     private(set) var arrivals = 0
-    /// Counts the tapped invites, for the sheets that `arrivals` doesn't close.
+    /// Counts the tapped invites and notifications, for the sheets that `arrivals` doesn't close.
     private(set) var invites = 0
     /// Counts the requests to open the Friends tab, which then goes back to its
     /// first page. A tapped invite leaves that tab's page alone.
@@ -84,7 +84,8 @@ final class AppNavigator {
         arrive()
     }
 
-    /// Closes what would cover an invite, which shows once nothing else is open.
+    /// Closes what would cover an invite, or a plan from a notification, which
+    /// shows once nothing else is open. A form with something in it stays.
     func makeWayForInvite() {
         invites += 1
         closeSheets()
@@ -119,7 +120,7 @@ extension View {
         modifier(ClosesWhenNavigating())
     }
 
-    /// For a sheet where people type: closes it when an invite is tapped, unless
+    /// For a sheet where people type: closes it when an invite or a notification is tapped, unless
     /// that would lose something. Then it says that the invite is waiting.
     func makesWayForInvite(hasUnsavedWork: Bool) -> some View {
         modifier(MakesWayForInvite(hasUnsavedWork: hasUnsavedWork))

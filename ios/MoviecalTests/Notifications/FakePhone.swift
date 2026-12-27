@@ -30,6 +30,7 @@ final class FakePhone {
             },
             unregister: { self.isRegistered = false },
             clear: { self.clearings += 1 },
+            clearPlan: { _ in },
             openSettings: { self.settingsOpenings += 1 }
         )
     }

@@ -12,12 +12,15 @@ struct PlanScreen: View {
     @State private var isShown = false
     @Environment(FirstSteps.self) private var firstSteps: FirstSteps?
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.scenePhase) private var scenePhase
 
     private var plans: MoviePlans { friends.plans }
 
     var body: some View {
         Group {
-            if let plan = plans.plan(id) {
+            if friends.planRead == .reading(id) {
+                ProgressView()
+            } else if let plan = plans.plan(id) {
                 PlanContentView(
                     plan: plan, circle: friends.circle, activity: plans.activity[id], problem: plans.problems[id],
                     hasCalendar: firstSteps?.hasCalendar == true,
@@ -44,14 +47,12 @@ struct PlanScreen: View {
                 } message: {
                     Text(verbatim: plan.cancelText)
                 }
+            } else if friends.planRead == .failed(id) {
+                failed { await friends.read(plan: id) }
             } else if plans.plans == nil, friends.state != .noCircle {
                 // Siri can open a plan before the app has loaded any.
                 if friends.state == .failed || plans.loadFailed {
-                    ContentUnavailableView {
-                        Label("Couldn’t Load This Plan", systemImage: "calendar")
-                    } actions: {
-                        Button("Retry") { Task { await friends.load() } }
-                    }
+                    failed { await friends.load() }
                 } else {
                     ProgressView()
                 }
@@ -84,10 +85,26 @@ struct PlanScreen: View {
         .onChange(of: isShown ? plans.plan(id) : nil, initial: true) { _, plan in
             if plan != nil { plans.looked(at: id) }
         }
-        .onAppear { isShown = true }
+        // Also when the app comes back with the plan still open.
+        .onChange(of: isShown && scenePhase == .active, initial: true) { _, isLooking in
+            if isLooking { plans.onOpened(id) }
+        }
+        .onAppear {
+            isShown = true
+            plans.appeared(id)
+        }
         .onDisappear {
             isShown = false
+            plans.disappeared(id)
             plans.forgetProblem(id)
+        }
+    }
+
+    private func failed(retry: @escaping () async -> Void) -> some View {
+        ContentUnavailableView {
+            Label("Couldn’t Load This Plan", systemImage: "calendar")
+        } actions: {
+            Button("Retry") { Task { await retry() } }
         }
     }
 

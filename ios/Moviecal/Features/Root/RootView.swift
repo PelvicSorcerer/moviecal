@@ -83,7 +83,7 @@ struct RootView: View {
             // SwiftUI closes an open sheet, and drops the new one, when this
             // view shows a sheet over it. So the invite waits for its turn.
             .task(id: joinList.isWaitingToShow) {
-                while joinList.isWaitingToShow, Self.isCovered {
+                while joinList.isWaitingToShow, UIApplication.shared.isCovered {
                     do { try await Task.sleep(for: .milliseconds(250)) } catch { return }
                 }
                 joinList.show()
@@ -114,14 +114,6 @@ struct RootView: View {
             }
     }
 
-    /// Whether a sheet, an alert or a dialog is open, wherever it came from.
-    private static var isCovered: Bool {
-        UIApplication.shared.connectedScenes
-            .compactMap { $0 as? UIWindowScene }
-            .flatMap(\.windows)
-            .contains { $0.rootViewController?.presentedViewController != nil }
-    }
-
     private var isSignedIn: Bool { if case .signedIn = authStore.state { true } else { false } }
 
     private func open(_ url: URL) {
@@ -143,5 +135,15 @@ struct RootView: View {
                 apiClient: apiClient, authStore: authStore, siteLinks: siteLinks, friends: friends, navigator: navigator
             )
         }
+    }
+}
+
+extension UIApplication {
+    /// Whether a sheet, an alert or a dialog is open, wherever it came from.
+    var isCovered: Bool {
+        connectedScenes
+            .compactMap { $0 as? UIWindowScene }
+            .flatMap(\.windows)
+            .contains { $0.rootViewController?.presentedViewController != nil }
     }
 }

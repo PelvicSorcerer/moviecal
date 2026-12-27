@@ -1,0 +1,238 @@
+import XCTest
+@testable import Moviecal
+
+/// Where a tapped notification leads, and what one that arrives does. The
+/// person is Ana, whose circle has at most one plan.
+@MainActor
+final class PlanNotificationOpenerTests: XCTestCase {
+    private nonisolated static let planId = "11111111-1111-4111-8111-aaaaaaaaaaaa"
+    private let suite = "PlanNotificationOpenerTests"
+    private var defaults: UserDefaults!
+    private var server: FakeCircleServer!
+    private var friends: FriendsViewModel!
+    private var navigator: AppNavigator!
+    private var opener: PlanNotificationOpener!
+    /// A form is open, with something typed in it.
+    private var isCovered = false
+
+    override func setUp() async throws {
+        defaults = UserDefaults(suiteName: suite)
+        defaults.removePersistentDomain(forName: suite)
+        server = FakeCircleServer(members: ["Ana", "Sam"])
+        friends = server.makeViewModel(defaults: defaults)
+        navigator = AppNavigator()
+        opener = PlanNotificationOpener(friends: friends, navigator: navigator) { [unowned self] in isCovered }
+        serve(title: "Heat")
+    }
+
+    override func tearDown() async throws {
+        MockURLProtocol.requestHandler = nil
+        defaults.removePersistentDomain(forName: suite)
+    }
+
+    /// What the server has: a plan for this movie, or none.
+    private func serve(title: String?) {
+        let plan = title.map {
+            """
+            { "id": "\(Self.planId)", "canManage": false, "isOver": false, "credits": [], "times": [],
+              "movie": { "id": 1, "tmdbId": 1, "title": "\($0)" },
+              "people": [{ "id": "id-Ana", "name": "Ana", "isYou": true, "answer": "none" }] }
+            """
+        }
+        server.refusals["GET /plans"] = (200, #"{ "plans": [\#(plan ?? "")] }"#)
+        server.refusals["GET /plans/\(Self.planId)"] = plan.map { (200, #"{ "plan": \#($0) }"#) }
+            ?? (404, FakeCircleServer.refusal("plan_not_found"))
+    }
+
+    private func notice(_ kind: String = "picked", planId: Any? = planId) -> PlanNotice {
+        var payload: [AnyHashable: Any] = ["aps": ["alert": ["title": "Sam", "body": "Heat"]], "kind": kind]
+        payload["planId"] = planId
+        return PlanNotice(payload)
+    }
+
+    /// The app, open for a while with Ana signed in.
+    private func signIn() async {
+        opener.accountChanged(to: UUID())
+        await friends.load()
+    }
+
+    private func tap(_ notice: PlanNotice) async {
+        opener.tapped(notice)
+        await opener.lastRead?.value
+    }
+
+    private var shownTitle: String? { friends.plans.plan(Self.planId)?.movie.title }
+
+    // MARK: - Reading a payload
+
+    func testTakesOnlyAWellFormedPlanID() {
+        XCTAssertEqual(notice().planId, Self.planId)
+        XCTAssertEqual(notice(planId: Self.planId.uppercased()).planId, Self.planId)
+        XCTAssertEqual(notice("something-new").planId, Self.planId)
+        let malformed: [Any?] = [nil, "", "heat", "../me", "\(Self.planId)/cancel", " \(Self.planId)", 7, [Self.planId]]
+        for id in malformed { XCTAssertNil(notice(planId: id).planId, "\(String(describing: id))") }
+        XCTAssertNil(PlanNotice([:]).planId)
+    }
+
+    // MARK: - Tapping
+
+    func testATapShowsThePlanAsItIsNow() async {
+        await signIn()
+        serve(title: "Heat 2")
+        opener.tapped(notice())
+        XCTAssertEqual(navigator.tab, .friends)
+        XCTAssertEqual(navigator.planToOpen, Self.planId)
+        while friends.planRead == nil { await Task.yield() }
+        XCTAssertEqual(friends.planRead, .reading(Self.planId))
+        await opener.lastRead?.value
+        XCTAssertEqual(shownTitle, "Heat 2")
+        XCTAssertNil(friends.planRead)
+    }
+
+    func testATapOnACancelledPlanFindsNone() async {
+        await signIn()
+        XCTAssertEqual(shownTitle, "Heat")
+        serve(title: nil)
+        await tap(notice("cancelled"))
+        XCTAssertEqual(navigator.planToOpen, Self.planId)
+        XCTAssertNil(shownTitle)
+        XCTAssertNotNil(friends.plans.plans)
+        XCTAssertNil(friends.planRead, "The plan's page says that it isn't available")
+    }
+
+    func testATapFindsAPlanInACircleJoinedOnAnotherPhone() async {
+        server.members = nil
+        await signIn()
+        server.members = ["Sam", "Ana"]
+        await tap(notice("started"))
+        XCTAssertEqual(shownTitle, "Heat")
+    }
+
+    func testATapThatCannotReadThePlanSaysSoUnlessItIsKnown() async {
+        await signIn()
+        server.refusals["GET /plans/\(Self.planId)"] = (500, "{}")
+        await tap(notice())
+        XCTAssertEqual(friends.planRead, .failed(Self.planId))
+        XCTAssertEqual(shownTitle, "Heat", "Still there to show")
+
+        serve(title: "Heat 2")
+        await friends.read(plan: Self.planId)
+        XCTAssertNil(friends.planRead)
+        XCTAssertEqual(shownTitle, "Heat 2")
+    }
+
+    func testAPlanAlreadyOnScreenStaysWhileItIsRead() async {
+        await signIn()
+        friends.plans.appeared(Self.planId)
+        serve(title: "Heat 2")
+        server.onRequest = { [friends] _ in
+            DispatchQueue.main.async { XCTAssertNil(friends!.planRead) }
+        }
+        await tap(notice())
+        XCTAssertEqual(shownTitle, "Heat 2")
+    }
+
+    func testATapWithoutAUsablePlanOpensTheFriendsTab() async {
+        await signIn()
+        await tap(notice(planId: "../me"))
+        XCTAssertEqual(navigator.tab, .friends)
+        XCTAssertNil(navigator.planToOpen)
+        XCTAssertEqual(navigator.friendsOpenings, 1)
+        XCTAssertFalse(server.requests.contains { $0.hasPrefix("GET /plans/") })
+    }
+
+    func testAPlanWaitsForAFormToClose() async {
+        await signIn()
+        isCovered = true
+        opener.tapped(notice(planId: UUID().uuidString))
+        opener.tapped(notice())
+        XCTAssertEqual(navigator.invites, 2, "Forms with nothing in them close")
+        XCTAssertEqual(navigator.friendsOpenings, 0, "Changing tabs would empty the form")
+        isCovered = false
+        await opener.opening?.value
+        await opener.lastRead?.value
+        XCTAssertEqual(navigator.friendsOpenings, 1, "Only the last one tapped")
+        XCTAssertEqual(navigator.planToOpen, Self.planId)
+    }
+
+    func testAWaitingPlanDoesNotOpenForSomeoneElse() async {
+        await signIn()
+        isCovered = true
+        opener.tapped(notice())
+        opener.accountChanged(to: nil)
+        opener.accountChanged(to: UUID())
+        isCovered = false
+        await opener.opening?.value
+        XCTAssertEqual(navigator.friendsOpenings, 0)
+    }
+
+    // MARK: - Accounts
+
+    func testATapThatStartsTheAppWaitsForTheAccount() async {
+        opener.tapped(notice())
+        XCTAssertNil(navigator.planToOpen)
+        opener.accountChanged(to: UUID())
+        await opener.lastRead?.value
+        XCTAssertEqual(navigator.planToOpen, Self.planId)
+        XCTAssertEqual(shownTitle, "Heat")
+
+        // Such as when the session is renewed.
+        opener.accountChanged(to: UUID())
+        XCTAssertEqual(navigator.friendsOpenings, 1)
+    }
+
+    func testATapWhileSignedOutOpensNothingForWhoeverSignsIn() async {
+        opener.tapped(notice())
+        opener.accountChanged(to: nil)
+        opener.tapped(notice())
+        opener.accountChanged(to: UUID())
+        XCTAssertEqual(navigator.friendsOpenings, 0)
+        XCTAssertNil(opener.lastRead)
+        XCTAssertTrue(server.requests.isEmpty)
+    }
+
+    func testSigningOutWhileThePlanIsReadLeavesNothing() async {
+        await signIn()
+        opener.tapped(notice())
+        while friends.planRead == nil { await Task.yield() }
+        opener.accountChanged(to: nil)
+        friends.clear()
+        await opener.lastRead?.value
+        XCTAssertNil(friends.planRead)
+        XCTAssertNil(friends.plans.plans)
+    }
+
+    // MARK: - Arriving while the app is open
+
+    func testOneThatArrivesReloadsThePlansAndShowsUnlessItsPlanIsOnScreen() async {
+        await signIn()
+        serve(title: "Heat 2")
+        XCTAssertTrue(opener.arrived(notice()))
+        await opener.lastRead?.value
+        XCTAssertEqual(shownTitle, "Heat 2")
+        XCTAssertEqual(navigator.friendsOpenings, 0)
+
+        friends.plans.appeared(Self.planId)
+        serve(title: "Heat 3")
+        XCTAssertFalse(opener.arrived(notice()))
+        await opener.lastRead?.value
+        XCTAssertEqual(shownTitle, "Heat 3")
+        XCTAssertTrue(opener.arrived(notice(planId: UUID().uuidString)), "Another plan")
+        XCTAssertTrue(opener.arrived(notice(planId: nil)))
+
+        // A page that replaces it can appear first.
+        friends.plans.appeared(Self.planId)
+        friends.plans.disappeared(Self.planId)
+        XCTAssertFalse(opener.arrived(notice()))
+        friends.plans.disappeared(Self.planId)
+        XCTAssertTrue(opener.arrived(notice()))
+        await opener.lastRead?.value
+    }
+
+    func testNothingShowsWhileSignedOut() {
+        XCTAssertFalse(opener.arrived(notice()))
+        opener.accountChanged(to: nil)
+        XCTAssertFalse(opener.arrived(notice()))
+        XCTAssertNil(opener.lastRead)
+    }
+}
