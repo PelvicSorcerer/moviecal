@@ -103,6 +103,7 @@ struct RootView: View {
                     if authStore.deletedAccount != nil {
                         openingPage.forget()
                         friends.shared.forget()
+                        friends.lists.forget()
                         friends.plans.forget()
                         firstSteps.forget()
                     }

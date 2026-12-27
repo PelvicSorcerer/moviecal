@@ -3,14 +3,19 @@ import SwiftUI
 /// What friends will and won't see. Nobody starts or joins without passing it.
 struct WhatFriendsSee: View {
     var body: some View {
-        Section("They’ll see") {
+        // The same words as the website's invite page (`friends/join/[token]/page.tsx`).
+        Section {
             row("Your name", isSeen: true)
-            row("Movies on My Watchlist that are on theirs too", isSeen: true)
+            row("Movies you want to see that they do too", isSeen: true)
+        } header: {
+            Text("They’ll see")
+        } footer: {
+            Text("Movies you want to see are the ones on My Watchlist, plus any shared list you choose to count.")
         }
         Section("They won’t see") {
-            row("The rest of your watchlist", isSeen: false)
+            row("The rest of your movies", isSeen: false)
             row("What you’ve watched", isSeen: false)
-            row("Your email or your other lists", isSeen: false)
+            row("Your email or your lists", isSeen: false)
         }
     }
 

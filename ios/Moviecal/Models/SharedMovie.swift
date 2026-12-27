@@ -6,6 +6,11 @@ struct SharedMovie: Decodable, Equatable {
     let movie: Movie
     /// The friends' ids in the circle, without the person's own.
     let memberIds: [String]
+    /// Whether every friend named counts a shared list with this movie that the
+    /// person counts too, so it's no news to them. Older servers don't say.
+    var alreadyKnown: Bool?
+
+    var isNews: Bool { alreadyKnown != true }
 }
 
 /// Someone who wants to see a movie too, as the movie page shows them. The name

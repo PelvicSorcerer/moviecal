@@ -7,6 +7,7 @@ struct FriendsView: View {
 
     private enum Place: Hashable {
         case circle
+        case lists
         case movie(MovieOpening)
         case plan(MoviePlan.ID)
     }
@@ -29,6 +30,8 @@ struct FriendsView: View {
                 shared: viewModel.shared.movies,
                 newIds: viewModel.shared.newIds,
                 sharedFailed: viewModel.shared.loadFailed,
+                asksForLists: viewModel.lists.shouldAsk,
+                hasListsOff: viewModel.lists.hasListsOff,
                 plans: viewModel.plans.plans,
                 planNews: viewModel.plans.news,
                 plansFailed: viewModel.plans.loadFailed,
@@ -39,6 +42,8 @@ struct FriendsView: View {
                     path = [.circle]
                     if viewModel.invite == nil, !viewModel.mayHaveSentLink { Task { await viewModel.makeLink() } }
                 },
+                onLists: { path = [.lists] },
+                onJustMyWatchlist: viewModel.lists.answer,
                 onMovie: { path = [.movie(MovieOpening(movie: $0))] },
                 onPlan: { path = [.plan($0)] },
                 onRetry: { await viewModel.load() }
@@ -50,9 +55,12 @@ struct FriendsView: View {
                 case .circle:
                     CircleView(
                         viewModel: viewModel,
+                        onLists: { path.append(.lists) },
                         onRename: { sheet = .renameCircle },
                         onChangeName: { sheet = .changeName }
                     )
+                case .lists:
+                    ListsThatCountView(viewModel: viewModel)
                 case .movie(let opening):
                     MoviePageScreen(opening: opening, apiClient: apiClient, onChange: { await viewModel.load() })
                 case .plan(let id):
@@ -107,6 +115,8 @@ struct FriendsContentView: View {
     var shared: [SharedMovie]?
     var newIds: Set<Int> = []
     var sharedFailed = false
+    var asksForLists = false
+    var hasListsOff = false
     var plans: [MoviePlan]?
     var planNews: (MoviePlan) -> PlanNews? = { _ in nil }
     var plansFailed = false
@@ -115,6 +125,8 @@ struct FriendsContentView: View {
     var onJoin: () -> Void = {}
     var onOpen: () -> Void = {}
     var onInvite: () -> Void = {}
+    var onLists: () -> Void = {}
+    var onJustMyWatchlist: () -> Void = {}
     var onMovie: (Movie) -> Void = { _ in }
     var onPlan: (MoviePlan.ID) -> Void = { _ in }
     var onRetry: () async -> Void = {}
@@ -140,12 +152,15 @@ struct FriendsContentView: View {
                     Button(action: onOpen) { CircleRow(circle: circle) }
                         .accessibilityIdentifier("friends.circle")
                 }
+                if asksForLists { ListsQuestionSection(onChoose: onLists, onDismiss: onJustMyWatchlist) }
                 PlansSection(
                     plans: plans ?? [], news: planNews, loadFailed: plansFailed, onOpen: onPlan, onRetry: onRetry
                 )
                 SharedMoviesSection(
-                    circle: circle, movies: shared, newIds: newIds, loadFailed: sharedFailed, today: today,
-                    onInvite: onInvite, onOpen: onMovie, onRetry: onRetry
+                    circle: circle, movies: shared, newIds: newIds, loadFailed: sharedFailed,
+                    // The question above leads there too.
+                    offersLists: hasListsOff && !asksForLists, today: today,
+                    onInvite: onInvite, onLists: onLists, onOpen: onMovie, onRetry: onRetry
                 )
             }
         }
