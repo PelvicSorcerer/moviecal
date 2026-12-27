@@ -61,8 +61,8 @@ final class SignInToMainTabsUITests: XCTestCase {
             XCTAssertEqual(account.label, "Account and Settings")
             account.tap()
             XCTAssertTrue(app.buttons["settings.deleteAccount"].waitForExistence(timeout: Self.elementWaitTimeout))
-            app.buttons["settings.done"].tap()
-            XCTAssertTrue(app.buttons["settings.done"].waitForNonExistence(timeout: Self.elementWaitTimeout))
+            app.buttons["settings.close"].tap()
+            XCTAssertTrue(app.buttons["settings.close"].waitForNonExistence(timeout: Self.elementWaitTimeout))
         }
 
         // Signing out takes Settings away with it.
