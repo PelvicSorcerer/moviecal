@@ -70,7 +70,8 @@ struct FriendsView: View {
                 case .movie(let opening):
                     MoviePageScreen(opening: opening, apiClient: apiClient, onChange: { await viewModel.load() })
                 case .plan(let id):
-                    PlanScreen(id: id, friends: viewModel)
+                    // Another plan can take this one's place, and is a new page.
+                    PlanScreen(id: id, friends: viewModel).id(id)
                 }
             }
         }
