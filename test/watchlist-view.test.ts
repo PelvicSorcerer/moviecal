@@ -119,6 +119,12 @@ describe('watchlist view', () => {
 });
 
 describe('watchlist URL state', () => {
+  it('opens on soonest first and keeps newest first in the address', () => {
+    expect(parseWatchlistView(new URLSearchParams()).sort).toBe('release-soonest');
+    expect(serializeWatchlistView({ ...DEFAULT_WATCHLIST_VIEW, sort: 'added-newest' }).toString())
+      .toBe('sort=added-newest');
+  });
+
   it.each(['', 'sort=invalid&filter=invalid', 'sort=&filter=', 'sort=TITLE&filter=ALL'])
     ('falls back to defaults for %s', (query) => {
       expect(parseWatchlistView(new URLSearchParams(query))).toEqual(DEFAULT_WATCHLIST_VIEW);
@@ -128,9 +134,9 @@ describe('watchlist URL state', () => {
     expect(parseWatchlistView(new URLSearchParams('sort=title&filter=bad')))
       .toEqual({ show: 'to-watch', sort: 'title', filter: 'all' });
     expect(parseWatchlistView(new URLSearchParams('sort=bad&filter=released')))
-      .toEqual({ show: 'to-watch', sort: 'added-newest', filter: 'released' });
+      .toEqual({ show: 'to-watch', sort: 'release-soonest', filter: 'released' });
     expect(parseWatchlistView(new URLSearchParams('show=watched&sort=bad')))
-      .toEqual({ show: 'watched', sort: 'added-newest', filter: 'all' });
+      .toEqual({ show: 'watched', sort: 'release-soonest', filter: 'all' });
   });
 
   it.each(WATCHLIST_SORTS)('round-trips every filter with %s', (sort) => {

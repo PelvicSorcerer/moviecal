@@ -22,7 +22,7 @@ test('a watched movie leaves every list of that person, and only theirs', async 
   const rateLink = page.getByRole('link', { name: 'Rate on Letterboxd (The Matrix' });
   const matrixRow = page.getByRole('listitem').filter({ hasText: 'The Matrix' });
 
-  await page.goto(`/watchlist/${LIST_ID}`);
+  await page.goto(`/watchlist/${LIST_ID}?sort=title`);
   await matrixRow.getByRole('button', { name: 'Mark as watched' }).click();
   await expect(page.getByText('Marked The Matrix as watched.')).toBeVisible();
   await expect(rateLink).toHaveAttribute('href', 'https://letterboxd.com/tmdb/603');
@@ -45,11 +45,11 @@ test('a watched movie leaves every list of that person, and only theirs', async 
   await expect(page.getByRole('heading', { name: 'You’ve watched everything here' })).toBeVisible();
 
   await switchAuthenticatedUser('collaborator');
-  await page.goto(`/watchlist/${LIST_ID}`);
+  await page.goto(`/watchlist/${LIST_ID}?sort=title`);
   await expect(matrix).toBeVisible();
 
   await switchAuthenticatedUser('owner');
-  await page.goto(`/watchlist/${LIST_ID}`);
+  await page.goto(`/watchlist/${LIST_ID}?sort=title`);
   await page.getByRole('button', { name: 'Watched (1)' }).click();
   // The label carries no date: the mark date is not necessarily the viewing date.
   await expect(matrixRow.getByText('Watched', { exact: true })).toBeVisible();
