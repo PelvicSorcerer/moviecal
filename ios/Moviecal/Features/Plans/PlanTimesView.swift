@@ -69,6 +69,7 @@ struct PlanTimesView: View {
         .navigationTitle(draft.existing == nil ? "Plan a Time" : "Add Times")
         .navigationBarTitleDisplayMode(.inline)
         .interactiveDismissDisabled(draft.isAsking)
+        .makesWayForInvite(hasUnsavedWork: draft.plan == nil && (draft.isAsking || sheet != nil || !draft.chosen.isEmpty))
         .sheet(item: $sheet) { sheet in
             NavigationStack {
                 switch sheet {

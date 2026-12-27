@@ -48,13 +48,18 @@ final class WatchlistNameEditorViewModel {
     private(set) var isSaving = false
 
     let mode: Mode
+    private let initialName: String
     private let apiClient: APIClient
 
     init(mode: Mode, initialName: String = "", apiClient: APIClient) {
         self.mode = mode
         self.name = initialName
+        self.initialName = initialName
         self.apiClient = apiClient
     }
+
+    /// Closing now would lose what was typed.
+    var hasUnsavedWork: Bool { isSaving || name != initialName }
 
     var title: String {
         mode == .create ? "New Shared List" : "Rename List"
