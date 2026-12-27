@@ -53,6 +53,7 @@ export {
   deleteSharedWatchlist,
   getSharedWatchlistInviteLinkStatus,
   hashWatchlistInviteToken,
+  inviteTokenHashOrNull,
   leaveSharedWatchlist,
   listSharedWatchlistMemberProfiles,
   listSharedWatchlistMembers,

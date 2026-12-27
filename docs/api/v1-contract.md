@@ -220,6 +220,55 @@ The token is a secret. Send it only in the body, never in a path or query string
   Safe to repeat: the owner or an accepted member gets `joined: false` and nothing changes. It calls the same `acceptWatchlistInvite` operation, and so the same `accept_watchlist_invite` transaction (MOV-332), as the cookie-session `/api/watchlist/invite/accept` route. A link revoked or replaced after the preview can no longer add anyone.
 - Both: a missing, malformed, unknown, replaced, revoked, or expired token, and a link to a deleted list, all return the same `404` `{ "error": "Invite link is invalid or expired." }`, even to someone who is already a member. A missing or invalid bearer returns `401` before the token is read, so the app can keep the link, sign the user in, and try again.
 
+### Friends circles
+
+Bearer-only (MOV-637). A person is in one circle at most, so every endpoint acts on the caller's own circle and none takes a circle's id. The rules are in `docs/technical/data-model.md`.
+
+A `Circle` is what the caller sees of it:
+
+```json
+{
+  "name": "Film club",
+  "isInCharge": true,
+  "members": [
+    { "id": "member-id", "name": "Ana", "joinedAt": "2026-12-27T03:00:00.000Z", "isYou": true }
+  ]
+}
+```
+
+Members come longest in the circle first, and the first is in charge. `id` belongs to this circle; it is not an account ID and changes if the person joins again. No answer holds an email address, an account ID, a watched mark, or a list's name.
+
+| Request | Body | Answer |
+| --- | --- | --- |
+| `GET /api/v1/friends` | | `200` `{ circle: Circle \| null }` |
+| `POST /api/v1/friends` | `{ name, memberName }` | `201` `{ circle }`, with the caller in charge |
+| `PATCH /api/v1/friends` (in charge) | `{ name }` | `200` `{ circle }` |
+| `PATCH /api/v1/friends/me` | `{ name }` | `200` `{ circle }`, with the caller's new name |
+| `DELETE /api/v1/friends/me` | | `204`; leaves, also when in no circle |
+| `POST /api/v1/friends/invite` (in charge) | | `201` `{ inviteUrl, expiresAt }`; any earlier link stops working |
+| `DELETE /api/v1/friends/invite` (in charge) | | `204`; revokes the link, also when there is none |
+| `POST /api/v1/friends/preview` | `{ token }` | `200` `{ alreadyJoined, circle: { name, memberNames } }`; joins nothing |
+| `POST /api/v1/friends/join` | `{ token, memberName }` | `200` `{ joined, circle }`; `joined` is `false`, and nothing changes, for someone already in it |
+| `DELETE /api/v1/friends/members/{id}` (in charge) | | `200` `{ invite: { inviteUrl, expiresAt } \| null }` |
+
+- A circle's name has 1 to 80 characters and a person's 1 to 40. Spaces are tidied first.
+- `inviteUrl` is `{site}/friends/join/{token}` and lasts seven days. It is a secret, returned only once and never logged. Send the token only in a body.
+- Removing someone also replaces the link, so that they can't come back with it. `invite` is the new link, or `null` when there was no live one. If the removal fails after that, the old link has already stopped working.
+- Leaving, being removed, and deleting an account take effect on everyone's next request.
+
+Refusals carry a `code` beside `error`:
+
+| Status | `code` | When |
+| --- | --- | --- |
+| `400` | `invalid_input` | A missing or bad name, or removing yourself (leave instead) |
+| `403` | `access_denied` | Not in charge, or in no circle: the same answer for both |
+| `404` | `member_not_found` | Nobody in the circle has that ID |
+| `404` | `invite_unavailable` | A malformed, unknown, replaced, revoked, or expired link: the same answer for all |
+| `409` | `already_in_circle` | Creating or joining while in another circle; leave it first |
+| `409` | `circle_full` | The circle has its 20 people |
+
+`401` and `500` are as everywhere, without a `code`.
+
 ### New account from Sign in with Apple or Google
 
 Supabase makes a user as soon as an unknown Apple or Google account signs in. Before saving that session, the app checks `/api/v1/new-account` and asks the person whether they already have an account. See `docs/technical/auth-and-security.md`.
