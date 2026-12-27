@@ -263,6 +263,6 @@ final class SiriOpenServiceTests: XCTestCase {
         XCTAssertTrue(navigator.searchPath.isEmpty)
         XCTAssertNil(navigator.searchTerm)
         XCTAssertTrue(navigator.watchlistPath.isEmpty)
-        XCTAssertEqual(navigator.tab, .search)
+        XCTAssertEqual(navigator.tab, .watchlist)
     }
 }

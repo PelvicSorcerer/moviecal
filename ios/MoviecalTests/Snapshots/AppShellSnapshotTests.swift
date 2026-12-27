@@ -167,7 +167,17 @@ final class AppShellSnapshotTests: XCTestCase {
         mockClient.emit(.initialSession, session: MockSupabaseAuthClient.makeSession(email: "person@example.com"))
         await waitForSignedIn(authStore, email: "person@example.com")
 
-        assertSnapshot(of: SettingsView(apiClient: makeAPIClient(), authStore: authStore, links: siteLinks), named: "Settings")
+        let suite = "AppShellSnapshotTests.settings"
+        let defaults = UserDefaults(suiteName: suite)!
+        defaults.removePersistentDomain(forName: suite)
+        let openingPage = OpeningPageSetting(
+            navigator: AppNavigator(), apiClient: makeAPIClient(), defaults: defaults
+        )
+        assertSnapshot(
+            of: SettingsView(apiClient: makeAPIClient(), authStore: authStore, links: siteLinks)
+                .environment(openingPage),
+            named: "Settings"
+        )
     }
 
     /// Made-up link: the real one is a secret.

@@ -16,6 +16,7 @@ private struct AppDependencies {
     let socialSignIn: SocialSignInViewModel
     let siteLinks: SiteLinks
     let navigator = AppNavigator()
+    let openingPage: OpeningPageSetting
     let siriLibrary: SiriLibrary
 
     init() throws {
@@ -29,7 +30,12 @@ private struct AppDependencies {
         let library = SiriLibrary(apiClient: apiClient, authClient: authClient)
         siriLibrary = library
         apiClient.onListsChanged = { [weak library] in Task { @MainActor in library?.scheduleSync() } }
-        let store = AuthStore(authClient: authClient, appleUsers: .keychain, onAccount: library.accountChanged)
+        let opening = OpeningPageSetting(navigator: navigator, apiClient: apiClient)
+        openingPage = opening
+        let store = AuthStore(authClient: authClient, appleUsers: .keychain, onAccount: { account in
+            library.accountChanged(to: account)
+            opening.accountChanged(to: account)
+        })
         authStore = store
         socialSignIn = SocialSignInViewModel(
             authStore: store,
@@ -88,7 +94,8 @@ struct MoviecalApp: App {
                     apiClient: dependencies.apiClient,
                     socialSignIn: dependencies.socialSignIn,
                     siteLinks: dependencies.siteLinks,
-                    navigator: dependencies.navigator
+                    navigator: dependencies.navigator,
+                    openingPage: dependencies.openingPage
                 )
                 .environment(dependencies.siriLibrary)
                 // Someone may have been taken off a list in the meantime.
