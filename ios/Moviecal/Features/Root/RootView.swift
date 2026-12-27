@@ -15,6 +15,8 @@ struct RootView: View {
 
     /// Kept here, above the sign-in screen, so an invite survives signing in.
     @State private var joinList: JoinListViewModel
+    /// Kept here so that signing out can clear it.
+    @State private var friends: FriendsViewModel
     @Environment(\.scenePhase) private var scenePhase
 
     init(
@@ -34,6 +36,7 @@ struct RootView: View {
         self.openingPage = openingPage
         self.firstSteps = firstSteps
         _joinList = State(initialValue: JoinListViewModel(apiClient: apiClient))
+        _friends = State(initialValue: FriendsViewModel(apiClient: apiClient))
     }
 
     var body: some View {
@@ -63,6 +66,7 @@ struct RootView: View {
                 case .signedIn: Task { await joinList.resumeAfterSignIn() }
                 case .signedOut:
                     navigator.reset()
+                    friends.clear()
                     if authStore.deletedAccount != nil {
                         openingPage.forget()
                         firstSteps.forget()
@@ -79,7 +83,9 @@ struct RootView: View {
         case .signedOut:
             SignInView(authStore: authStore, socialSignIn: socialSignIn, links: siteLinks)
         case .signedIn:
-            MainTabView(apiClient: apiClient, authStore: authStore, siteLinks: siteLinks, navigator: navigator)
+            MainTabView(
+                apiClient: apiClient, authStore: authStore, siteLinks: siteLinks, friends: friends, navigator: navigator
+            )
         }
     }
 }

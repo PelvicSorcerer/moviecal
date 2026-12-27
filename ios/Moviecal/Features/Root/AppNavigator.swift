@@ -8,7 +8,7 @@ import SwiftUI
 @MainActor
 final class AppNavigator {
     enum Tab {
-        case search, watchlist
+        case search, watchlist, friends
     }
 
     var tab = Tab.watchlist
