@@ -61,12 +61,14 @@ private struct AppDependencies {
         let siriShowtimes = SiriShowtimesService(apiClient: apiClient, watchlist: siriWatchlist)
         let siriOpener = SiriOpenService(watchlist: siriWatchlist, lists: siriLists, navigator: navigator, library: library)
         let siriAnswers = SiriAnswerService(apiClient: apiClient, watchlist: siriWatchlist, opener: siriOpener)
+        let siriFriends = SiriFriendsService(apiClient: apiClient, watchlist: siriWatchlist)
         AppDependencyManager.shared.add(dependency: siriWatchlist)
         AppDependencyManager.shared.add(dependency: siriLists)
         AppDependencyManager.shared.add(dependency: siriRemoval)
         AppDependencyManager.shared.add(dependency: siriShowtimes)
         AppDependencyManager.shared.add(dependency: siriOpener)
         AppDependencyManager.shared.add(dependency: siriAnswers)
+        AppDependencyManager.shared.add(dependency: siriFriends)
         AppDependencyManager.shared.add(dependency: library)
     }
 

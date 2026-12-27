@@ -69,6 +69,12 @@ final class AppNavigator {
         arrive()
     }
 
+    /// The Friends tab goes back to its first page itself.
+    func openFriends() {
+        tab = .friends
+        arrive()
+    }
+
     private func arrive() {
         arrivals += 1
         hasArrived = true

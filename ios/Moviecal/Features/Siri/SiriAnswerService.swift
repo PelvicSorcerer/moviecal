@@ -14,6 +14,8 @@ struct SiriAnswer: Equatable {
     var lines: [Line] = []
     /// How many movies didn't fit on the card.
     var hidden = 0
+    /// Whether each detail goes under its title, as names do, and not beside it.
+    var putsDetailsBelow = false
 }
 
 /// The work behind Siri's questions about lists and release dates. Every answer
