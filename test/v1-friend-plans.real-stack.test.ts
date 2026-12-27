@@ -1,6 +1,7 @@
 /**
  * MOV-644: three people plan a movie through the v1 routes, from starting to
  * picking and cancelling, against a real database. Only showtimes are stubbed.
+ * MOV-662: each step reaches the phones it should. Apple is stubbed.
  * MOV-645: each step shows in the calendar feeds of the people going, and only theirs.
  *
  * Lane: real-stack (npm run lane:real-stack)
@@ -12,6 +13,11 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest
 
 const lookUpShowtimes = vi.hoisted(() => vi.fn());
 vi.mock('../src/lib/showtimes/lookup', () => ({ lookUpShowtimes }));
+const push = vi.hoisted(() => ({ after: vi.fn(), sendPushes: vi.fn() }));
+vi.mock('next/server', async (load) => ({ ...await load<object>(), after: push.after }));
+vi.mock('../src/lib/notifications/apple-push', () => ({
+  getProviderToken: () => 'provider-token', sendPushes: push.sendPushes,
+}));
 
 import { GET as calendarFeed } from '../src/app/api/calendar/[token]/route';
 import * as circleRoute from '../src/app/api/v1/friends/route';
@@ -66,6 +72,20 @@ async function showingsOf({ email, id }: Person): Promise<string[]> {
   return feed.split('BEGIN:VEVENT').filter((event) => /DTSTART:/.test(event));
 }
 
+/** Lets the server send what it has to, and returns which phones got what. */
+async function pushesSent(answerFor = (_phone: string): object => ({ status: 200 })): Promise<string[]> {
+  const sent: string[] = [];
+  push.sendPushes.mockImplementation(async (pushes) => pushes.map(
+    ({ deviceToken, payload }: { deviceToken: string; payload: { kind: string } }) => {
+      sent.push(`${payload.kind} ${deviceToken}`);
+      return answerFor(deviceToken);
+    },
+  ));
+  for (const [send] of push.after.mock.calls.splice(0)) await send();
+
+  return sent.sort();
+}
+
 const goingOf = (plan: { people: Array<{ going: boolean | null; name: string }> }) =>
   plan.people.map(({ going, name }) => [name, going]);
 
@@ -115,6 +135,15 @@ describe('v1 movie plan routes — real database', () => {
     const { circle } = (await call(cat, joinRoute.POST, { memberName: 'Cat', token })).body;
     const [, benId] = circle.members.map(({ id }: { id: string }) => id);
 
+    // Ana and Cat have a phone each, and Ben has two.
+    const phones = ['a1', 'b1', 'b2', 'c1'].map((name) => `${name}${randomUUID().replaceAll('-', '')}`);
+    const [anaPhone, benPhone, benTablet, catPhone] = phones;
+    for (const [index, person] of [ana, ben, ben, cat].entries()) {
+      expect((await admin.rpc('register_push_device', {
+        device_token: phones[index], target_user_id: person.id,
+      })).error).toBeNull();
+    }
+
     // Next year, so that no time here is ever past. 02:30 never happens where clocks change.
     const year = new Date().getUTCFullYear() + 1;
     lookUpShowtimes.mockResolvedValue({
@@ -155,6 +184,13 @@ describe('v1 movie plan routes — real database', () => {
       ],
     });
     expect((await call(ana, plansRoute.POST, request)).body).toEqual(started.body);
+    // Apple lost sight of one of Ben's phones long ago, and says that the other is gone.
+    expect(await pushesSent((phone) => (phone === benPhone
+      ? { reason: 'Unregistered', status: 410, timestamp: Date.now() - 86_400_000 }
+      : { reason: 'BadDeviceToken', status: 400, timestamp: null })))
+      .toEqual([`started ${benPhone}`, `started ${benTablet}`]);
+    expect((await admin.from('push_devices').select('token').eq('user_id', ben.id)).data)
+      .toEqual([{ token: benPhone }]);
     const [first, second] = started.body.plan.times.map(({ id }: { id: string }) => id);
     lookUpShowtimes.mockClear();
 
@@ -207,6 +243,10 @@ describe('v1 movie plan routes — real database', () => {
     expect((await call(ana, goingRoute.PUT, { going: true, timeId: second })).body.code)
       .toBe('picked_time_changed');
     expect((await call(ben, plansRoute.GET)).body.plans).toHaveLength(1);
+    // All that happened since the start.
+    expect(await pushesSent()).toEqual([
+      `answered ${anaPhone}`, ...Array(3).fill(`changed ${benPhone}`), `picked ${benPhone}`,
+    ]);
 
     // Ana leaves, so Ben has been in the circle longest and manages it.
     await call(ana, goingRoute.PUT, { going: true, timeId: third });
@@ -220,6 +260,17 @@ describe('v1 movie plan routes — real database', () => {
     expect((await call(ben, planRoute.DELETE)).status).toBe(204);
     expect(await showingsOf(ben)).toEqual([]);
     expect((await call(ben, plansRoute.GET)).body).toEqual({ plans: [] });
+    // Nobody is left in the plan to tell.
+    expect(await pushesSent()).toEqual([]);
+
+    // Ben asks Cat, who leaves before the server gets to sending.
+    const { circle: { members } } = (await call(ben, circleRoute.GET)).body;
+    await call(ben, plansRoute.POST, {
+      ...request, memberIds: [members[1].id], times: [typed],
+    });
+    expect((await call(cat, meRoute.DELETE)).status).toBe(204);
+    expect(await pushesSent()).toEqual([]);
+    expect(answers).not.toContain(catPhone);
     expect(lookUpShowtimes).not.toHaveBeenCalled();
   }, 60_000);
 });

@@ -46,3 +46,62 @@ export async function forgetPushDevice(
     throw failed('forget', error.code);
   }
 }
+
+/** A phone of someone in a friends circle, for sending only. */
+export interface MemberPhone {
+  /** Exactly as the database gave it: `forgetGonePhone` compares it. */
+  confirmedAt: string;
+  memberId: string;
+  token: string;
+  userId: string;
+}
+
+/** The phones of these members of a circle. Someone who has left has none. */
+export async function listPhonesOfMembers(
+  adminClient: ServerSupabaseClient,
+  memberIds: string[],
+): Promise<MemberPhone[]> {
+  const members = await adminClient.from('friend_circle_members')
+    .select('id, user_id').in('id', memberIds);
+
+  if (members.error) {
+    throw failed('look up', members.error.code);
+  }
+
+  if (members.data.length === 0) {
+    return [];
+  }
+
+  const phones = await adminClient.from('push_devices').select('token, user_id, confirmed_at')
+    .in('user_id', members.data.map((member) => member.user_id));
+
+  if (phones.error) {
+    throw failed('look up', phones.error.code);
+  }
+
+  // An account is in one circle at most, so in this list once.
+  const memberOf = new Map(members.data.map((member) => [member.user_id, member.id]));
+
+  return phones.data.map((phone) => ({
+    confirmedAt: phone.confirmed_at,
+    memberId: memberOf.get(phone.user_id)!,
+    token: phone.token,
+    userId: phone.user_id,
+  }));
+}
+
+/**
+ * Forgets a phone that Apple can't reach, unless it moved to another account or
+ * was confirmed again since it was read. The token stays out of the address.
+ */
+export async function forgetGonePhone(
+  adminClient: ServerSupabaseClient,
+  { confirmedAt, userId }: MemberPhone,
+): Promise<void> {
+  const { error } = await adminClient.from('push_devices').delete()
+    .eq('user_id', userId).eq('confirmed_at', confirmedAt);
+
+  if (error) {
+    throw failed('forget', error.code);
+  }
+}

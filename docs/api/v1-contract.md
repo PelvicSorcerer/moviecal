@@ -435,6 +435,33 @@ The token is as private as a password. Send it only in the body, and don't log i
 - Deleting the account forgets its phones.
 - `400` for a missing token or one that isn't hexadecimal. `401` and `500` are as everywhere.
 
+**What arrives** (MOV-662). A change to a movie plan sends this to the phones of the people it concerns, never to the person who made it:
+
+```json
+{
+  "aps": {
+    "alert": { "title": "Dune: Part Three: Sat, Jan 9 at 7:00 PM", "body": "You’re going. …" },
+    "category": "movie-plan",
+    "sound": "default"
+  },
+  "kind": "picked",
+  "planId": "11111111-1111-4111-8111-111111111111"
+}
+```
+
+| `kind` | When | Who gets it |
+| --- | --- | --- |
+| `started` | A plan is started | Everyone asked |
+| `answered` | The last of the others answers, before a time is picked | Whoever manages the plan, also when they haven't answered themselves |
+| `picked` | A time is picked | Everyone in the plan, except those who said not this time |
+| `changed` | A different time is picked | The same people, and anyone who was going to the old time |
+| `cancelled` | A plan that isn't over is cancelled | The same people as `changed` |
+
+- `planId` is the plan's id, in lowercase. It is also the notification's `apns-collapse-id`, so newer news about a plan replaces older on the phone. After `cancelled`, reading the plan answers `plan_not_found`.
+- Expect other kinds later: open the plan for a `kind` you don't know. The text is for people to read, so don't take anything from it.
+- Each is sent once and never again. One can get lost or come late, so always load the plan rather than trust the notification.
+- Only Apple's production service is used. A build run from Xcode gets a token for the other one, so it must not register.
+
 ### Calendar
 
 ### `GET /api/v1/calendar-token`
