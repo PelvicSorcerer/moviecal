@@ -7,7 +7,8 @@ Key pages and API routes in the current web app. The shared-list operations belo
 - `/` — product overview with sign-up (while new accounts are open), sign-in and movie search links for signed-out visitors; a welcome with direct Search, Watchlists, and Calendar settings links for signed-in visitors.
 - `/privacy` — public privacy policy, linked from the footer of every page. Change it, and its date, whenever what the app stores or shares changes.
 - `/sign-in` — sign-in with email and password, or with Apple or Google when they are available. `?connect=apple` or `?connect=google` signs in and connects that account.
-- `/sign-up` — create an account with Apple, Google or an email address. Goes to `/sign-in` while new accounts are closed.
+- `/sign-up` — create an account with Apple, Google or an email address. Goes to `/sign-in` while new accounts are closed. The iPhone app opens it without `?next=`, and the sign-up then ends on `/open-app`; every link on this site must carry `?next=`.
+- `/open-app` — where a sign-up that began in the iPhone app ends, in whichever browser the emailed link was opened. Says to sign in to the app, with a button that opens it on an iPhone. Asks someone signed out to sign in.
 - `/auth/sign-up/check-email` — shown after every email sign-up, the same whether or not the address already has an account. Sends the confirmation email again. Only reachable right after signing up.
 - `/auth/sign-up/confirm` — where the emailed link leads: choose a password to finish creating the account.
 - `/forgot-password` — ask for a link to choose a new password. Goes to `/sign-in` unless `PASSWORD_RESET_EMAILS` is `on`.
