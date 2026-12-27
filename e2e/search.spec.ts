@@ -367,6 +367,38 @@ for (const failure of ['server', 'network'] as const) {
   });
 }
 
+test('Add movies on a list opens a search that adds to that list and leads back to it', async ({
+  page,
+  seedAuthenticatedSession,
+  stubMovieSearch,
+}) => {
+  await page.setViewportSize({ width: 320, height: 700 });
+  await seedAuthenticatedSession({
+    sharedWatchlists: [{ id: 'e2e-shared-watchlist-1', name: 'Friday movie night' }],
+  });
+  await stubMovieSearch();
+  await page.goto('/watchlist/e2e-shared-watchlist-1');
+  await page.getByRole('link', { name: 'Search movies' }).click();
+  await page.getByRole('searchbox', { name: 'Search for a movie' }).fill('matrix');
+  await page.getByRole('button', { name: 'Search', exact: true }).click();
+  await expect(page).toHaveURL(/\/search\?list=e2e-shared-watchlist-1&q=matrix$/);
+
+  await page.getByRole('button', { name: 'Add to Friday movie night' }).click();
+  await expect(page.getByText('On Friday movie night', { exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Other lists' })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+
+  await page.reload();
+  await expect(page.getByText('On Friday movie night', { exact: true })).toBeVisible();
+  await page.getByRole('main').getByRole('link', { name: 'Friday movie night' }).click();
+  // Lists open on soonest first, which leaves out movies this old.
+  await page.getByRole('button', { name: 'Show latest first' }).click();
+  await expect(page.getByRole('heading', { name: 'The Matrix' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Add movies' })).toHaveAttribute(
+    'href', '/search?list=e2e-shared-watchlist-1',
+  );
+});
+
 test('authenticated visitors can add and remove a deterministic fixture movie through the watchlist flow', async ({
   page,
   seedAuthenticatedSession,
@@ -401,7 +433,7 @@ test('authenticated visitors can add and remove a deterministic fixture movie th
   await expect(page.getByText('On Friday movie night', { exact: true })).toBeVisible();
   await expect(page.getByText('On My watchlist', { exact: true })).toHaveCount(0);
 
-  await page.goto('/watchlist/e2e-shared-watchlist-1');
+  await page.goto('/watchlist/e2e-shared-watchlist-1?sort=title');
   await expect(page.getByRole('heading', { name: 'The Matrix' })).toBeVisible();
   await page.getByRole('button', { name: 'Remove' }).click();
 
