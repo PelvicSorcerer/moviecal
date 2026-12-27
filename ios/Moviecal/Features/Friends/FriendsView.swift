@@ -15,6 +15,7 @@ struct FriendsView: View {
         var id: Int { rawValue }
     }
 
+    @Environment(AppNavigator.self) private var navigator: AppNavigator?
     @State private var path: [Place] = []
     @State private var sheet: Sheet?
 
@@ -55,6 +56,7 @@ struct FriendsView: View {
         // On the stack, so that a form can still say why it failed when the
         // circle's screen closes behind it.
         .sheet(item: $sheet) { form($0) }
+        .onChange(of: navigator?.friendsOpenings) { path = [] }
         .onChange(of: viewModel.circle == nil) { _, isGone in
             if isGone { path = [] }
         }

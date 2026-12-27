@@ -27,6 +27,9 @@ final class AppNavigator {
     private(set) var arrivals = 0
     /// Counts the tapped invites, for the sheets that `arrivals` doesn't close.
     private(set) var invites = 0
+    /// Counts the requests to open the Friends tab, which then goes back to its
+    /// first page. A tapped invite leaves that tab's page alone.
+    private(set) var friendsOpenings = 0
     /// Whether something was opened since the last person signed in.
     @ObservationIgnored private var hasArrived = false
 
@@ -68,6 +71,12 @@ final class AppNavigator {
     func open(_ list: WatchlistSummary?) {
         watchlistPath = NavigationPath(list.map { [$0] } ?? [])
         tab = .watchlist
+        arrive()
+    }
+
+    func openFriends() {
+        friendsOpenings += 1
+        tab = .friends
         arrive()
     }
 
