@@ -245,7 +245,7 @@ export const test = base.extend<SmokeFixtures>({
     await use(async (nextPath = '/watchlist') => {
       await page.goto(`/sign-in?next=${encodeURIComponent(nextPath)}`);
       await page.getByLabel('Email').fill('e2e@example.com');
-      await page.getByLabel('Password').fill('password123');
+      await page.getByLabel('Password', { exact: true }).fill('password123');
       await page.getByRole('button', { name: 'Sign in' }).click();
     });
   },

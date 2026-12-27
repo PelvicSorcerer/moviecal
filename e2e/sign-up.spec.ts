@@ -40,12 +40,12 @@ for (const width of [390, 1280]) {
       await expect(main.getByRole('heading', { level: 1 })).toHaveText('Choose a password');
       expect(await fitsTheScreen()).toBe(true);
 
-      await main.getByLabel('Password').fill('short');
+      await main.getByLabel('Password', { exact: true }).fill('short');
       await main.getByRole('button', { name: 'Create my account' }).click();
       // The browser stops a short password before it is sent.
       await expect(main.getByRole('heading', { level: 1 })).toHaveText('Choose a password');
 
-      await main.getByLabel('Password').fill('long enough');
+      await main.getByLabel('Password', { exact: true }).fill('long enough');
       await main.getByRole('button', { name: 'Create my account' }).click();
       await expect(page).toHaveURL('/settings/calendar');
       await expect(page.getByRole('button', { name: 'Sign out' })).toBeVisible();
@@ -72,7 +72,7 @@ test.describe('creating an account from the iPhone app', () => {
     const emailedLink = '/auth/sign-up/confirm?next=%2Fopen-app&token_hash=one-time';
 
     await page.goto(emailedLink);
-    await main.getByLabel('Password').fill('long enough');
+    await main.getByLabel('Password', { exact: true }).fill('long enough');
     await main.getByRole('button', { name: 'Create my account' }).click();
     await expect(page).toHaveURL('/open-app');
     await expect(main.getByRole('heading', { level: 1 })).toHaveText('Your account is ready');
@@ -86,7 +86,7 @@ test.describe('creating an account from the iPhone app', () => {
     const other = await computer.newPage();
 
     await other.goto(emailedLink);
-    await other.getByLabel('Password').fill('long enough');
+    await other.getByLabel('Password', { exact: true }).fill('long enough');
     await other.getByRole('button', { name: 'Create my account' }).click();
     await expect(other).toHaveURL('/open-app');
     await expect(other.getByRole('main')).toContainText('on your iPhone or iPad');
