@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// Settings, a sheet opened from the account button: account info, the page the
-/// app opens on, the calendar subscription's own page (MOV-602), the privacy
+/// app opens on, movie plan notifications, the calendar subscription's own page (MOV-602), the privacy
 /// policy, sign-out and deleting the account.
 struct SettingsView: View {
     let apiClient: APIClient
@@ -9,6 +9,7 @@ struct SettingsView: View {
     let links: SiteLinks
 
     @Environment(OpeningPageSetting.self) private var openingPage: OpeningPageSetting?
+    @Environment(PlanNotifications.self) private var notifications: PlanNotifications?
     @State private var openPage: SitePage?
     @State private var isSigningOut = false
     @State private var errorMessage: String?
@@ -32,6 +33,8 @@ struct SettingsView: View {
                         OpeningPagePicker(setting: openingPage)
                     }
                 }
+
+                if let notifications { PlanNotificationsSection(notifications: notifications) }
 
                 Section {
                     NavigationLink("Calendar Subscription") {

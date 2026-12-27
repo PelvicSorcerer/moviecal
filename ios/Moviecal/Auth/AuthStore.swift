@@ -25,6 +25,9 @@ public final class AuthStore {
     private let appleUsers: AppleUserStore
     private let savedZip: SavedZipCode
     private let siriDonations: SiriAddDonations
+    /// Runs the sign-out it is given, with anything that has to happen while the
+    /// person is still signed in.
+    private let aroundSignOut: SignOutWrapper
     private let onAccount: (User?) -> Void
     private let appleCredentialState: AppleCredentialStateCheck
     // `Task.cancel()` is safe to call from any thread, and `deinit` on a
@@ -37,6 +40,7 @@ public final class AuthStore {
         appleUsers: AppleUserStore = AppleUserStore(storage: InMemoryAuthStorage()),
         savedZip: SavedZipCode = SavedZipCode(),
         siriDonations: SiriAddDonations = SiriAddDonations(),
+        aroundSignOut: @escaping SignOutWrapper = { try await $0() },
         onAccount: @escaping (User?) -> Void = { _ in },
         appleCredentialState: @escaping AppleCredentialStateCheck = systemAppleCredentialState
     ) {
@@ -44,6 +48,7 @@ public final class AuthStore {
         self.appleUsers = appleUsers
         self.savedZip = savedZip
         self.siriDonations = siriDonations
+        self.aroundSignOut = aroundSignOut
         self.onAccount = onAccount
         self.appleCredentialState = appleCredentialState
         observationTask = Task { [weak self] in
@@ -119,7 +124,7 @@ public final class AuthStore {
 
     /// Signs out and clears the persisted Keychain session.
     public func signOut() async throws {
-        try await authClient.signOut()
+        try await aroundSignOut { try await authClient.signOut() }
     }
 
     private func apply(session: Session?) {
@@ -128,6 +133,8 @@ public final class AuthStore {
         state = session.map { .signedIn(email: $0.user.email) } ?? .signedOut
     }
 }
+
+typealias SignOutWrapper = @MainActor (() async throws -> Void) async throws -> Void
 
 /// What the sign-in screen says after an account was deleted.
 struct DeletedAccountNotice: Equatable {

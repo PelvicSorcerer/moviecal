@@ -41,6 +41,7 @@ const errorMessages: Record<SignInError, string> = {
   'invalid-credentials': 'That email and password didn’t match. Check them and try again.',
   'missing-fields': 'Enter both your email address and your password.',
   'sign-up-unavailable': 'New accounts aren’t open right now. If you already have one, sign in here.',
+  'too-many-tries': 'There have been too many tries in a short time. Wait a few minutes, then try again.',
 };
 
 function readSearchParam(

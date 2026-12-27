@@ -259,6 +259,28 @@ describe('connecting an Apple account', () => {
   });
 });
 
+describe('a refused password sign-in', () => {
+  const plain = () =>
+    signIn(post('/auth/sign-in', { email: 'adam@example.com', password: 'secret', next: '/settings/calendar' }));
+
+  it.each([
+    ['over_request_rate_limit', 429, 'too-many-tries'],
+    ['invalid_credentials', 400, 'invalid-credentials'],
+    ['email_not_confirmed', 400, 'invalid-credentials'],
+    ['user_banned', 400, 'invalid-credentials'],
+  ])('turns %s (%i) into %s, connecting or not', async (code, status, error) => {
+    passwordAnswer = () => Response.json({ error_code: code, msg: code }, { status });
+
+    const target = `http://localhost/sign-in?error=${error}&next=%2Fsettings%2Fcalendar`;
+    const [signedOut, connecting] = [await plain(), await connect()];
+
+    expect(signedOut.headers.get('location')).toBe(target);
+    expect(connecting.headers.get('location')).toBe(`${target}&connect=apple`);
+    expect(signedOut.cookies.get(ACCESS_TOKEN_COOKIE)).toBeUndefined();
+    expect(callsTo('/auth/v1/user/identities/authorize')).toHaveLength(0);
+  });
+});
+
 describe('sign-in page', () => {
   const render = async (params: Record<string, string> = {}) =>
     renderToStaticMarkup(await SignInPage({ searchParams: Promise.resolve(params) }));
@@ -277,6 +299,13 @@ describe('sign-in page', () => {
     expect(html).toContain('name="connect" value="apple"');
     expect(html).toContain('Sign in and connect Apple');
     expect(html).not.toContain('Continue with Apple');
+  });
+
+  it('says to wait after too many tries, not that the password was wrong', async () => {
+    const html = await render({ error: 'too-many-tries' });
+
+    expect(html).toContain('There have been too many tries in a short time. Wait a few minutes, then try again.');
+    expect(html).not.toContain('didn’t match');
   });
 
   it('ignores an unknown error', async () => {

@@ -498,6 +498,27 @@ public final class APIClient {
         try await sendExpectingNoContent(request)
     }
 
+    // MARK: - Notifications
+
+    /// This phone gets the caller's notifications, and nobody else's. Safe to
+    /// repeat. `token` is Apple's, in hexadecimal; never log or save it.
+    func registerPushDevice(token: String) async throws {
+        try await sendPushDevice("PUT", token)
+    }
+
+    /// The phone no longer gets them. Changes nothing if it is someone else's.
+    func forgetPushDevice(token: String) async throws {
+        try await sendPushDevice("DELETE", token)
+    }
+
+    private func sendPushDevice(_ method: String, _ token: String) async throws {
+        var request = try await makeRequest(path: "/api/v1/push-device", method: method)
+        request.httpBody = try encoder.encode(["token": token])
+        // Later changes wait for this one.
+        request.timeoutInterval = 15
+        try await sendExpectingNoContent(request)
+    }
+
     // MARK: - Deleting the account
 
     /// What deleting the caller's account would do. Changes nothing.

@@ -18,6 +18,7 @@ private struct AppDependencies {
     let openingPage: OpeningPageSetting
     let firstSteps: FirstSteps
     let friends: FriendsViewModel
+    let notifications: PlanNotifications
     let siriLibrary: SiriLibrary
 
     init() throws {
@@ -35,11 +36,17 @@ private struct AppDependencies {
         openingPage = opening
         let steps = FirstSteps()
         firstSteps = steps
-        let store = AuthStore(authClient: authClient, appleUsers: .keychain, onAccount: { user in
+        let notifications = PlanNotifications(apiClient: apiClient, system: .live)
+        self.notifications = notifications
+        AppDelegate.onDeviceToken = notifications.received
+        let store = AuthStore(
+            authClient: authClient, appleUsers: .keychain, aroundSignOut: notifications.signOut
+        ) { user in
             library.accountChanged(to: user?.id)
             steps.accountChanged(to: user?.id, createdAt: user?.createdAt)
             opening.accountChanged(to: user?.id)
-        })
+            notifications.accountChanged(to: user?.id)
+        }
         authStore = store
         navigator.keepsSettingsOpen = { [weak store] in store?.isDeletingAccount == true }
         socialSignIn = SocialSignInViewModel(
@@ -92,6 +99,7 @@ private struct AppDependencies {
 
 @main
 struct MoviecalApp: App {
+    @UIApplicationDelegateAdaptor private var appDelegate: AppDelegate
     private let dependencies: Result<AppDependencies, Error>
     @Environment(\.scenePhase) private var scenePhase
 
@@ -115,9 +123,13 @@ struct MoviecalApp: App {
                     friends: dependencies.friends
                 )
                 .environment(dependencies.siriLibrary)
-                // Someone may have been taken off a list in the meantime.
+                .environment(dependencies.notifications)
+                // In the meantime, someone may have been taken off a list, or
+                // changed what iOS allows.
                 .onChange(of: scenePhase, initial: true) { _, phase in
-                    if phase == .active { dependencies.siriLibrary.scheduleSync() }
+                    guard phase == .active else { return }
+                    dependencies.siriLibrary.scheduleSync()
+                    Task { await dependencies.notifications.refresh() }
                 }
             case .failure(let error):
                 ConfigurationErrorView(error: error)
