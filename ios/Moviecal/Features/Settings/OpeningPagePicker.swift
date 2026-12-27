@@ -9,7 +9,7 @@ struct OpeningPagePicker: View {
 
     /// A list by its ID alone, so a renamed one stays selected.
     private enum Choice: Hashable {
-        case search, watchlists, list(String)
+        case search, watchlists, friends, list(String)
     }
 
     private var lists: [WatchlistSummary] {
@@ -25,12 +25,14 @@ struct OpeningPagePicker: View {
             switch setting.page {
             case .search: .search
             case .watchlists: .watchlists
+            case .friends: .friends
             case .list(let list): .list(list.id)
             }
         } set: { choice in
             switch choice {
             case .search: setting.choose(.search)
             case .watchlists: setting.choose(.watchlists)
+            case .friends: setting.choose(.friends)
             case .list(let id):
                 if let list = lists.first(where: { $0.id == id }) { setting.choose(.list(list)) }
             }
@@ -41,6 +43,7 @@ struct OpeningPagePicker: View {
         Picker("Open App To", selection: choice) {
             Text("Search").tag(Choice.search)
             Text("Watchlists").tag(Choice.watchlists)
+            Text("Friends").tag(Choice.friends)
             if !lists.isEmpty {
                 Divider()
                 ForEach(lists) { Text($0.shownName).tag(Choice.list($0.id)) }
