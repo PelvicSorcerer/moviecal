@@ -15,6 +15,8 @@ final class ShowtimesViewModel {
     enum LoadState: Equatable {
         case loading
         case failed
+        /// Too many movie lookups at once.
+        case busy
         case loaded(ShowtimesResponse)
     }
 
@@ -61,6 +63,7 @@ final class ShowtimesViewModel {
         switch state {
         case .loading: "Looking for showtimes…"
         case .failed: "We couldn’t get showtimes. Try again."
+        case .busy: ShowtimesResponse.busyText
         case .loaded(let response): response.summary(zip: search?.zip ?? "")
         }
     }
@@ -99,14 +102,19 @@ final class ShowtimesViewModel {
     /// which cancels the one before. Asks nothing when the answer is known.
     func load() async {
         guard let search, state == .loading else { return }
-        var result = LoadState.failed
-        if let response = try? await apiClient.fetchShowtimes(
-            tmdbId: movie.tmdbId,
-            zip: search.zip,
-            date: search.date
-        ) {
+        let result: LoadState
+        do {
+            let response = try await apiClient.fetchShowtimes(
+                tmdbId: movie.tmdbId,
+                zip: search.zip,
+                date: search.date
+            )
             result = .loaded(response)
             answers[key(search)] = response
+        } catch APIClientError.rateLimited {
+            result = .busy
+        } catch {
+            result = .failed
         }
         guard !Task.isCancelled, search == self.search else { return }
         state = result

@@ -85,6 +85,19 @@ final class PlanDraftTests: XCTestCase {
         XCTAssertNotEqual(showtimes.state, .failed)
     }
 
+    func testWithTheWeeklyLimitUsedUpATimeCanStillBeTypedIn() async throws {
+        let draft = makeDraft()
+        await draft.showtimes?.load()
+        XCTAssertNil(draft.noShowtimesText)
+
+        server.showtimes = Data(#"{"radiusMiles":30,"sources":[{"name":"A","credit":null,"status":"limit-reached","theaters":[]}]}"#.utf8)
+        let limited = makeDraft()
+        await limited.showtimes?.load()
+        XCTAssertEqual(limited.noShowtimesText, "You can still type in a time to ask about.")
+        limited.showtimes?.editZip()
+        XCTAssertNil(limited.noShowtimesText)
+    }
+
     func testNothingIsLookedUpFarFromTheRelease() {
         let coming = makeDraft(releaseDate: "2027-03-19")
         XCTAssertNil(coming.showtimes)
@@ -210,6 +223,20 @@ final class PlanDraftTests: XCTestCase {
         XCTAssertNil(draft.plan)
         XCTAssertEqual(draft.chosen.map(\.startsAt), ["2026-12-27T19:30"])
         XCTAssertEqual(draft.errorMessage?.contains("already started"), true)
+    }
+
+    func testTooManyLookupsKeepsTheChoicesAndSaysToWait() async {
+        let draft = makeDraft()
+        draft.add(theater: "Malco", at: TheaterClock.read("2050-01-08T19:00")!)
+        server.refusals = [(503, "rate_limited")]
+        await draft.ask()
+        XCTAssertEqual(
+            draft.errorMessage,
+            "We couldn’t ask your friends. Your choices are still here. Too many movie lookups are happening right now. Wait a minute, then try again."
+        )
+        XCTAssertEqual(draft.chosen.count, 1)
+        await draft.ask()
+        XCTAssertNotNil(draft.plan)
     }
 
     func testSomeoneWhoLeftIsNoLongerAsked() async {

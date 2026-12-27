@@ -31,7 +31,8 @@ final class SignInViewModel {
         do {
             try await authStore.signIn(email: email, password: password)
         } catch {
-            errorMessage = "Unable to sign in. Check your email and password and try again."
+            errorMessage = error.tooManyTriesText
+                ?? "Unable to sign in. Check your email and password and try again."
         }
     }
 }

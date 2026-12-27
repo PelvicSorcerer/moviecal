@@ -65,9 +65,14 @@ final class PlanDraft: Identifiable {
         (0..<Self.daysShown).compactMap { WatchlistArrangement.day(firstDay, adding: $0) }
     }
 
-    /// Why there are no showtimes to choose from, when nothing is looked up.
+    /// Why there are no showtimes to choose from, when nothing is looked up, or
+    /// what still works when the weekly limit is why.
     var noShowtimesText: String? {
-        guard showtimes == nil else { return nil }
+        if let showtimes {
+            guard !showtimes.isEditingZip, case .loaded(let response) = showtimes.state, response.isEmptyFromLimit
+            else { return nil }
+            return "You can still type in a time to ask about."
+        }
         return (movie.releaseDate ?? "9999") > today
             ? "Showtimes aren’t out yet. Type in a time to ask about."
             : "This movie has been out too long to look up showtimes. Type in a time to ask about."
@@ -259,9 +264,9 @@ final class PlanDraft: Identifiable {
         case APIClientError.accessDenied:
             return "You’re no longer in a circle, so there’s nobody to ask."
         default:
-            return error.needsSignIn
-                ? "Your session expired. Sign in again to continue."
-                : "We couldn’t ask your friends. Your choices are still here, so try again."
+            if error.needsSignIn { return "Your session expired. Sign in again to continue." }
+            return error.tooManyLookupsText.map { "We couldn’t ask your friends. Your choices are still here. \($0)" }
+                ?? "We couldn’t ask your friends. Your choices are still here, so try again."
         }
     }
 

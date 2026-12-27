@@ -67,6 +67,16 @@ extension AppShellSnapshotTests {
         assertSnapshot(of: showtimesSheet(.loaded(Make.response(Make.source()))), named: "Showtimes-None")
     }
 
+    func testShowtimesLimitReachedSnapshots() async {
+        await Make.inCentralTime {
+            let limited = Make.source("Other theater", .limitReached, resetsAt: Make.resetsAt)
+            assertSnapshot(of: showtimesSheet(.loaded(Make.response(limited))), named: "Showtimes-LimitReached")
+            assertSnapshot(
+                of: showtimesSheet(.loaded(Make.response(Make.source("AMC", .busy), limited))), named: "Showtimes-Busy"
+            )
+        }
+    }
+
     func testShowtimesFailedSnapshot() {
         assertSnapshot(of: showtimesSheet(.failed), named: "Showtimes-Failed")
     }

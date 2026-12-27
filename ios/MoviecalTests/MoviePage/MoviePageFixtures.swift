@@ -31,6 +31,8 @@ final class FakeMovieServer {
     /// A status to answer changes, or details, with instead.
     var changeStatus: Int?
     var detailsStatus = 200
+    /// What a refusal says.
+    var refusal = #"{"error":"No."}"#
     private(set) var changes: [String] = []
 
     func start() {
@@ -46,7 +48,7 @@ final class FakeMovieServer {
         let parts = request.url!.path.split(separator: "/").map(String.init).dropFirst(2)
         let path = Array(parts)
         let method = request.httpMethod ?? "GET"
-        if path == ["movies", "603"] { return (detailsStatus, detailsStatus == 200 ? details : #"{"error":"No."}"#) }
+        if path == ["movies", "603"] { return (detailsStatus, detailsStatus == 200 ? details : refusal) }
         if path == ["watchlists"] {
             let all = lists.map { id, name, canEdit in
                 let kind = id == "p1" ? "personal" : "shared"
@@ -55,7 +57,7 @@ final class FakeMovieServer {
             return (200, #"{"watchlists":[\#(all.joined(separator: ","))],"page":{"limit":50,"nextCursor":null}}"#)
         }
         changes.append("\(method) \(path.joined(separator: "/"))")
-        if let changeStatus { return (changeStatus, #"{"error":"No."}"#) }
+        if let changeStatus { return (changeStatus, refusal) }
         let list = path[1]
         switch (method, path.last) {
         case ("POST", "items"):

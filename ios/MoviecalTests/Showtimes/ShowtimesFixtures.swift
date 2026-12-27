@@ -26,15 +26,29 @@ enum ShowtimesFixtures {
         theaters: [TheaterShowtimes] = [],
         farther: TheaterShowtimes? = nil,
         credit: ShowtimesSource.Credit? = nil,
-        isPartial: Bool? = nil
+        isPartial: Bool? = nil,
+        resetsAt: String? = nil
     ) -> ShowtimesSource {
         ShowtimesSource(
-            name: name, credit: credit, status: status, isPartial: isPartial, theaters: theaters, nearestFarther: farther
+            name: name, credit: credit, status: status, isPartial: isPartial, theaters: theaters, nearestFarther: farther,
+            resetsAt: resetsAt
         )
     }
 
     static func response(_ sources: ShowtimesSource...) -> ShowtimesResponse {
         ShowtimesResponse(radiusMiles: 30, sources: sources)
+    }
+
+    /// A Monday at 00:00 UTC, which is still Sunday in the United States.
+    static let resetsAt = "2027-01-04T00:00:00.000Z"
+
+    /// Runs `work` as if the phone were in Memphis, wherever the tests run.
+    @MainActor
+    static func inCentralTime<Result>(_ work: () async throws -> Result) async rethrows -> Result {
+        let before = NSTimeZone.default
+        NSTimeZone.default = TimeZone(identifier: "America/Chicago")!
+        defer { NSTimeZone.default = before }
+        return try await work()
     }
 
     static let credit = ShowtimesSource.Credit(name: "API Cinéma", url: "https://api-cinema.com")

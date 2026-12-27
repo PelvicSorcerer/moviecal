@@ -6,6 +6,8 @@ import Foundation
 final class FakeImportServer {
     var failingLines: Set<String> = []
     var failingAdds: Set<Int> = []
+    /// Lines and adds that fail because of too many movie lookups.
+    var isLimited = false
     var alreadyOnList: Set<Int> = []
     private(set) var matchedLines: [String] = []
     private(set) var matchedQueries: [String] = []
@@ -41,6 +43,7 @@ final class FakeImportServer {
             let line = components.queryItems!.first { $0.name == "line" }!.value!
             matchedLines.append(line)
             matchedQueries.append(components.percentEncodedQuery!)
+            if isLimited { return limited(request) }
             if failingLines.contains(line) { return respond(request, 503, #"{ "error": "Busy." }"#) }
             if line.contains("★ x") {
                 return respond(request, 200, #"{ "query": null, "candidates": [], "confidentId": null }"#)
@@ -55,11 +58,16 @@ final class FakeImportServer {
         default:
             let body = try JSONSerialization.jsonObject(with: Self.body(of: request)) as! [String: Int]
             let id = body["tmdbId"]!
+            if isLimited { return limited(request) }
             if failingAdds.contains(id) { return respond(request, 500, #"{ "error": "Nope." }"#) }
             added.append(id)
             let created = !alreadyOnList.contains(id)
             return respond(request, created ? 201 : 200, #"{ "created": \#(created) }"#)
         }
+    }
+
+    private func limited(_ request: URLRequest) -> (HTTPURLResponse, Data) {
+        respond(request, 503, #"{ "error": "TMDb is temporarily unavailable.", "code": "rate_limited" }"#)
     }
 
     private func respond(_ request: URLRequest, _ status: Int, _ body: String) -> (HTTPURLResponse, Data) {

@@ -72,6 +72,55 @@ final class ShowtimesTests: XCTestCase {
         XCTAssertEqual(summary(.unavailable, .limitReached), unavailable)
     }
 
+    func testALimitNeverReadsAsNoShowtimesOrAWrongZipCode() {
+        func response(_ statuses: ShowtimesSource.Status...) -> ShowtimesResponse {
+            ShowtimesResponse(radiusMiles: 30, sources: statuses.map { Make.source("Source", $0) })
+        }
+        func summary(_ statuses: ShowtimesSource.Status...) -> String {
+            ShowtimesResponse(radiusMiles: 30, sources: statuses.map { Make.source("Source", $0) }).summary(zip: "38017")
+        }
+        let someChecked = "The theaters we could check near 38017 have no showtimes on this day."
+        XCTAssertEqual(summary(.ok, .limitReached), someChecked)
+        XCTAssertEqual(summary(.ok, .busy), someChecked)
+        XCTAssertEqual(
+            summary(.unknownArea, .limitReached), "This week’s showtimes searches are used up. They start again on Monday."
+        )
+        for busy in [summary(.busy), summary(.busy, .unknownArea), summary(.busy, .limitReached), summary(.busy, .unavailable)] {
+            XCTAssertEqual(busy, "Too many people are looking up showtimes right now. Wait a few minutes, then try again.")
+        }
+
+        XCTAssertTrue(response(.busy).canRetry)
+        XCTAssertNil(response(.busy).busyText, "The summary already says it")
+        XCTAssertEqual(
+            response(.ok, .busy).busyText,
+            "Source times aren’t available right now. \(ShowtimesResponse.busyText)"
+        )
+        XCTAssertNil(response(.unknownArea, .limitReached).limitText, "The summary already says it")
+        XCTAssertNotNil(response(.busy, .limitReached).limitText)
+    }
+
+    @MainActor
+    func testSaysWhenSearchesStartAgainOnThePhonesClock() async {
+        await Make.inCentralTime {
+            for resetsAt in [Make.resetsAt, "2027-01-04T00:00:00Z"] {
+                let limited = Make.source("Other theater", .limitReached, resetsAt: resetsAt)
+                XCTAssertEqual(
+                    Make.response(limited).summary(zip: "38017"),
+                    "All of this week’s showtimes searches are used up. They start again on Sunday, January 3, at 6:00 PM. "
+                        + "Until then, check the theater’s own website."
+                )
+                XCTAssertEqual(
+                    Make.response(Make.source("AMC"), limited).limitText,
+                    "Other theater searches are used up for this week. They start again on Sunday, January 3, at 6:00 PM."
+                )
+            }
+            XCTAssertEqual(
+                Make.response(Make.source("Other", .limitReached, resetsAt: "soon")).summary(zip: "38017"),
+                "This week’s showtimes searches are used up. They start again on Monday."
+            )
+        }
+    }
+
     func testNamesTheSourcesThatAreMissing() {
         let mixed = Make.response(
             Make.source("AMC", .unavailable),

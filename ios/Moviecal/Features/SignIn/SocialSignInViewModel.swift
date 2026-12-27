@@ -202,7 +202,7 @@ final class SocialSignInViewModel {
         case APIClientError.unexpectedStatus(code: 410, message: _):
             tookTooLong(provider)
         default:
-            "Unable to connect \(provider.name). Try again."
+            error.tooManyTriesText ?? "Unable to connect \(provider.name). Try again."
         }
     }
 

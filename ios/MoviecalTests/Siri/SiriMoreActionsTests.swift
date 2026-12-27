@@ -321,6 +321,23 @@ final class SiriMoreActionsTests: XCTestCase {
         XCTAssertEqual(answer([Fixtures.source()]).spoken, "No showtimes found near 38017 on this day.")
     }
 
+    func testLimitsAreSaidInTheAppsWords() async {
+        typealias Fixtures = ShowtimesFixtures
+        XCTAssertEqual(answer([Fixtures.source("AMC", .busy)]).spoken, ShowtimesResponse.busyText)
+        XCTAssertEqual(
+            answer([Fixtures.source(), Fixtures.source("AMC", .busy)]).spoken,
+            "The theaters we could check near 38017 have no showtimes on this day. "
+                + "AMC times aren’t available right now. \(ShowtimesResponse.busyText)"
+        )
+        await Fixtures.inCentralTime {
+            XCTAssertEqual(
+                answer([Fixtures.source("Other theater", .limitReached, resetsAt: Fixtures.resetsAt)]).spoken,
+                "All of this week’s showtimes searches are used up. They start again on Sunday, January 3, at 6:00 PM. "
+                    + "Until then, check the theater’s own website."
+            )
+        }
+    }
+
     /// Apple's limit for a view in Siri is 400 points, at the normal text size.
     func testTheCardIsShortEnoughForSiri() throws {
         let showings = (10...21).map { ShowtimesFixtures.showing("\($0)", "2026-12-27T\($0):15") }

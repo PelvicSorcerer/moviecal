@@ -95,7 +95,7 @@ struct ShowtimesResults<Theater: View>: View {
                 }
                 .accessibilityElement(children: .combine)
             }
-        case .failed:
+        case .failed, .busy:
             Section {
                 Text(viewModel.statusText)
                 retryButton
@@ -123,6 +123,7 @@ struct ShowtimesResults<Theater: View>: View {
                 Text("Times can change. Check with the theater before you go.")
                 ShowtimesCredits(credits: response.credits)
             }
+            if let busy = response.busyText { Text(busy) }
             if let limit = response.limitText { Text(limit) }
             if response.canRetry { retryButton }
         }

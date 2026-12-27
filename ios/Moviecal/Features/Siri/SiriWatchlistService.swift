@@ -9,6 +9,7 @@ enum SiriError: Error, Equatable, CustomLocalizedStringResourceConvertible {
     case noMatch
     case offline
     case serverTrouble
+    case tooManyLookups
     case notOnLists, notOnThatList, notOnWatchlist, notOnCountedLists, noSuchList, listUnavailable, listReadOnly, listsShareName
     case noZipCode, notInTheaters, pastDay
     case listNameBlank, listNameTooLong, listUnconfirmed
@@ -20,6 +21,7 @@ enum SiriError: Error, Equatable, CustomLocalizedStringResourceConvertible {
         case .noMatch: "I couldn't find a movie with that title."
         case .offline: "MovieCal can't connect. Check your internet connection and try again."
         case .serverTrouble: "MovieCal is having trouble right now. Try again later."
+        case .tooManyLookups: "Too many movie lookups are happening right now. Wait a minute, then try again."
         case .notOnLists: "I couldn't find that movie on your MovieCal lists."
         case .notOnThatList: "I couldn't find that movie on that list."
         case .notOnWatchlist: "I couldn't find that movie on your MovieCal watchlist."
@@ -326,6 +328,8 @@ final class SiriWatchlistService {
         case APIClientError.transportFailed, is URLError:
             // A `URLError` comes from refreshing an expired session.
             .offline
+        case APIClientError.rateLimited:
+            .tooManyLookups
         case PlanRefusal.planNotFound, PlanRefusal.planOver:
             .planGone
         case PlanRefusal.timePicked:

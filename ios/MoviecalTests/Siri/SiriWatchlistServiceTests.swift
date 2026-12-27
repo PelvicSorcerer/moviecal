@@ -334,6 +334,16 @@ final class SiriWatchlistServiceTests: XCTestCase {
         await assertThrows(.serverTrouble) { _ = try await service.movies(matching: "Dune") }
     }
 
+    func testTooManyLookupsSaysToWait() async {
+        respond(status: 503, #"{"error":"TMDb is temporarily unavailable.","code":"rate_limited"}"#)
+
+        await assertThrows(.tooManyLookups) { _ = try await service.addToWatchlist(tmdbId: 1) }
+        await assertThrows(.tooManyLookups) { _ = try await service.movies(matching: "Dune") }
+        XCTAssertEqual(
+            String(localized: SiriError.tooManyLookups.localizedStringResource), APIClientError.rateLimited.tooManyLookupsText
+        )
+    }
+
     func testEntityCarriesTheMovieDetails() {
         let entity = MovieEntity(MovieSearchResult(
             tmdbId: 603,

@@ -56,6 +56,7 @@ struct ShowtimesCard: View {
                 Text("\(theaters.count - Self.theaterLimit) more nearby. See them all in MovieCal.")
             }
             if let missing = showtimes.response.missingText { Text(missing) }
+            if let busy = showtimes.response.busyText { Text(busy) }
             if let limit = showtimes.response.limitText { Text(limit) }
             if !theaters.isEmpty {
                 Text("Times can change. Check with the theater before you go.")

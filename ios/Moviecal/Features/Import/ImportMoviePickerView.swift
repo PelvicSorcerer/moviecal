@@ -89,7 +89,7 @@ struct ImportMoviePickerView: View {
                 found = Array(results.prefix(Self.maxResults))
                 message = results.isEmpty ? "No movies matched that search." : nil
             } catch {
-                message = "Movie search is unavailable right now. Try again."
+                message = error.tooManyLookupsText ?? "Movie search is unavailable right now. Try again."
             }
             isSearching = false
             if !Task.isCancelled {

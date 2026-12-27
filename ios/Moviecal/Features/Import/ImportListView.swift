@@ -226,8 +226,8 @@ private struct ImportCheckRow: View {
         VStack(alignment: .leading, spacing: 4) {
             Text(row.line)
                 .font(.headline)
-            if row.status == .failed {
-                Text("The search for this line failed.")
+            if row.status == .failed, let text = row.failureText {
+                Text(text)
                     .font(.subheadline)
                     .foregroundStyle(.red)
             }

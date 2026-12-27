@@ -52,8 +52,10 @@ extension AppShellSnapshotTests {
     }
 
     func testPlanWithoutShowtimesSnapshots() async {
-        let usedUp = Data(#"{"radiusMiles":30,"sources":[{"source":"a","name":"A","credit":null,"status":"limit-reached","theaters":[]}]}"#.utf8)
-        assertSnapshot(of: await picker(usedUp), named: "Plan-LimitReached")
+        let usedUp = Data(#"{"radiusMiles":30,"sources":[{"source":"a","name":"A","credit":null,"status":"limit-reached","resetsAt":"2027-01-04T00:00:00.000Z","theaters":[]}]}"#.utf8)
+        await Make.inCentralTime {
+            assertSnapshot(of: await picker(usedUp), named: "Plan-LimitReached")
+        }
         assertSnapshot(of: await picker(usedUp, releaseDate: "2027-03-19"), named: "Plan-NotOutYet")
     }
 

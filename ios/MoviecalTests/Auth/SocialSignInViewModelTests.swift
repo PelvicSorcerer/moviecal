@@ -86,13 +86,13 @@ final class SocialSignInViewModelTests: XCTestCase {
         return Data(buffer.prefix(max(0, count)))
     }
 
-    private func authError(_ code: ErrorCode) -> AuthError {
+    private func authError(_ code: ErrorCode, status: Int = 422) -> AuthError {
         .api(
             message: "no",
             errorCode: code,
             underlyingData: Data(),
             underlyingResponse: HTTPURLResponse(
-                url: URL(string: "https://project.example.co")!, statusCode: 422, httpVersion: nil, headerFields: nil
+                url: URL(string: "https://project.example.co")!, statusCode: status, httpVersion: nil, headerFields: nil
             )!
         )
     }
@@ -294,6 +294,12 @@ final class SocialSignInViewModelTests: XCTestCase {
 
         XCTAssertEqual(requests, ["GET new"])
         XCTAssertEqual(viewModel.errorMessage, "Check your email and password and try again.")
+
+        unsavedClient.passwordResult = .failure(authError(.overRequestRateLimit, status: 429))
+        await viewModel.connect(email: "person@example.com", password: "wrong")
+        XCTAssertEqual(
+            viewModel.errorMessage, "There have been too many tries in a short time. Wait a few minutes, then try again."
+        )
         XCTAssertEqual(viewModel.question, .createOrConnect)
         assertNothingSaved()
     }

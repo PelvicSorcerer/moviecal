@@ -350,7 +350,8 @@ struct MoviePageContentView: View {
                 .frame(maxWidth: .infinity)
         } else if viewModel.loadFailed {
             VStack(alignment: .leading, spacing: 4) {
-                Text("Couldn't load everything about this movie.")
+                Text(["Couldn't load everything about this movie.", viewModel.tooManyLookupsText]
+                    .compactMap { $0 }.joined(separator: " "))
                 Button("Retry") {
                     Task { await viewModel.load() }
                 }

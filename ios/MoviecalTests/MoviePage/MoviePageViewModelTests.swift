@@ -97,6 +97,24 @@ final class MoviePageViewModelTests: XCTestCase {
         XCTAssertNotNil(page.details)
     }
 
+    func testTooManyLookupsSaysToWait() async {
+        let wait = "Too many movie lookups are happening right now. Wait a minute, then try again."
+        server.refusal = #"{"error":"TMDb is temporarily unavailable.","code":"rate_limited"}"#
+        server.detailsStatus = 503
+        let page = server.page()
+        await page.load()
+        XCTAssertTrue(page.loadFailed)
+        XCTAssertEqual(page.tooManyLookupsText, wait)
+
+        server.detailsStatus = 200
+        await page.load()
+        XCTAssertNil(page.tooManyLookupsText)
+
+        server.changeStatus = 503
+        await page.setOnList(editable(page, "s1"), onList: true)
+        XCTAssertEqual(page.errorMessage, "Couldn't add to Movie Night. \(wait)")
+    }
+
     func testRuntimeAndWatchedDayText() async {
         for (minutes, text) in [(45, "45m"), (120, "2h"), (61, "1h 1m")] {
             server.movie = FakeMovieServer.full.replacing("136", with: "\(minutes)")

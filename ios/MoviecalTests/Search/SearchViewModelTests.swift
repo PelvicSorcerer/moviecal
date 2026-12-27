@@ -163,7 +163,21 @@ final class SearchViewModelTests: XCTestCase {
         guard case .failed(let message) = viewModel.state else {
             return XCTFail("Expected .failed, got \(viewModel.state)")
         }
-        XCTAssertTrue(message.contains("TMDb"))
+        XCTAssertEqual(message, "Movie search is unavailable right now. Try again later.")
+    }
+
+    func testTooManyLookupsSaysToWait() async {
+        let limited = Data(#"{ "error": "TMDb is temporarily unavailable.", "code": "rate_limited" }"#.utf8)
+        MockURLProtocol.requestHandler = { request in
+            (self.response(statusCode: 503, url: request.url!), limited)
+        }
+        let viewModel = makeViewModel()
+        viewModel.query = "matrix"
+        await viewModel.searchTask?.value
+        XCTAssertEqual(viewModel.state, .failed("Too many movie lookups are happening right now. Wait a minute, then try again."))
+
+        await viewModel.setOnList(603, personal, onList: true)
+        XCTAssertEqual(viewModel.changeErrors[603], "Couldn't add to My Watchlist. Too many movie lookups are happening right now. Wait a minute, then try again.")
     }
 
     func testRetryAfterFailureCanSucceed() async {
