@@ -99,6 +99,7 @@ final class SiriAnswerServiceTests: XCTestCase {
         stub(personal: [
             film(1, "Later", "2027-03-01"), film(2, "Yesterday", "2026-12-25"), film(3, "Undated", nil),
             film(4, "Today", "2026-12-26"), film(5, "Seen", "2026-12-27", watched: true), film(6, "Blank", ""),
+            film(7, "Left Theaters", "1999-03-31"),
         ])
 
         let answer = try await answers.whatsNext()
@@ -173,7 +174,8 @@ final class SiriAnswerServiceTests: XCTestCase {
         XCTAssertEqual(answer.hidden, 1)
     }
 
-    /// The app's own list leaves out what has left theaters. Siri's answer doesn't.
+    /// The app's own list puts what has left theaters at the bottom. Siri's answer
+    /// goes by when movies were added.
     func testWhatsOnCountsMoviesThatHaveLeftTheaters() async throws {
         stub(personal: [film(1, "Next Year", "2027-03-01"), film(2, "Alien", "1979-05-25")])
 

@@ -540,6 +540,7 @@ final class AppShellSnapshotTests: XCTestCase {
             movie("i1", "The Matrix", "1999-03-31"),
             movie("i2", "Untitled Sequel", nil),
             movie("i3", "Next Week", "2026-06-27"),
+            movie("i4", "Last Winter", "2026-01-16"),
         ]
         func list(_ items: [WatchlistItem], _ arrangement: WatchlistArrangement) -> some View {
             NavigationStack {

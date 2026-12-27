@@ -352,8 +352,9 @@ struct WatchlistDetailContentView: View {
         let shownItems = detail.items.shown(show, recent: recentChanges)
         // Watched keeps its own order, most recently watched first.
         let arranges = show == .toWatch && !shownItems.isEmpty
-        let items = arranges ? arrangement.apply(to: shownItems, today: today) : shownItems
-        let leftTheaters = arranges ? arrangement.countLeftTheaters(in: shownItems, today: today) : 0
+        let (items, leftTheaters) = arranges
+            ? arrangement.groups(of: shownItems, today: today)
+            : (current: shownItems, leftTheaters: [])
         return List {
             Section {
                 Picker("Movies to show", selection: Binding(get: { show }, set: onShow)) {
@@ -365,23 +366,23 @@ struct WatchlistDetailContentView: View {
                 .listRowSeparator(.hidden)
                 if arranges {
                     WatchlistArrangementMenu(arrangement: arrangement, onChange: onArrange)
-                    if !items.isEmpty && leftTheaters > 0 {
-                        LeftTheatersNotice(count: leftTheaters, onShowLatest: showLatestFirst)
-                    }
                 }
                 ForEach(items) { item in
                     row(item, canEdit: detail.watchlist.canEdit)
                 }
-                if arranges && items.isEmpty {
-                    ArrangementEmptyRow(
-                        countLeftTheaters: leftTheaters,
-                        onShowLatest: showLatestFirst,
-                        onClearFilter: { onArrange(WatchlistArrangement(sort: arrangement.sort)) }
-                    )
+                if arranges && items.isEmpty && leftTheaters.isEmpty {
+                    ArrangementEmptyRow { onArrange(WatchlistArrangement(sort: arrangement.sort)) }
                 }
             } header: {
                 if detail.watchlist.kind == .shared {
                     Text(detail.watchlist.roleDescription)
+                }
+            }
+            if !leftTheaters.isEmpty {
+                Section("Left theaters") {
+                    ForEach(leftTheaters) { item in
+                        row(item, canEdit: detail.watchlist.canEdit)
+                    }
                 }
             }
         }
@@ -401,10 +402,6 @@ struct WatchlistDetailContentView: View {
                 .allowsHitTesting(false)
             }
         }
-    }
-
-    private func showLatestFirst() {
-        onArrange(WatchlistArrangement(sort: .releaseLatest, filter: arrangement.filter))
     }
 
     @ViewBuilder
