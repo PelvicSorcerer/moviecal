@@ -49,7 +49,7 @@ struct PlanNotificationsSection: View {
             if notifications.permission == .blocked {
                 Text("Notifications are turned off for MovieCal in iOS Settings. Turn them on there to hear about your movie plans.")
             } else {
-                Text("When a friend asks you to a movie, a time is picked or changed, or a plan is cancelled.")
+                Text("MovieCal tells you when a friend asks you to a movie, a time is picked or changed, or a plan is cancelled.")
             }
         }
     }
