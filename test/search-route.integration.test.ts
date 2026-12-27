@@ -176,6 +176,18 @@ describe('movie search route integration seam', () => {
     });
   });
 
+  it('says when TMDb limits requests', async () => {
+    mocks.searchMovies.mockRejectedValue(new TMDbRequestError('Limited.', 503, 'rate_limited'));
+
+    const { GET } = await import('../src/app/api/movies/search/route');
+    const response = await GET(
+      new NextRequest('https://moviecal.test/api/movies/search?q=matrix'),
+    );
+
+    expect(response.status).toBe(503);
+    await expect(response.json()).resolves.toEqual({ error: 'Limited.', code: 'rate_limited' });
+  });
+
   it('returns deterministic catalog results in E2E test mode without calling TMDb', async () => {
     vi.stubEnv('MOVIECAL_E2E_TEST_MODE', '1');
 

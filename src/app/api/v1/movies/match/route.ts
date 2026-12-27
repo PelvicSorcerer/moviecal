@@ -74,7 +74,7 @@ export async function GET(request: Request): Promise<NextResponse> {
     }
 
     if (error instanceof TMDbRequestError) {
-      return apiError(error.message, error.status);
+      return apiError(error.message, error.status, error.code);
     }
 
     return handleDomainError(error);

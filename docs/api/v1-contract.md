@@ -25,7 +25,9 @@ All errors use `{ "error": string }` with an appropriate HTTP status:
 | `403` | Access denied by domain/RLS (`WatchlistAccessError`). |
 | `404` | Item or watchlist not found (`WatchlistNotFoundError`). |
 | `500` | Unexpected/data error. |
-| `503` | TMDb not configured (write paths that fetch movie metadata, and the movie search path). |
+| `503` | TMDb not configured (write paths that fetch movie metadata, and the movie search path), or TMDb limiting requests. |
+
+A `503` with `"code": "rate_limited"` means TMDb refused because the server asked too often just now. Any route that looks up a movie can answer it. Say so, and suggest waiting a minute. A `503` without that code is an ordinary failure.
 
 ## Endpoints
 
@@ -375,6 +377,7 @@ Refusals carry a `code` beside `error`:
 | `409` | `plan_over` | Changing a plan that is over. It can still be cancelled |
 | `409` | `too_many_times` | The plan would have more than 50 times |
 | `503` | `movie_unavailable` | The movie can't be looked up right now |
+| `503` | `rate_limited` | The movie can't be looked up because TMDb is limiting requests; wait a minute |
 | `503` | `try_again` | Someone was leaving the plan at that moment; nothing changed |
 
 `401` and `500` are as everywhere, without a `code`.
@@ -419,6 +422,18 @@ Supabase makes a user as soon as an unknown Apple or Google account signs in. Be
   - `500` if the deletion fails. Nothing is revoked, and it can be tried again with a new code.
 - Afterwards the old bearer token gets `401` everywhere and the old calendar link returns `404`.
 - Both: `401` for a missing or invalid bearer. Cookies are never read.
+
+### Notifications on a phone
+
+Bearer-only (MOV-661). `/api/v1/push-device` says whether this phone gets the caller's notifications. Both requests take `{ "token": string }`: the device token Apple gave the app, in hexadecimal. Don't assume its length; up to 512 characters are accepted, in either case.
+
+The token is as private as a password. Send it only in the body, and don't log it. No answer holds it.
+
+- `PUT` answers `204`: the phone gets the caller's notifications, and no other account's. Send it again whenever the app starts with notifications on: that confirms it, and Apple can change the token.
+- `DELETE` answers `204`: the phone no longer gets them. Send it when the person turns notifications off, and before signing out. The answer is the same when the phone was not registered or belongs to another account, and then nothing changes.
+- An account has at most 10 phones. One more replaces the one confirmed longest ago.
+- Deleting the account forgets its phones.
+- `400` for a missing token or one that isn't hexadecimal. `401` and `500` are as everywhere.
 
 ### Calendar
 
@@ -570,7 +585,9 @@ When a movie plays near a ZIP code on one day. It is the same lookup as the webs
 
 - `radiusMiles` is how far from the ZIP code a theater still counts as nearby.
 - `sources` has one entry for each source the server has set up, `"amc"` or `"api-cinema"`. Show `name` where one source has to be told apart. When `credit` is not `null`, show it wherever that source's times are shown.
-- `status` is `"ok"`, `"unknown-area"` (the source does not know the ZIP code), `"limit-reached"` (no more searches until next week) or `"unavailable"`. One source failing does not fail the request.
+- `status` is `"ok"`, `"unknown-area"` (the source does not know the ZIP code), `"limit-reached"` (no more searches until `resetsAt`), `"busy"` (too many searches at once; it answers again within minutes) or `"unavailable"`. Treat a status you do not know as `"unavailable"`. One source failing does not fail the request.
+- `resetsAt` (only with `"limit-reached"`): when searches start again, as an ISO 8601 moment in UTC, such as `"2027-01-04T00:00:00.000Z"`. Show it in the person's own time zone.
+- Never show a source that is `"limit-reached"`, `"busy"` or `"unavailable"` as having no showtimes.
 - `isPartial` (optional boolean): there were too many showings nearby to list them all.
 - `nearestFarther` (optional theater): with no nearby theater, the closest one farther away among those the source already had.
 - `startsAt` is the theater's own clock, with no offset; do not convert it. `bookingUrl` is `null` when the showing cannot be booked online; link the theater's `ticketsUrl` when there is one. `format`, `city`, `distanceMiles` and `ticketsUrl` can be `null`, and `ticketsUrl` can be absent.
@@ -611,7 +628,7 @@ Matches one line of a pasted movie list, the way the website's **Import a list**
 - `400` if `line` is missing, blank or longer than 500 characters — `{ "error": "A line of up to 500 characters is required." }`.
 - `401` if the bearer token is missing, malformed, expired, or invalid — `{ "error": "Unauthorized." }`.
 - `502` if TMDb fails to answer the search; try the line again.
-- `503` if TMDb is not configured — `{ "error": "Movie search is unavailable until TMDb is configured." }` — or if TMDb is limiting requests — `{ "error": "TMDb is temporarily unavailable." }`; try the line again later.
+- `503` if TMDb is not configured — `{ "error": "Movie search is unavailable until TMDb is configured." }` — or if TMDb is limiting requests — `{ "error": "TMDb is temporarily unavailable.", "code": "rate_limited" }`; try the line again in a minute.
 
 **Limits the app applies.** The website takes at most 200 lines in one import and skips lines that hold no title; the app enforces the same limit. To save, send each chosen movie to `POST /api/v1/watchlists/{id}/items`, whose `created` says whether it was new. The website saves the last line first, so the list reads in the pasted order.
 

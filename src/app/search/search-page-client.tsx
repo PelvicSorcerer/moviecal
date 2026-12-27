@@ -8,6 +8,7 @@ import {
   useState,
 } from 'react';
 
+import { RateLimitedError, readRequestError, TOO_MANY_LOOKUPS } from '../../lib/api/rate-limit';
 import type { SavedMovies, WatchlistSummary } from '../../lib/watchlist';
 import type { NormalizedMovieSummary } from '../../lib/tmdb/client';
 import {
@@ -29,7 +30,6 @@ interface SearchResponse {
   page?: number;
   totalPages?: number;
   totalResults?: number;
-  error?: string;
 }
 
 export interface SearchPageClientProps {
@@ -154,11 +154,11 @@ export function SearchPageClient({
           },
         );
 
-        const payload = (await response.json()) as SearchResponse;
-
         if (!response.ok) {
-          throw new Error('Movie search request failed.');
+          throw await readRequestError(response);
         }
+
+        const payload = (await response.json()) as SearchResponse;
 
         if (!isCancelled) {
           setResults(Array.isArray(payload.results) ? payload.results : []);
@@ -167,12 +167,14 @@ export function SearchPageClient({
           setTotalPages(Math.min(payload.totalPages ?? 1, 500));
           setStatus('success');
         }
-      } catch {
+      } catch (error) {
         if (!isCancelled) {
           setResults([]);
           setTotalResults(null);
           // The service's own error text is written for developers, so it is not shown.
-          setErrorMessage('Movie search is unavailable right now.');
+          setErrorMessage(error instanceof RateLimitedError
+            ? error.message
+            : 'Movie search is unavailable right now.');
           setStatus('error');
         }
       }
@@ -203,11 +205,12 @@ export function SearchPageClient({
         `/api/movies/search?q=${encodeURIComponent(submittedQuery)}&page=${page + 1}`,
         { method: 'GET', cache: 'no-store', signal: controller.signal },
       );
-      const payload = (await response.json()) as SearchResponse;
 
       if (!response.ok) {
-        throw new Error(payload.error ?? 'Could not load more movies.');
+        throw await readRequestError(response);
       }
+
+      const payload = (await response.json()) as SearchResponse;
 
       if (!controller.signal.aborted) {
         setResults((current) => {
@@ -223,9 +226,11 @@ export function SearchPageClient({
         setTotalPages(Math.min(payload.totalPages ?? page + 1, 500));
         setTotalResults(validTotalResults(payload.totalResults));
       }
-    } catch {
+    } catch (error) {
       if (!controller.signal.aborted) {
-        setPagingError('Could not load more movies. Select Load more to try again.');
+        setPagingError(error instanceof RateLimitedError
+          ? error.message
+          : 'Could not load more movies. Select Load more to try again.');
       }
     } finally {
       if (!controller.signal.aborted) setIsLoadingMore(false);
@@ -339,7 +344,9 @@ export function SearchPageClient({
               )}
             >
               <p>{errorMessage}</p>
-              <p className="mt-1">Try again, or search for another title.</p>
+              {errorMessage === TOO_MANY_LOOKUPS ? null : (
+                <p className="mt-1">Try again, or search for another title.</p>
+              )}
             </Alert>
           ) : null}
 

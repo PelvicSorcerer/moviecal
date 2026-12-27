@@ -1,3 +1,4 @@
+import { RATE_LIMITED } from '../api/rate-limit';
 import { readImdbId } from '../imdb';
 import type { Json } from '../supabase/database';
 import { createTMDbCacheKey, TMDbResponseCache } from './cache';
@@ -66,10 +67,13 @@ export interface MovieSearchPage {
 
 export class TMDbRequestError extends Error {
   readonly status: number;
+  /** Set when TMDb refused because we asked too often. */
+  readonly code?: typeof RATE_LIMITED;
 
-  constructor(message: string, status = 502) {
+  constructor(message: string, status = 502, code?: typeof RATE_LIMITED) {
     super(message);
     this.name = 'TMDbRequestError';
+    this.code = code;
     this.status = status;
   }
 }
@@ -253,7 +257,7 @@ async function fetchTMDbJsonUncached(
       }
 
       lastError = response?.status === 429
-        ? new TMDbRequestError('TMDb is temporarily unavailable.', 503)
+        ? new TMDbRequestError('TMDb is temporarily unavailable.', 503, RATE_LIMITED)
         : new TMDbRequestError('TMDb request failed.');
 
       if (response?.body) {

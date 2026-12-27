@@ -74,10 +74,10 @@ describe('TMDb bounded retries', () => {
   });
 
   it.each([
-    ['network', 502, 'TMDb request failed.'],
-    [429, 503, 'TMDb is temporarily unavailable.'],
-    [500, 502, 'TMDb request failed.'],
-  ])('preserves the public error after exhausting %s', async (failure, status, message) => {
+    ['network', 502, 'TMDb request failed.', undefined],
+    [429, 503, 'TMDb is temporarily unavailable.', 'rate_limited'],
+    [500, 502, 'TMDb request failed.', undefined],
+  ])('preserves the public error after exhausting %s', async (failure, status, message, code) => {
     const fetchMock = vi.fn().mockImplementation(async () => {
       if (failure === 'network') throw new Error('secret upstream information');
       return new Response(null, { status: Number(failure) });
@@ -86,7 +86,7 @@ describe('TMDb bounded retries', () => {
     const result = searchMovies('matrix', fetchMock, options);
 
     await expect(result).rejects.toBeInstanceOf(TMDbRequestError);
-    await expect(result).rejects.toMatchObject({ status, message });
+    await expect(result).rejects.toMatchObject({ status, message, code });
     expect(fetchMock).toHaveBeenCalledTimes(3);
     expect(options.sleep.mock.calls).toEqual([[250], [500]]);
   });
