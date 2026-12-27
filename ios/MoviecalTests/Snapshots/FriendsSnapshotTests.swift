@@ -98,4 +98,13 @@ extension AppShellSnapshotTests {
             of: StartCircleView(onStart: { _, _ in nil }), named: "Circle-Start", size: CGSize(width: 390, height: 1000)
         )
     }
+
+    func testTappedLinkInAnotherCircleSnapshot() async {
+        let server = FakeCircleServer(members: ["Ana", "Leo"])
+        server.name = "Book Club"
+        let viewModel = JoinCircleViewModel(friends: server.makeViewModel(), tapped: FakeCircleServer.link)
+        defer { MockURLProtocol.requestHandler = nil }
+        await viewModel.checkTapped()
+        assertSnapshot(of: JoinCircleSheet(viewModel: viewModel, onClose: {}), named: "Circle-InAnother")
+    }
 }

@@ -22,6 +22,7 @@ final class FriendsViewModel {
     }
 
     static let refreshFailedMessage = "We couldn’t check for changes. Try again."
+    static let alreadyInCircleMessage = "You’re already in a circle. To start or join another, leave that one first."
     static let deadLinkNote = " The link you had may no longer work."
 
     private(set) var state = State.loading
@@ -244,7 +245,7 @@ final class FriendsViewModel {
         case CircleRefusal.alreadyInCircle:
             // Shows that circle, which may be new to this phone.
             await refresh()
-            return "You’re already in a circle. To start or join another, leave that one first."
+            return Self.alreadyInCircleMessage
         case CircleRefusal.full:
             return "This circle is full. It can have 20 people."
         case APIClientError.accessDenied:
@@ -257,7 +258,8 @@ final class FriendsViewModel {
         }
     }
 
-    private func refresh() async {
+    /// Reads only the circle, not its movies and plans.
+    func refresh() async {
         latestLoad += 1
         let load = latestLoad
         do {

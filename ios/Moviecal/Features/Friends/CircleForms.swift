@@ -145,18 +145,32 @@ struct JoinCircleView: View {
     }
 
     var body: some View {
+        JoinCircleSheet(viewModel: viewModel, onClose: { dismiss() })
+            .makesWayForInvite(hasUnsavedWork: viewModel.isJoining || !viewModel.text.isEmpty)
+    }
+}
+
+/// What the sheet shows for a pasted or a tapped link.
+struct JoinCircleSheet: View {
+    let viewModel: JoinCircleViewModel
+    let onClose: () -> Void
+    /// For a tapped link: the person is in the circle, after closing.
+    var onJoined: () -> Void = {}
+    /// For a tapped link: brings up the sign-in screen.
+    var onSignIn: () -> Void = {}
+
+    var body: some View {
         NavigationStack {
-            JoinCircleContentView(viewModel: viewModel, onClose: { dismiss() })
+            JoinCircleContentView(viewModel: viewModel, onClose: onClose, onJoined: onJoined, onSignIn: onSignIn)
                 .navigationTitle("Join a Circle")
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) {
-                        Button("Cancel") { dismiss() }.disabled(viewModel.isJoining)
+                        Button("Cancel", action: onClose).disabled(viewModel.isJoining)
                     }
                 }
         }
         .interactiveDismissDisabled(viewModel.isJoining)
-        .makesWayForInvite(hasUnsavedWork: viewModel.isJoining || !viewModel.text.isEmpty)
         .onChange(of: viewModel.step) { _, step in
             if step != .checking { AccessibilityNotification.ScreenChanged().post() }
         }
@@ -167,6 +181,8 @@ struct JoinCircleView: View {
 struct JoinCircleContentView: View {
     @Bindable var viewModel: JoinCircleViewModel
     let onClose: () -> Void
+    var onJoined: () -> Void = {}
+    var onSignIn: () -> Void = {}
 
     var body: some View {
         switch viewModel.step {
@@ -181,6 +197,25 @@ struct JoinCircleContentView: View {
                 Text("The link may have expired or been replaced. Ask the person who sent it for a new one.")
             } actions: {
                 Button("Use Another Link") { viewModel.pasteAnother() }
+            }
+        case .needsSignIn:
+            ContentUnavailableView {
+                Label("Sign In to Continue", systemImage: "person.crop.circle")
+            } description: {
+                Text("You’ve been signed out. Sign in again and your invite will be waiting.")
+            } actions: {
+                Button("Sign In", action: onSignIn)
+                    .buttonStyle(.borderedProminent)
+                    .accessibilityIdentifier("join-circle.sign-in")
+            }
+        case .inAnotherCircle(let name, let invitedTo):
+            ContentUnavailableView {
+                Label("You’re in \(name)", systemImage: "person.2")
+            } description: {
+                Text("This invite is to \(invitedTo). \(FriendsViewModel.alreadyInCircleMessage)")
+            } actions: {
+                Button("Done", action: onClose)
+                    .accessibilityIdentifier("join-circle.done")
             }
         }
     }
@@ -240,7 +275,10 @@ struct JoinCircleContentView: View {
                 FormButton(
                     title: preview.alreadyJoined ? "Done" : "Join", working: "Joining…", isWorking: viewModel.isJoining
                 ) {
-                    if await viewModel.join() { onClose() }
+                    if await viewModel.join() {
+                        onClose()
+                        onJoined()
+                    }
                 }
                 .disabled(!preview.alreadyJoined && !CircleNameLimit.person.allows(viewModel.name))
                 .accessibilityIdentifier("join-circle.join")
