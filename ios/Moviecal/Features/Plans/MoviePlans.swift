@@ -1,7 +1,8 @@
 import Foundation
 import Observation
 
-/// The plans the person is part of. Only in memory, and only while in one circle.
+/// The plans the person is part of, and the ones they have begun but not asked
+/// about yet. Only in memory, and only while in one circle.
 @Observable
 @MainActor
 final class MoviePlans {
@@ -14,6 +15,9 @@ final class MoviePlans {
     private let apiClient: APIClient
     /// The person's id in their circle, or nil in no circle.
     @ObservationIgnored private var membership: String?
+    /// By TMDb id. Closing the screen keeps the choices, and the plan's id, so
+    /// that asking again after a lost reply makes no second plan.
+    @ObservationIgnored private var drafts: [Int: PlanDraft] = [:]
     /// Answers that were asked for before a newer load are ignored.
     @ObservationIgnored private var latestLoad = 0
 
@@ -34,6 +38,7 @@ final class MoviePlans {
         membership = nil
         plans = nil
         loadFailed = false
+        drafts = [:]
     }
 
     /// A failed reload keeps the plans already shown.
@@ -50,5 +55,34 @@ final class MoviePlans {
             guard load == latestLoad, !Task.isCancelled else { return }
             loadFailed = true
         }
+    }
+
+    func plan(for movie: Movie) -> MoviePlan? {
+        plans?.first { $0.movie.tmdbId == movie.tmdbId }
+    }
+
+    /// The plan being made for a movie, with what was chosen before, or a new one.
+    func draft(
+        for movie: Movie, people: [MovieFriend], wanting: Set<String>, savedZip: SavedZipCode = SavedZipCode(),
+        today: String = WatchlistArrangement.day(), refreshPeople: @escaping () async -> [MovieFriend]?
+    ) -> PlanDraft {
+        // Yesterday's showtimes are of no use, but a plan that may exist keeps its id.
+        if let draft = drafts[movie.tmdbId], draft.today == today || draft.mayExist {
+            draft.reopen(people: people)
+            return draft
+        }
+        let draft = PlanDraft(
+            movie: movie, people: people, wanting: wanting, apiClient: apiClient, savedZip: savedZip, today: today
+        )
+        draft.refreshPeople = refreshPeople
+        draft.onAsked = { [weak self, weak draft] plan in
+            guard let self, let draft, self.drafts[movie.tmdbId] === draft else { return }
+            self.drafts[movie.tmdbId] = nil
+            // A load from before this wouldn't have it.
+            self.latestLoad += 1
+            self.plans = [plan] + (self.plans ?? []).filter { $0.id != plan.id }
+        }
+        drafts[movie.tmdbId] = draft
+        return draft
     }
 }

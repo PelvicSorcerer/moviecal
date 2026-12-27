@@ -83,18 +83,37 @@ struct MovieFriendsBox: View {
     let friends: [MovieFriend]
     /// Gives each friend the color they have on the Friends tab.
     let circle: FriendCircle?
+    /// Whether a plan to see it is already running.
+    var hasPlan = false
+    var isOpening = false
+    var onPlan: () -> Void = {}
 
     var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            wanting
+            Button(action: onPlan) {
+                Text(hasPlan ? "See the Plan" : "Plan a Time").frame(maxWidth: .infinity)
+            }
+            .font(.headline)
+            .controlSize(.large)
+            .buttonStyle(.borderedProminent)
+            .buttonBorderShape(.capsule)
+            .disabled(isOpening)
+            .accessibilityIdentifier("movie.plan")
+        }
+        .padding(16)
+        .background(Color.accentColor.opacity(0.12), in: .rect(cornerRadius: 20))
+    }
+
+    private var wanting: some View {
         let names = friends.map(\.name).joined(separator: ", ")
-        VStack(alignment: .leading, spacing: 8) {
+        return VStack(alignment: .leading, spacing: 8) {
             Text("Friends who want to see it")
                 .font(.headline)
             FriendNames(names: names, people: circle.initials(of: friends.map { ($0.id, $0.name) }))
                 .font(.subheadline)
         }
-        .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.accentColor.opacity(0.12), in: .rect(cornerRadius: 20))
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Friends who want to see it: \(names)")
         .accessibilityIdentifier("movie.friends")

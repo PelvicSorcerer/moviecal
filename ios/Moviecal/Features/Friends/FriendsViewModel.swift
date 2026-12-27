@@ -87,6 +87,18 @@ final class FriendsViewModel {
         }
     }
 
+    /// The plan being made for a movie. Offers to ask everyone else in the circle.
+    func draft(for movie: Movie, wanting friends: [MovieFriend]) -> PlanDraft {
+        plans.draft(for: movie, people: others ?? friends, wanting: Set(friends.map(\.id))) { [weak self] in
+            await self?.refresh()
+            return self?.others
+        }
+    }
+
+    private var others: [MovieFriend]? {
+        circle?.members.filter { !$0.isYou }.map { MovieFriend(id: $0.id, name: $0.name) }
+    }
+
     // MARK: - Starting, joining and names
 
     /// These return what went wrong, for the form to show, or nil when done.

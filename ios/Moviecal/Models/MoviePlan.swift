@@ -62,7 +62,46 @@ struct MoviePlan: Decodable, Equatable, Identifiable {
     }
 }
 
-/// Reads a theater's clock. Nothing is converted between time zones.
+/// A time to offer: a showing from the showtimes search, or one typed in.
+struct NewPlanTime: Encodable, Equatable, Identifiable {
+    /// Lets the server find the showing again, and take its links from there.
+    struct Showing: Encodable, Equatable {
+        let source: String
+        let id: String
+        let zip: String
+        /// The day that was searched. A showing after midnight starts the day after.
+        let date: String
+    }
+
+    let theaterName: String
+    let startsAt: String
+    var format: String?
+    var city: String?
+    var showing: Showing?
+
+    /// What makes two times the same one, as on the server.
+    var id: String { [startsAt, theaterName, format ?? ""].joined(separator: "|") }
+
+    /// The day it was chosen under.
+    var day: String { showing?.date ?? String(startsAt.prefix(10)) }
+    var place: String { [theaterName, format].compactMap { $0 }.joined(separator: ", ") }
+}
+
+struct NewPlanRequest: Encodable, Equatable {
+    let id: String
+    let tmdbId: Int
+    let memberIds: [String]
+    let timeZone: String
+    let times: [NewPlanTime]
+}
+
+/// The refusals of a plan that need more than "try again".
+enum PlanRefusal: String, Error {
+    case timePast = "time_past"
+    case memberNotFound = "member_not_found"
+}
+
+/// Reads and writes a theater's clock. Nothing is converted between time zones.
 enum TheaterClock {
     /// `format` is a `DateFormatter` pattern, such as "EEEE, MMMM d". Takes a
     /// time or a whole day.
@@ -72,6 +111,13 @@ enum TheaterClock {
         formatter.dateFormat = format
         return formatter.string(from: time)
     }
+
+    /// How this phone's clock writes a moment.
+    static func write(_ date: Date, timeZone: TimeZone = .current) -> String {
+        formatter(timeZone).string(from: date)
+    }
+
+    static func read(_ value: String) -> Date? { formatter(.current).date(from: value) }
 
     private static func formatter(_ timeZone: TimeZone) -> DateFormatter {
         let formatter = DateFormatter()

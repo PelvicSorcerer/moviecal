@@ -4,6 +4,8 @@ import SwiftUI
 struct MoviePageScreen: View {
     @State private var viewModel: MoviePageViewModel
     @State private var isShowingShowtimes = false
+    @State private var planSheet: PlanSheet?
+    @State private var isOpeningPlan = false
     @Environment(\.scenePhase) private var scenePhase
     @Environment(FriendsViewModel.self) private var friends: FriendsViewModel?
     private let apiClient: APIClient
@@ -20,6 +22,9 @@ struct MoviePageScreen: View {
             viewModel: viewModel,
             websiteURL: apiClient.websiteURL,
             circle: friends?.circle,
+            hasPlan: friends?.plans.plan(for: viewModel.movie) != nil,
+            isOpeningPlan: isOpeningPlan,
+            onPlan: { Task { await openPlan() } },
             onShowtimes: { isShowingShowtimes = true }
         )
         .showsToSiri(viewModel.movie)
@@ -30,6 +35,9 @@ struct MoviePageScreen: View {
         .sheet(isPresented: $isShowingShowtimes) {
             ShowtimesView(viewModel: ShowtimesViewModel(movie: viewModel.movie, apiClient: apiClient))
                 .closesWhenNavigating()
+        }
+        .sheet(item: $planSheet) { sheet in
+            if let friends { PlanSheetView(sheet: sheet, friends: friends) }
         }
         .alert(
             "Couldn't Update Movie",
@@ -46,6 +54,19 @@ struct MoviePageScreen: View {
             }
         }
     }
+
+    /// Looks for a plan a friend may have just started before making another.
+    private func openPlan() async {
+        guard let friends, !isOpeningPlan else { return }
+        isOpeningPlan = true
+        defer { isOpeningPlan = false }
+        if friends.plans.plan(for: viewModel.movie) == nil { await friends.plans.load() }
+        if let plan = friends.plans.plan(for: viewModel.movie) {
+            planSheet = .see(plan.id)
+        } else {
+            planSheet = .make(friends.draft(for: viewModel.movie, wanting: viewModel.friends))
+        }
+    }
 }
 
 /// The page's content, apart from the loading so it can be snapshot-tested.
@@ -53,6 +74,9 @@ struct MoviePageContentView: View {
     let viewModel: MoviePageViewModel
     let websiteURL: URL
     var circle: FriendCircle?
+    var hasPlan = false
+    var isOpeningPlan = false
+    var onPlan: () -> Void = {}
     var onShowtimes: () -> Void = {}
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -141,7 +165,11 @@ struct MoviePageContentView: View {
     }
 
     @ViewBuilder private var friendsBox: some View {
-        if !viewModel.friends.isEmpty { MovieFriendsBox(friends: viewModel.friends, circle: circle) }
+        if !viewModel.friends.isEmpty {
+            MovieFriendsBox(
+                friends: viewModel.friends, circle: circle, hasPlan: hasPlan, isOpening: isOpeningPlan, onPlan: onPlan
+            )
+        }
     }
 
     // MARK: - Buttons
