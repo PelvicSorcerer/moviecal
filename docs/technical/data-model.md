@@ -123,6 +123,7 @@ Friends circles (MOV-636, `20261227040000_mov_636_friend_circles.sql`):
   | `friend_circle_shared_movies()` | any member | `movie_id` and the `member_ids` who also want to see it |
   | `current_friend_circle_id()` | anyone | their circle, or null; the read policies use it |
 
+- No function renames a circle, changes a member's name, or previews a link. Signed-in clients can't do these directly either.
 - Refusals: `42501` not allowed (the same for someone in no circle), `22023` a bad name or hash, `MC001` already in a circle, `MC002` the circle has its 20 people.
 - Every function that writes to an existing circle locks its row `FOR UPDATE` first, so changes to one circle happen one at a time. Joining rechecks the link and counts the members under that lock.
 - Replacing the link does not remove anyone. Removing someone does not replace the link, so a person who still has a live link can join again until it is replaced.
