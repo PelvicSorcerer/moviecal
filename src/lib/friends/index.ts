@@ -7,10 +7,12 @@ import {
   toUtcIsoString,
 } from '../watchlist';
 import { FriendsError, accessDenied } from './errors';
+import { readId } from './read-id';
 import type {
   CircleInvite,
   CirclePreview,
   CircleView,
+  CountableList,
   FriendsRepository,
   OwnCircle,
   SharedMovie,
@@ -197,6 +199,42 @@ export async function removeMember(
   return invite;
 }
 
+/** The caller's shared lists by name. My Watchlist always counts, so it isn't one. */
+export async function listCountableLists(
+  { repository, userId }: Actor,
+): Promise<CountableList[]> {
+  if (!await repository.getOwnCircle(userId)) {
+    throw accessDenied();
+  }
+
+  return (await repository.listCountableLists(userId))
+    .map(({ counts, id, name }) => ({ counts, id, name }))
+    .sort((left, right) => (
+      left.name.localeCompare(right.name, 'en') || left.id.localeCompare(right.id)
+    ));
+}
+
+/** Turns one shared list on or off for the caller, and for nobody else. */
+export async function setListCounts(
+  { counts, repository, userId, watchlistId }: Actor & { counts: unknown; watchlistId: string },
+): Promise<void> {
+  if (typeof counts !== 'boolean') {
+    throw new FriendsError('invalid_input', 'Say whether the list counts, with true or false.');
+  }
+
+  const id = readId(watchlistId);
+
+  if (id !== null && await repository.setListCounts(id, counts)) {
+    return;
+  }
+
+  // The database gives one refusal for everything, so look for the circle. The
+  // answer is the same for a personal list, one they aren't on and no list at all.
+  throw await repository.getOwnCircle(userId)
+    ? new FriendsError('list_not_found', 'Shared list not found.')
+    : accessDenied();
+}
+
 /** The movies the caller shares with their circle, soonest release first. */
 export async function listSharedMovies(repository: FriendsRepository): Promise<SharedMovie[]> {
   const shared = await repository.listSharedMovies();
@@ -204,10 +242,10 @@ export async function listSharedMovies(repository: FriendsRepository): Promise<S
   const movies = new Map(rows.map((row) => [row.id, mapWatchlistMovieRow(row)]));
 
   return shared
-    .flatMap(({ memberIds, movieId }) => {
+    .flatMap(({ alreadyKnown, memberIds, movieId }) => {
       const movie = movies.get(movieId);
 
-      return movie ? [{ memberIds, movie }] : [];
+      return movie ? [{ alreadyKnown, memberIds, movie }] : [];
     })
     .sort((left, right) => (
       (left.movie.releaseDate ?? '9999').localeCompare(right.movie.releaseDate ?? '9999')

@@ -5,6 +5,7 @@ import {
 } from '../../../src/lib/friends';
 import type { WatchlistMovieRow } from '../../../src/lib/watchlist';
 
+interface SharedList { id: string; memberUserIds: string[]; movieIds: number[]; name: string }
 interface Member { circleId: string; id: string; joinedAt: string; name: string; userId: string }
 
 /**
@@ -15,6 +16,9 @@ export function createFriendsWorld(movies: WatchlistMovieRow[] = []) {
   const circles = new Map<string, string>();
   const links: Array<{ circleId: string; expiresAt: number; hash: string; revoked: boolean }> = [];
   const wants = new Map<string, number[]>();
+  const lists: SharedList[] = [];
+  /** Choices belong to a place in a circle, so they go with the member id. */
+  const counted: Array<{ listId: string; memberId: string }> = [];
   let members: Member[] = [];
   let count = 0;
 
@@ -30,6 +34,14 @@ export function createFriendsWorld(movies: WatchlistMovieRow[] = []) {
   const drop = (id?: string) => {
     members = members.filter((member) => member.id !== id);
   };
+
+  const isCounted = (userId: string, listId: string) =>
+    counted.some((choice) => choice.listId === listId && choice.memberId === own(userId)?.id);
+  /** The shared lists that count for someone and have this movie. */
+  const countedListsWith = (userId: string, movieId: number) => lists.filter((list) =>
+    list.memberUserIds.includes(userId) && isCounted(userId, list.id) && list.movieIds.includes(movieId));
+  const isWanted = (userId: string, movieId: number) =>
+    (wants.get(userId) ?? []).includes(movieId) || countedListsWith(userId, movieId).length > 0;
 
   /** What the repository does when this person calls it. */
   function repositoryFor(actorId: string): FriendsRepository {
@@ -80,16 +92,28 @@ export function createFriendsWorld(movies: WatchlistMovieRow[] = []) {
         return true;
       },
       async leaveCircle() { drop(own(actorId)?.id); },
+      async listCountableLists(userId) {
+        return lists.filter(({ memberUserIds }) => memberUserIds.includes(userId))
+          // The rest of the list is here on purpose, like the user id above.
+          .map((list) => ({ ...list, counts: isCounted(userId, list.id) }));
+      },
       async listMovies(ids) { return movies.filter(({ id }) => ids.includes(id)); },
       async listSharedMovies(movieId) {
         const friends = peopleIn(own(actorId)?.circleId).filter(({ userId }) => userId !== actorId);
-        return (own(actorId) ? wants.get(actorId) ?? [] : [])
+        const everyId = new Set([...wants.values(), ...lists.map((list) => list.movieIds)].flat());
+        return [...everyId]
+          .filter((id) => own(actorId) && isWanted(actorId, id))
           .filter((id) => movieId === undefined || id === movieId)
-          .map((id) => ({
-            memberIds: friends.filter(({ userId }) => wants.get(userId)?.includes(id))
-              .map((friend) => friend.id),
-            movieId: id,
-          }))
+          .map((id) => {
+            const named = friends.filter(({ userId }) => isWanted(userId, id));
+            const mine = countedListsWith(actorId, id);
+            return {
+              alreadyKnown: named.every(({ userId }) =>
+                countedListsWith(userId, id).some((list) => mine.includes(list))),
+              memberIds: named.map((friend) => friend.id),
+              movieId: id,
+            };
+          })
           .filter(({ memberIds }) => memberIds.length > 0);
       },
       async removeMember(memberId) {
@@ -110,10 +134,26 @@ export function createFriendsWorld(movies: WatchlistMovieRow[] = []) {
         links.push({ circleId, expiresAt, hash, revoked: false });
         return new Date(expiresAt).toISOString();
       },
+      async setListCounts(watchlistId, counts) {
+        const memberId = own(actorId)?.id;
+        const list = lists.find(({ id }) => id === watchlistId);
+        if (!memberId || !list?.memberUserIds.includes(actorId)) return false;
+        const index = counted.findIndex((choice) =>
+          choice.listId === watchlistId && choice.memberId === memberId);
+        if (counts && index < 0) counted.push({ listId: watchlistId, memberId });
+        if (!counts && index >= 0) counted.splice(index, 1);
+        return true;
+      },
     };
   }
 
   return {
+    /** A shared list with unwatched movies on it. Returns its id. */
+    addSharedList(name: string, memberUserIds: string[], movieIds: number[]) {
+      const id = nextId();
+      lists.push({ id, memberUserIds, movieIds, name });
+      return id;
+    },
     expireLinks() { for (const link of links) link.expiresAt = Date.now() - 1; },
     memberIdOf: (userId: string) => own(userId)!.id,
     repositoryFor,

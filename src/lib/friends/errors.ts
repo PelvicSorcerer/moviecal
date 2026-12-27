@@ -2,6 +2,7 @@ export type FriendsErrorCode =
   | 'invalid_input'
   | 'access_denied'
   | 'member_not_found'
+  | 'list_not_found'
   | 'invite_unavailable'
   | 'already_in_circle'
   | 'circle_full'
@@ -20,6 +21,7 @@ const STATUS: Record<FriendsErrorCode, number> = {
   invalid_input: 400,
   access_denied: 403,
   member_not_found: 404,
+  list_not_found: 404,
   invite_unavailable: 404,
   already_in_circle: 409,
   circle_full: 409,

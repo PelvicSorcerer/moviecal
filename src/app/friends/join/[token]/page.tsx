@@ -19,8 +19,8 @@ const STEPS = [
 ];
 
 // The same words as the app's own join screen (CircleForms.swift).
-const WILL_SEE = ['Your name', 'Movies on My Watchlist that are on theirs too'];
-const WONT_SEE = ['The rest of your watchlist', 'What you’ve watched', 'Your email or your other lists'];
+const WILL_SEE = ['Your name', 'Movies you want to see that they do too'];
+const WONT_SEE = ['The rest of your movies', 'What you’ve watched', 'Your email or your lists'];
 
 function SeenList({ title, items }: { title: string; items: string[] }) {
   return (
@@ -66,6 +66,10 @@ export default async function FriendsInvitePage(
       <Card as="section" title="What friends see" description="You can leave a circle at any time.">
         <div className="flex flex-col gap-4">
           <SeenList title="They’ll see" items={WILL_SEE} />
+          <p className="text-sm text-muted">
+            Movies you want to see are the ones on My Watchlist, plus any shared list you choose to
+            count.
+          </p>
           <SeenList title="They won’t see" items={WONT_SEE} />
         </div>
       </Card>

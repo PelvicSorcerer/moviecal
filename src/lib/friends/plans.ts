@@ -3,6 +3,7 @@ import { getMovieDetails, TMDbRequestError } from '../tmdb/client';
 import { parseMovieId } from '../tmdb/movie-id';
 import { FriendsError, accessDenied, planNotFound } from './errors';
 import { confirmTimes, isPast, isPlanOver, readNewTimes } from './plan-times';
+import { readId } from './read-id';
 import type {
   ConfirmedPlanTime,
   FriendPlansRepository,
@@ -20,15 +21,6 @@ interface PlanActor {
 }
 
 type OnePlan = PlanActor & { planId: string };
-
-const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
-
-/** Swift writes a UUID in capitals. Null for anything that isn't one. */
-function readId(value: unknown): string | null {
-  const id = typeof value === 'string' ? value.toLowerCase() : '';
-
-  return UUID.test(id) ? id : null;
-}
 
 function readIds(value: unknown): Array<string | null> {
   if (!Array.isArray(value)) {

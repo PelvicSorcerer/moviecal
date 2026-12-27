@@ -1,6 +1,6 @@
 /**
- * MOV-637: three people create, join, share and leave a circle through the v1
- * routes, against a real database.
+ * MOV-637 and MOV-658: three people create, join, share and leave a circle, and
+ * choose which lists count, through the v1 routes, against a real database.
  *
  * Lane: real-stack (npm run lane:real-stack)
  */
@@ -12,6 +12,8 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest
 import * as circleRoute from '../src/app/api/v1/friends/route';
 import * as inviteRoute from '../src/app/api/v1/friends/invite/route';
 import * as joinRoute from '../src/app/api/v1/friends/join/route';
+import * as listsRoute from '../src/app/api/v1/friends/lists/route';
+import * as listRoute from '../src/app/api/v1/friends/lists/[watchlistId]/route';
 import * as meRoute from '../src/app/api/v1/friends/me/route';
 import * as memberRoute from '../src/app/api/v1/friends/members/[memberId]/route';
 import * as moviesRoute from '../src/app/api/v1/friends/movies/route';
@@ -58,6 +60,10 @@ const shared = async (person: Person) => Object.fromEntries(
 );
 const friendsOn = async (person: Person, tmdbId: number) => (await call(person, (request) =>
   movieRoute.GET(request, { params: Promise.resolve({ tmdbId: String(tmdbId) }) }))).body.friends;
+
+const listsOf = async (person: Person) => (await call(person, listsRoute.GET)).body.lists;
+const setCounts = (person: Person, watchlistId: string, counts: boolean) => call(person, (request) =>
+  listRoute.PUT(request, { params: Promise.resolve({ watchlistId }) }), { counts });
 
 async function want(person: Person, ...wanted: typeof movies) {
   const list = await admin.rpc('ensure_personal_watchlist_for_user', { target_user_id: person.id });
@@ -172,5 +178,69 @@ describe('v1 friends routes — real database', () => {
     expect((await call(ana, meRoute.DELETE)).status).toBe(204);
     expect(await show(ben)).toMatchObject({ isInCharge: true, members: [{ name: 'Benny' }] });
     expect(await shared(ben)).toEqual({});
+    expect((await call(ben, meRoute.DELETE)).status).toBe(204);
+  }, 60_000);
+
+  it('counts a shared list only for whoever turns it on', async () => {
+    const [ana, ben, cat] = people;
+    const tmdbId = 1_600_000_000 + randomInt(100_000_000);
+    const movie = await admin.from('movies').insert({ title: 'MOV-658', tmdb_id: tmdbId })
+      .select('id').single();
+    expect(movie.error).toBeNull();
+    movies.push({ id: movie.data!.id, tmdbId });
+    const list = await admin.from('watchlists')
+      .insert({ kind: 'shared', name: 'MOV-658 night', owner_user_id: ana.id }).select('id').single();
+    expect(list.error).toBeNull();
+    const id = list.data!.id;
+    expect((await admin.from('watchlist_items')
+      .insert({ movie_id: movie.data!.id, watchlist_id: id })).error).toBeNull();
+    const personal = await admin.rpc('ensure_personal_watchlist_for_user', { target_user_id: ana.id });
+
+    expect((await call(ana, listsRoute.GET)).status).toBe(403);
+    expect((await setCounts(ana, id, true)).status).toBe(403);
+    await call(ana, circleRoute.POST, { memberName: 'Ana', name: 'Film club' });
+    const token = await newToken(ana);
+    await join(ben, token, 'Ben');
+    await join(cat, token, 'Cat');
+    const [anaId, benId] = (await show(ana)).members.map((member: { id: string }) => member.id);
+
+    // Ben is invited but hasn't joined the list, and Cat isn't on it at all.
+    expect((await admin.from('watchlist_memberships')
+      .insert({ role: 'editor', user_id: ben.id, watchlist_id: id })).error).toBeNull();
+    for (const person of [ben, cat]) {
+      expect(await listsOf(person)).toEqual([]);
+      expect(await setCounts(person, id, true))
+        .toMatchObject({ body: { code: 'list_not_found' }, status: 404 });
+    }
+    expect((await setCounts(ana, personal.data!, true)).status).toBe(404);
+    expect((await setCounts(ana, randomUUID(), true)).status).toBe(404);
+
+    expect((await admin.from('watchlist_memberships').update({ accepted_at: new Date().toISOString() })
+      .eq('watchlist_id', id).eq('user_id', ben.id)).error).toBeNull();
+    expect(await listsOf(ana)).toEqual([{ counts: false, id, name: 'MOV-658 night' }]);
+
+    for (const attempt of [id.toUpperCase(), id]) {
+      expect((await setCounts(ana, attempt, true)).status).toBe(204);
+    }
+    expect(await listsOf(ana)).toEqual([{ counts: true, id, name: 'MOV-658 night' }]);
+    expect(await listsOf(ben)).toEqual([{ counts: false, id, name: 'MOV-658 night' }]);
+    expect((await shared(ana))[tmdbId]).toBeUndefined();
+
+    expect((await setCounts(ben, id, true)).status).toBe(204);
+    const entry = (await call(ana, moviesRoute.GET)).body.movies
+      .find((each: { movie: { tmdbId: number } }) => each.movie.tmdbId === tmdbId);
+    expect(entry).toMatchObject({ alreadyKnown: true, memberIds: [benId] });
+    expect(await friendsOn(ana, tmdbId)).toEqual([{ id: benId, name: 'Ben' }]);
+    expect(await friendsOn(ben, tmdbId)).toEqual([{ id: anaId, name: 'Ana' }]);
+
+    // Cat wants it on their own list, so it is news again.
+    await want(cat, { id: movie.data!.id, tmdbId });
+    expect((await call(ana, moviesRoute.GET)).body.movies
+      .find((each: { movie: { tmdbId: number } }) => each.movie.tmdbId === tmdbId).alreadyKnown).toBe(false);
+
+    expect((await setCounts(ana, id, false)).status).toBe(204);
+    expect((await shared(ana))[tmdbId]).toBeUndefined();
+    expect(await friendsOn(ana, tmdbId)).toEqual([]);
+    expect((await listsOf(ana))[0].counts).toBe(false);
   }, 60_000);
 });
