@@ -250,10 +250,12 @@ Members come longest in the circle first, and the first is in charge. `id` belon
 | `POST /api/v1/friends/preview` | `{ token }` | `200` `{ alreadyJoined, circle: { name, memberNames } }`; joins nothing |
 | `POST /api/v1/friends/join` | `{ token, memberName }` | `200` `{ joined, circle }`; `joined` is `false`, and nothing changes, for someone already in it |
 | `DELETE /api/v1/friends/members/{id}` (in charge) | | `200` `{ invite: { inviteUrl, expiresAt } \| null }` |
+| `GET /api/v1/friends/movies` | | `200` `{ movies: { movie, memberIds }[] }` |
 
 - A circle's name has 1 to 80 characters and a person's 1 to 40. Spaces are tidied first.
 - `inviteUrl` is `{site}/friends/join/{token}` and lasts seven days. It is a secret, returned only once and never logged. Send the token only in a body.
 - Removing someone also replaces the link, so that they can't come back with it. `invite` is the new link, or `null` when there was no live one. If the removal fails after that, the old link has already stopped working.
+- `movies` holds each movie on the caller's My Watchlist, unwatched, that someone else in the circle also has there, unwatched. `movie` has the usual shape and `memberIds` says who. Soonest release first, unknown dates last. `[]` for someone in no circle.
 - Leaving, being removed, and deleting an account take effect on everyone's next request.
 
 Refusals carry a `code` beside `error`:
@@ -402,11 +404,13 @@ Everything the movie page shows about one movie, and where it stands for the cal
     "lists": [
       { "watchlistId": "list-id", "name": "My watchlist", "itemId": "item-id" }
     ],
-    "watchedAt": "2026-12-25T10:00:00.000Z"
+    "watchedAt": "2026-12-25T10:00:00.000Z",
+    "friends": [{ "id": "member-id", "name": "Ben" }]
   }
   ```
 
-- Every field is always present. In `movie`, only `tmdbId` and `title` are sure to have a value: an unknown value is `null` and an unknown list is `[]`. `imdbId` is `null` here when unknown, where endpoints that return items leave it out. In a cast member, `character` and `profilePath` can be `null`.
+- `friends` holds the people in the caller's circle who want to see the movie too, under the same rule as `GET /api/v1/friends/movies`. It is left out when the caller is in no circle, and when that part could not be read. `[]` means nobody.
+- Every other field is always present. In `movie`, only `tmdbId` and `title` are sure to have a value: an unknown value is `null` and an unknown list is `[]`. `imdbId` is `null` here when unknown, where endpoints that return items leave it out. In a cast member, `character` and `profilePath` can be `null`.
 - `cast` has at most 15 people, in TMDb's order. `profilePath` is a TMDb image path, like `posterPath`.
 - `trailerUrl` is always a YouTube link.
 - `lists` holds the caller's lists that have the movie, personal list first, under the same access rules as `GET /api/v1/movies/saved`. `itemId` is the ID that the item and watched endpoints take. A list the caller cannot open never appears.
