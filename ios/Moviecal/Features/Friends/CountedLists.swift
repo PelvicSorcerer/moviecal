@@ -50,6 +50,9 @@ final class CountedLists {
         !hasAnswered && lists?.isEmpty == false && lists?.contains(where: isOn) == false
     }
 
+    /// Whether it is known if there is anything to ask.
+    var isSettled: Bool { lists != nil || loadFailed }
+
     var hasListsOff: Bool { lists?.contains { !isOn($0) } == true }
 
     /// What the list's switch shows.

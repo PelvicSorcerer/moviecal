@@ -18,6 +18,7 @@ struct FriendsView: View {
     }
 
     @Environment(AppNavigator.self) private var navigator: AppNavigator?
+    @Environment(PlanNotifications.self) private var notifications: PlanNotifications?
     @State private var path: [Place] = []
     @State private var sheet: Sheet?
 
@@ -32,6 +33,7 @@ struct FriendsView: View {
                 sharedFailed: viewModel.shared.loadFailed,
                 asksForLists: viewModel.lists.shouldAsk,
                 hasListsOff: viewModel.lists.hasListsOff,
+                offersNotifications: viewModel.lists.isSettled && notifications?.shouldOffer == true,
                 plans: viewModel.plans.plans,
                 planNews: viewModel.plans.news,
                 plansFailed: viewModel.plans.loadFailed,
@@ -44,6 +46,8 @@ struct FriendsView: View {
                 },
                 onLists: { path = [.lists] },
                 onJustMyWatchlist: viewModel.lists.answer,
+                onTurnOnNotifications: { Task { await notifications?.turnOn() } },
+                onNoNotifications: { notifications?.turnOff() },
                 onMovie: { path = [.movie(MovieOpening(movie: $0))] },
                 onPlan: { path = [.plan($0)] },
                 onRetry: { await viewModel.load() }
@@ -117,6 +121,7 @@ struct FriendsContentView: View {
     var sharedFailed = false
     var asksForLists = false
     var hasListsOff = false
+    var offersNotifications = false
     var plans: [MoviePlan]?
     var planNews: (MoviePlan) -> PlanNews? = { _ in nil }
     var plansFailed = false
@@ -127,6 +132,8 @@ struct FriendsContentView: View {
     var onInvite: () -> Void = {}
     var onLists: () -> Void = {}
     var onJustMyWatchlist: () -> Void = {}
+    var onTurnOnNotifications: () -> Void = {}
+    var onNoNotifications: () -> Void = {}
     var onMovie: (Movie) -> Void = { _ in }
     var onPlan: (MoviePlan.ID) -> Void = { _ in }
     var onRetry: () async -> Void = {}
@@ -152,7 +159,12 @@ struct FriendsContentView: View {
                     Button(action: onOpen) { CircleRow(circle: circle) }
                         .accessibilityIdentifier("friends.circle")
                 }
-                if asksForLists { ListsQuestionSection(onChoose: onLists, onDismiss: onJustMyWatchlist) }
+                // One question at a time.
+                if asksForLists {
+                    ListsQuestionSection(onChoose: onLists, onDismiss: onJustMyWatchlist)
+                } else if offersNotifications {
+                    NotificationsOfferSection(onTurnOn: onTurnOnNotifications, onNotNow: onNoNotifications)
+                }
                 PlansSection(
                     plans: plans ?? [], news: planNews, loadFailed: plansFailed, onOpen: onPlan, onRetry: onRetry
                 )
