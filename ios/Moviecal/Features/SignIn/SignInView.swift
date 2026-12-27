@@ -7,6 +7,7 @@ struct SignInView: View {
     @State private var viewModel: SignInViewModel
     @State private var isPasswordShown: Bool
     @State private var openPage: SitePage?
+    @Environment(JoinListViewModel.self) private var joinList: JoinListViewModel?
     private let authStore: AuthStore
     private let socialSignIn: SocialSignInViewModel
     private let links: SiteLinks
@@ -31,6 +32,7 @@ struct SignInView: View {
                 if let deletedAccount = authStore.deletedAccount {
                     DeletedAccountSection(notice: deletedAccount) { openPage = .removeFromAppleAccount }
                 }
+                if joinList?.isWaitingForSignIn == true { WaitingInviteSection() }
 
                 Section {
                     VStack(spacing: 12) {
@@ -109,6 +111,19 @@ struct SignInView: View {
             get: { socialSignIn.question != nil },
             set: { if !$0 { socialSignIn.cancel() } }
         )
+    }
+}
+
+/// Says that an invite link was kept, since nothing else shows it until then.
+private struct WaitingInviteSection: View {
+    static let message = "Your invite is waiting. Sign in to see it."
+
+    var body: some View {
+        Section {
+            Label(Self.message, systemImage: "person.2")
+                .accessibilityIdentifier("signIn.inviteWaiting")
+                .onAppear { AccessibilityNotification.Announcement(Self.message).post() }
+        }
     }
 }
 

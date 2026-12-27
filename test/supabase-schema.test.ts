@@ -452,3 +452,47 @@ describe('friend circles migration (MOV-636)', () => {
     expect(steps).toEqual([...steps].sort((a, b) => a - b));
   });
 });
+
+describe('movie plans migration (MOV-643)', () => {
+  const sql = readFileSync('supabase/migrations/20261227050000_mov_643_movie_plans.sql', 'utf8');
+  const tables = ['friend_plans', 'friend_plan_people', 'friend_plan_times', 'friend_plan_marks'];
+
+  it('only adds: it changes no existing table, function, or row, and adds no trigger', () => {
+    expect(sql).not.toMatch(/^(drop|update|delete|truncate|insert)\b|create or replace|create trigger/im);
+    expect(sql.match(/(?<=^create table public\.)\w+/gm)).toEqual(tables);
+    for (const name of sql.match(/(?<=^alter table public\.)\w+/gm) ?? []) expect(tables).toContain(name);
+  });
+
+  it('lets clients read through one rule, and write nothing', () => {
+    for (const table of tables) {
+      expect(sql).toContain(`alter table public.${table} enable row level security;`);
+      expect(sql).toContain(`revoke all on table public.${table} from public, anon, authenticated;`);
+    }
+    expect(sql.match(/^grant .* on table .* to authenticated;/gm))
+      .toEqual(tables.map((table) => `grant select on table public.${table} to authenticated;`));
+    expect(sql.match(/^  for \w+$/gm)).toEqual(tables.map(() => '  for select'));
+    expect(sql.match(/^  using \(\w+ in \(select public\.current_friend_plan_ids\(\)\)\);$/gm)).toHaveLength(4);
+  });
+
+  it('revokes every function it creates, and grants only those people call', () => {
+    const created = [...sql.matchAll(/^create function public\.(\w+)\(/gm)].map(([, name]) => name);
+    const revoked = sql.match(/^revoke all on function([\s\S]*?)from public, anon, authenticated, service_role;/m)?.[1];
+    const granted = sql.match(/^grant execute on function([\s\S]*?)to authenticated;/m)?.[1];
+
+    expect(created).toHaveLength(9);
+    for (const name of created) {
+      expect(revoked).toContain(`public.${name}(`);
+      expect(granted?.includes(`public.${name}(`))
+        .toBe(!['lock_friend_plan', 'insert_friend_plan_times'].includes(name));
+    }
+    expect(sql.match(/^set search_path = ''$/gm)).toHaveLength(9);
+  });
+
+  // Anything that waits while holding the plan can deadlock with an account deletion.
+  it('waits for only its first lock', () => {
+    const waits = [...sql.matchAll(/^\s*for (?:update|key share);$/gm)].map(({ index }) =>
+      [...sql.slice(0, index).matchAll(/^create function public\.(\w+)\(/gm)].at(-1)?.[1]);
+
+    expect(waits).toEqual(['lock_friend_plan', 'start_friend_plan']);
+  });
+});
