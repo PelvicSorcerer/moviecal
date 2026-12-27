@@ -3,6 +3,8 @@ import { describe, expect, it } from 'vitest';
 import {
   buildCalendarEventUid,
   buildCalendarFeed,
+  buildShowingEventUid,
+  type CalendarShowing,
   escapeCalendarText,
   foldCalendarLine,
   formatCalendarDate,
@@ -248,5 +250,88 @@ describe('buildCalendarFeed', () => {
     expect(feed).not.toContain('BEGIN:VEVENT');
     expect(feed).toContain('BEGIN:VCALENDAR');
     expect(feed).toContain('END:VCALENDAR');
+  });
+});
+
+describe('showings in the calendar feed', () => {
+  const showing: CalendarShowing = {
+    city: 'Memphis',
+    format: 'IMAX',
+    link: 'https://tickets.example/1',
+    planCreatedAt: '2027-01-01T10:00:00.123456+00:00',
+    planId: 'plan-1',
+    runtimeMinutes: 136,
+    source: 'amc',
+    startsAt: '2027-01-08T19:00',
+    theaterName: 'Malco Paradiso',
+    timeZone: 'America/Chicago',
+    title: 'Dune; Part One, Again',
+  };
+  const now = new Date('2027-01-02T00:00:00Z');
+  const linesOf = (...showings: CalendarShowing[]) =>
+    buildCalendarFeed({ items: [], now, showings, userId: 'user-1' })
+      .replace(/\r\n /g, '').split('\r\n').slice(5, -2);
+
+  it('writes a timed event with the theater, format and link', () => {
+    expect(linesOf(showing)).toEqual([
+      'BEGIN:VEVENT',
+      `UID:${buildShowingEventUid('user-1', 'plan-1')}`,
+      'DTSTAMP:20270101T100000Z',
+      'DTSTART:20270109T010000Z',
+      'DTEND:20270109T031600Z',
+      'SUMMARY:Dune\\; Part One\\, Again',
+      'LOCATION:Malco Paradiso\\, Memphis',
+      'DESCRIPTION:IMAX\\n\\nTickets: https://tickets.example/1',
+      'STATUS:CONFIRMED',
+      'END:VEVENT',
+    ]);
+  });
+
+  it('takes two and a half hours for an unknown running time, and leaves out what is missing', () => {
+    const lines = linesOf({
+      ...showing, city: null, format: null, link: null, runtimeMinutes: null, source: null,
+    });
+    expect(lines).toContain('DTEND:20270109T033000Z');
+    expect(lines).toContain('LOCATION:Malco Paradiso');
+    expect(lines.join()).not.toContain('DESCRIPTION');
+  });
+
+  it('credits a source that asks for it', () => {
+    expect(linesOf({ ...showing, source: 'api-cinema' })).toContain(
+      'DESCRIPTION:IMAX\\n\\nTickets: https://tickets.example/1\\n\\nShowtimes from API Cinéma: https://api-cinema.com',
+    );
+  });
+
+  it('keeps what a person typed on its own line', () => {
+    const lines = linesOf({ ...showing, theaterName: 'The\rEND:VEVENT\u0007 Drive-In' });
+    expect(lines).toContain('LOCATION:The END:VEVENT Drive-In\\, Memphis');
+    expect(lines).toHaveLength(10);
+  });
+
+  it('gives each person and plan an id of its own that doesn’t depend on the time', () => {
+    const uid = (lines: string[]) => lines[1];
+    expect(uid(linesOf({ ...showing, startsAt: '2027-01-09T12:00' }))).toBe(uid(linesOf(showing)));
+    expect(new Set([
+      buildShowingEventUid('user-1', 'plan-1'),
+      buildShowingEventUid('user-1', 'plan-2'),
+      buildShowingEventUid('user-2', 'plan-1'),
+      buildCalendarEventUid('user-1', 603),
+    ]).size).toBe(4);
+  });
+
+  it('keeps past showings for 30 days, and sorts by the moment they start', () => {
+    const at = (startsAt: string, timeZone = 'UTC') => ({ ...showing, planId: startsAt, startsAt, timeZone });
+    expect(linesOf(
+      at('2027-01-08T19:00', 'America/New_York'),
+      at('2027-01-08T18:30', 'America/Chicago'),
+      at('2027-01-08T23:00'),
+      at('2026-12-03T00:00'),
+      at('2026-12-02T23:59'),
+    ).filter((line) => line.startsWith('DTSTART'))).toEqual([
+      'DTSTART:20261203T000000Z',
+      'DTSTART:20270108T230000Z',
+      'DTSTART:20270109T000000Z',
+      'DTSTART:20270109T003000Z',
+    ]);
   });
 });

@@ -9,6 +9,7 @@ import {
   isE2ETestModeEnabled,
 } from '../../../../lib/e2e/fixtures';
 import { resolveCalendarTokenOwner } from '../../../../lib/calendar-tokens';
+import { listCalendarShowings } from '../../../../lib/supabase/calendar-showings';
 import { createSupabaseCalendarTokenRepository } from '../../../../lib/supabase/calendar-tokens';
 import { createSupabaseWatchlistRepository } from '../../../../lib/supabase/watchlist';
 import { listCalendarWatchlistItems } from '../../../../lib/watchlist';
@@ -62,13 +63,22 @@ export async function GET(
     return new Response('Not Found', { status: 404 });
   }
 
-  const items = await listCalendarWatchlistItems({
-    repository: createWatchlistRepository(),
-    userId: ownerId,
-  });
+  // If either can't be read, the request fails. A calendar app then keeps what it
+  // has, where a shorter calendar would take events away.
+  const [items, showings] = await Promise.all([
+    listCalendarWatchlistItems({
+      repository: createWatchlistRepository(),
+      userId: ownerId,
+    }),
+    listCalendarShowings({
+      adminClient: createServerSupabaseServiceRoleClient(),
+      userId: ownerId,
+    }),
+  ]);
 
   const ics = buildCalendarFeed({
     items,
+    showings,
     userId: ownerId,
   });
 

@@ -161,7 +161,9 @@ export default function PrivacyPage() {
         <p>
           Your calendar link is private but needs no password. Anyone who has it can read the movies in
           your calendar: their titles, release dates and descriptions, and the names of the lists they are
-          on. This includes movies on shared lists. The calendar app you add it to, such as Apple Calendar
+          on. This includes movies on shared lists. If you are going to the time picked in a movie plan
+          with friends, they can also read the movie, theater, time and any format and ticket link, but
+          not who is going. The calendar app you add it to, such as Apple Calendar
           or Google Calendar, receives the same information. If the link gets out, reset it on the{' '}
           <TextLink href="/settings/calendar">Calendar page</TextLink> and the old one stops working.
         </p>

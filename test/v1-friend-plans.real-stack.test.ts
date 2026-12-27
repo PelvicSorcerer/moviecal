@@ -1,6 +1,7 @@
 /**
  * MOV-644: three people plan a movie through the v1 routes, from starting to
  * picking and cancelling, against a real database. Only showtimes are stubbed.
+ * MOV-645: each step shows in the calendar feeds of the people going, and only theirs.
  *
  * Lane: real-stack (npm run lane:real-stack)
  */
@@ -12,6 +13,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest
 const lookUpShowtimes = vi.hoisted(() => vi.fn());
 vi.mock('../src/lib/showtimes/lookup', () => ({ lookUpShowtimes }));
 
+import { GET as calendarFeed } from '../src/app/api/calendar/[token]/route';
 import * as circleRoute from '../src/app/api/v1/friends/route';
 import * as inviteRoute from '../src/app/api/v1/friends/invite/route';
 import * as joinRoute from '../src/app/api/v1/friends/join/route';
@@ -50,13 +52,27 @@ async function call(person: Person, handler: Handler, body?: unknown) {
   return { body: text ? JSON.parse(text) : null, status: response.status };
 }
 
+/** The timed events in someone's calendar feed. */
+async function showingsOf({ email, id }: Person): Promise<string[]> {
+  const response = await calendarFeed(
+    new Request('https://moviecal.test/api/calendar'),
+    { params: Promise.resolve({ token: `mov645-${id}` }) },
+  );
+  expect(response.status).toBe(200);
+  const feed = (await response.text()).replace(/\r\n /g, '');
+  expect(feed).not.toMatch(/Ana|Ben|Cat|Film club/);
+  expect(feed).not.toContain(email);
+
+  return feed.split('BEGIN:VEVENT').filter((event) => /DTSTART:/.test(event));
+}
+
 const goingOf = (plan: { people: Array<{ going: boolean | null; name: string }> }) =>
   plan.people.map(({ going, name }) => [name, going]);
 
 describe('v1 movie plan routes — real database', () => {
   beforeAll(async () => {
     expect((await admin.from('movies').insert({
-      raw_json: { poster_path: '/matrix.jpg' }, title: 'The Matrix', tmdb_id: tmdbId,
+      raw_json: { poster_path: '/matrix.jpg', runtime: 136 }, title: 'The Matrix', tmdb_id: tmdbId,
     })).error).toBeNull();
 
     for (let index = 0; index < 3; index += 1) {
@@ -67,6 +83,9 @@ describe('v1 movie plan routes — real database', () => {
       const signedIn = await createClient(url, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!, options)
         .auth.signInWithPassword(credentials);
       expect(signedIn.error).toBeNull();
+      expect((await admin.from('calendar_tokens').insert({
+        token: `mov645-${created.data.user!.id}`, user_id: created.data.user!.id,
+      })).error).toBeNull();
       people.push({
         email: credentials.email,
         id: created.data.user!.id,
@@ -153,27 +172,53 @@ describe('v1 movie plan routes — real database', () => {
     expect(answered.body.plan.people).toMatchObject([{ answer: 'times' }, { answer: 'times' }]);
     expect(answered.body.plan.times.map(({ markedBy }: { markedBy: string[] }) => markedBy.length))
       .toEqual([1, 2, 1]);
+    // Nothing is picked yet.
+    for (const person of people) expect(await showingsOf(person)).toEqual([]);
 
     expect((await call(ben, pickRoute.PUT, { timeId: third })).body.code).toBe('access_denied');
     const picked = (await call(ana, pickRoute.PUT, { timeId: second })).body.plan;
     expect(picked.pickedTimeId).toBe(second);
     expect(goingOf(picked)).toEqual([['Ana', true], ['Ben', true]]);
+    const [anaShowing, benShowing] = [await showingsOf(ana), await showingsOf(ben)];
+    expect(anaShowing).toHaveLength(1);
+    expect(anaShowing[0]).toMatch(/DTSTART:\d{8}T0[78]3000Z\r\nDTEND:.*\r\nSUMMARY:The Matrix\r\nLOCATION:The Drive-In\r\n/);
+    expect(benShowing).toHaveLength(1);
+    const [benUid] = benShowing[0].match(/UID:.*/)!;
+    expect(anaShowing[0]).not.toContain(benUid);
+    expect(await showingsOf(cat)).toEqual([]);
     expect((await call(ben, answerRoute.PUT, { notThisTime: true, timeIds: [] })).body.code)
       .toBe('time_picked');
     expect(goingOf((await call(ben, goingRoute.PUT, { going: false, timeId: second })).body.plan))
       .toEqual([['Ana', true], ['Ben', false]]);
+    expect(await showingsOf(ben)).toEqual([]);
+    expect(await showingsOf(ana)).toEqual(anaShowing);
     expect(goingOf((await call(ana, pickRoute.PUT, { timeId: third })).body.plan))
       .toEqual([['Ana', false], ['Ben', true]]);
+    expect(await showingsOf(ana)).toEqual([]);
+    const [moved] = await showingsOf(ben);
+    expect(moved).toContain(benUid);
+    expect(moved).toContain(`DTSTART:${year}0316T000000Z\r\nDTEND:${year}0316T021600Z`);
+    // With the chosen showing picked, its format, link and credit are there.
+    await call(ana, pickRoute.PUT, { timeId: first });
+    expect((await showingsOf(ana))[0]).toContain('LOCATION:Malco Paradiso\\, Memphis\r\nDESCRIPTION:IMAX\\n\\nTickets: https://go.api-cinema.com/c/x\\n\\nShowtimes from API Cinéma');
+    expect(await showingsOf(ben)).toEqual([]);
+    await call(ana, pickRoute.PUT, { timeId: third });
+    expect(await showingsOf(ben)).toEqual([moved]);
     expect((await call(ana, goingRoute.PUT, { going: true, timeId: second })).body.code)
       .toBe('picked_time_changed');
     expect((await call(ben, plansRoute.GET)).body.plans).toHaveLength(1);
 
     // Ana leaves, so Ben has been in the circle longest and manages it.
+    await call(ana, goingRoute.PUT, { going: true, timeId: third });
+    expect(await showingsOf(ana)).toHaveLength(1);
     expect((await call(ana, meRoute.DELETE)).status).toBe(204);
+    expect(await showingsOf(ana)).toEqual([]);
+    expect(await showingsOf(ben)).toEqual([moved]);
     expect((await call(ana, planRoute.GET)).body.code).toBe('plan_not_found');
     expect((await call(ben, planRoute.GET)).body.plan)
       .toMatchObject({ canManage: true, people: [{ name: 'Ben' }], startedBy: null });
     expect((await call(ben, planRoute.DELETE)).status).toBe(204);
+    expect(await showingsOf(ben)).toEqual([]);
     expect((await call(ben, plansRoute.GET)).body).toEqual({ plans: [] });
     expect(lookUpShowtimes).not.toHaveBeenCalled();
   }, 60_000);

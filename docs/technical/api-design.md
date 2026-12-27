@@ -13,6 +13,7 @@ Use Supabase auth for all interactive user-scoped endpoints. Frontend code may u
   - Returns `404` for an invalid token.
   - Returns one all-day `VEVENT` per watchlisted movie with a known `release_date`.
   - Aggregates movies from the token owner's personal watchlist plus every shared watchlist they can still access under the MVP rule documented in `docs/technical/calendar-feed-design.md`.
+  - Also has a timed event for each movie plan whose picked time the token owner is going to; see Movie plans in the same document.
   - Deduplicates the same `tmdb_id` across included watchlists before event generation.
 
 ## Authenticated user endpoints

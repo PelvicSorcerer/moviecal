@@ -1,9 +1,14 @@
 import { createHash } from 'node:crypto';
 
+import { SHOWTIMES_CREDITS, type ShowtimesSourceId } from './showtimes/shared';
+import { zonedTimeToDate } from './time-zones';
 import type { CalendarWatchlistItem } from './watchlist';
 
 const CALENDAR_LINE_ENDING = '\r\n';
 const CALENDAR_PROD_ID = '-//moviecal//EN';
+const MINUTE_MS = 60 * 1000;
+const DEFAULT_SHOWING_MINUTES = 150;
+const DAYS_PAST_SHOWINGS_STAY = 30;
 
 export type CalendarFeedEvent = {
   dtstart: string;
@@ -13,9 +18,30 @@ export type CalendarFeedEvent = {
   description: string;
 };
 
+/** The picked time of a movie plan that the feed's owner is going to. */
+export type CalendarShowing = {
+  city: string | null;
+  format: string | null;
+  /** From the server's own showtimes lookup, never from a person. */
+  link: string | null;
+  planCreatedAt: string;
+  planId: string;
+  runtimeMinutes: number | null;
+  /** The showtimes source, for the credit. Null when typed in. */
+  source: string | null;
+  /** The theater's own clock, as YYYY-MM-DDTHH:mm with no offset. */
+  startsAt: string;
+  theaterName: string;
+  timeZone: string;
+  title: string;
+};
+
 type BuildCalendarFeedOptions = {
   generatedAt?: Date;
   items: CalendarWatchlistItem[];
+  /** Decides which showings are too long ago. */
+  now?: Date;
+  showings?: CalendarShowing[];
   userId: string;
 };
 
@@ -36,6 +62,8 @@ function dedupeWatchlistItemsByTmdbId(
 export function buildCalendarFeed({
   generatedAt,
   items,
+  now = new Date(),
+  showings = [],
   userId,
 }: BuildCalendarFeedOptions): string {
   const events = dedupeWatchlistItemsByTmdbId(items)
@@ -64,6 +92,7 @@ export function buildCalendarFeed({
     'CALSCALE:GREGORIAN',
     'METHOD:PUBLISH',
     ...events.flatMap((event) => serializeCalendarEvent(event)),
+    ...serializeShowings(showings, userId, now),
     'END:VCALENDAR',
   ];
 
@@ -73,6 +102,15 @@ export function buildCalendarFeed({
 export function buildCalendarEventUid(userId: string, tmdbId: number): string {
   const digest = createHash('sha256')
     .update(`${userId}:${tmdbId}`)
+    .digest('hex');
+
+  return `${digest}@moviecal`;
+}
+
+/** Not from the time, so that picking another one moves the event. */
+export function buildShowingEventUid(userId: string, planId: string): string {
+  const digest = createHash('sha256')
+    .update(`${userId}:plan:${planId}`)
     .digest('hex');
 
   return `${digest}@moviecal`;
@@ -211,4 +249,53 @@ function serializeCalendarEvent(event: CalendarFeedEvent): string[] {
     'STATUS:CONFIRMED',
     'END:VEVENT',
   ].flatMap((line) => foldCalendarLine(line));
+}
+
+/** People type these, so nothing in them may end up as more than text on one line. */
+function toSingleLine(value: string): string {
+  return value.replace(/[\s\p{Cc}]+/gu, ' ').trim();
+}
+
+/**
+ * Timed events, soonest first. Each time is written in UTC, which every calendar
+ * app reads the same way, so no time zone definitions are needed. Anyone with the
+ * calendar link can read this, so it names nobody.
+ */
+function serializeShowings(showings: CalendarShowing[], userId: string, now: Date): string[] {
+  const oldest = now.getTime() - DAYS_PAST_SHOWINGS_STAY * 24 * 60 * MINUTE_MS;
+
+  return showings
+    .map((showing) => ({
+      showing,
+      start: zonedTimeToDate(showing.startsAt, showing.timeZone),
+      uid: buildShowingEventUid(userId, showing.planId),
+    }))
+    .filter(({ start }) => start.getTime() >= oldest)
+    .sort((left, right) => (
+      left.start.getTime() - right.start.getTime() || left.uid.localeCompare(right.uid)
+    ))
+    .flatMap(({ showing, start, uid }) => {
+      const minutes = showing.runtimeMinutes ?? DEFAULT_SHOWING_MINUTES;
+      const credit = SHOWTIMES_CREDITS[showing.source as ShowtimesSourceId];
+      const location = [showing.theaterName, showing.city ?? ''].map(toSingleLine);
+      const description = [
+        toSingleLine(showing.format ?? ''),
+        showing.link && `Tickets: ${showing.link}`,
+        credit && `Showtimes from ${credit.name}: ${credit.url}`,
+      ].filter(Boolean).join('\n\n');
+
+      return [
+        'BEGIN:VEVENT',
+        `UID:${uid}`,
+        `DTSTAMP:${formatCalendarTimestamp(new Date(showing.planCreatedAt))}`,
+        `DTSTART:${formatCalendarTimestamp(start)}`,
+        `DTEND:${formatCalendarTimestamp(new Date(start.getTime() + minutes * MINUTE_MS))}`,
+        `SUMMARY:${escapeCalendarText(showing.title)}`,
+        `LOCATION:${escapeCalendarText(location.filter(Boolean).join(', '))}`,
+        ...(description ? [`DESCRIPTION:${escapeCalendarText(description)}`] : []),
+        'STATUS:CONFIRMED',
+        'END:VEVENT',
+      ];
+    })
+    .flatMap((line) => foldCalendarLine(line));
 }
