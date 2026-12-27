@@ -74,12 +74,22 @@ struct SettingsView: View {
             .navigationTitle("Settings")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Done") { dismiss() }
-                        .accessibilityIdentifier("settings.done")
+                // The system moves it to the side where the toolbar is vertical.
+                ToolbarItem(placement: .topBarTrailing) {
+                    closeButton
+                        .accessibilityIdentifier("settings.close")
                 }
             }
             .sitePageSheet($openPage)
+        }
+    }
+
+    @ViewBuilder
+    private var closeButton: some View {
+        if #available(iOS 26.0, *) {
+            Button(role: .close) { dismiss() }
+        } else {
+            Button("Close", systemImage: "xmark") { dismiss() }
         }
     }
 

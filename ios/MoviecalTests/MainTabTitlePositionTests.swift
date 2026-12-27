@@ -4,14 +4,10 @@ import XCTest
 /// The main tabs' titles share the top row only where there is room (MOV-624).
 final class MainTabTitlePositionTests: XCTestCase {
     func testPhoneUsesTheTopRow() {
-        XCTAssertEqual(MainTabTitlePosition(isPhone: true, hasVerticalToolbar: false), .topRow)
-    }
-
-    func testVerticalToolbarStaysAutomatic() {
-        XCTAssertEqual(MainTabTitlePosition(isPhone: true, hasVerticalToolbar: true), .automatic)
+        XCTAssertEqual(MainTabTitlePosition(isPhone: true), .topRow)
     }
 
     func testIPadStaysAutomatic() {
-        XCTAssertEqual(MainTabTitlePosition(isPhone: false, hasVerticalToolbar: false), .automatic)
+        XCTAssertEqual(MainTabTitlePosition(isPhone: false), .automatic)
     }
 }
