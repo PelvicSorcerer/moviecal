@@ -36,7 +36,7 @@ enum WatchlistFilter: CaseIterable {
 
 /// How To watch is sorted and filtered. Watched keeps its own order.
 struct WatchlistArrangement: Equatable {
-    var sort = WatchlistSort.addedNewest
+    var sort = WatchlistSort.releaseSoonest
     var filter = WatchlistFilter.all
 
     /// How long after its release date a movie is assumed to stay in theaters.

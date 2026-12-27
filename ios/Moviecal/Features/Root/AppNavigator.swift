@@ -11,41 +11,68 @@ final class AppNavigator {
         case search, watchlist, settings
     }
 
-    var tab = Tab.search
+    var tab = Tab.watchlist
     /// The movie pages open on the Search tab.
     var searchPath: [MovieOpening] = []
     /// What to put in the search field. The Search tab takes it and clears it.
     var searchTerm: String?
-    /// The list open on the Watchlist tab, and what was opened from it.
+    /// The list open on the Watchlists tab, and what was opened from it.
     var watchlistPath = NavigationPath()
     /// Counts the requests to open something, so that a sheet can get out of the way.
     private(set) var arrivals = 0
+    /// Whether something was opened since the last person signed in.
+    @ObservationIgnored private var hasArrived = false
+
+    /// Opens the app's first page, unless an action already opened something.
+    func start(on page: OpeningPage) {
+        guard !hasArrived else { return }
+        switch page {
+        case .search:
+            tab = .search
+        case .watchlists:
+            tab = .watchlist
+        case .list(let list):
+            watchlistPath = NavigationPath([list])
+            tab = .watchlist
+        }
+    }
+
+    /// Goes back to all lists from one that is gone, if it's still what is open.
+    func leave(_ list: WatchlistSummary) {
+        if watchlistPath == NavigationPath([list]) { watchlistPath = NavigationPath() }
+    }
 
     /// Opens the movie's page on the Search tab, in place of any page there. The
     /// page loads its lists and watched mark itself.
     func open(_ movie: MovieSearchResult) {
         searchPath = [MovieOpening(movie: movie.movie)]
         tab = .search
-        arrivals += 1
+        arrive()
     }
 
     func search(for term: String) {
         searchPath = []
         searchTerm = term
         tab = .search
-        arrivals += 1
+        arrive()
     }
 
     /// Without a list, shows them all. A list's own screen says so if it's gone.
     func open(_ list: WatchlistSummary?) {
         watchlistPath = NavigationPath(list.map { [$0] } ?? [])
         tab = .watchlist
+        arrive()
+    }
+
+    private func arrive() {
         arrivals += 1
+        hasArrived = true
     }
 
     /// The next person to sign in starts fresh.
     func reset() {
-        tab = .search
+        hasArrived = false
+        tab = .watchlist
         searchPath = []
         searchTerm = nil
         watchlistPath = NavigationPath()

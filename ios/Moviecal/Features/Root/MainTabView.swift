@@ -20,7 +20,7 @@ struct MainTabView: View {
 
             WatchlistView(apiClient: apiClient, path: $navigator.watchlistPath)
                 .tabItem {
-                    Label("Watchlist", systemImage: "bookmark")
+                    Label("Watchlists", systemImage: "bookmark")
                 }
                 .tag(AppNavigator.Tab.watchlist)
 
@@ -30,9 +30,12 @@ struct MainTabView: View {
                 }
                 .tag(AppNavigator.Tab.settings)
         }
-        // Someone who had to sign in again starts on Search.
+        // Someone who had to sign in again starts on their opening page. All lists
+        // have to show for the joined one to open.
         .onChange(of: joinList?.joined) { _, joined in
-            if joined != nil { navigator.tab = .watchlist }
+            guard joined != nil else { return }
+            navigator.watchlistPath = NavigationPath()
+            navigator.tab = .watchlist
         }
     }
 }

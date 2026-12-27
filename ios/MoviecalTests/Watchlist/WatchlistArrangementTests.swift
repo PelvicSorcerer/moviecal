@@ -26,8 +26,8 @@ final class WatchlistArrangementTests: XCTestCase {
         WatchlistArrangement(sort: sort, filter: filter).apply(to: list ?? items, today: today).map(\.id)
     }
 
-    func testStartsWithTheWebsitesChoice() {
-        XCTAssertEqual(WatchlistArrangement(), WatchlistArrangement(sort: .addedNewest, filter: .all))
+    func testStartsWithSoonestFirst() {
+        XCTAssertEqual(WatchlistArrangement(), WatchlistArrangement(sort: .releaseSoonest, filter: .all))
     }
 
     func testEverySort() {
