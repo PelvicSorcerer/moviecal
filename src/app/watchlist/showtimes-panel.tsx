@@ -158,8 +158,16 @@ function describeSearch(search: Search, zip: string, theaterCount: number): stri
       + `They start again ${describeReset(sources)}. Until then, check the theater’s own website.`;
   }
 
+  // One that is busy could still know a ZIP code that another doesn't.
+  if (
+    sources.some(({ status }) => status === 'busy')
+    && sources.every((source) => hasNoAnswer(source) || source.status === 'unknown-area')
+  ) {
+    return BUSY;
+  }
+
   if (sources.every(hasNoAnswer)) {
-    return sources.some(({ status }) => status === 'busy') ? BUSY : 'Showtimes aren’t available right now. Try again in a few minutes.';
+    return 'Showtimes aren’t available right now. Try again in a few minutes.';
   }
 
   if (sources.some(({ nearestFarther }) => nearestFarther)) {

@@ -216,6 +216,17 @@ describe('showtimes on a list', () => {
     expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
   });
 
+  it('says a source is busy rather than that the ZIP code is wrong', async () => {
+    window.localStorage.setItem('moviecal:showtimes-zip', '66062');
+    respond({ sources: [...answer('unknown-area').sources, { source: 'api-cinema', status: 'busy', theaters: [] }] });
+    renderList();
+    press('Showtimes');
+
+    expect(await screen.findByText(/^Too many people are looking up showtimes/)).toBeTruthy();
+    expect(screen.queryByText(/ZIP code 66062/)).toBeNull();
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeTruthy();
+  });
+
   it.each([
     ['a limit', limited, /other than AMC are used up/],
     ['too many lookups', { source: 'api-cinema', status: 'busy', theaters: [] }, /Too many people/],
