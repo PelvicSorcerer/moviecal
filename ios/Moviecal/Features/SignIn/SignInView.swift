@@ -97,7 +97,7 @@ struct SignInView: View {
                 }
             }
             .sitePageSheet($openPage)
-            .navigationTitle("Moviecal")
+            .navigationTitle("MovieCal")
             .sheet(isPresented: isAskingAboutAccount) {
                 NewSocialAccountView(viewModel: socialSignIn)
             }
