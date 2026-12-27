@@ -1,0 +1,102 @@
+import Foundation
+import Observation
+
+/// Joins a friends circle from a pasted link. The link is only ever in memory,
+/// and goes when the sheet closes.
+@Observable
+@MainActor
+final class JoinCircleViewModel {
+    enum Step: Equatable {
+        case paste
+        case checking
+        case invited(CirclePreview)
+        /// The server gives one answer for every link that can't be used.
+        case unavailable
+    }
+
+    static let malformedMessage = "That isn’t a friends circle link. Paste the whole link you were sent."
+
+    var text = "" {
+        didSet { if text != oldValue { errorMessage = nil } }
+    }
+    /// Left empty: Apple's or Google's name for the person is never suggested.
+    var name = "" {
+        didSet { if name != oldValue { errorMessage = nil } }
+    }
+    private(set) var step = Step.paste
+    private(set) var isJoining = false
+    private(set) var errorMessage: String?
+
+    private let friends: FriendsViewModel
+    private var token: InviteToken?
+
+    init(friends: FriendsViewModel) {
+        self.friends = friends
+    }
+
+    /// Shows what the link is for. Joins nothing.
+    func check() async {
+        guard step == .paste else { return }
+        guard let token = friends.token(pasted: text) else {
+            errorMessage = Self.malformedMessage
+            return
+        }
+        step = .checking
+        errorMessage = nil
+        do {
+            step = .invited(try await friends.preview(token))
+            self.token = token
+        } catch APIClientError.notFound {
+            step = .unavailable
+        } catch {
+            let message = await friends.explain(error, "We couldn’t check this link. Try again.")
+            step = .paste
+            errorMessage = message
+        }
+    }
+
+    /// Returns whether the person is in the circle now. Only possible from the
+    /// step that shows what friends will see.
+    func join() async -> Bool {
+        guard case .invited(let preview) = step, let token, !isJoining else { return false }
+        isJoining = true
+        defer { isJoining = false }
+        if preview.alreadyJoined {
+            await friends.load()
+            return true
+        }
+        guard CircleNameLimit.person.allows(name) else { return false }
+        errorMessage = nil
+        do {
+            try await friends.join(token, memberName: name)
+            return true
+        } catch APIClientError.notFound {
+            step = .unavailable
+        } catch {
+            errorMessage = await friends.explain(error, "We couldn’t add you to this circle. Try again.")
+        }
+        return false
+    }
+
+    func pasteAnother() {
+        token = nil
+        text = ""
+        step = .paste
+    }
+}
+
+/// The server's limits. It counts the way Postgres does.
+enum CircleNameLimit: Int {
+    case circle = 80
+    case person = 40
+
+    func allows(_ name: String) -> Bool {
+        1...rawValue ~= name.trimmingCharacters(in: .whitespacesAndNewlines).unicodeScalars.count
+    }
+
+    /// Why a name can't be used, once it is too long.
+    func problem(with name: String) -> String? {
+        allows(name) || name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            ? nil : "Names can be at most \(rawValue) characters."
+    }
+}

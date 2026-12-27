@@ -38,6 +38,8 @@ struct ShowtimesSource: Decodable, Equatable {
     let theaters: [TheaterShowtimes]
     /// With no nearby theater, the closest one the source knew of.
     var nearestFarther: TheaterShowtimes?
+    /// The source's id, to refer to one of its showings.
+    var source: String?
 }
 
 struct TheaterShowtimes: Decodable, Equatable, Identifiable {
@@ -105,6 +107,11 @@ extension ShowtimesResponse {
             ? [fartherSource].compactMap { $0 }
             : sources.filter { !$0.theaters.isEmpty }
         return shown.compactMap(\.credit)
+    }
+
+    /// The id of the source that listed a theater.
+    func source(of theater: TheaterShowtimes) -> String? {
+        sources.first { $0.theaters.contains(theater) || $0.nearestFarther == theater }?.source
     }
 
     var isPartial: Bool { sources.contains { $0.isPartial == true } }
@@ -177,7 +184,7 @@ enum ShowtimesRules {
     }
 }
 
-private func webLink(_ string: String?) -> URL? {
+func webLink(_ string: String?) -> URL? {
     guard let string, let url = URL(string: string), ["https", "http"].contains(url.scheme?.lowercased())
     else { return nil }
     return url

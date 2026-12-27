@@ -33,6 +33,8 @@ final class MoviePageViewModel {
     private(set) var editableLists: [WatchlistSummary]?
     private(set) var placements: [MoviePlacement]?
     private(set) var watched: MovieOpening.Watched
+    /// The friends who want to see it too.
+    private(set) var friends: [MovieFriend] = []
     /// The details or the lists are missing because they couldn't be loaded.
     private(set) var loadFailed = false
     private(set) var savingListIds: Set<String> = []
@@ -109,6 +111,7 @@ final class MoviePageViewModel {
             if savingListIds.isEmpty && !isSavingWatched {
                 placements = response.lists
                 watched = .known(at: response.watchedAt)
+                friends = response.friends ?? []
             }
         }
         loadFailed = details == nil || editableLists == nil
@@ -137,7 +140,10 @@ final class MoviePageViewModel {
                 placements?.removeAll { $0.watchlistId == list.id }
                 // The server gives no mark for a movie on none of the lists.
                 if !isOnAList { watched = .known(at: nil) }
-                if list.kind == .personal { siriDonations.removed(tmdbId: known.tmdbId) }
+                if list.kind == .personal {
+                    friends = []
+                    siriDonations.removed(tmdbId: known.tmdbId)
+                }
             } else {
                 let item = try await apiClient.addItem(tmdbId: known.tmdbId, toWatchlist: list.id)
                 placements = (placements ?? []).filter { $0.watchlistId != list.id }
@@ -183,6 +189,8 @@ final class MoviePageViewModel {
             watched = .known(at: try await apiClient.setWatched(
                 isWatched, itemId: placement.itemId, inWatchlist: placement.watchlistId
             ))
+            // Friends show only on a movie the person still wants to see.
+            if isWatched { friends = [] }
         } catch {
             saved = false
             watched = previous

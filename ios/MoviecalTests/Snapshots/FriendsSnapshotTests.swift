@@ -1,0 +1,101 @@
+import SwiftUI
+import XCTest
+@testable import Moviecal
+
+/// The Friends tab and its screens. An extension, so the lane without a
+/// simulator skips these with the other snapshots.
+extension AppShellSnapshotTests {
+    private static let names = ["Adam", "Sam", "Priya", "Leo", "Nina"]
+    /// Tall enough for the largest text, so that anything cut off shows.
+    private static let tall = CGSize(width: 390, height: 2400)
+
+    private func circle(you: String) -> FriendCircle {
+        FriendCircle(name: "Friday Crew", isInCharge: you == Self.names[0], members: Self.names.map {
+            .init(id: $0, name: $0, isYou: $0 == you)
+        })
+    }
+
+    /// One movie of each kind, in the order the server gives them.
+    private static let shared: [SharedMovie] = [
+        ("Arrival", "2016-11-11", ["Leo"]),
+        ("Paddington 2", "2018-01-12", ["Priya"]),
+        ("Dune: Part Three", "2026-12-18", ["Sam", "Priya", "Leo", "Nina"]),
+        ("Sonic the Hedgehog 4", "2027-03-19", ["Sam", "Nina"]),
+    ].enumerated().map { id, movie in
+        SharedMovie(
+            movie: Movie(id: id, tmdbId: id, title: movie.0, releaseDate: movie.1, posterPath: nil, overview: nil),
+            memberIds: movie.2
+        )
+    }
+
+    private func tab(
+        _ state: FriendsViewModel.State, notice: String? = nil, shared: [SharedMovie]? = [], failed: Bool = false
+    ) -> some View {
+        NavigationStack {
+            FriendsContentView(
+                state: state, notice: notice, shared: shared, newIds: [3], sharedFailed: failed, today: "2026-12-26"
+            )
+                .mainTabTitle("Friends")
+                .toolbar { AccountButton() }
+        }
+    }
+
+    private func screen(you: String, hasLink: Bool = false) -> some View {
+        NavigationStack {
+            CircleContentView(
+                circle: circle(you: you),
+                // Midday, so that the date is the same in every time zone.
+                invite: hasLink
+                    ? CircleInvite(inviteUrl: URL(string: "https://example.test/")!, expiresAt: "2027-01-03T12:00:00.000Z")
+                    : nil
+            )
+            .navigationTitle("Friday Crew")
+            .navigationBarTitleDisplayMode(.inline)
+        }
+    }
+
+    func testFriendsTabSnapshots() {
+        assertSnapshot(of: tab(.noCircle), named: "Friends-NoCircle")
+        assertSnapshot(of: tab(.noCircle, notice: "You’re no longer in Friday Crew."), named: "Friends-Removed")
+    }
+
+    func testSharedMoviesSnapshots() {
+        let inCircle = FriendsViewModel.State.inCircle(circle(you: "Adam"))
+        assertSnapshot(of: tab(inCircle, shared: Self.shared), named: "Friends-Movies")
+        assertSnapshot(
+            of: tab(inCircle, shared: Self.shared).dynamicTypeSize(.accessibility5), named: "Friends-Movies-LargeText",
+            size: Self.tall
+        )
+        assertSnapshot(of: tab(inCircle), named: "Friends-NothingShared")
+        assertSnapshot(of: tab(inCircle, shared: nil, failed: true), named: "Friends-MoviesFailed")
+        let alone = FriendCircle(name: "Friday Crew", isInCharge: true, members: [.init(id: "Adam", name: "Adam", isYou: true)])
+        assertSnapshot(of: tab(.inCircle(alone)), named: "Friends-Alone")
+    }
+
+    func testCircleSnapshots() {
+        assertSnapshot(of: screen(you: "Adam", hasLink: true), named: "Circle-InCharge", size: CGSize(width: 390, height: 1080))
+        assertSnapshot(of: screen(you: "Priya"), named: "Circle-Member")
+        assertSnapshot(
+            of: screen(you: "Adam", hasLink: true).dynamicTypeSize(.accessibility5),
+            named: "Circle-InCharge-LargeText", size: Self.tall
+        )
+    }
+
+    func testJoinAndStartCircleSnapshots() async {
+        let server = FakeCircleServer()
+        let viewModel = JoinCircleViewModel(friends: server.makeViewModel())
+        defer { MockURLProtocol.requestHandler = nil }
+        viewModel.text = FakeCircleServer.link
+        await viewModel.check()
+        let join = NavigationStack {
+            JoinCircleContentView(viewModel: viewModel, onClose: {})
+                .navigationTitle("Join a Circle")
+                .navigationBarTitleDisplayMode(.inline)
+        }
+        assertSnapshot(of: join, named: "Circle-Join", size: CGSize(width: 390, height: 1000))
+        assertSnapshot(of: join.dynamicTypeSize(.accessibility5), named: "Circle-Join-LargeText", size: Self.tall)
+        assertSnapshot(
+            of: StartCircleView(onStart: { _, _ in nil }), named: "Circle-Start", size: CGSize(width: 390, height: 1000)
+        )
+    }
+}
