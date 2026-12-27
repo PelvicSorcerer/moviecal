@@ -37,6 +37,7 @@ Both providers share the routes under `src/app/auth/[provider]` (the list is in 
 - **Whoever can read the mailbox sets the password.** Supabase keeps the first password when an unconfirmed address signs up again, so a stranger could register someone's address early and know the password after the owner confirms it. Setting the password with the confirmed session replaces it. If the chosen password is refused, a random one replaces the stranger's straight away. Never change the user between sending the email and the link being used: in Supabase, storing a password cancels the link.
 - The address and page to return to sit in the HTTP-only `moviecal-sign-up` cookie (24 hours, `/auth/sign-up` only). When a password is refused after the link was used up, the refresh token waits in `moviecal-sign-up-confirmed`, with the same limits, for the next try.
 - `next` also travels in the emailed link, so it survives another browser. It goes through `sanitizeNextPath` every time it is read.
+- **A sign-up that began in the iPhone app ends on `/open-app`** (`src/lib/open-app.ts`). The app opens `/sign-up` without `next`, which on an iPhone or iPad means that page. The person signs in again in the app: the button that opens it uses the app's Google sign-in scheme, which another app could also claim, so its address must never carry a session, a token or anything about the person.
 
 ## Resetting a forgotten password (website)
 
