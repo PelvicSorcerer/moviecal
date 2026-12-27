@@ -136,6 +136,7 @@ The question about a new account, and creating or connecting one, are the same c
 - RLS lets a signed-in client read its own circle and that circle's members. `authenticated` has no privilege on `friend_circle_members.user_id`, so friends see a name and a member id, never an account id. It has no write privilege on any of the tables and none at all on the invite links. `select *` on the members is therefore refused; name the columns.
 - The functions are `SECURITY DEFINER`, take the person from `auth.uid()` only, and are executable by `authenticated` alone. The helpers they share are executable by no API role.
 - Invite tokens follow the rules for watchlist invites above: only a SHA-256 hash is stored, links last seven days, and malformed, unknown, replaced, revoked and expired links all give the same empty answer. The link is rechecked under the circle's lock, so one that is revoked or expires during a join adds nobody.
+- `/api/v1/friends` reads the caller's circle, renames, and previews links with the service role. It finds the circle only from the checked bearer's user id, never from the request, and drops account ids before answering. Database errors there are not logged, because they can contain a link's hash or a name.
 - Leaving, being removed and deleting an account take effect on the next request. The rules and the lock order are in `docs/technical/data-model.md`.
 
 ## Calendar tokens
