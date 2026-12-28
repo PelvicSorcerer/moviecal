@@ -1,7 +1,12 @@
 import type { FriendsActor } from '../api/friends';
 import { createAccessTokenCookieOptions, type CookieValueReader } from '../auth/cookies';
 import { FriendsError, accessDenied, type FriendsRepository } from '../friends';
-import { E2E_COOKIE_MAX_AGE_SECONDS, E2E_FRIENDS_COOKIE, isE2ETestModeEnabled } from './fixtures';
+import {
+  E2E_COOKIE_MAX_AGE_SECONDS,
+  E2E_FRIENDS_COOKIE,
+  isE2ETestModeEnabled,
+  readE2EWatchlists,
+} from './fixtures';
 
 interface E2ECircle {
   id: string;
@@ -14,6 +19,8 @@ interface E2ECircle {
 /** Everything about friends that a browser test keeps in its cookie. */
 export interface E2EFriendsState {
   circles: E2ECircle[];
+  /** The shared lists that people chose to count. Everyone here is on them. */
+  counted?: Array<{ memberId: string; watchlistId: string }>;
 }
 
 const INVITE_LIFETIME_MS = 7 * 24 * 60 * 60 * 1000;
@@ -31,7 +38,11 @@ function readE2EFriends(reader: CookieValueReader): E2EFriendsState {
 const isLive = ({ invite }: E2ECircle) => invite !== null && Date.parse(invite.expiresAt) > Date.now();
 
 /** Changes `state` by the rules of the database functions (`docs/technical/data-model.md`). */
-function createRepository(state: E2EFriendsState, actorId: string): FriendsRepository {
+function createRepository(
+  state: E2EFriendsState,
+  reader: CookieValueReader,
+  actorId: string,
+): FriendsRepository {
   const circleOf = (userId: string) => state.circles
     .find(({ members }) => members.some((member) => member.userId === userId));
   const newMember = (name: string) => ({
@@ -101,8 +112,17 @@ function createRepository(state: E2EFriendsState, actorId: string): FriendsRepos
 
       if (circle) drop(circle, ({ userId }) => userId === actorId);
     },
-    // No browser test has movies in common or lists that count yet.
-    async listCountableLists() { return []; },
+    async listCountableLists(userId) {
+      const memberId = circleOf(userId)?.members.find((member) => member.userId === userId)?.id;
+
+      return readE2EWatchlists(reader).filter(({ kind }) => kind === 'shared').map(({ id, name }) => ({
+        counts: (state.counted ?? [])
+          .some((choice) => choice.memberId === memberId && choice.watchlistId === id),
+        id,
+        name,
+      }));
+    },
+    // No browser test has movies in common yet.
     async listMovies() { return []; },
     async listSharedMovies() { return []; },
     async removeMember(memberId) {
@@ -127,7 +147,18 @@ function createRepository(state: E2EFriendsState, actorId: string): FriendsRepos
 
       return circle.invite?.expiresAt ?? null;
     },
-    async setListCounts() { return false; },
+    async setListCounts(watchlistId, counts) {
+      const memberId = circleOf(actorId)?.members.find(({ userId }) => userId === actorId)?.id;
+
+      if (!memberId || !readE2EWatchlists(reader)
+        .some(({ id, kind }) => id === watchlistId && kind === 'shared')) return false;
+
+      state.counted = (state.counted ?? [])
+        .filter((choice) => choice.memberId !== memberId || choice.watchlistId !== watchlistId);
+      if (counts) state.counted.push({ memberId, watchlistId });
+
+      return true;
+    },
   };
 }
 
@@ -143,7 +174,7 @@ export function createE2EFriends(reader: CookieValueReader, userId: string): {
       notify: () => {},
       // No browser test has movie plans yet.
       plans: {} as FriendsActor['plans'],
-      repository: createRepository(state, userId),
+      repository: createRepository(state, reader, userId),
       userId,
     },
     save(response) {
