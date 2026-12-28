@@ -134,6 +134,23 @@ describe('account deleted page', () => {
     expect(screen.queryByText(/Apple|Google/)).toBeNull();
   });
 
+  it('forgets what the browser kept for the deleted account, and only then', async () => {
+    const key = (accountId: string) => `moviecal:first-steps-ended:${accountId}`;
+    window.localStorage.setItem(key('user-1'), 'welcome calendar-tip');
+    window.localStorage.setItem(key('user-2'), 'welcome');
+
+    await open();
+    fireEvent.click(screen.getByRole('button', { name: 'Delete account' }));
+    fireEvent.submit(screen.getByRole('button', { name: 'Yes, delete my account' }).closest('form')!);
+    expect(window.localStorage.getItem(key('user-1'))).toBe('welcome calendar-tip');
+    cleanup();
+
+    await show({ apple: 'none' });
+    expect(window.localStorage.getItem(key('user-1'))).toBeNull();
+    expect(window.localStorage.getItem(key('user-2'))).toBe('welcome');
+    expect(window.sessionStorage).toHaveLength(0);
+  });
+
   it('never tells someone who is signed in that their account is gone', async () => {
     mocks.getOptionalUser.mockResolvedValue({ id: 'user-1' });
 

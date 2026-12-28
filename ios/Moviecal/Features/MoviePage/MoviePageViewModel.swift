@@ -76,7 +76,9 @@ final class MoviePageViewModel {
             releaseDate: details?.releaseDate ?? known.releaseDate,
             posterPath: details?.posterPath ?? known.posterPath,
             overview: details?.overview ?? known.overview,
-            imdbId: details?.imdbId ?? known.imdbId
+            imdbId: details?.imdbId ?? known.imdbId,
+            // Once loaded, no days means no showtimes.
+            showtimesDates: details == nil ? known.showtimesDates : details?.showtimesDates
         )
     }
 
@@ -89,8 +91,12 @@ final class MoviePageViewModel {
     /// Nil while it isn't known which one fits, or when none does.
     var mainAction: MainAction? {
         guard let placements else { return nil }
-        let inTheaters = ShowtimesRules.mayBeInTheaters(movie.releaseDate, today: today)
-        if placements.isEmpty { return inTheaters ? .showtimes : .addToList }
+        let inTheaters = movie.mayHaveShowtimes(on: today)
+        if placements.isEmpty {
+            if inTheaters { return .showtimes }
+            // Search doesn't say whether it has showtimes, so the button waits.
+            return details == nil && !loadFailed ? nil : .addToList
+        }
         guard case .known(let watchedAt) = watched else { return nil }
         if watchedAt != nil { return .rateOnLetterboxd }
         return inTheaters ? .showtimes : nil

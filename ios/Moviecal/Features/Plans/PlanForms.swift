@@ -80,6 +80,8 @@ struct WhoToAskView: View {
 
 /// After asking or picking: a message for the group chat, which can be skipped.
 struct TellFriendsView: View {
+    static let groupChatText = "Tell your group chat too, so nobody misses it."
+
     let title: String
     let text: String
     let message: String

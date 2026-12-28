@@ -10,6 +10,7 @@ final class SiriMoreActionsTests: XCTestCase {
     private var lists: SiriListService!
     private var showtimes: SiriShowtimesService!
     private var savedZip: SavedZipCode!
+    private var apiClient: APIClient!
     private var storeURL: URL!
     private var requests: [String] = []
     /// Replies by "METHOD /path" after `/api/v1/`.
@@ -44,9 +45,8 @@ final class SiriMoreActionsTests: XCTestCase {
             )
         )
         lists = SiriListService(apiClient: apiClient, watchlist: watchlist)
-        showtimes = SiriShowtimesService(
-            apiClient: apiClient, watchlist: watchlist, savedZip: savedZip, today: { "2026-12-26" }
-        )
+        self.apiClient = apiClient
+        makeShowtimes()
         MockURLProtocol.requestHandler = { request in
             let key = "\(request.httpMethod!) \(request.url!.path.replacingOccurrences(of: "/api/v1/", with: ""))"
             self.requests.append(key)
@@ -62,6 +62,13 @@ final class SiriMoreActionsTests: XCTestCase {
         MockURLProtocol.requestHandler = nil
         savedZip.clear()
         try? FileManager.default.removeItem(at: storeURL)
+    }
+
+    /// A new one has no details in memory.
+    private func makeShowtimes() {
+        showtimes = SiriShowtimesService(
+            apiClient: apiClient, watchlist: watchlist, savedZip: savedZip, today: { "2026-12-26" }
+        )
     }
 
     private func item(_ id: Int, _ title: String, _ date: String, watched: Bool = false) -> String {
@@ -86,6 +93,19 @@ final class SiriMoreActionsTests: XCTestCase {
             #"{"tmdbId":\#($0.id),"title":"\#($0.title)","releaseDate":"\#($0.date)","posterPath":null,"overview":null}"#
         }
         replies["GET movies/search"] = (200, #"{"results":[\#(results.joined(separator: ","))]}"#)
+        stubDetails(movies.map { ($0.id, $0.date) })
+    }
+
+    /// Every movie has a wide run, unless it is only streaming.
+    private func stubDetails(_ movies: [(id: Int, date: String)], streaming: Set<Int> = []) {
+        for (id, date) in movies {
+            let dates = streaming.contains(id) ? nil : ShowtimesFixtures.dates(date)
+            let field = dates.map { #"{"from":"\#($0.from)","until":"\#($0.until)"}"# } ?? "null"
+            replies["GET movies/\(id)"] = (200, """
+            {"movie":{"title":"M","releaseDate":"\(date)","showtimesDates":\(field),"genres":[],"directors":[],"cast":[]},
+            "lists":[],"watchedAt":null}
+            """)
+        }
     }
 
     private func ids(_ match: SpokenTitleMatch) -> (clear: Bool, ids: [Int]) {
@@ -226,7 +246,7 @@ final class SiriMoreActionsTests: XCTestCase {
                 + "AMC times aren’t available right now."
         )
         XCTAssertEqual(showtimes.answers[603], answer)
-        XCTAssertEqual(requests, ["GET movies/search", "GET showtimes"])
+        XCTAssertEqual(requests, ["GET movies/search", "GET movies/603", "GET showtimes"], "Details are read once")
     }
 
     func testTwoMoviesInTheatersAreOfferedAndATapShowsOne() async throws {
@@ -236,7 +256,7 @@ final class SiriMoreActionsTests: XCTestCase {
         let match = ids(try await showtimes.movies(titled: "The Debut", year: nil))
         XCTAssertFalse(match.clear)
         XCTAssertNil(showtimes.chosenAnswer(among: match.ids))
-        XCTAssertEqual(requests, ["GET movies/search"], "Nothing is looked up before the person chooses")
+        XCTAssertFalse(requests.contains("GET showtimes"), "Nothing is looked up before the person chooses")
 
         await showtimes.choose(tmdbId: 2, on: nil)
         XCTAssertEqual(showtimes.chosenAnswer(among: match.ids)?.title, "The Debut")
@@ -280,11 +300,34 @@ final class SiriMoreActionsTests: XCTestCase {
         await assertThrows(.pastDay) {
             _ = try await self.showtimes.showtimes(for: movie("2026-12-18"), on: movie("2026-12-20").releaseDate)
         }
-        XCTAssertEqual(requests, ["GET movies/search"])
+        XCTAssertEqual(requests, ["GET movies/search", "GET movies/1"])
 
+        stubDetails([(1, "2027-01-08")])
+        makeShowtimes()
         stubShowtimes()
         let coming = try await showtimes.showtimes(for: movie("2027-01-08"), on: nil)
         XCTAssertEqual(coming.day, "2027-01-08")
+    }
+
+    func testAStreamingMovieIsNotLookedUpAndDoesNotCount() async throws {
+        stubSearch([(1, "Ray Gunn", "2026-12-18"), (2, "Ray Gunn", "2026-12-11")])
+        stubDetails([(1, "2026-12-18")], streaming: [1])
+        let match = ids(try await showtimes.movies(titled: "Ray Gunn", year: nil))
+        XCTAssertTrue(match.clear)
+        XCTAssertEqual(match.ids, [2])
+
+        stubDetails([(2, "2026-12-11")], streaming: [2])
+        makeShowtimes()
+        await assertThrows(.notInTheaters) { _ = try await self.showtimes.movies(titled: "Ray Gunn", year: nil) }
+        let saved = MovieEntity(watchlist.movies(ids: [1])[0])
+        await assertThrows(.notInTheaters) { _ = try await self.showtimes.showtimes(for: saved, on: nil) }
+        XCTAssertFalse(requests.contains("GET showtimes"))
+    }
+
+    func testAMovieThatCannotBeCheckedIsNotGuessedAt() async {
+        stubSearch([(1, "The Debut", "2026-12-18"), (2, "The Debut", "2026-12-25")])
+        replies["GET movies/2"] = (503, #"{"error":"No.","code":"rate_limited"}"#)
+        await assertThrows(.tooManyLookups) { _ = try await self.showtimes.movies(titled: "The Debut", year: nil) }
     }
 
     func testWithoutAZipCodeItSaysToSetOne() async {

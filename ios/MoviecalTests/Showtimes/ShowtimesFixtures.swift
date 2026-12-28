@@ -3,8 +3,17 @@ import Foundation
 
 enum ShowtimesFixtures {
     static let movie = Movie(
-        id: 42, tmdbId: 603, title: "The Matrix", releaseDate: "2026-12-18", posterPath: nil, overview: nil
+        id: 42, tmdbId: 603, title: "The Matrix", releaseDate: "2026-12-18", posterPath: nil, overview: nil,
+        showtimesDates: dates("2026-12-18")
     )
+
+    /// The days the server gives a movie with a wide run.
+    static func dates(_ releaseDate: String?) -> ShowtimesDates? {
+        guard let releaseDate, let from = WatchlistArrangement.day(releaseDate, adding: -30),
+              let until = WatchlistArrangement.day(releaseDate, adding: 90)
+        else { return nil }
+        return ShowtimesDates(from: from, until: until)
+    }
 
     static func showing(
         _ id: String, _ startsAt: String, format: String? = nil, bookingUrl: String? = nil, soldOut: Bool = false

@@ -11,6 +11,8 @@ public struct Movie: Codable, Hashable, Identifiable {
     public let overview: String?
     /// IMDb's id, such as `tt0133093`, when the server knows it.
     public let imdbId: String?
+    /// Nil when it has no showtimes to expect, such as a movie that is only streaming.
+    public let showtimesDates: ShowtimesDates?
 
     public init(
         id: Int,
@@ -19,7 +21,8 @@ public struct Movie: Codable, Hashable, Identifiable {
         releaseDate: String?,
         posterPath: String?,
         overview: String?,
-        imdbId: String? = nil
+        imdbId: String? = nil,
+        showtimesDates: ShowtimesDates? = nil
     ) {
         self.id = id
         self.tmdbId = tmdbId
@@ -28,6 +31,7 @@ public struct Movie: Codable, Hashable, Identifiable {
         self.posterPath = posterPath
         self.overview = overview
         self.imdbId = imdbId
+        self.showtimesDates = showtimesDates
     }
 }
 

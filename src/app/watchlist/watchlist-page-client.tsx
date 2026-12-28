@@ -7,6 +7,8 @@ import { useState } from 'react';
 import { formatReleaseDate } from '../../lib/format-release-date';
 import type { WatchlistOverviewSummary, WatchlistSummary } from '../../lib/watchlist';
 import { Alert, Badge, Button, Card, OpeningIndicator, TextField } from '../ui';
+import { CalendarTipCard, WelcomeCard } from './first-step-cards';
+import { endFirstStep, useFirstStep } from './first-steps';
 import { useLocalToday } from './use-local-today';
 
 interface CreateSharedWatchlistResponse {
@@ -51,16 +53,21 @@ function SummaryLines({
 }
 
 export interface WatchlistPageClientProps {
+  accountId: string;
   /** By list id. A list with no entry is shown without its counts. */
   initialSummaries: Record<string, WatchlistOverviewSummary>;
   initialWatchlists: WatchlistSummary[];
+  /** Signed up recently enough for the calendar tip. */
+  isNewAccount: boolean;
   loadFailed: boolean;
 }
 
 /** The index of lists. Movies are only shown on each list's own page. */
 export function WatchlistPageClient({
+  accountId,
   initialSummaries,
   initialWatchlists,
+  isNewAccount,
   loadFailed,
 }: WatchlistPageClientProps) {
   const router = useRouter();
@@ -72,6 +79,13 @@ export function WatchlistPageClient({
   const [nameErrorMessage, setNameErrorMessage] = useState<string | null>(null);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [isCreatingWatchlist, setIsCreatingWatchlist] = useState(false);
+  const { pending, step } = useFirstStep({
+    accountId,
+    isNew: isNewAccount,
+    summaries,
+    today,
+    watchlists,
+  });
 
   async function createSharedWatchlist(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -197,6 +211,16 @@ export function WatchlistPageClient({
           </Button>
         </form>
       </Card>
+
+      {step ? (
+        <div className={pending ? 'invisible' : undefined}>
+          {step === 'welcome' ? (
+            <WelcomeCard listId={watchlists[0].id} listName={watchlists[0].name} />
+          ) : (
+            <CalendarTipCard onEnd={() => endFirstStep(accountId, 'calendar-tip')} />
+          )}
+        </div>
+      ) : null}
     </div>
   );
 }

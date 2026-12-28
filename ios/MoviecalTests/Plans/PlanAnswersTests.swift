@@ -193,6 +193,37 @@ final class PlanAnswersTests: XCTestCase {
         ))
     }
 
+    func testWhoIsNotified() {
+        let everyone = "MovieCal notifies friends who turned on notifications."
+        XCTAssertEqual(plan.notifiedText, everyone)
+        XCTAssertEqual(plan.cancelText, "It goes away for Sam and Leo too. \(everyone) This can’t be undone.")
+
+        // Ana's own answer doesn't matter.
+        var some = plan.answered(PlanAnswer(notThisTime: true))
+        XCTAssertEqual(some.notifiedText, everyone)
+        some.people[2].answer = .notThisTime
+        XCTAssertEqual(
+            some.notifiedText,
+            "MovieCal notifies friends who turned on notifications, except Leo, who said not this time."
+        )
+        some.people[2].going = true
+        XCTAssertEqual(some.notifiedText, everyone, "Leo joined after all")
+
+        some.people[2].going = false
+        some.people[1].answer = .notThisTime
+        XCTAssertEqual(some.notifiedText, "MovieCal won’t notify Sam and Leo, who said not this time.")
+    }
+
+    func testNobodyIsNotifiedOfAPlanThatIsOverOrHasNoFriendsLeft() {
+        var over = plan
+        over.isOver = true
+        XCTAssertEqual(over.cancelText, "It goes away for Sam and Leo too. This can’t be undone.")
+        var alone = plan
+        alone.people.removeAll { !$0.isYou }
+        XCTAssertNil(alone.notifiedText)
+        XCTAssertEqual(alone.cancelText, "The plan and its times go away. This can’t be undone.")
+    }
+
     func testGetTicketsPrefersTheShowing() {
         var time = plan.times[0]
         XCTAssertNil(time.ticketsLink)

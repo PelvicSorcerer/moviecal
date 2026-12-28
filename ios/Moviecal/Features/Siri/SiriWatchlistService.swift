@@ -35,7 +35,7 @@ enum SiriError: Error, Equatable, CustomLocalizedStringResourceConvertible {
         case .noZipCode:
             "MovieCal needs your ZIP code first. In the app, tap Showtimes on a movie that's in theaters and enter it."
         case .notInTheaters:
-            "MovieCal only looks up showtimes for movies that came out in the last 90 days or are due in the next 30."
+            "That movie doesn't seem to be in theaters right now, so I didn't look up showtimes."
         case .pastDay: "MovieCal can only look up showtimes from today on."
         case .listNameBlank: "The list needs a name."
         case .listNameTooLong: "That name is too long. List names can be at most 80 characters."
