@@ -52,7 +52,7 @@ struct PlanTimesView: View {
             if let plan = draft.plan, draft.existing == nil {
                 TellFriendsView(
                     title: "You asked \(plan.friends.map(\.name).inWords)",
-                    text: "MovieCal doesn’t notify them, so tell your group chat. The plan is on the Friends tab.",
+                    text: "\(MoviePlan.notifiesText) \(TellFriendsView.groupChatText) The plan is on the Friends tab.",
                     message: draft.message
                 ) { dismiss() }
             } else {

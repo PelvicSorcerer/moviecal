@@ -83,7 +83,22 @@ extension MoviePlan {
     var cancelText: String {
         let names = friends.map(\.name)
         let who = names.isEmpty ? "The plan and its times go away." : "It goes away for \(names.inWords) too."
-        return "\(who) MovieCal doesn’t notify anyone, and this can’t be undone."
+        return [who, notifiedText, "This can’t be undone."].compactMap { $0 }.joined(separator: " ")
+    }
+
+    static let notifiesText = "MovieCal notifies friends who turned on notifications."
+
+    /// Who hears that a time is picked or changed, or that the plan is cancelled,
+    /// as the server decides it (`docs/api/v1-contract.md`). Read it before the
+    /// change: someone going to the old time hears about the new one. Nil when
+    /// there is nobody to tell.
+    var notifiedText: String? {
+        guard !isOver, !friends.isEmpty else { return nil }
+        let leftOut = friends.filter { $0.answer == .notThisTime && $0.going != true }
+        guard !leftOut.isEmpty else { return Self.notifiesText }
+        let names = "\(leftOut.map(\.name).inWords), who said not this time."
+        return leftOut.count == friends.count
+            ? "MovieCal won’t notify \(names)" : "\(Self.notifiesText.dropLast()), except \(names)"
     }
 
     /// For the group chat. Reads well on its own.

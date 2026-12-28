@@ -10,6 +10,8 @@ struct PickTimeView: View {
     @State private var isConfirming = false
     /// Set once the time is picked.
     @State private var done: MoviePlan?
+    /// Who hears about it.
+    @State private var notified: String?
     @Environment(\.dismiss) private var dismiss
 
     private var plans: MoviePlans { friends.plans }
@@ -21,7 +23,7 @@ struct PickTimeView: View {
                 if let done {
                     TellFriendsView(
                         title: "The time is set",
-                        text: "MovieCal doesn’t notify anyone, so tell your group chat.",
+                        text: [notified, TellFriendsView.groupChatText].compactMap { $0 }.joined(separator: " "),
                         message: done.pickedMessage
                     ) { dismiss() }
                 } else if let plan = plans.plan(id) {
@@ -62,7 +64,9 @@ struct PickTimeView: View {
     }
 
     private func pick() async {
+        let notified = plans.plan(id)?.notifiedText
         guard let chosen, await plans.pick(chosen, in: id) else { return }
+        self.notified = notified
         done = plans.plan(id)
         AccessibilityNotification.ScreenChanged().post()
     }
