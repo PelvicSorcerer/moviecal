@@ -187,8 +187,8 @@ describe('the friends on a movie page', () => {
     expect(await renderBox()).toBe('');
 
     const list = world.addSharedList('Friday', [ANA, 'ben'], [row.movie!.id]);
-    await world.repositoryFor(ANA).setListCounts(list, true);
-    await world.repositoryFor('ben').setListCounts(list, true);
+    await world.repositoryFor(ANA).setListCounts(world.circleIdOf(ANA), list, true);
+    await world.repositoryFor('ben').setListCounts(world.circleIdOf('ben'), list, true);
     expect(await renderBox()).toMatch(/Friends who want to see it<.*>Ben</);
   });
 
@@ -210,7 +210,7 @@ describe('the friends on a movie page', () => {
     expect(mocks.createSupabaseFriendsRepository).not.toHaveBeenCalled();
 
     signIn();
-    mocks.createSupabaseFriendsRepository.mockReturnValue({ getOwnCircle: () => new Promise(() => {}) });
+    mocks.createSupabaseFriendsRepository.mockReturnValue({ listOwnCircles: () => new Promise(() => {}) });
     expect(await renderPage()).toContain('Keanu Reeves');
   });
 });

@@ -14,7 +14,7 @@ export default async function CirclePage() {
   const actor = await requireFriendsPageActor('/friends/circle');
   const [{ circle, hasInvite }, lists] = await Promise.all([
     getCircleAndInvite(actor),
-    listCountableLists(actor).catch(() => null),
+    listCountableLists({ ...actor, circleId: null }).catch(() => null),
   ]);
 
   if (!circle) {

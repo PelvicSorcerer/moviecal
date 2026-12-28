@@ -44,21 +44,41 @@ export interface CirclePreview {
   circle: { memberNames: string[]; name: string };
 }
 
-/** A movie the caller wants to see, and who else in the circle does. */
-export interface SharedMovie {
+/** Who else in a circle wants to see a movie that the caller wants to see. */
+interface CircleInterest {
   /** Every friend named counts a shared list with this movie that the caller counts too. */
   alreadyKnown: boolean;
   memberIds: string[];
+}
+
+/** A movie the caller shares with their first circle. */
+export interface SharedMovie extends CircleInterest {
   movie: WatchlistMovie;
 }
 
-export interface SharedMovieRow {
-  alreadyKnown: boolean;
-  memberIds: string[];
+/** A movie with each circle of the caller's in which someone else wants to see it. */
+export interface MovieInCircles {
+  circles: Array<CircleInterest & { circleId: string }>;
+  movie: WatchlistMovie;
+}
+
+/** One circle and movie. Worked out inside that circle, whoever else is in several. */
+export interface SharedMovieRow extends CircleInterest {
+  circleId: string;
   movieId: number;
 }
 
-/** One of the caller's shared lists, and whether they count its movies as wanted. */
+type Friend = Pick<CircleMember, 'id' | 'name'>;
+
+/** The friends who want to see one movie too. */
+export interface FriendsWanting {
+  /** Each circle with someone who does. */
+  friendCircles: Array<{ friends: Friend[]; id: string; name: string }>;
+  /** Those in the caller's first circle. */
+  friends: Friend[];
+}
+
+/** One of the caller's shared lists, and whether they count its movies as wanted in one circle. */
 export interface CountableList {
   counts: boolean;
   id: string;
@@ -99,11 +119,11 @@ export interface FriendsRepository {
   /** Does nothing for a circle they are not in. */
   leaveCircle(circleId: string): Promise<void>;
   /** The shared lists the person owns or has joined, in no particular order. */
-  listCountableLists(userId: string): Promise<CountableList[]>;
+  listCountableLists(userId: string, circleId: string): Promise<CountableList[]>;
   /** Every circle of the person, their first one first. Service role. */
   listOwnCircles(userId: string): Promise<OwnCircle[]>;
   listMovies(movieIds: number[]): Promise<WatchlistMovieRow[]>;
-  /** The only way to read what a friend wants to see. */
+  /** For every circle of the person. The only way to read what a friend wants to see. */
   listSharedMovies(movieId?: number): Promise<SharedMovieRow[]>;
   removeMember(circleId: string, memberId: string): Promise<void>;
   /** Service role. */
@@ -112,6 +132,6 @@ export interface FriendsRepository {
   renameMember(memberId: string, name: string): Promise<void>;
   /** Returns when the new link expires. A null hash only revokes, and returns null. */
   rotateInviteLink(circleId: string, tokenHash: string | null): Promise<string | null>;
-  /** False, with nothing changed, for no circle and for a list that can't be chosen. */
-  setListCounts(watchlistId: string, counts: boolean): Promise<boolean>;
+  /** False, with nothing changed, for a circle they are not in or a list that can't be chosen. */
+  setListCounts(circleId: string, watchlistId: string, counts: boolean): Promise<boolean>;
 }

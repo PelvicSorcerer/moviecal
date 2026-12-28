@@ -64,13 +64,14 @@ function createRepository(
     .filter((circle) => placeIn(circle, userId))
     .sort((left, right) => placeIn(left, userId)!.joinedAt
       .localeCompare(placeIn(right, userId)!.joinedAt));
-  const circleOf = (userId: string): E2ECircle | undefined => circlesOf(userId)[0];
   const toOwnCircle = (userId: string) => (circle: E2ECircle): OwnCircle => ({
     id: circle.id,
     members: circle.members,
     name: circle.name,
     ownMemberId: placeIn(circle, userId)!.id,
   });
+  const placeIdIn = (circleId: string, userId: string) => circlesOf(userId)
+    .map(toOwnCircle(userId)).find(({ id }) => id === circleId)?.ownMemberId;
   const newMember = (name: string) => ({
     id: crypto.randomUUID(), joinedAt: new Date().toISOString(), name, userId: actorId,
   });
@@ -145,8 +146,8 @@ function createRepository(
 
       if (circle) drop(circle, ({ userId }) => userId === actorId);
     },
-    async listCountableLists(userId) {
-      const memberId = circleOf(userId)?.members.find((member) => member.userId === userId)?.id;
+    async listCountableLists(userId, circleId) {
+      const memberId = placeIdIn(circleId, userId);
 
       return readE2EWatchlists(reader).filter(({ kind }) => kind === 'shared').map(({ id, name }) => ({
         counts: (state.counted ?? [])
@@ -173,22 +174,23 @@ function createRepository(
       });
     },
     async listSharedMovies(movieId) {
-      const members = circleOf(actorId)?.members ?? [];
-      const me = members.find(({ userId }) => userId === actorId);
       const ids = new Set(Object.values(readE2EWatchlistItemsByWatchlist(reader)).flat()
         .map(({ movie }) => movie.id).filter((id) => movieId === undefined || id === movieId));
 
-      return [...ids].flatMap((id) => {
-        const mine = me ? listsWanting(me, id) : [];
-        const friends = members.filter((each) => each !== me && listsWanting(each, id).length > 0);
+      return circlesOf(actorId).flatMap((circle) => [...ids].flatMap((id) => {
+        const me = placeIn(circle, actorId)!;
+        const mine = listsWanting(me, id);
+        const friends = circle.members
+          .filter((each) => each !== me && listsWanting(each, id).length > 0);
 
         return mine.length > 0 && friends.length > 0 ? [{
           alreadyKnown: friends
             .every((friend) => listsWanting(friend, id).some((listId) => mine.includes(listId))),
+          circleId: circle.id,
           memberIds: friends.map((friend) => friend.id),
           movieId: id,
         }] : [];
-      });
+      }));
     },
     async removeMember(circleId, memberId) {
       drop(requireCircleInCharge(circleId), ({ id }) => id === memberId);
@@ -213,8 +215,8 @@ function createRepository(
 
       return circle.invite?.expiresAt ?? null;
     },
-    async setListCounts(watchlistId, counts) {
-      const memberId = circleOf(actorId)?.members.find(({ userId }) => userId === actorId)?.id;
+    async setListCounts(circleId, watchlistId, counts) {
+      const memberId = placeIdIn(circleId, actorId);
 
       if (!memberId || !readE2EWatchlists(reader)
         .some(({ id, kind }) => id === watchlistId && kind === 'shared')) return false;

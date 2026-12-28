@@ -154,10 +154,10 @@ export function createSupabaseFriendsRepository({ adminClient, userClient }: {
       }
     },
 
-    async listCountableLists(userId) {
+    async listCountableLists(userId, circleId) {
       const [lists, countedIds] = await Promise.all([
         createSupabaseWatchlistRepository({ adminClient, userClient }).listWatchlistsForUser(userId),
-        run(userClient.rpc('current_friend_circle_counted_list_ids')),
+        run(userClient.rpc('named_friend_circle_counted_list_ids', { target_circle_id: circleId })),
       ]);
 
       return lists.filter(({ kind }) => kind === 'shared')
@@ -180,10 +180,11 @@ export function createSupabaseFriendsRepository({ adminClient, userClient }: {
     },
 
     async listSharedMovies(movieId) {
-      const shared = () => userClient.rpc('friend_circle_shared_movies');
+      const shared = () => userClient.rpc('all_friend_circles_shared_movies');
       const rows: Awaited<ReturnType<typeof readPage>> = [];
       const readPage = (start: number) => run(movieId === undefined
-        ? shared().order('movie_id').range(start, start + SHARED_MOVIE_PAGE_SIZE - 1)
+        ? shared().order('circle_id').order('movie_id')
+          .range(start, start + SHARED_MOVIE_PAGE_SIZE - 1)
         : shared().eq('movie_id', movieId));
       let page;
 
@@ -193,7 +194,10 @@ export function createSupabaseFriendsRepository({ adminClient, userClient }: {
       } while (page.length === SHARED_MOVIE_PAGE_SIZE);
 
       return rows.map((row) => ({
-        alreadyKnown: row.already_known, memberIds: row.member_ids, movieId: row.movie_id,
+        alreadyKnown: row.already_known,
+        circleId: row.circle_id,
+        memberIds: row.member_ids,
+        movieId: row.movie_id,
       }));
     },
 
@@ -222,10 +226,11 @@ export function createSupabaseFriendsRepository({ adminClient, userClient }: {
       }));
     },
 
-    async setListCounts(watchlistId, counts) {
-      const { error } = await retryWhenBusy(() => userClient.rpc('set_friend_circle_list_counts', {
-        counts, target_watchlist_id: watchlistId,
-      }));
+    async setListCounts(circleId, watchlistId, counts) {
+      const { error } = await retryWhenBusy(() =>
+        userClient.rpc('set_named_friend_circle_list_counts', {
+          counts, target_circle_id: circleId, target_watchlist_id: watchlistId,
+        }));
 
       if (error && error.code !== '42501') {
         throw toFriendsError(error);
