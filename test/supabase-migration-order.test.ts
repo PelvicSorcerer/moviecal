@@ -63,6 +63,10 @@ describe('Supabase migration ordering', () => {
     expect(migrations.indexOf(
       '20261228220000_mov_691_several_circles.sql',
     )).toBeGreaterThan(migrations.indexOf('20261228210000_mov_690_name_the_circle.sql'));
+    // Narrows the grants on watchlist_items, and its trigger builds on that table's own.
+    expect(migrations.indexOf(
+      '20261229030000_mov_706_custom_list_order.sql',
+    )).toBeGreaterThan(migrations.indexOf('20260710000000_issue_200_ensure_authenticated_grants.sql'));
     expect(new Set(timestamps).size).toBe(timestamps.length);
   });
 });

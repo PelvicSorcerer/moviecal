@@ -48,7 +48,11 @@ watchlist_items
 - user_id UUID NULL REFERENCES users(id)
 - movie_id INTEGER REFERENCES movies(id)
 - added_at TIMESTAMP WITH TIME ZONE DEFAULT now()
+- position INTEGER NULL (place in the list order; null means not placed yet)
+- placed_at TIMESTAMP WITH TIME ZONE NULL (set and cleared with position)
+- placed_roughly BOOLEAN NOT NULL DEFAULT false (only with a position)
 - UNIQUE(watchlist_id, movie_id)
+- UNIQUE(watchlist_id, position), deferrable
 
 watched_movies
 - user_id UUID NOT NULL REFERENCES users(id)
@@ -276,6 +280,29 @@ Which movies are playing (MOV-685, `20261228200000_mov_685_theater_checks.sql`):
 
 - `theater_checks` holds the latest complete answer to which movies have showtimes ahead in US theaters. Only the service role can touch it. See `docs/technical/showtimes.md`.
 - To undo it, a new migration drops the table. Nothing refers to it.
+
+List order (MOV-706, `20261229030000_mov_706_custom_list_order.sql`):
+
+- Each list, personal or shared, can have one order, the same for everyone on it. A movie has a place only once someone places it, and placing one never places another. A list is arranged while at least one of its movies has a place. New movies are not placed.
+- Sort by `position`, lowest first. The numbers have gaps, so never show them.
+- `placed_at` is when someone last placed the movie, also in the spot it already had. `placed_roughly` marks a close call, and any later placement that doesn't say so clears it. Movies shifted by another's move keep both. Nothing records who placed a movie.
+- Signed-in clients change the order only through these functions, which act as the JWT subject. The service role can't call them:
+
+  | Function | Does |
+  | --- | --- |
+  | `place_watchlist_item(target_watchlist_id, target_item_id, after_item_id, roughly)` | Puts one movie right after another placed one, or first when `after_item_id` is null. `after_item_id` must always be sent; `roughly` is false when left out. |
+  | `place_watchlist_items_last(target_watchlist_id, target_item_ids)` | Places movies after the last placed one, in the order given, and returns how many. Skips ids that aren't on the list, repeats, and movies that already have a place. |
+  | `unplace_watchlist_item(target_watchlist_id, target_item_id)` | Puts one movie back to not placed. Safe to repeat. |
+  | `clear_list_order(target_watchlist_id)` | Puts every movie back to not placed, for everyone. Safe to repeat. |
+  | `can_change_list_order(target_watchlist_id)` | Whether the caller may use the others. |
+
+- **`can_change_list_order()` alone decides who may.** Today that is whoever can edit the list. The owner's choice (MOV-733) should change only this function.
+- Refusals: `42501` not allowed, the same for a list the caller isn't on and one that doesn't exist, and without waiting for a lock; `MC011` the movie isn't on the list; `MC012` the movie to go after is gone or has no place; `22023` a movie after itself, or no array. A refused call changes nothing.
+- `authenticated` may insert and update only the columns of `watchlist_items` that existed before, by name. **A column added later is closed to clients until a migration grants it.** The service role can still write all of them; server code must use the functions, with the caller's own client.
+- A row that is changed to another movie or moved to another list loses its place, by the trigger `unplace_changed_watchlist_item`, so that isn't a way around the functions.
+- Each function locks the list's row first, so changes to one order happen one at a time. Adding a movie doesn't wait for it. Removing one doesn't take it, so placing also locks the movie and its neighbour. If a move and a deletion of several of the list's movies at once deadlock, for example with an account, Postgres cancels one; nothing is half done, and it can be tried again.
+- The unique position is deferrable, so an insert with `ON CONFLICT` on this table must name its columns.
+- To undo it, a new migration drops the five functions, `lock_list_order()`, the trigger and its function, and the three columns, and grants `insert` and `update` on the whole table to `authenticated` again. That deletes every order.
 
 Shared-list creation and RETURNING policy audit (MOV-407):
 
