@@ -43,7 +43,8 @@ interface CinemaPage {
   data: Record<string, unknown>[];
   /** Of this week's requests. Null when the answer doesn't say. */
   requestsLeft: number | null;
-  total: number;
+  /** Null when the answer doesn't say. */
+  total: number | null;
 }
 
 type JsonRecord = Record<string, unknown>;
@@ -99,11 +100,12 @@ async function request(
   const data = Array.isArray(body.data) ? body.data.map(asRecord) : [];
 
   const requestsLeft = response.headers.get('x-weekly-quota-remaining');
+  const { total } = asRecord(body.meta);
 
   return {
     data,
     requestsLeft: requestsLeft ? Number(requestsLeft) : null,
-    total: Number(asRecord(body.meta).total ?? data.length),
+    total: typeof total === 'number' ? total : null,
   };
 }
 
@@ -123,6 +125,7 @@ function requestPage(params: Record<string, string>, page: number): Promise<Cine
 export async function findPlayingMovies(): Promise<Omit<TheaterCheck, 'checkedAt'>> {
   const movies = new Map<string, JsonRecord>();
   let pageCount = 1;
+  let firstTotal: number | null = null;
 
   for (let page = 0; page < pageCount; page += 1) {
     const { data, requestsLeft, total } = await request('/v1/movies', {
@@ -131,7 +134,10 @@ export async function findPlayingMovies(): Promise<Omit<TheaterCheck, 'checkedAt
       offset: String(page * MOVIES_PAGE_SIZE),
     }, { cache: 'no-store' });
 
+    if (total === null) throw new Error('The number of playing movies is missing.');
+
     if (page === 0) {
+      firstTotal = total;
       pageCount = Math.ceil(total / MOVIES_PAGE_SIZE);
 
       if (pageCount > MAX_MOVIES_PAGES) throw new Error(`Too many movies are playing (${total}).`);
@@ -139,6 +145,9 @@ export async function findPlayingMovies(): Promise<Omit<TheaterCheck, 'checkedAt
         throw new Error(`Too few requests are left this week (${requestsLeft}).`);
       }
     }
+
+    // A list that changes between pages can skip a movie.
+    if (total !== firstTotal) throw new Error('The playing movies changed during the check.');
 
     const expected = Math.min(MOVIES_PAGE_SIZE, total - page * MOVIES_PAGE_SIZE);
     if (data.length === 0 || data.length < expected) throw new Error('A page of playing movies is incomplete.');
@@ -164,6 +173,10 @@ export async function findPlayingMovies(): Promise<Omit<TheaterCheck, 'checkedAt
   return { playingTmdbIds, unmatchedTitles };
 }
 
+function countShowings({ data, total }: CinemaPage): number {
+  return total ?? data.length;
+}
+
 /**
  * Every showing in the first two digits of the ZIP code, which covers a metro
  * area in few requests. Where that is too many, only those closest by.
@@ -177,7 +190,7 @@ async function requestShowings(
   let maxPages = MAX_AREA_PAGES;
   let first = await requestPage(params, 0);
 
-  const isTooWide = first.total > MAX_AREA_PAGES * PAGE_SIZE;
+  const isTooWide = countShowings(first) > MAX_AREA_PAGES * PAGE_SIZE;
 
   if (isTooWide) {
     params = {
@@ -189,7 +202,7 @@ async function requestShowings(
     first = await requestPage(params, 0);
   }
 
-  const pageCount = Math.min(Math.ceil(first.total / PAGE_SIZE), maxPages);
+  const pageCount = Math.min(Math.ceil(countShowings(first) / PAGE_SIZE), maxPages);
   const rest = await Promise.all(
     Array.from({ length: Math.max(pageCount - 1, 0) }, (_, index) => requestPage(params, index + 1)),
   );
