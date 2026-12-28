@@ -9,6 +9,10 @@
     {
       "path": "/api/cron/refresh-releases",
       "schedule": "0 5 * * *"
+    },
+    {
+      "path": "/api/cron/refresh-theaters",
+      "schedule": "0 6 * * *"
     }
   ]
 }

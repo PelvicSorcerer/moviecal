@@ -34,7 +34,7 @@ Use `.env.example` as the canonical placeholder list. Replace placeholders with 
 | `APPLE_SIGN_IN_PRIVATE_KEY` | optional | optional, production only | server-only key that revokes Apple access when an account is deleted; see [Revoking Apple access](#revoking-apple-access-when-an-account-is-deleted) |
 | `APPLE_PUSH_PRIVATE_KEY` | leave empty | optional, production only | server-only key that sends notifications to the iPhone app; see [Notifications in the iPhone app](#notifications-in-the-iphone-app) |
 | `APPLE_PUSH_KEY_ID` | leave empty | optional, production only | the ID of that key at Apple, 10 characters. Not a secret |
-| `CRON_SECRET` | required | required | protects `/api/cron/refresh-releases` and authorizes Vercel Cron |
+| `CRON_SECRET` | required | required | protects `/api/cron/refresh-releases` and `/api/cron/refresh-theaters`, and authorizes Vercel Cron |
 
 Notes:
 
@@ -52,7 +52,7 @@ Notes:
 6. Create a Vercel project linked to this GitHub repository.
 7. Add `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `TMDB_API_KEY`, and `CRON_SECRET` to the Vercel project for the environments you plan to deploy.
 8. Deploy the Next.js app to Vercel.
-9. Keep the repo's `vercel.json` cron entry in place so Vercel schedules `GET /api/cron/refresh-releases` at `0 5 * * *` (05:00 UTC daily). The file also turns off automatic deployments for `agent/ios/**` branches; see `docs/operators/branch-and-ci-conventions.md` §iPhone-only branches. Every other branch gets a preview, and `master` deploys to production.
+9. Keep the repo's `vercel.json` cron entry in place so Vercel schedules `GET /api/cron/refresh-releases` at `0 5 * * *` (05:00 UTC daily) and `GET /api/cron/refresh-theaters` at `0 6 * * *`. The file also turns off automatic deployments for `agent/ios/**` branches; see `docs/operators/branch-and-ci-conventions.md` §iPhone-only branches. Every other branch gets a preview, and `master` deploys to production.
 10. Confirm `CRON_SECRET` is present in Vercel so Vercel Cron automatically sends `Authorization: Bearer <CRON_SECRET>` to the refresh route.
 11. Keep the fallback `x-cron-secret` header documented only for trusted non-Vercel server-side callers when needed; do not normalize it as a public/manual browser workflow.
 12. Run the post-deploy smoke checks below.
