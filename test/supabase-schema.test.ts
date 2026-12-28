@@ -534,6 +534,46 @@ describe('counted lists migration (MOV-657)', () => {
   });
 });
 
+describe('named circles migration (MOV-690)', () => {
+  const sql = readFileSync('supabase/migrations/20261228210000_mov_690_name_the_circle.sql', 'utf8');
+  const helpers = [
+    'lock_named_friend_circle_in_charge', 'delete_own_friend_circle_member',
+    'own_friend_circle_counted_list_ids', 'shared_movies_in_friend_circles',
+  ];
+  const defined = [...sql.matchAll(/^create (?:or replace )?function public\.(\w+)\(/gm)].map(([, name]) => name);
+
+  it('changes functions and two read policies, and no table or row', () => {
+    expect(sql).not.toMatch(/^(update|delete|truncate|insert|(create|alter|drop) (table|index|trigger))\b/im);
+    expect(sql.match(/^drop .*$/gm)).toEqual(['drop function public.lock_friend_circle_in_charge();']);
+    expect(sql.match(/^alter .*$/gm)).toHaveLength(2);
+    expect(sql.match(/^  using \(\w+ in \(select public\.current_friend_circle_ids\(\)\)\);$/gm)).toHaveLength(2);
+  });
+
+  it('gives every function its own name, and only signed-in people those meant for them', () => {
+    const revoked = sql.match(/^revoke all on function([\s\S]*?)from public, anon, authenticated, service_role;/m)?.[1];
+    const granted = sql.match(/^grant execute on function([\s\S]*?)to authenticated;/m)?.[1];
+
+    expect(defined).toHaveLength(19);
+    expect(new Set(defined).size).toBe(defined.length);
+    for (const name of defined) {
+      expect(revoked).toContain(`public.${name}(`);
+      expect(granted?.includes(`public.${name}(`)).toBe(!helpers.includes(name));
+    }
+    expect(sql.match(/^set search_path = ''$/gm)).toHaveLength(defined.length);
+  });
+
+  // Anything that waits while holding the circle can deadlock with an account deletion.
+  it('waits for one lock in each function', () => {
+    const waits = [...sql.matchAll(/^\s*for (?:update|key share);$/gm)].map(({ index }) =>
+      [...sql.slice(0, index).matchAll(/^create (?:or replace )?function public\.(\w+)\(/gm)].at(-1)?.[1]);
+
+    expect(waits).toEqual([
+      'lock_named_friend_circle_in_charge', 'delete_own_friend_circle_member',
+      'set_named_friend_circle_list_counts', 'start_friend_plan',
+    ]);
+  });
+});
+
 describe('push devices migration (MOV-661)', () => {
   const sql = readFileSync('supabase/migrations/20261227180000_mov_661_push_devices.sql', 'utf8');
   const functions = ['register_push_device', 'forget_push_device'];

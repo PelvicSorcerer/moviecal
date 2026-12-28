@@ -447,6 +447,53 @@ export interface Database {
         Args: Record<string, never>;
         Returns: string | null;
       };
+      current_friend_circle_ids: {
+        Args: Record<string, never>;
+        Returns: string[];
+      };
+      rotate_named_friend_circle_invite_link: {
+        Args: {
+          new_token_hash: string | null;
+          target_circle_id: string;
+        };
+        Returns: string | null;
+      };
+      remove_named_friend_circle_member: {
+        Args: {
+          target_circle_id: string;
+          target_member_id: string;
+        };
+        Returns: boolean;
+      };
+      leave_named_friend_circle: {
+        Args: {
+          target_circle_id: string;
+        };
+        Returns: undefined;
+      };
+      set_named_friend_circle_list_counts: {
+        Args: {
+          counts: boolean;
+          target_circle_id: string;
+          target_watchlist_id: string;
+        };
+        Returns: undefined;
+      };
+      named_friend_circle_counted_list_ids: {
+        Args: {
+          target_circle_id: string;
+        };
+        Returns: string[];
+      };
+      all_friend_circles_shared_movies: {
+        Args: Record<string, never>;
+        Returns: {
+          already_known: boolean;
+          circle_id: string;
+          member_ids: string[];
+          movie_id: number;
+        }[];
+      };
       current_friend_circle_counted_list_ids: {
         Args: Record<string, never>;
         Returns: string[];
