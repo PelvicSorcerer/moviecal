@@ -15,7 +15,8 @@ const retryPolicy = resolveRetryPolicy();
 export default defineConfig({
   testDir: 'e2e',
   testMatch: 'full-stack-runtime.spec.ts',
-  timeout: BROWSER_TEST_TIMEOUT_MS,
+  // One long test against a hosted database: it takes 17 to 25 seconds, and more on a slow run.
+  timeout: 2 * BROWSER_TEST_TIMEOUT_MS,
   retries: retryPolicy.retries,
   workers: 1,
   reporter: [['list']],
