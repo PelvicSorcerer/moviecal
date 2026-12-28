@@ -160,7 +160,7 @@ Friends circles (MOV-636, `20261227040000_mov_636_friend_circles.sql`):
 - A circle is separate from watchlists: it gives nobody access to a list. Interest in a movie is having it, unwatched, on your personal list or on a shared list you chose to count (MOV-657, below).
 - The unique `user_id` is what keeps a person in one circle, also when they join two at once.
 - The person in charge is the member with the earliest `joined_at`, ties broken by `friend_circle_members.id`. It is never stored. Anything that says who is in charge must use this same rule.
-- Signed-in clients write only through these functions. Each acts as the JWT subject, on that person's own circle:
+- Signed-in clients write only through these functions, and those that name a circle (MOV-690, below). Each acts as the JWT subject. Those that work on an existing circle use that person's first one:
 
   | Function | Who | Returns |
   | --- | --- | --- |
@@ -170,7 +170,7 @@ Friends circles (MOV-636, `20261227040000_mov_636_friend_circles.sql`):
   | `leave_friend_circle()` | any member | false if they were in no circle |
   | `remove_friend_circle_member(target_member_id)` | person in charge | false if nobody in the circle has that id |
   | `friend_circle_shared_movies()` | any member | `movie_id`, the `member_ids` who also want to see it, and `already_known` (below) |
-  | `current_friend_circle_id()` | anyone | their circle, or null; the read policies use it |
+  | `current_friend_circle_id()` | anyone | their first circle, or null |
 
 - No function renames a circle, changes a member's name, or previews a link, and signed-in clients can't do these directly. The server does them with the service role, after checking the caller (`src/lib/friends`).
 - Refusals: `42501` not allowed (the same for someone in no circle), `22023` a bad name or hash, `MC001` already in a circle, `MC002` the circle has its 20 people.
@@ -184,18 +184,39 @@ Counted lists (MOV-657, `20261227150000_mov_657_counted_lists.sql`):
 
 - The personal list always counts and is never stored. A row in `friend_circle_counted_lists` means that one person counts one shared list; no row means off, which is how every shared list starts.
 - A choice belongs to a place in the circle and a membership of the list. Leaving or being removed from either, deleting the list and deleting the account all delete it through the foreign keys, so joining again starts off. The account-deletion handover keeps the memberships of those who stay, and so their choices.
-- Signed-in clients can't touch the table. They use two functions, which act as the JWT subject:
+- Signed-in clients can't touch the table. They use two functions, which act as the JWT subject in their first circle:
 
   | Function | Who | Does |
   | --- | --- | --- |
   | `set_friend_circle_list_counts(target_watchlist_id, counts)` | anyone in a circle, for a shared list they are an accepted member of | Turns the list on or off for them. Repeating it changes nothing. |
   | `current_friend_circle_counted_list_ids()` | anyone | The shared lists they count. |
 
-- `friend_circle_shared_movies()` uses the same conditions: the membership is accepted, is still theirs and is still for the list that was chosen. A friend is named once for a movie, however many of their lists have it.
+- Shared movies use the same conditions (`shared_movies_in_friend_circles()`): the membership is accepted, is still theirs and is still for the list that was chosen. A friend is named once for a movie, however many of their lists have it.
 - **`already_known`** is true when, for every friend named on the movie, some shared list with that movie is counted by both that friend and the caller. Those movies are no news to the caller, so the Friends tab leaves them out; a movie's own page still names everyone.
 - Refusals: `42501` for no circle, a personal list, a list they aren't an accepted member of and one that doesn't exist, all alike, so a caller that must tell these apart also reads the circle; `22023` when `counts` is null; `55P03` when they are leaving the list or the circle at this very moment, so nothing changed and it can be tried again.
 - Choosing waits for the circle's lock only, and takes the member and the membership with `NOWAIT`, for the reason given under movie plans. If deleting an account and removing the same person from the circle deadlock, Postgres cancels one, as above.
 - To undo it, a new migration drops the two functions and the table, and puts back `friend_circle_shared_movies()` from MOV-636.
+
+Naming the circle (MOV-690, `20261228210000_mov_690_name_the_circle.sql`):
+
+- This prepares for several circles per person (MOV-688). Until MOV-691 a person is still in one at most, and nothing calls the functions below yet.
+- **The first circle** is the one a person joined earliest, ties broken by member id. `current_friend_circle_id()` is the only place that decides it, and every function without a circle acts on it. App builds up to 17 can't name a circle, so those functions stay.
+- These name the circle, and do in it what the function without one does. They have names of their own because, as overloads, a call that lost its circle would act on the first one instead of failing.
+
+  | Function | Beside | Difference |
+  | --- | --- | --- |
+  | `current_friend_circle_ids()` | `current_friend_circle_id()` | every circle, in the order they joined; the read policies use it |
+  | `rotate_named_friend_circle_invite_link(target_circle_id, new_token_hash)` | `rotate_friend_circle_invite_link` | none |
+  | `remove_named_friend_circle_member(target_circle_id, target_member_id)` | `remove_friend_circle_member` | none |
+  | `leave_named_friend_circle(target_circle_id)` | `leave_friend_circle` | returns nothing, and refuses where the other returns false |
+  | `set_named_friend_circle_list_counts(target_circle_id, target_watchlist_id, counts)` | `set_friend_circle_list_counts` | none |
+  | `named_friend_circle_counted_list_ids(target_circle_id)` | `current_friend_circle_counted_list_ids` | refuses where the other returns nothing |
+  | `all_friend_circles_shared_movies()` | `friend_circle_shared_movies` | every circle: `circle_id` as well, one row for each circle and movie, matched and `already_known` inside that circle |
+
+- A circle the caller isn't in and one that doesn't exist get the same `42501`, without a lock or a wait, so neither the answer nor its timing tells them apart.
+- `start_friend_plan()` finds the circle itself: that of the plan if the id is already in use, else that of the people asked, because a member id belongs to one circle. The other plan functions find the caller's member through the plan's own circle, and `current_friend_plan_ids()` goes through every place the caller has.
+- The locks are those described for each function above and below. Old and new share one body, except for starting a plan, which has one function.
+- To undo it, a new migration puts back the functions and the two policies from MOV-636, MOV-643 and MOV-657, and drops the ones added here. No data is involved.
 
 Movie plans (MOV-643, `20261227050000_mov_643_movie_plans.sql`):
 
@@ -205,7 +226,7 @@ Movie plans (MOV-643, `20261227050000_mov_643_movie_plans.sql`):
 
   | Function | Who | Does |
   | --- | --- | --- |
-  | `start_friend_plan(new_plan_id, target_movie_id, asked_member_ids, new_times)` | anyone in a circle | Asks one or more others in the circle and returns the times' ids. The caller makes up the plan's id. Sending the same request again returns the same ids and makes no second plan. |
+  | `start_friend_plan(new_plan_id, target_movie_id, asked_member_ids, new_times)` | anyone in a circle | Asks one or more others, all in one circle of the caller's, and returns the times' ids. The caller makes up the plan's id. Sending the same request again returns the same ids and makes no second plan. |
   | `add_friend_plan_times(target_plan_id, new_times)` | anyone in the plan | Returns their ids in the order given, also after a pick. |
   | `answer_friend_plan(target_plan_id, marked_time_ids, not_this_time)` | anyone in the plan | Replaces their whole answer. No times and false takes it back. |
   | `pick_friend_plan_time(target_plan_id, target_time_id)` | who manages it | Picks or changes the time. Exactly those who marked it are going. Picking the same time again changes nothing. |
@@ -215,7 +236,7 @@ Movie plans (MOV-643, `20261227050000_mov_643_movie_plans.sql`):
 
 - `new_times` is an array of 1 to 50 objects with `theater_name`, `starts_at_local` (`YYYY-MM-DDTHH:mm`, no offset), `time_zone` (a name Postgres knows) and optionally `format` and `city`. A plan holds 50 times. The same theater, time and format is one time, whatever its capitals; the city doesn't count, because a typed-in time has none.
 - **Links and the source are refused there.** The server writes `source`, `booking_url` and `tickets_url` itself, with the service role, on the ids it got back, after finding the showing in its own lookup. If that second step fails, the time is simply without links.
-- Refusals: `42501` not allowed, also for a plan that doesn't exist; `22023` bad input, including someone outside the circle or a time of another plan; `MC003` more than 50 times; `MC004` a time is picked, so answers are closed; `MC005` that isn't the picked time; `55P03` someone in the plan is leaving at this very moment, so nothing changed and it can be tried again.
+- Refusals: `42501` not allowed, also for a plan that doesn't exist; `22023` bad input, including someone outside the circle, people from two circles or a time of another plan; `MC003` more than 50 times; `MC004` a time is picked, so answers are closed; `MC005` that isn't the picked time; `55P03` someone in the plan is leaving at this very moment, so nothing changed and it can be tried again.
 - The database doesn't know when a time is past or a plan is over. Whoever calls the functions checks that.
 - Each function locks the plan first (`start_friend_plan` the circle), so a mark is either counted by a pick or refused with `MC004`. **After that first lock a function must not wait for anything.** Leaving locks the circle and then the member's rows, and deleting an account does it the other way around, so a function that held a plan and waited could deadlock with either and make it fail. Rows of people are taken with `NOWAIT`, which is where `55P03` comes from.
 - To undo it, a new migration drops the four tables and these functions. No other table refers to them.

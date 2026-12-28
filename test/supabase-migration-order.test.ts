@@ -53,6 +53,13 @@ describe('Supabase migration ordering', () => {
     expect(migrations.indexOf(
       '20261227150000_mov_657_counted_lists.sql',
     )).toBeGreaterThan(migrations.indexOf('20261227040000_mov_636_friend_circles.sql'));
+    // Replaces functions of all three friends circle migrations.
+    expect(migrations.indexOf(
+      '20261228210000_mov_690_name_the_circle.sql',
+    )).toBeGreaterThan(Math.max(
+      migrations.indexOf('20261227050000_mov_643_movie_plans.sql'),
+      migrations.indexOf('20261227150000_mov_657_counted_lists.sql'),
+    ));
     expect(new Set(timestamps).size).toBe(timestamps.length);
   });
 });
