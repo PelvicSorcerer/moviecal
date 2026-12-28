@@ -42,7 +42,8 @@ function open(changes: Partial<Parameters<typeof FriendsPageClient>[0]> = {}) {
   cleanup();
   render(
     <FriendsPageClient
-      accountId="account-1" initialCircle={circleFor(ana, ben, cat)} lists={[]} movies={[]} notice={null} {...changes}
+      accountId="account-1" initialCircle={circleFor(ana, ben, cat)} lists={[]} movies={[]} notice={null} plans={[]}
+      {...changes}
     />,
   );
 }

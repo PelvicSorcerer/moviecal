@@ -210,6 +210,12 @@ export default function PrivacyPage() {
             and whether you have answered the question about which lists count. It keeps no names. This
             is cleared when you leave the circle or delete your account there.
           </li>
+          <li>
+            It also remembers which movie plans you have opened, with a short code for how each looked, so
+            that it can mark new and changed ones. It keeps no names, movies or answers for this. A plan
+            is forgotten there once it is over or cancelled, and all of them when you delete your account
+            there.
+          </li>
         </List>
       </Section>
 

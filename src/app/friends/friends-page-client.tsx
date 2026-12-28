@@ -5,10 +5,12 @@ import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
 
 import type { CircleAndInvite, CircleView, CountableList, SharedMovie } from '../../lib/friends';
+import type { PlanView } from '../../lib/friends/plan-types';
 import { Alert, Button, Card, OpeningIndicator, PageHeader, TextField } from '../ui';
 import { answerListsQuestion, forgetFriends, useHasAnsweredLists } from './friends-memory';
 import { NAME_LIMITS, describeProblem, findNameProblem, sendFriends } from './friends-requests';
 import { ListsQuestion, MoviesInCommon } from './movies-in-common';
+import { PlansSection } from './plans/plans-section';
 import { WhatFriendsSee } from './what-friends-see';
 
 function CircleRow({ circle }: { circle: CircleView }) {
@@ -30,8 +32,8 @@ function CircleRow({ circle }: { circle: CircleView }) {
   );
 }
 
-/** For someone in a circle: a way into it, and the movies its people have in common. */
-function InCircle({ accountId, circle, lists, movies }: FriendsInCommon & { circle: CircleView }) {
+/** For someone in a circle: a way into it, its plans, and the movies its people have in common. */
+function InCircle({ accountId, circle, lists, movies, plans }: FriendsInCommon & { circle: CircleView }) {
   const memberId = circle.members.find(({ isYou }) => isYou)?.id ?? '';
   const hasAnswered = useHasAnsweredLists({ accountId, memberId });
   const countsAny = lists?.some(({ counts }) => counts) ?? false;
@@ -48,6 +50,7 @@ function InCircle({ accountId, circle, lists, movies }: FriendsInCommon & { circ
       {asksForLists ? (
         <ListsQuestion onDismiss={() => answerListsQuestion({ accountId, memberId })} />
       ) : null}
+      <PlansSection accountId={accountId} plans={plans} />
       <MoviesInCommon
         circle={circle}
         movies={movies}
@@ -136,10 +139,14 @@ interface FriendsInCommon {
   lists: CountableList[] | null | undefined;
   /** Null when they couldn't be loaded, and undefined before the person was in a circle. */
   movies: SharedMovie[] | null | undefined;
+  /** Null when they couldn't be read. */
+  plans: PlanView[] | null;
 }
 
-/** Start a circle, or see the movies in common with the one the person is in. */
-export function FriendsPageClient({ accountId, initialCircle, lists, movies, notice }: FriendsInCommon & {
+/** Start a circle, or see the plans and movies in common of the one the person is in. */
+export function FriendsPageClient({
+  accountId, initialCircle, lists, movies, notice, plans,
+}: FriendsInCommon & {
   initialCircle: CircleView | null;
   /** Shown to someone in no circle. */
   notice: string | null;
@@ -169,7 +176,7 @@ export function FriendsPageClient({ accountId, initialCircle, lists, movies, not
       />
       {errorMessage ? <Alert tone="error">{errorMessage}</Alert> : null}
       {circle ? (
-        <InCircle accountId={accountId} circle={circle} lists={lists} movies={movies} />
+        <InCircle accountId={accountId} circle={circle} lists={lists} movies={movies} plans={plans} />
       ) : (
         <>
           {notice ? <Alert>{notice}</Alert> : null}

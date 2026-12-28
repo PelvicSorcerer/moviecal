@@ -41,8 +41,11 @@ export function Disclosure({ label, accessibleLabel, variant = 'quiet', classNam
 }
 
 /** Asked before something that can't be taken back. */
-export function Question({ title, message, confirmLabel, busyLabel, isBusy, onConfirm, onCancel }: {
+export function Question({
+  title, message, cancelLabel = 'Cancel', confirmLabel, busyLabel, isBusy, onConfirm, onCancel,
+}: {
   busyLabel: string;
+  cancelLabel?: string;
   confirmLabel: string;
   isBusy: boolean;
   message: string;
@@ -62,7 +65,7 @@ export function Question({ title, message, confirmLabel, busyLabel, isBusy, onCo
       <h3 id={`${id}-title`} className="text-base font-semibold">{title}</h3>
       <p id={`${id}-message`} className="mt-1">{message}</p>
       <div className="mt-4 flex flex-wrap gap-3">
-        <Button autoFocus disabled={isBusy} onClick={onCancel}>Cancel</Button>
+        <Button autoFocus disabled={isBusy} onClick={onCancel}>{cancelLabel}</Button>
         <Button variant="danger" disabled={isBusy} onClick={onConfirm}>
           {isBusy ? busyLabel : confirmLabel}
         </Button>
