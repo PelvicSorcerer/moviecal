@@ -564,3 +564,21 @@ describe('push devices migration (MOV-661)', () => {
     expect(sql).toContain('user_id uuid not null references auth.users (id) on delete cascade');
   });
 });
+
+describe('theater checks migration (MOV-685)', () => {
+  const sql = readFileSync('supabase/migrations/20261228200000_mov_685_theater_checks.sql', 'utf8');
+
+  it('only adds one table, for the server alone', () => {
+    expect(sql).not.toMatch(/^(drop|update|delete|truncate|insert)\b|^create (policy|trigger|function|or replace)/im);
+    expect(sql.match(/(?<=^(?:create|alter) table public\.)\w+/gm)).toEqual(['theater_checks', 'theater_checks']);
+    expect(sql).toContain('alter table public.theater_checks enable row level security;');
+    expect(sql).toContain('revoke all on table public.theater_checks from public, anon, authenticated;');
+    expect(sql.match(/^grant .*;$/gm))
+      .toEqual(['grant select, insert, update, delete on table public.theater_checks to service_role;']);
+  });
+
+  it('holds one row at most', () => {
+    expect(sql).toContain('id boolean primary key default true');
+    expect(sql).toContain('check (id)');
+  });
+});

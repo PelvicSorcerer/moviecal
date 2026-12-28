@@ -89,6 +89,12 @@ push_devices
 - created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now()
 - confirmed_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now()
 
+theater_checks
+- id BOOLEAN PRIMARY KEY DEFAULT true CHECK (id) (so one row at most)
+- checked_at TIMESTAMP WITH TIME ZONE NOT NULL
+- playing_tmdb_ids INTEGER[] NOT NULL
+- unmatched_titles TEXT[] NOT NULL
+
 friend_plans
 - id UUID PRIMARY KEY (chosen by the caller)
 - circle_id UUID NOT NULL REFERENCES friend_circles(id)
@@ -228,6 +234,11 @@ Phones that get notifications (MOV-661, `20261227180000_mov_661_push_devices.sql
 - Name a token only in a function call, never in a PostgREST filter: a filter puts it in the request's address, and addresses are logged. To delete a phone only if it wasn't confirmed again meanwhile, filter by `user_id` and the exact `confirmed_at` that was read.
 - One account's registrations take turns, by an advisory lock, so two new phones at once can't leave 11.
 - To undo it, a new migration drops the two functions and the table. Nothing refers to them.
+
+Which movies are playing (MOV-685, `20261228200000_mov_685_theater_checks.sql`):
+
+- `theater_checks` holds the latest complete answer to which movies have showtimes ahead in US theaters. Only the service role can touch it. See `docs/technical/showtimes.md`.
+- To undo it, a new migration drops the table. Nothing refers to it.
 
 Shared-list creation and RETURNING policy audit (MOV-407):
 
