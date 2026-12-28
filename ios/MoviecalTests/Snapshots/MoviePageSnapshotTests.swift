@@ -41,7 +41,7 @@ extension AppShellSnapshotTests {
     }
 
     func testMoviePageFriendsSnapshots() async {
-        let circle = FriendCircle(name: "Friday Crew", isInCharge: true, members: ["Adam", "Sam", "Priya", "Leo", "Nina"].map {
+        let circle = FriendCircle(id: "c1", name: "Friday Crew", isInCharge: true, members: ["Adam", "Sam", "Priya", "Leo", "Nina"].map {
             .init(id: $0, name: $0, isYou: $0 == "Adam")
         })
         let page = await moviePage(today: "1999-04-10", circle: circle) {

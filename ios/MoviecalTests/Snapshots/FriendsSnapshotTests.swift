@@ -12,7 +12,7 @@ extension AppShellSnapshotTests {
     private static let tallest = CGSize(width: 390, height: 2700)
 
     private func circle(you: String) -> FriendCircle {
-        FriendCircle(name: "Friday Crew", isInCharge: you == Self.names[0], members: Self.names.map {
+        FriendCircle(id: "c1", name: "Friday Crew", isInCharge: you == Self.names[0], members: Self.names.map {
             .init(id: $0, name: $0, isYou: $0 == you)
         })
     }
@@ -73,7 +73,7 @@ extension AppShellSnapshotTests {
         )
         assertSnapshot(of: tab(inCircle), named: "Friends-NothingShared")
         assertSnapshot(of: tab(inCircle, shared: nil, failed: true), named: "Friends-MoviesFailed")
-        let alone = FriendCircle(name: "Friday Crew", isInCharge: true, members: [.init(id: "Adam", name: "Adam", isYou: true)])
+        let alone = FriendCircle(id: "c1", name: "Friday Crew", isInCharge: true, members: [.init(id: "Adam", name: "Adam", isYou: true)])
         assertSnapshot(of: tab(.inCircle(alone)), named: "Friends-Alone")
     }
 
