@@ -32,8 +32,8 @@ struct WhoWantsToSeeMovieIntent: AppIntent {
         """
         Says which of the person's MovieCal friends want to see one movie too, as in "Who wants to \
         see Dune: Part Three in MovieCal?" It works only for movies on the person's own watchlist, \
-        or on a shared list they chose to count for friends. It shows interest only, not a \
-        plan or a promise to go. If several movies fit the title, it answers for each.
+        or on a shared list they chose to compare with their friends' lists. It shows \
+        interest only, not a plan or a promise to go. If several movies fit the title, it answers for each.
         """,
         searchKeywords: ["friends", "circle", "who else", "together", "interested", "film"]
     )

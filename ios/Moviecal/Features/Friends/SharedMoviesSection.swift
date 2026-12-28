@@ -45,7 +45,7 @@ struct SharedMoviesSection: View {
                         )
                         .foregroundStyle(.secondary)
                         if offersLists {
-                            Button("Choose Lists That Count", action: onLists)
+                            Button("Choose Lists to Compare", action: onLists)
                                 .accessibilityIdentifier("friends.lists")
                         }
                     }
