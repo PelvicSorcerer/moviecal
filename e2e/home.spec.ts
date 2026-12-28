@@ -84,7 +84,7 @@ for (const width of [375, 1280]) {
         await expect(page.locator('body')).not.toContainText(placeholderText);
         await expect(page.locator('meta[name="description"]')).toHaveAttribute(
           'content',
-          'Keep private and shared movie watchlists, and follow release dates with a personal iCalendar feed.',
+          'Keep movie watchlists, share them with friends, and get release dates in your calendar.',
         );
         await expect(page.locator('meta[name="description"]')).not.toHaveAttribute(
           'content', placeholderText,

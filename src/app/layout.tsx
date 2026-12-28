@@ -1,18 +1,32 @@
 import '../styles/globals.css';
+import type { Metadata } from 'next';
 import Link from 'next/link';
 
 import { getOptionalUser } from '../lib/auth/session';
+import { PUBLIC_SITE_ORIGIN } from '../lib/request-origin';
 import SiteNavigation, { AccountLink } from './site-navigation';
 import SiteFooter from './site-footer';
 import { buttonClasses } from './ui/button';
 
+const description = 'Keep movie watchlists, share them with friends, and get release dates in your calendar.';
+
 // Page titles come from each route's metadata and are suffixed by this template.
-export const metadata = {
+export const metadata: Metadata = {
+  metadataBase: new URL(PUBLIC_SITE_ORIGIN),
   title: {
     default: 'moviecal',
     template: '%s | moviecal',
   },
-  description: 'Keep private and shared movie watchlists, and follow release dates with a personal iCalendar feed.'
+  description,
+  // What other apps show for a shared link, with the picture in opengraph-image.png.
+  // One preview for every page: most links lead someone signed out to the sign-in page.
+  openGraph: {
+    title: 'moviecal: movies to see, with friends',
+    description,
+    siteName: 'moviecal',
+    type: 'website',
+  },
+  twitter: { card: 'summary_large_image' },
 };
 
 export default async function RootLayout({ children }: { children: React.ReactNode }) {
