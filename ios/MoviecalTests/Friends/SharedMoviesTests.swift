@@ -35,9 +35,12 @@ final class SharedMoviesTests: XCTestCase {
         .init(id: "p", name: "Priya", isYou: false),
     ])
 
-    private func movie(_ id: Int, _ date: String?, _ friends: [String] = ["s"]) -> SharedMovie {
+    private func movie(_ id: Int, _ date: String?, _ friends: [String] = ["s"], isStreaming: Bool = false) -> SharedMovie {
         SharedMovie(
-            movie: Movie(id: id, tmdbId: id, title: "Movie \(id)", releaseDate: date, posterPath: nil, overview: nil),
+            movie: Movie(
+                id: id, tmdbId: id, title: "Movie \(id)", releaseDate: date, posterPath: nil, overview: nil,
+                showtimesDates: isStreaming ? nil : ShowtimesFixtures.dates(date)
+            ),
             memberIds: friends
         )
     }
@@ -54,6 +57,20 @@ final class SharedMoviesTests: XCTestCase {
             "In theaters now", "In theaters now", "Dec 27, 2026", "Mar 19, 2027", "Nov 10, 2026", "Mar 31, 1999",
             "Release date TBA",
         ])
+    }
+
+    func testAStreamingMovieIsNotCalledInTheaters() {
+        let over = SharedMovie(
+            movie: Movie(
+                id: 3, tmdbId: 3, title: "Movie 3", releaseDate: "2026-12-04", posterPath: nil, overview: nil,
+                showtimesDates: ShowtimesDates(from: "2026-11-04", until: "2026-12-17")
+            ),
+            memberIds: ["s"]
+        )
+        let shared = [movie(1, "2026-12-20", isStreaming: true), movie(2, "2026-12-18"), over]
+        let rows = SharedMovieRow.rows(for: shared, in: circle, today: "2026-12-26")
+        XCTAssertEqual(rows.map(\.id), [2, 1, 3])
+        XCTAssertEqual(rows.map(\.date), ["In theaters now", "Dec 20, 2026", "Dec 4, 2026"])
     }
 
     func testNamesAndWhatVoiceOverSays() {

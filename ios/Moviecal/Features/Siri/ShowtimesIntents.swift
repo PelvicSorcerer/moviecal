@@ -91,7 +91,7 @@ struct FindShowtimesByTitleIntent {
     static let description = IntentDescription(
         """
         Finds when a movie plays in theaters near the person, using the ZIP code saved in \
-        MovieCal. It covers movies that came out in the last 90 days or are due in the next 30. \
+        MovieCal. It covers movies in theaters now or soon, not ones that are only streaming. \
         If no movie clearly fits the title, it looks nothing up and shows the movies it could be. \
         Then wait for the person to choose. Never choose for them. If they answer in words, run \
         this again with that movie's exact title and year.

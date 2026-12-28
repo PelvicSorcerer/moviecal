@@ -355,7 +355,10 @@ final class AppShellSnapshotTests: XCTestCase {
         WatchlistItem(
             id: "i1",
             addedAt: "2026-06-13T05:00:00.000Z",
-            movie: Movie(id: 42, tmdbId: 603, title: "The Matrix", releaseDate: "1999-03-31", posterPath: nil, overview: nil)
+            movie: Movie(
+                id: 42, tmdbId: 603, title: "The Matrix", releaseDate: "1999-03-31", posterPath: nil, overview: nil,
+                showtimesDates: ShowtimesFixtures.dates("1999-03-31")
+            )
         )
     }
 
@@ -490,7 +493,8 @@ final class AppShellSnapshotTests: XCTestCase {
                     releaseDate: "1999-03-31",
                     posterPath: nil,
                     overview: "A hacker learns that the world he lives in is a simulation, and joins the people fighting the machines that run it.",
-                    imdbId: "tt0133093"
+                    imdbId: "tt0133093",
+                    showtimesDates: ShowtimesFixtures.dates("1999-03-31")
                 )
             ),
             WatchlistItem(
@@ -526,7 +530,10 @@ final class AppShellSnapshotTests: XCTestCase {
             WatchlistItem(
                 id: "i\(index)",
                 addedAt: "2026-06-13T05:00:00.000Z",
-                movie: Movie(id: index, tmdbId: index, title: "Movie \(index)", releaseDate: "1999-03-31", posterPath: nil, overview: nil)
+                movie: Movie(
+                    id: index, tmdbId: index, title: "Movie \(index)", releaseDate: "1999-03-31", posterPath: nil,
+                    overview: nil, showtimesDates: ShowtimesFixtures.dates("1999-03-31")
+                )
             )
         }
         assertSnapshot(of: personalList(items), named: "Watchlist-LongList")
@@ -537,7 +544,8 @@ final class AppShellSnapshotTests: XCTestCase {
             WatchlistItem(
                 id: id,
                 addedAt: "2026-06-13T05:00:00.000Z",
-                movie: Movie(id: 1, tmdbId: 1, title: title, releaseDate: releaseDate, posterPath: nil, overview: nil)
+                movie: Movie(id: 1, tmdbId: 1, title: title, releaseDate: releaseDate, posterPath: nil, overview: nil,
+                             showtimesDates: ShowtimesFixtures.dates(releaseDate))
             )
         }
         let items = [
