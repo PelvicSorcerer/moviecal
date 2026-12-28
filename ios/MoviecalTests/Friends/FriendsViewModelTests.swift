@@ -23,7 +23,7 @@ final class FriendsViewModelTests: XCTestCase {
         XCTAssertNil(none.notice)
 
         let some = await loaded(FakeCircleServer(members: ["Ana", "Sam"]))
-        XCTAssertEqual(some.circle, FriendCircle(name: "Friday Crew", isInCharge: true, members: [
+        XCTAssertEqual(some.circle, FriendCircle(id: "c1", name: "Friday Crew", isInCharge: true, members: [
             .init(id: "id-Ana", name: "Ana", isYou: true), .init(id: "id-Sam", name: "Sam", isYou: false),
         ]))
         XCTAssertEqual(some.circle?.you?.name, "Ana")
@@ -31,7 +31,7 @@ final class FriendsViewModelTests: XCTestCase {
 
     func testAFailedLoadCanBeTriedAgainAndKeepsWhatIsShown() async {
         let server = FakeCircleServer(members: ["Ana"])
-        server.refusals["GET "] = (500, "{}")
+        server.refusals["GET /circles"] = (500, "{}")
         let viewModel = await loaded(server)
         XCTAssertEqual(viewModel.state, .failed)
 
@@ -39,7 +39,7 @@ final class FriendsViewModelTests: XCTestCase {
         await viewModel.load()
         XCTAssertEqual(names(viewModel), ["Ana"])
 
-        server.refusals["GET "] = (500, "{}")
+        server.refusals["GET /circles"] = (500, "{}")
         await viewModel.load()
         XCTAssertEqual(names(viewModel), ["Ana"])
         XCTAssertEqual(viewModel.errorMessage, FriendsViewModel.refreshFailedMessage)
@@ -94,7 +94,7 @@ final class FriendsViewModelTests: XCTestCase {
         XCTAssertEqual(viewModel.circle?.you?.name, "Anna")
         XCTAssertNotNil(link)
 
-        server.refusals = ["PATCH ": (500, "{}"), "PATCH /me": (500, "{}")]
+        server.refusals = ["PATCH /circles/c1": (500, "{}"), "PATCH /circles/c1/me": (500, "{}")]
         let renameProblem = await viewModel.rename("Other")
         let changeProblem = await viewModel.changeOwnName("Other")
         XCTAssertEqual(renameProblem, "We couldn’t rename the circle. Try again.")
@@ -118,14 +118,14 @@ final class FriendsViewModelTests: XCTestCase {
         XCTAssertEqual(viewModel.notice, "Your new invite link is ready. The old one no longer works.")
 
         // The server said no, so the link still works.
-        server.refusals["POST /invite"] = (500, "{}")
+        server.refusals["POST /circles/c1/invite"] = (500, "{}")
         await viewModel.makeLink()
         XCTAssertNotNil(viewModel.invite)
         XCTAssertEqual(viewModel.errorMessage, "We couldn’t make an invite link. Try again.")
 
         // The reply was lost, so it may not.
         server.refusals = [:]
-        server.lostReplies = ["POST /invite"]
+        server.lostReplies = ["POST /circles/c1/invite"]
         await viewModel.makeLink()
         XCTAssertNil(viewModel.invite)
         XCTAssertEqual(viewModel.errorMessage?.hasSuffix(FriendsViewModel.deadLinkNote), true)
@@ -157,7 +157,7 @@ final class FriendsViewModelTests: XCTestCase {
         let viewModel = await loaded(server)
         let sam = try XCTUnwrap(viewModel.circle?.members.last)
         await viewModel.makeLink()
-        server.refusals["DELETE /members/id-Sam"] = (500, "{}")
+        server.refusals["DELETE /circles/c1/members/id-Sam"] = (500, "{}")
         await viewModel.remove(sam)
         XCTAssertEqual(names(viewModel), ["Ana", "Sam"])
         XCTAssertEqual(viewModel.errorMessage, "We couldn’t remove Sam. Try again." + FriendsViewModel.deadLinkNote)
@@ -165,7 +165,7 @@ final class FriendsViewModelTests: XCTestCase {
 
         // Removed, with the reply lost.
         server.refusals = [:]
-        server.lostReplies = ["DELETE /members/id-Sam"]
+        server.lostReplies = ["DELETE /circles/c1/members/id-Sam"]
         await viewModel.remove(sam)
         XCTAssertEqual(names(viewModel), ["Ana"])
         XCTAssertEqual(viewModel.notice, "Sam is no longer in the circle.")
@@ -176,7 +176,7 @@ final class FriendsViewModelTests: XCTestCase {
         let server = FakeCircleServer(members: ["Ana", "Sam"])
         let viewModel = await loaded(server)
         await viewModel.makeLink()
-        server.refusals["DELETE /me"] = (500, "{}")
+        server.refusals["DELETE /circles/c1/me"] = (500, "{}")
         await viewModel.leave()
         XCTAssertEqual(names(viewModel), ["Ana", "Sam"])
         XCTAssertEqual(viewModel.errorMessage, "We couldn’t take you out of the circle. Try again.")
@@ -207,7 +207,7 @@ final class FriendsViewModelTests: XCTestCase {
         let server = FakeCircleServer(members: ["Sam", "Ana"])
         let viewModel = await loaded(server)
         server.members = nil
-        server.refusals["PATCH /me"] = (403, FakeCircleServer.refusal("access_denied"))
+        server.refusals["PATCH /circles/c1/me"] = (403, FakeCircleServer.refusal("access_denied"))
         let problem = await viewModel.changeOwnName("Anna")
         XCTAssertEqual(problem, "You’re no longer in this circle.")
         XCTAssertEqual(viewModel.state, .noCircle)
@@ -252,8 +252,8 @@ final class FriendsViewModelTests: XCTestCase {
             tokenProvider: FixedAuthTokenProvider(accessToken: "token"),
             session: MockURLProtocol.makeSession(cache: cache)
         )
-        let circle = try? await client.fetchCircle()
-        XCTAssertNotNil(circle)
+        let circles = try? await client.fetchCircles()
+        XCTAssertEqual(circles?.count, 1)
         XCTAssertNil(sent.flatMap(cache.cachedResponse))
     }
 

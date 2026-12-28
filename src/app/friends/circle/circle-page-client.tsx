@@ -89,6 +89,8 @@ export function CirclePageClient({ accountId, initialCircle, initialHasInvite, i
     if (errorMessage) errorRef.current?.scrollIntoView?.({ block: 'nearest' });
   }, [errorMessage]);
 
+  /** Every request names this circle, so that none can act on another. */
+  const path = `/circles/${encodeURIComponent(circle.id)}`;
   const you = circle.members.find(({ isYou }) => isYou);
 
   /** Runs one change at a time. It returns true when the person is being taken to another page. */
@@ -123,7 +125,7 @@ export function CirclePageClient({ accountId, initialCircle, initialHasInvite, i
 
   /** Looks at the circle again. Null when that fails. */
   async function check(): Promise<CircleAndInvite | null> {
-    const answer = await sendFriends<CircleAndInvite>('GET');
+    const answer = await sendFriends<CircleAndInvite>('GET', path);
 
     if (!answer.ok) return null;
 
@@ -147,9 +149,11 @@ export function CirclePageClient({ accountId, initialCircle, initialHasInvite, i
     setErrorMessage(describeProblem(problem, fallback) + (linkMayBeDead ? DEAD_LINK_NOTE : ''));
   }
 
-  const rename = (path: '' | '/me', name: string, close: () => void) => act(async () => {
-    const answer = await sendFriends<CircleAnswer>('PATCH', path, { name });
-    const fallback = path
+  const rename = (what: 'circle' | 'you', name: string, close: () => void) => act(async () => {
+    const answer = await sendFriends<CircleAnswer>(
+      'PATCH', what === 'you' ? `${path}/me` : path, { name },
+    );
+    const fallback = what === 'you'
       ? 'We couldn’t change your name. Try again.'
       : 'We couldn’t rename the circle. Try again.';
 
@@ -158,13 +162,13 @@ export function CirclePageClient({ accountId, initialCircle, initialHasInvite, i
     if (!answer.data.circle) return goToFriends('gone');
 
     show(answer.data.circle);
-    setNotice(path ? 'Your name was changed.' : 'The circle was renamed.');
+    setNotice(what === 'you' ? 'Your name was changed.' : 'The circle was renamed.');
     close();
   });
 
   const makeLink = (close?: () => void) => act(async () => {
     const hadLink = invite !== null;
-    const answer = await sendFriends<CircleInvite>('POST', '/invite');
+    const answer = await sendFriends<CircleInvite>('POST', `${path}/invite`);
 
     if (answer.ok) {
       setNotice(hasInvite
@@ -186,7 +190,7 @@ export function CirclePageClient({ accountId, initialCircle, initialHasInvite, i
 
   const remove = (member: Member, close: () => void) => act(async () => {
     const answer = await sendFriends<{ invite: CircleInvite | null }>(
-      'DELETE', `/members/${member.id}`,
+      'DELETE', `${path}/members/${member.id}`,
     );
     const goneNotice = `${member.name} is no longer in the circle.`;
 
@@ -218,7 +222,7 @@ export function CirclePageClient({ accountId, initialCircle, initialHasInvite, i
   });
 
   const leave = (close: () => void) => act(async () => {
-    const answer = await sendFriends('DELETE', '/me');
+    const answer = await sendFriends('DELETE', `${path}/me`);
 
     if (answer.ok) return goToFriends('left');
 
@@ -318,6 +322,7 @@ export function CirclePageClient({ accountId, initialCircle, initialHasInvite, i
       ) : null}
 
       <ListsThatCount
+        circlePath={path}
         initialLists={initialLists}
         onGone={() => goToFriends('gone')}
         place={{ accountId, memberId: you?.id ?? '' }}
@@ -335,7 +340,7 @@ export function CirclePageClient({ accountId, initialCircle, initialHasInvite, i
                   initialName={you?.name ?? ''}
                   isBusy={isBusy}
                   onCancel={close}
-                  onSave={(name) => void rename('/me', name, close)}
+                  onSave={(name) => void rename('you', name, close)}
                 />
               )}
             </Disclosure>
@@ -351,7 +356,7 @@ export function CirclePageClient({ accountId, initialCircle, initialHasInvite, i
                     initialName={circle.name}
                     isBusy={isBusy}
                     onCancel={close}
-                    onSave={(name) => void rename('', name, close)}
+                    onSave={(name) => void rename('circle', name, close)}
                   />
                 )}
               </Disclosure>

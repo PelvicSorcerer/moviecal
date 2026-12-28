@@ -42,7 +42,7 @@ function open(changes: Partial<Parameters<typeof FriendsPageClient>[0]> = {}) {
   cleanup();
   render(
     <FriendsPageClient
-      accountId="account-1" initialCircle={circleFor(ana, ben, cat)} lists={[]} movies={[]} notice={null} plans={[]}
+      accountId="account-1" initialCircles={[circleFor(ana, ben, cat)]} lists={[]} movies={[]} notice={null} plans={[]}
       {...changes}
     />,
   );
@@ -83,8 +83,8 @@ describe('movies in common', () => {
     open({ movies: [movie(7, 'From our list', null, ['ben'], true)] });
     expect(screen.getByText(/are all on lists you share/)).toBeTruthy();
 
-    open({ initialCircle: circleFor(ana) });
-    expect(screen.getByRole('link', { name: 'Invite a friend' }).getAttribute('href')).toBe('/friends/circle');
+    open({ initialCircles: [circleFor(ana)] });
+    expect(screen.getByRole('link', { name: 'Invite a friend' }).getAttribute('href')).toBe('/friends/circles/circle');
 
     open({ lists: null, movies: null });
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
@@ -110,11 +110,11 @@ describe('movies in common', () => {
 
   it('forgets everything once the person is in no circle, or in another', () => {
     open({ movies: [movie(1, 'First')] });
-    open({ initialCircle: null, lists: undefined, movies: undefined });
+    open({ initialCircles: [], lists: undefined, movies: undefined });
     expect(window.localStorage).toHaveLength(0);
 
     open({ movies: [movie(1, 'First')] });
-    open({ initialCircle: circleFor({ ...ana, id: 'ana-again' }, ben), movies: [movie(2, 'Second')] });
+    open({ initialCircles: [circleFor({ ...ana, id: 'ana-again' }, ben)], movies: [movie(2, 'Second')] });
     expect(marked()).toEqual([]);
   });
 
@@ -138,7 +138,7 @@ describe('the question about lists', () => {
     open({ lists: [friday] });
     expect(question()).toBeTruthy();
     expect(screen.getByRole('link', { name: 'Choose lists' }).getAttribute('href'))
-      .toBe('/friends/circle#lists-that-count');
+      .toBe('/friends/circles/circle#lists-that-count');
     expect(screen.queryByRole('link', { name: 'Choose lists to compare' })).toBeNull();
 
     fireEvent.click(screen.getByRole('button', { name: 'Just My Watchlist' }));
@@ -160,7 +160,12 @@ describe('changing which lists count', () => {
   it('answers the question and makes no movie new', async () => {
     open({ lists: [friday], movies: [movie(1, 'First')] });
     cleanup();
-    render(<ListsThatCount initialLists={[friday]} onGone={vi.fn()} place={{ accountId: 'account-1', memberId: 'ana' }} />);
+    render(
+      <ListsThatCount
+        circlePath="/circles/circle" initialLists={[friday]} onGone={vi.fn()}
+        place={{ accountId: 'account-1', memberId: 'ana' }}
+      />,
+    );
     fetchMock.mockResolvedValueOnce(new Response(null, { status: 204 }));
     fireEvent.click(screen.getByRole('switch', { name: 'Friday' }));
     await vi.waitFor(() => expect(router.refresh).toHaveBeenCalled());
