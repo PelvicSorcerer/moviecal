@@ -4,14 +4,23 @@ import XCTest
 final class ShowtimesTests: XCTestCase {
     private typealias Make = ShowtimesFixtures
 
-    func testOffersShowtimesOnlyInsideTheWebsitesWindow() {
-        let today = "2026-12-25"
-        for date in ["2026-09-26", "2026-12-25", "2027-01-24"] {
-            XCTAssertTrue(ShowtimesRules.mayBeInTheaters(date, today: today), date)
+    /// Ray Gunn: a limited run from December 4, and streaming from the 18th.
+    private func rayGunn(_ dates: ShowtimesDates?) -> Movie {
+        Movie(
+            id: 1, tmdbId: 1, title: "Ray Gunn", releaseDate: "2026-12-04", posterPath: nil, overview: nil,
+            showtimesDates: dates
+        )
+    }
+
+    func testOffersShowtimesOnlyOnTheDaysTheServerSends() {
+        let movie = rayGunn(ShowtimesDates(from: "2026-11-04", until: "2026-12-17"))
+        for day in ["2026-11-04", "2026-12-04", "2026-12-17"] {
+            XCTAssertTrue(movie.mayHaveShowtimes(on: day), day)
         }
-        for date in ["2026-09-25", "2027-01-25", "1999-03-31", "", nil] {
-            XCTAssertFalse(ShowtimesRules.mayBeInTheaters(date, today: today), date ?? "nil")
+        for day in ["2026-11-03", "2026-12-18", "2027-12-04"] {
+            XCTAssertFalse(movie.mayHaveShowtimes(on: day), day)
         }
+        XCTAssertFalse(rayGunn(nil).mayHaveShowtimes(on: "2026-12-04"), "Only streaming")
     }
 
     func testZipCodeIsFiveDigits() {

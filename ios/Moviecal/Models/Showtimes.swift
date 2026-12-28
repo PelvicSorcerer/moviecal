@@ -212,20 +212,24 @@ extension ShowtimesResponse {
     }
 }
 
-/// The website's rules for asking (`src/lib/showtimes/shared.ts`). The server
-/// answers for any movie, and one source has a small weekly limit.
-enum ShowtimesRules {
-    static let daysAfterRelease = 90
-    static let daysBeforeRelease = 30
+/// The first and last day a movie may have showtimes, both `yyyy-MM-dd`. The
+/// server works them out (`src/lib/showtimes/dates.ts`).
+public struct ShowtimesDates: Codable, Hashable, Sendable {
+    public let from: String
+    public let until: String
 
-    static func mayBeInTheaters(_ releaseDate: String?, today: String) -> Bool {
-        guard let releaseDate,
-              let earliest = WatchlistArrangement.day(today, adding: -daysAfterRelease),
-              let latest = WatchlistArrangement.day(today, adding: daysBeforeRelease)
-        else { return false }
-        return releaseDate >= earliest && releaseDate <= latest
+    func contains(_ day: String) -> Bool { from <= day && day <= until }
+}
+
+extension Movie {
+    /// Whether to offer showtimes. The server answers for any movie, and one
+    /// source has a small weekly limit.
+    func mayHaveShowtimes(on today: String) -> Bool {
+        showtimesDates?.contains(today) == true
     }
+}
 
+enum ShowtimesRules {
     static func isZipCode(_ value: String) -> Bool {
         value.wholeMatch(of: /[0-9]{5}/) != nil
     }

@@ -5,7 +5,8 @@ import Foundation
 @MainActor
 final class FakeMovieServer {
     static let full = #"""
-    {"tmdbId":603,"title":"The Matrix","releaseDate":"1999-03-31","posterPath":null,
+    {"tmdbId":603,"title":"The Matrix","releaseDate":"1999-03-31",
+     "showtimesDates":{"from":"1999-03-01","until":"1999-06-29"},"posterPath":null,
      "overview":"A computer hacker learns that the world he lives in is a simulation, and joins the people fighting the machines that run it.",
      "imdbId":"tt0133093","runtimeMinutes":136,"genres":["Action","Science Fiction"],
      "directors":["Lana Wachowski","Lilly Wachowski"],
@@ -87,7 +88,8 @@ final class FakeMovieServer {
 
     static let row = Movie(
         id: 1, tmdbId: 603, title: "The Matrix", releaseDate: "1999-03-31", posterPath: nil,
-        overview: "A hacker discovers the truth."
+        overview: "A hacker discovers the truth.",
+        showtimesDates: ShowtimesDates(from: "1999-03-01", until: "1999-06-29")
     )
 
     func page(

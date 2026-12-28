@@ -25,7 +25,8 @@ extension AppShellSnapshotTests {
         server.start()
         defer { MockURLProtocol.requestHandler = nil }
         let draft = PlanDraft(
-            movie: Movie(id: 1, tmdbId: 603, title: "The Matrix", releaseDate: releaseDate, posterPath: nil, overview: nil),
+            movie: Movie(id: 1, tmdbId: 603, title: "The Matrix", releaseDate: releaseDate, posterPath: nil, overview: nil,
+                         showtimesDates: Make.dates(releaseDate)),
             people: ["Sam", "Priya", "Leo", "Nina"].map { MovieFriend(id: $0, name: $0) }, wanting: ["Sam", "Priya"],
             apiClient: FakeImportServer.makeClient(), savedZip: SavedZipCode(defaults: defaults), today: "2026-12-26",
             now: { TheaterClock.read("2026-12-26T12:00")! }
@@ -61,7 +62,8 @@ extension AppShellSnapshotTests {
 
     func testAddingTimesSnapshot() {
         let draft = PlanDraft(
-            movie: Movie(id: 1, tmdbId: 603, title: "The Matrix", releaseDate: "2027-03-19", posterPath: nil, overview: nil),
+            movie: Movie(id: 1, tmdbId: 603, title: "The Matrix", releaseDate: "2027-03-19", posterPath: nil, overview: nil,
+                         showtimesDates: Make.dates("2027-03-19")),
             people: [], wanting: [], addingTo: Self.plan, apiClient: FakeImportServer.makeClient(),
             today: "2026-12-26", now: { TheaterClock.read("2026-12-26T12:00")! }
         )

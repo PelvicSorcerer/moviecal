@@ -20,7 +20,7 @@ The days run from 30 before the release date to 90 after it, cut short by what T
 - **A wide run:** all 90 days, also after a home release. Big movies are often in theaters and for sale at home at once.
 - **No US release types on TMDb:** all 90 days. Many smaller movies have none.
 
-A premiere counts as neither. A stored movie gets its US releases when it is added and from the nightly refresh. The iOS app still has its own copy of the older rule, which goes by the release date alone (`ShowtimesRules`).
+A premiere counts as neither. A stored movie gets its US releases when it is added and from the nightly refresh. The iOS app and Siri go by the same days (`ShowtimesDates` in `ios/Moviecal/Models/Showtimes.swift`).
 
 ## Movie plans
 

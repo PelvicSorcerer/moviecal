@@ -147,12 +147,37 @@ final class MoviePageViewModelTests: XCTestCase {
         let later = "2026-12-26"
         XCTAssertEqual(action(on: 1, .known(at: nil), today: inTheaters), .showtimes)
         XCTAssertEqual(action(on: 0, .unknown, today: inTheaters), .showtimes)
-        XCTAssertEqual(action(on: 0, .unknown, today: later), .addToList)
+        XCTAssertNil(action(on: 0, .unknown, today: later), "Not before the details say whether it has showtimes")
         XCTAssertEqual(action(on: 1, .known(at: mark), today: inTheaters), .rateOnLetterboxd)
         XCTAssertEqual(action(on: 1, .known(at: mark), today: later), .rateOnLetterboxd)
         XCTAssertNil(action(on: 1, .known(at: nil), today: later))
         XCTAssertNil(action(on: 1, .unknown, today: inTheaters), "Not before the mark is known")
         XCTAssertNil(action(on: nil, .unknown, today: later))
+    }
+
+    func testTheDetailsSayWhetherThereAreShowtimes() async {
+        // Search knows a movie's date but not its days for showtimes.
+        let found = MovieSearchResult(
+            tmdbId: 603, title: "The Matrix", releaseDate: "1999-03-31", posterPath: nil, overview: nil
+        ).movie
+        let fromSearch = server.page(MovieOpening(movie: found, placements: []), today: inTheaters)
+        XCTAssertNil(fromSearch.mainAction)
+        await fromSearch.load()
+        XCTAssertEqual(fromSearch.mainAction, .showtimes)
+
+        server.movie = FakeMovieServer.full.replacing(
+            #"{"from":"1999-03-01","until":"1999-06-29"}"#, with: "null"
+        )
+        let streaming = server.page(MovieOpening(movie: FakeMovieServer.row, placements: []), today: inTheaters)
+        XCTAssertEqual(streaming.mainAction, .showtimes, "What the row knew")
+        await streaming.load()
+        XCTAssertNil(streaming.movie.showtimesDates)
+        XCTAssertEqual(streaming.mainAction, .addToList)
+
+        server.detailsStatus = 503
+        let failed = server.page(MovieOpening(movie: found, placements: []), today: inTheaters)
+        await failed.load()
+        XCTAssertEqual(failed.mainAction, .addToList)
     }
 
     func testSearchOpensThePageWithTheListsItKnows() {

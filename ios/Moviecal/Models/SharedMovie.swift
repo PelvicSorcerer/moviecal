@@ -58,7 +58,8 @@ struct SharedMovieRow: Equatable, Identifiable {
         /// The group a movie belongs to, and its date.
         func place(_ movie: Movie) -> (group: Int, date: String) {
             guard let date = movie.releaseDate, !date.isEmpty else { return (3, "") }
-            return (date > today ? 1 : date >= cutoff ? 0 : 2, date)
+            if date > today { return (1, date) }
+            return (date >= cutoff && movie.mayHaveShowtimes(on: today) ? 0 : 2, date)
         }
 
         return shared.compactMap { entry in

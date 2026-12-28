@@ -25,7 +25,8 @@ extension AppShellSnapshotTests {
         ("Sonic the Hedgehog 4", "2027-03-19", ["Sam", "Nina"]),
     ].enumerated().map { id, movie in
         SharedMovie(
-            movie: Movie(id: id, tmdbId: id, title: movie.0, releaseDate: movie.1, posterPath: nil, overview: nil),
+            movie: Movie(id: id, tmdbId: id, title: movie.0, releaseDate: movie.1, posterPath: nil, overview: nil,
+                         showtimesDates: ShowtimesFixtures.dates(movie.1)),
             memberIds: movie.2
         )
     }

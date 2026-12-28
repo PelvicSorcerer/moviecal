@@ -13,7 +13,7 @@ final class PlanDraft: Identifiable {
     let movie: Movie
     /// The device's date as `yyyy-MM-dd`.
     let today: String
-    /// Nil when the movie isn't near its time in theaters, so nothing is looked up.
+    /// Nil when the movie has no showtimes to expect today, so nothing is looked up.
     let showtimes: ShowtimesViewModel?
     /// The friends who can be asked: the circle without the person.
     private(set) var people: [MovieFriend]
@@ -52,7 +52,7 @@ final class PlanDraft: Identifiable {
         self.today = today
         self.now = now
         asked = wanting.intersection(people.map(\.id))
-        showtimes = ShowtimesRules.mayBeInTheaters(movie.releaseDate, today: today)
+        showtimes = movie.mayHaveShowtimes(on: today)
             ? ShowtimesViewModel(movie: movie, apiClient: apiClient, savedZip: savedZip, today: today) : nil
     }
 
@@ -73,9 +73,11 @@ final class PlanDraft: Identifiable {
             else { return nil }
             return "You can still type in a time to ask about."
         }
-        return (movie.releaseDate ?? "9999") > today
+        // A movie with a date but no days for showtimes is only coming out at home.
+        let isAhead = movie.showtimesDates.map { $0.from > today } ?? (movie.releaseDate == nil)
+        return isAhead
             ? "Showtimes aren’t out yet. Type in a time to ask about."
-            : "This movie has been out too long to look up showtimes. Type in a time to ask about."
+            : "This movie doesn’t seem to be in theaters. Type in a time to ask about."
     }
 
     func count(on day: String) -> Int { chosen.count { $0.day == day } }
