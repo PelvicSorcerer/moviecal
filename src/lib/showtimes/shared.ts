@@ -75,23 +75,19 @@ export interface ShowtimesQuery {
   zip: string;
 }
 
-/**
- * Wider than the run "soonest first" assumes (THEATRICAL_RUN_DAYS): asking about
- * a movie that has left costs nothing, and hits stay for months.
- */
-const DAYS_AFTER_RELEASE = 90;
-const DAYS_BEFORE_RELEASE = 30;
-
-function addDays(date: string, days: number): string {
-  const result = new Date(`${date}T00:00:00.000Z`);
-  result.setUTCDate(result.getUTCDate() + days);
-  return result.toISOString().slice(0, 10);
+/** The first and last day a movie may have showtimes, both YYYY-MM-DD. */
+export interface ShowtimesDates {
+  from: string;
+  until: string;
 }
 
-export function mayBeInTheaters(releaseDate: string | null, today: string): boolean {
-  return releaseDate !== null
-    && releaseDate >= addDays(today, -DAYS_AFTER_RELEASE)
-    && releaseDate <= addDays(today, DAYS_BEFORE_RELEASE);
+/** Whether to offer showtimes. The server works out the days (`readShowtimesDates`). */
+export function mayHaveShowtimes(
+  { showtimesDates }: { showtimesDates?: ShowtimesDates | null },
+  today: string,
+): boolean {
+  return showtimesDates != null
+    && today >= showtimesDates.from && today <= showtimesDates.until;
 }
 
 export function isZipCode(value: string): boolean {

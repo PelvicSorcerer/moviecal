@@ -1,4 +1,5 @@
 import { readImdbId } from '../imdb';
+import { readShowtimesDates } from '../showtimes/dates';
 import type { NormalizedMovieDetail } from '../tmdb/client';
 
 import {
@@ -66,6 +67,7 @@ export function mapWatchlistMovieRow(row: WatchlistMovieRow): WatchlistMovie {
       ? row.raw_json
       : {};
   const imdbId = readImdbId(metadata.imdb_id);
+  const showtimesDates = readShowtimesDates(row.release_date, metadata);
 
   return {
     id: row.id,
@@ -73,6 +75,7 @@ export function mapWatchlistMovieRow(row: WatchlistMovieRow): WatchlistMovie {
     ...(imdbId ? { imdbId } : {}),
     title: row.title,
     releaseDate: row.release_date,
+    ...(showtimesDates ? { showtimesDates } : {}),
     posterPath: readOptionalString(metadata.poster_path),
     overview: readOptionalString(metadata.overview),
   };

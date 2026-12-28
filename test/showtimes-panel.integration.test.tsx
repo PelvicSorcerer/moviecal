@@ -29,6 +29,12 @@ function renderList(showtimesEnabled = true) {
         item(2, 'Coming Soon', '2027-01-08'),
         item(3, 'Long Gone', '1999-03-31'),
         item(4, 'No Date', null),
+        buildWatchlistItem({
+          id: 'Only Streaming',
+          movie: buildWatchlistMovie(undefined, {
+            id: 5, releaseDate: '2026-12-18', showtimesDates: undefined, title: 'Only Streaming', tmdbId: 5,
+          }),
+        }),
       ]}
       showtimesEnabled={showtimesEnabled}
       watchlist={buildWatchlistSummary({ id: 'list-1' })}

@@ -12,6 +12,7 @@ import {
   TEST_USER_IDS,
   TEST_WATCHLIST_IDS,
 } from '../../../src/lib/test-data/catalog';
+import { readShowtimesDates } from '../../../src/lib/showtimes/dates';
 import { buildNormalizedMovieDetail } from './movies';
 
 export function buildWatchlistMovie(
@@ -25,12 +26,14 @@ export function buildWatchlistMovie(
   }
 
   const detail = catalogEntry.detail;
+  const releaseDate = overrides.releaseDate === undefined ? detail.releaseDate : overrides.releaseDate;
 
   return {
     id: catalogEntry.dbId,
     overview: detail.overview,
     posterPath: detail.posterPath,
     releaseDate: detail.releaseDate,
+    showtimesDates: readShowtimesDates(releaseDate, detail.rawJson) ?? undefined,
     title: detail.title,
     tmdbId: detail.tmdbId,
     ...overrides,

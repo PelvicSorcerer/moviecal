@@ -11,6 +11,7 @@ import {
   TEST_TMDB_IDS,
   TEST_USER_IDS,
 } from '../test-data/catalog';
+import { readShowtimesDates } from '../showtimes/dates';
 import type {
   MoviePageDetails,
   NormalizedMovieDetail,
@@ -176,6 +177,8 @@ export function getE2EMoviePageDetails(tmdbId: number): MoviePageDetails | null 
     return null;
   }
 
+  const showtimesDates = readShowtimesDates(movie.releaseDate, null);
+
   return tmdbId === TEST_TMDB_IDS.MATRIX ? {
     ...movie,
     cast: [
@@ -186,6 +189,7 @@ export function getE2EMoviePageDetails(tmdbId: number): MoviePageDetails | null 
     genres: ['Action', 'Science Fiction'],
     imdbId: 'tt0133093',
     runtimeMinutes: 136,
+    showtimesDates,
     trailerUrl: 'https://www.youtube.com/watch?v=vKQi3bBA1y8',
   } : {
     ...movie,
@@ -194,6 +198,7 @@ export function getE2EMoviePageDetails(tmdbId: number): MoviePageDetails | null 
     genres: [],
     imdbId: null,
     runtimeMinutes: null,
+    showtimesDates,
     trailerUrl: null,
   };
 }
@@ -251,6 +256,7 @@ export function createE2EWatchlistItem(tmdbId: number): WatchlistItem {
       releaseDate: movie.releaseDate,
       overview: movie.overview,
       posterPath: movie.posterPath,
+      showtimesDates: readShowtimesDates(movie.releaseDate, null) ?? undefined,
     },
   };
 }

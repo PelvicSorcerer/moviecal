@@ -8,8 +8,19 @@ The Showtimes button on a list shows when a movie plays nearby, with links to th
 - A service's limit has its own status, so a screen never passes it off as "no showtimes" or an outage: `limit-reached` for a long one, with `resetsAt`, and `busy` for one that passes within minutes. A source throws `ShowtimesBusyError` for the second.
 - With no source configured, the button is hidden and both routes answer 503.
 - The ZIP code stays in the browser's local storage, or in the app's preferences until sign-out. It is sent with each search and is not saved on the server beyond the cached lookup of its coordinates.
-- The button shows for movies released in the last 90 days or due within 30 (`mayBeInTheaters`). Nothing is looked up before it is pressed.
+- The button shows between two days that the server works out and sends with each movie as `showtimesDates` (`readShowtimesDates` in `src/lib/showtimes/dates.ts`). Nothing is looked up before it is pressed. See below.
 - The app keeps each day's answer while its screen is open, so going back to a day asks nothing. Try Again asks again.
+
+## Which movies may have showtimes
+
+The days run from 30 before the release date to 90 after it, cut short by what TMDb says about the movie's US releases (MOV-671):
+
+- **Only home releases** (digital, disc or TV): never.
+- **Only a limited run in theaters, and a home release:** until the home release, or for two weeks from the last limited date if that is later. Ray Gunn opened in a few theaters on 2026-12-04 and on Netflix on 2026-12-18, so its last day is 2026-12-17.
+- **A wide run:** all 90 days, also after a home release. Big movies are often in theaters and for sale at home at once.
+- **No US release types on TMDb:** all 90 days. Many smaller movies have none.
+
+A premiere counts as neither. A stored movie gets its US releases when it is added and from the nightly refresh. The iOS app still has its own copy of the older rule, which goes by the release date alone (`ShowtimesRules`).
 
 ## Movie plans
 

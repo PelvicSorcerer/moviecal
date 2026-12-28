@@ -5,6 +5,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 
 import { MoviePageClient, type MovieStanding } from '../src/app/movies/[tmdbId]/movie-page-client';
 import { toLocalDate } from '../src/lib/local-date';
+import { readShowtimesDates } from '../src/lib/showtimes/dates';
 import type { MoviePageDetails } from '../src/lib/tmdb/client';
 import { buildWatchlistSummary } from './support';
 
@@ -28,11 +29,16 @@ const oldMovie: MoviePageDetails = {
   posterPath: '/matrix.jpg',
   releaseDate: '1999-03-31',
   runtimeMinutes: 136,
+  showtimesDates: { from: '1999-03-01', until: '1999-06-29' },
   title: 'The Matrix',
   tmdbId: 603,
   trailerUrl: 'https://www.youtube.com/watch?v=vKQi3bBA1y8',
 };
-const newMovie = { ...oldMovie, releaseDate: toLocalDate(new Date()) };
+const outToday = toLocalDate(new Date());
+const newMovie = {
+  ...oldMovie, releaseDate: outToday, showtimesDates: readShowtimesDates(outToday, null),
+};
+const streamingMovie = { ...newMovie, showtimesDates: null };
 
 function show(
   standing: Partial<MovieStanding> | 'unavailable' | null,
@@ -107,6 +113,7 @@ describe('the main button', () => {
     ['the list button when it is on no list', [{}], ['Add to a list']],
     ['the only list by name', [{ watchlists: [personal] }], ['Add to My watchlist']],
     ['nothing when it is on a list and out of theaters', [{ itemIds: { mine: 'a' } }], []],
+    ['the list button when it is only streaming', [{}, streamingMovie], ['Add to a list']],
     ['the list button without a showtimes source', [{}, newMovie, false], ['Add to a list']],
     ['signing in for a visitor', [null, newMovie], ['Sign in to add']],
   ])('is %s', (_case, args, expected) => {

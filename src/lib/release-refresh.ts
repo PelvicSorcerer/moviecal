@@ -1,4 +1,6 @@
+import { readShowtimesDates } from './showtimes/dates';
 import { TMDbEnvironmentError } from './tmdb/env';
+import type { ShowtimesDates } from './showtimes/shared';
 import type { NormalizedMovieDetail } from './tmdb/client';
 import type { WatchlistMovieRow, WatchlistRepository } from './watchlist';
 
@@ -52,6 +54,10 @@ export async function persistMovieUpdate(
   await repository.upsertMovie(detail);
 }
 
+function isSameWindow(left: ShowtimesDates | null, right: ShowtimesDates | null): boolean {
+  return left?.from === right?.from && left?.until === right?.until;
+}
+
 function isMovieUnchanged(stored: WatchlistMovieRow, detail: NormalizedMovieDetail): boolean {
   const metadata =
     typeof stored.raw_json === 'object' && stored.raw_json !== null && !Array.isArray(stored.raw_json)
@@ -63,7 +69,11 @@ function isMovieUnchanged(stored: WatchlistMovieRow, detail: NormalizedMovieDeta
   return stored.title === detail.title
     && stored.release_date === detail.releaseDate
     && normalizeString(metadata.poster_path) === detail.posterPath
-    && normalizeString(metadata.overview) === detail.overview;
+    && normalizeString(metadata.overview) === detail.overview
+    && isSameWindow(
+      readShowtimesDates(stored.release_date, metadata),
+      readShowtimesDates(detail.releaseDate, detail.rawJson),
+    );
 }
 
 export async function runRefreshPipeline(args: {
