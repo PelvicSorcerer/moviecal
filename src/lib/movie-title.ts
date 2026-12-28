@@ -100,6 +100,51 @@ export function looserQueries(title: string): { plain: string | null; shortened:
   return { plain: usable(plain) ? plain : null, shortened: [...new Set(shortened)] };
 }
 
+/**
+ * The search without "and" between words, or null when it has none. TMDb ignores
+ * "&" but matches "and" as a word, so "pride and prejudice" ranks Pride & Prejudice
+ * far below films spelled with "and".
+ */
+export function queryWithoutAnd(query: string): string | null {
+  const without = query.replace(/(?<=\S\s+)and\s+(?=\S)/giu, '');
+
+  return without === query ? null : without;
+}
+
+/**
+ * Add the films that TMDb misses, or move up those it ranks low, because their title
+ * has "&", "+" or a comma where `typed` has "and". They must have the typed words
+ * side by side. Each goes before the first film that `withoutAnd`, the search
+ * without "and", ranks below it. No other film changes its order.
+ */
+export function placeAmpersandTitles<T extends { tmdbId: number; title: string }>(
+  typed: string,
+  found: T[],
+  withoutAnd: T[],
+): T[] {
+  const spelledOut = (title: string) => ` ${normalizeTitle(title.replace(/&/g, ' '))}`;
+  const withoutAnds = (title: string) => spelledOut(title).replace(/ and(?= |$)/g, '');
+  const placed = [...found];
+
+  withoutAnd.forEach((movie, rank) => {
+    if (!withoutAnds(movie.title).includes(withoutAnds(typed))) return;
+
+    const from = placed.findIndex(({ tmdbId }) => tmdbId === movie.tmdbId);
+    if (from >= 0 && spelledOut(movie.title).includes(spelledOut(typed))) return;
+
+    const below = new Set(withoutAnd.slice(rank + 1).map(({ tmdbId }) => tmdbId));
+    const to = placed.findIndex(({ tmdbId }) => below.has(tmdbId));
+
+    if (from < 0) {
+      placed.splice(to < 0 ? placed.length : to, 0, movie);
+    } else if (to >= 0 && to < from) {
+      placed.splice(to, 0, ...placed.splice(from, 1));
+    }
+  });
+
+  return placed;
+}
+
 /** Films that looser searches find beyond `known`, stopping once a close title turns up. */
 export async function searchNearTitles<T extends { tmdbId: number; title: string }>(
   title: string,

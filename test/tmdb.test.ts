@@ -89,6 +89,68 @@ describe('TMDb wrapper', () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
+  describe('a search with "and" between words', () => {
+    const typed = [{ id: 58431, title: 'Pride and Prejudice and Zombies' }, { id: 43818, title: 'Pride and Prejudice' }];
+    const withoutAnd = [{ id: 4348, title: 'Pride & Prejudice' }, ...typed, { id: 452833, title: 'Mr. Pride VS Miss. Prejudice' }];
+    const answer = (totalPages: number) => vi.fn(async (input: string | URL | Request) => {
+      const query = new URL(String(input)).searchParams.get('query');
+      const results = query === 'pride prejudice' ? withoutAnd : typed;
+      return Response.json({
+        results, page: 1, total_pages: totalPages, total_results: totalPages > 1 ? 25 : results.length,
+      });
+    });
+
+    it.each([[1, 3], [2, 25]])('adds the "&" film to page 1 of %i', async (totalPages, totalResults) => {
+      setValidTMDbEnv();
+      const fetchMock = answer(totalPages);
+
+      const found = await searchMoviesPage('pride and prejudice', 1, fetchMock);
+
+      expect(found.results.map(({ tmdbId }) => tmdbId)).toEqual([4348, 58431, 43818]);
+      expect(found).toMatchObject({ page: 1, totalPages, totalResults });
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+    });
+
+    it('gives the array-only search the same films', async () => {
+      setValidTMDbEnv();
+      await expect(searchMovies('pride and prejudice', answer(2))).resolves.toMatchObject([
+        { tmdbId: 4348 }, { tmdbId: 58431 }, { tmdbId: 43818 },
+      ]);
+    });
+
+    it.each([['pride and prejudice', 2], ['pride & prejudice', 1], ['pride and', 1]])(
+      'searches once for %j page %i',
+      async (query, page) => {
+        setValidTMDbEnv();
+        const fetchMock = answer(2);
+        await searchMoviesPage(query, page, fetchMock);
+        expect(fetchMock).toHaveBeenCalledTimes(1);
+      },
+    );
+
+    it('keeps the typed results when the other search fails', async () => {
+      setValidTMDbEnv();
+      const fetchMock = vi.fn(async (input: string | URL | Request) => (
+        new URL(String(input)).searchParams.get('query') === 'pride prejudice'
+          ? new Response(null, { status: 400 })
+          : Response.json({ results: typed, page: 1, total_pages: 1, total_results: 2 })
+      ));
+      await expect(searchMoviesPage('pride and prejudice', 1, fetchMock)).resolves.toMatchObject({
+        results: [{ tmdbId: 58431 }, { tmdbId: 43818 }], totalResults: 2,
+      });
+    });
+
+    it('fails when the typed search fails', async () => {
+      setValidTMDbEnv();
+      const fetchMock = vi.fn(async (input: string | URL | Request) => (
+        new URL(String(input)).searchParams.get('query') === 'pride prejudice'
+          ? Response.json({ results: withoutAnd })
+          : new Response(null, { status: 400 })
+      ));
+      await expect(searchMoviesPage('pride and prejudice', 1, fetchMock)).rejects.toMatchObject({ status: 502 });
+    });
+  });
+
   it('normalizes search results from TMDb', async () => {
     setValidTMDbEnv();
 

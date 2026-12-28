@@ -1,9 +1,11 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import {
+  placeAmpersandTitles,
   CLOSE_TITLE,
   isSameTitle,
   looserQueries,
+  queryWithoutAnd,
   searchNearTitles,
   titleCloseness,
 } from '../src/lib/movie-title';
@@ -63,5 +65,66 @@ describe('searchNearTitles', () => {
     expect(await searchNearTitles('Guardian of the Galaxy', known, search))
       .toEqual([{ tmdbId: 2, title: 'Guardians of the Galaxy' }]);
     expect(search.mock.calls).toEqual([['guardian galax'], ['galaxy guard']]);
+  });
+});
+
+describe('queryWithoutAnd', () => {
+  it.each([
+    ['pride and prejudice', 'pride prejudice'],
+    ['Me AND Earl  and the Dying Girl', 'Me Earl  the Dying Girl'],
+  ])('leaves "and" out of %j', (query, without) => {
+    expect(queryWithoutAnd(query)).toBe(without);
+  });
+
+  it.each(['pride & prejudice', 'And Then There Were None', 'pride and', 'and', 'Andor', 'Alexander and'])(
+    'has nothing to leave out of %j',
+    (query) => expect(queryWithoutAnd(query)).toBeNull(),
+  );
+});
+
+describe('placeAmpersandTitles', () => {
+  const films = (...titles: string[]) => titles.map((title) => ({
+    title, tmdbId: [...title].reduce((id, letter) => id * 31 + letter.charCodeAt(0), 7) % 1e9,
+  }));
+  const add = (typed: string, found: string[], withoutAnd: string[]) => (
+    placeAmpersandTitles(typed, films(...found), films(...withoutAnd)).map(({ title }) => title)
+  );
+
+  it('puts added films where the other search ranks them and keeps the found order', () => {
+    expect(add(
+      'fast and furious',
+      ['The Fast and the Furious', 'Fast and Furious', 'Jackie Chan: Fast, Funny and Furious'],
+      ['Fast & Furious Presents: Hobbs & Shaw', 'Fast & Furious', '2 Fast 2 Furious',
+        'Fast and Furious', 'The Fast and the Furious', 'Fast & Furious 6'],
+    )).toEqual([
+      'Fast & Furious Presents: Hobbs & Shaw', 'Fast & Furious', 'The Fast and the Furious',
+      'Fast and Furious', 'Jackie Chan: Fast, Funny and Furious', 'Fast & Furious 6',
+    ]);
+  });
+
+  it('moves up a found film that is ranked low for its "&"', () => {
+    expect(add(
+      'angels and demons',
+      ['Angels and Demons', 'Angels and Demons: Decoded', 'Angels & Demons'],
+      ['Angels & Demons', 'Angels and Demons', 'Angels and Demons: Decoded'],
+    )).toEqual(['Angels & Demons', 'Angels and Demons', 'Angels and Demons: Decoded']);
+  });
+
+  it('never moves a found film down', () => {
+    expect(add(
+      'you and me',
+      ['You, Me and Dupree', 'You and Me', 'Just Me and You'],
+      ['Me Before You', 'You and Me', 'You, Me and Dupree'],
+    )).toEqual(['You, Me and Dupree', 'You and Me', 'Just Me and You']);
+  });
+
+  it('adds titles with "+" or a comma, and takes an unfinished last word', () => {
+    expect(add('romeo and jul', [], ['Romeo + Juliet', 'Romeo, Juliet', 'Juliet & Romeo']))
+      .toEqual(['Romeo + Juliet', 'Romeo, Juliet']);
+  });
+
+  it('leaves out films that only share the words', () => {
+    expect(add('you and me', ['You and Me'], ['Me Before You', 'Now You See Me', 'You, Me & Tuscany']))
+      .toEqual(['You and Me', 'You, Me & Tuscany']);
   });
 });

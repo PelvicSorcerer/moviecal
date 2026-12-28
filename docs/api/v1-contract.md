@@ -504,6 +504,7 @@ Search does not touch user-owned data — there is no service-role client and no
 Searches TMDb for movies matching the `q` query parameter.
 
 - Query parameter: `q` (required, non-empty after trimming).
+- When `q` has "and" between words, films spelled with "&" are included, so `results` can hold more than TMDb's 20 a page.
 - Request body: none.
 - Response `200`:
 

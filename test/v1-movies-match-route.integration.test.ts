@@ -106,6 +106,17 @@ describe('GET /api/v1/movies/match', () => {
     });
   });
 
+  it('weighs the "&" film against one spelled with "and"', async () => {
+    const older = tmdbMovie(43818, 'Pride and Prejudice', 1940, 900);
+    const newer = tmdbMovie(4348, 'Pride & Prejudice', 2005, 8000);
+    stubSearch({ 'Pride and Prejudice': [older], 'Pride Prejudice': [newer, older] });
+
+    await expect((await get('Pride and Prejudice')).json()).resolves.toMatchObject({
+      candidates: [{ tmdbId: 4348 }, { tmdbId: 43818 }],
+      confidentId: null,
+    });
+  });
+
   it('answers a line with no title without searching', async () => {
     const response = await get('- ★★★★');
 
