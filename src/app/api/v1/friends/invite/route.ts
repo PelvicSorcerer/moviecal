@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 
 import { withFriendsActor } from '../../../../../lib/api/friends';
-import { createInvite } from '../../../../../lib/friends';
+import { createInvite, revokeInvite } from '../../../../../lib/friends';
 import { toShareableOrigin } from '../../../../../lib/request-origin';
 
 /**
@@ -9,9 +9,9 @@ import { toShareableOrigin } from '../../../../../lib/request-origin';
  * in charge. The raw link is in this answer only, and is never logged.
  */
 export async function POST(request: Request): Promise<NextResponse> {
-  return withFriendsActor(request, async ({ repository }) => NextResponse.json(
+  return withFriendsActor(request, async (actor) => NextResponse.json(
     await createInvite({
-      baseUrl: toShareableOrigin(new URL(request.url).origin), repository,
+      ...actor, baseUrl: toShareableOrigin(new URL(request.url).origin), circleId: null,
     }),
     { status: 201 },
   ));
@@ -19,8 +19,8 @@ export async function POST(request: Request): Promise<NextResponse> {
 
 /** Revokes the link without a new one. Safe to repeat. */
 export async function DELETE(request: Request): Promise<NextResponse> {
-  return withFriendsActor(request, async ({ repository }) => {
-    await repository.rotateInviteLink(null);
+  return withFriendsActor(request, async (actor) => {
+    await revokeInvite({ ...actor, circleId: null });
 
     return new NextResponse(null, { status: 204 });
   });

@@ -108,7 +108,7 @@ describe('the website’s movie plan routes', () => {
     friends = createFriendsWorld();
     plans = createPlansWorld(friends);
     await friends.repositoryFor(ANA).createCircle('Film club', 'Ana');
-    await friends.repositoryFor(ANA).rotateInviteLink('hash');
+    await friends.repositoryFor(ANA).rotateInviteLink(friends.circleIdOf(ANA), 'hash');
     await friends.repositoryFor(BEN).joinCircle('hash', 'Ben');
     await friends.repositoryFor(CAT).joinCircle('hash', 'Cat');
     const repository = plans.repositoryFor(ANA);
@@ -164,7 +164,7 @@ describe('the website’s movie plan routes', () => {
     expect((await start(ANA, { times: [typed('2027-01-05T11:59')] })).body.code).toBe('time_past');
     expect((await start(ANA, { memberIds: [] })).body.code).toBe('invalid_input');
     expect((await start(ANA, { memberIds: [PLAN] })).body.code).toBe('member_not_found');
-    await friends.repositoryFor(CAT).leaveCircle();
+    await friends.repositoryFor(CAT).leaveCircle(friends.circleIdOf(CAT));
     expect(await start(CAT)).toMatchObject({ body: { code: 'access_denied' }, status: 403 });
     expect(news()).toEqual([]);
   });
@@ -227,7 +227,7 @@ describe('the website’s movie plan routes', () => {
   });
 
   it('lets the person in charge run it once its starter is gone', async () => {
-    await friends.repositoryFor(ANA).leaveCircle();
+    await friends.repositoryFor(ANA).leaveCircle(friends.circleIdOf(ANA));
     expect((await call(BEN, planRoute.GET)).body.plan.canManage).toBe(true);
     expect((await pick(BEN, first)).status).toBe(200);
   });

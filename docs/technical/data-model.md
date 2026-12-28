@@ -200,8 +200,8 @@ Counted lists (MOV-657, `20261227150000_mov_657_counted_lists.sql`):
 
 Naming the circle (MOV-690, `20261228210000_mov_690_name_the_circle.sql`):
 
-- This prepared for several circles per person (MOV-688). Nothing calls the functions below yet; the server starts to with MOV-692.
-- **The first circle** is the one a person joined earliest, ties broken by member id. `current_friend_circle_id()` is the only place that decides it, and every function without a circle acts on it. App builds up to 17 can't name a circle, so those functions stay.
+- This prepared for several circles per person (MOV-688). Since MOV-692 the server uses the ones for the invite link, removing and leaving, also for someone's first circle, and those of MOV-691 below. The ones for lists and movies wait for MOV-693.
+- **The first circle** is the one a person joined earliest, ties broken by member id. In the database `current_friend_circle_id()` alone decides it, and every function without a circle acts on it. The server orders a person's circles by the same rule (`listOwnCircles` in `src/lib/supabase/friends.ts`), so change both together. App builds up to 17 can't name a circle, so those functions stay.
 - These name the circle, and do in it what the function without one does. They have names of their own because, as overloads, a call that lost its circle would act on the first one instead of failing.
 
   | Function | Beside | Difference |

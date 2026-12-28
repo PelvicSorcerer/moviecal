@@ -1,6 +1,12 @@
 import type { FriendsActor } from '../api/friends';
 import { createAccessTokenCookieOptions, type CookieValueReader } from '../auth/cookies';
-import { FriendsError, accessDenied, type FriendsRepository } from '../friends';
+import {
+  accessDenied,
+  alreadyInCircle,
+  tooManyCircles,
+  type FriendsRepository,
+  type OwnCircle,
+} from '../friends';
 import type { StoredPlan } from '../friends/plan-types';
 import type { WatchlistMovieRow } from '../watchlist';
 import {
@@ -51,8 +57,20 @@ function createRepository(
   reader: CookieValueReader,
   actorId: string,
 ): FriendsRepository {
-  const circleOf = (userId: string) => state.circles
-    .find(({ members }) => members.some((member) => member.userId === userId));
+  const placeIn = ({ members }: E2ECircle, userId: string) =>
+    members.find((member) => member.userId === userId);
+  /** The one they joined first is their first. */
+  const circlesOf = (userId: string) => state.circles
+    .filter((circle) => placeIn(circle, userId))
+    .sort((left, right) => placeIn(left, userId)!.joinedAt
+      .localeCompare(placeIn(right, userId)!.joinedAt));
+  const circleOf = (userId: string): E2ECircle | undefined => circlesOf(userId)[0];
+  const toOwnCircle = (userId: string) => (circle: E2ECircle): OwnCircle => ({
+    id: circle.id,
+    members: circle.members,
+    name: circle.name,
+    ownMemberId: placeIn(circle, userId)!.id,
+  });
   const newMember = (name: string) => ({
     id: crypto.randomUUID(), joinedAt: new Date().toISOString(), name, userId: actorId,
   });
@@ -60,8 +78,8 @@ function createRepository(
     circle.members = circle.members.filter((member) => !isGone(member));
     state.circles = state.circles.filter(({ members }) => members.length > 0);
   };
-  const requireCircleInCharge = () => {
-    const circle = circleOf(actorId);
+  const requireCircleInCharge = (circleId: string) => {
+    const circle = circlesOf(actorId).find(({ id }) => id === circleId);
 
     if (circle?.members[0].userId !== actorId) {
       throw accessDenied();
@@ -78,19 +96,34 @@ function createRepository(
       getE2EPersonalWatchlistId(userId), ...counting.map(({ watchlistId }) => watchlistId),
     ].filter((listId) => items[listId]?.some(({ movie }) => movie.id === movieId));
   };
-  const refuseSecondCircle = () => {
-    if (circleOf(actorId)) {
-      throw new FriendsError('already_in_circle', 'You are already in a friends circle.');
+  const requirePlace = (mostCircles: 1 | 10) => {
+    if (circlesOf(actorId).length >= mostCircles) {
+      throw mostCircles === 1 ? alreadyInCircle() : tooManyCircles();
     }
+  };
+  const createWithin = (mostCircles: 1 | 10) => async (name: string, memberName: string) => {
+    requirePlace(mostCircles);
+    const id = crypto.randomUUID();
+    state.circles.push({ id, invite: null, members: [newMember(memberName)], name });
+
+    return id;
+  };
+  const joinWithin = (mostCircles: 1 | 10) => async (tokenHash: string, memberName: string) => {
+    const circle = state.circles
+      .find((each) => isLive(each) && each.invite?.tokenHash === tokenHash);
+
+    if (!circle) return null;
+    if (placeIn(circle, actorId)) return { circleId: circle.id, joined: false };
+
+    requirePlace(mostCircles);
+    circle.members.push(newMember(memberName));
+
+    return { circleId: circle.id, joined: true };
   };
 
   return {
-    async createCircle(name, memberName) {
-      refuseSecondCircle();
-      state.circles.push({
-        id: crypto.randomUUID(), invite: null, members: [newMember(memberName)], name,
-      });
-    },
+    createAnotherCircle: createWithin(10),
+    createCircle: createWithin(1),
     async findCircleByInviteHash(tokenHash) {
       const circle = state.circles
         .find((each) => isLive(each) && each.invite?.tokenHash === tokenHash);
@@ -100,32 +133,15 @@ function createRepository(
         : null;
     },
     async getOwnCircle(userId) {
-      const circle = circleOf(userId);
-
-      return circle ? {
-        id: circle.id,
-        members: circle.members,
-        name: circle.name,
-        ownMemberId: circle.members.find((member) => member.userId === userId)!.id,
-      } : null;
+      return circlesOf(userId).map(toOwnCircle(userId))[0] ?? null;
     },
     async hasLiveInviteLink(circleId) {
       return state.circles.some((circle) => circle.id === circleId && isLive(circle));
     },
-    async joinCircle(tokenHash, memberName) {
-      const circle = state.circles
-        .find((each) => isLive(each) && each.invite?.tokenHash === tokenHash);
-
-      if (!circle) return null;
-      if (circleOf(actorId) === circle) return false;
-
-      refuseSecondCircle();
-      circle.members.push(newMember(memberName));
-
-      return true;
-    },
-    async leaveCircle() {
-      const circle = circleOf(actorId);
+    joinAnotherCircle: joinWithin(10),
+    joinCircle: joinWithin(1),
+    async leaveCircle(circleId) {
+      const circle = circlesOf(actorId).find(({ id }) => id === circleId);
 
       if (circle) drop(circle, ({ userId }) => userId === actorId);
     },
@@ -138,6 +154,9 @@ function createRepository(
         id,
         name,
       }));
+    },
+    async listOwnCircles(userId) {
+      return circlesOf(userId).map(toOwnCircle(userId));
     },
     async listMovies(movieIds) {
       return movieIds.flatMap((id): WatchlistMovieRow[] => {
@@ -171,22 +190,23 @@ function createRepository(
         }] : [];
       });
     },
-    async removeMember(memberId) {
-      drop(requireCircleInCharge(), ({ id }) => id === memberId);
+    async removeMember(circleId, memberId) {
+      drop(requireCircleInCharge(circleId), ({ id }) => id === memberId);
     },
     async renameCircle(circleId, name) {
       const circle = state.circles.find(({ id }) => id === circleId);
 
       if (circle) circle.name = name;
     },
-    async renameMember(userId, name) {
-      const member = circleOf(userId)?.members.find((each) => each.userId === userId);
+    async renameMember(memberId, name) {
+      const member = state.circles.flatMap(({ members }) => members)
+        .find(({ id }) => id === memberId);
 
       if (!member) throw accessDenied();
       member.name = name;
     },
-    async rotateInviteLink(tokenHash) {
-      const circle = requireCircleInCharge();
+    async rotateInviteLink(circleId, tokenHash) {
+      const circle = requireCircleInCharge(circleId);
       circle.invite = tokenHash === null
         ? null
         : { expiresAt: new Date(Date.now() + INVITE_LIFETIME_MS).toISOString(), tokenHash };

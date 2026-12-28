@@ -225,12 +225,13 @@ The token is a secret. Send it only in the body, never in a path or query string
 
 ### Friends circles
 
-Bearer-only (MOV-637). A person is in one circle at most, so every endpoint acts on the caller's own circle and none takes a circle's id. The rules are in `docs/technical/data-model.md`.
+Bearer-only (MOV-637). A person can be in up to 10 circles (MOV-692), but no endpoint takes a circle's id yet. Each acts on the caller's **first circle**: the one they joined earliest or, once they have left that, the next. App builds up to 17 use these, so they keep their paths, bodies and answers. No answer says that the caller or a friend is in another circle. The rules are in `docs/technical/data-model.md`.
 
 A `Circle` is what the caller sees of it:
 
 ```json
 {
+  "id": "circle-id",
   "name": "Film club",
   "isInCharge": true,
   "members": [
@@ -239,7 +240,7 @@ A `Circle` is what the caller sees of it:
 }
 ```
 
-Members come longest in the circle first, and the first is in charge. `id` belongs to this circle; it is not an account ID and changes if the person joins again. No answer holds an email address, an account ID, a watched mark, or which lists someone else counts. Only `GET /api/v1/friends/lists` holds lists' names, and only of the caller's own.
+`id` names the circle. Members come longest in the circle first, and the first is in charge. A member's `id` belongs to this circle; it is not an account ID and changes if the person joins again. No answer holds an email address, an account ID, a watched mark, or which lists someone else counts. Only `GET /api/v1/friends/lists` holds lists' names, and only of the caller's own.
 
 | Request | Body | Answer |
 | --- | --- | --- |
@@ -250,7 +251,7 @@ Members come longest in the circle first, and the first is in charge. `id` belon
 | `DELETE /api/v1/friends/me` | | `204`; leaves, also when in no circle |
 | `POST /api/v1/friends/invite` (in charge) | | `201` `{ inviteUrl, expiresAt }`; any earlier link stops working |
 | `DELETE /api/v1/friends/invite` (in charge) | | `204`; revokes the link, also when there is none |
-| `POST /api/v1/friends/preview` | `{ token }` | `200` `{ alreadyJoined, circle: { name, memberNames } }`; joins nothing |
+| `POST /api/v1/friends/preview` | `{ token }` | `200` `{ alreadyJoined, circle: { name, memberNames } }`; joins nothing. `alreadyJoined` is `true` for any of the caller's circles |
 | `POST /api/v1/friends/join` | `{ token, memberName }` | `200` `{ joined, circle }`; `joined` is `false`, and nothing changes, for someone already in it |
 | `DELETE /api/v1/friends/members/{id}` (in charge) | | `200` `{ invite: { inviteUrl, expiresAt } \| null }` |
 | `GET /api/v1/friends/movies` | | `200` `{ movies: { movie, memberIds, alreadyKnown }[] }` |
@@ -277,7 +278,7 @@ Refusals carry a `code` beside `error`:
 | `404` | `member_not_found` | Nobody in the circle has that ID |
 | `404` | `list_not_found` | Choosing a personal list, a list the caller isn't on, or one that doesn't exist: the same answer for all |
 | `404` | `invite_unavailable` | A malformed, unknown, replaced, revoked, or expired link: the same answer for all |
-| `409` | `already_in_circle` | Creating or joining while in another circle; leave it first |
+| `409` | `already_in_circle` | Creating while in any circle, or joining while in any but the one the link is for. For someone in several, only their first counts as that one |
 | `409` | `circle_full` | The circle has its 20 people |
 | `503` | `try_again` | Something involved was being left or deleted at that very moment. Nothing changed; send the same request again |
 

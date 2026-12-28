@@ -14,7 +14,9 @@ vi.mock('next/navigation', () => ({ useRouter: () => router }));
 
 const ana = { id: 'ana', isYou: true, joinedAt: '2026-12-27T00:00:00.000Z', name: 'Ana' };
 const ben = { ...ana, id: 'ben', isYou: false, name: 'Ben' };
-const circle: CircleView = { isInCharge: true, members: [ana, ben], name: 'Film club' };
+const circle: CircleView = {
+  id: 'circle', isInCharge: true, members: [ana, ben], name: 'Film club',
+};
 const invite = (token: string) => ({
   expiresAt: '2027-01-04T12:00:00.000Z', inviteUrl: `https://moviecal.test/friends/join/${token}`,
 });

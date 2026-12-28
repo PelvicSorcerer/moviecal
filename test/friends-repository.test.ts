@@ -38,3 +38,21 @@ describe('choosing a list in the friends repository', () => {
       .rejects.toThrow('Supabase request failed.');
   });
 });
+
+describe('several circles in the friends repository', () => {
+  it('leaves quietly when they are not in it any more, and hides any other error', async () => {
+    const { friends, rpc } = repositoryWith('42501');
+    await friends.leaveCircle('circle');
+    expect(rpc).toHaveBeenCalledWith('leave_named_friend_circle', { target_circle_id: 'circle' });
+
+    await expect(repositoryWith('XX000').friends.leaveCircle('circle'))
+      .rejects.toThrow('Supabase request failed.');
+  });
+
+  it('says when someone is in as many circles as they can be', async () => {
+    await expect(repositoryWith('MC006').friends.createAnotherCircle('Film club', 'Ana'))
+      .rejects.toMatchObject({ code: 'too_many_circles', status: 409 });
+    await expect(repositoryWith('MC006').friends.joinAnotherCircle('hash', 'Ana'))
+      .rejects.toMatchObject({ code: 'too_many_circles', status: 409 });
+  });
+});
