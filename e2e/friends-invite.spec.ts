@@ -26,7 +26,7 @@ test('signed out, an invite offers signing in and leads back to it', async ({ pa
   await expect(h1(page)).toHaveText(HEADING);
   await expect(page).toHaveTitle('Friends circle invite | moviecal');
   await expect(page.getByText('Movies you want to see that they do too', { exact: true })).toBeVisible();
-  await expect(page.locator('main')).toContainText('plus any shared list you choose to count');
+  await expect(page.locator('main')).toContainText('plus any shared list you choose to compare');
   await expect(page.locator('body')).not.toContainText(TOKEN, { useInnerText: true });
 
   await page.getByRole('button', { name: 'Copy invite link' }).click();
