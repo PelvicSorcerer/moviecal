@@ -5,7 +5,7 @@ import { useId, useState } from 'react';
 import { formatReleaseDate } from '../../../lib/format-release-date';
 import { letterboxdMovieUrl } from '../../../lib/letterboxd';
 import { formatRuntime } from '../../../lib/movie-page';
-import { mayBeInTheaters } from '../../../lib/showtimes/shared';
+import { mayHaveShowtimes } from '../../../lib/showtimes/shared';
 import type { MovieCastMember, MoviePageDetails } from '../../../lib/tmdb/client';
 import type { WatchlistSummary } from '../../../lib/watchlist';
 import { ImdbLink } from '../../imdb-link';
@@ -91,7 +91,7 @@ export function MoviePageClient({
   const watchedDay = useLocalDay(watchedAt);
   // Showtimes need an account.
   const hasShowtimes = showtimesEnabled && standing !== null && !watchedAt
-    && mayBeInTheaters(movie.releaseDate, today);
+    && mayHaveShowtimes(movie, today);
   const listError = lists.errorFor(tmdbId);
 
   function toggleWatched() {

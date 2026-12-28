@@ -28,6 +28,12 @@ const MATRIX = {
     ],
   },
   videos: { results: [video('vKQi3bBA1y8')] },
+  release_dates: {
+    results: [
+      { iso_3166_1: 'DE', release_dates: [{ release_date: '1999-06-17T00:00:00.000Z', type: 3 }] },
+      { iso_3166_1: 'US', release_dates: [{ release_date: '1999-03-31T00:00:00.000Z', type: 3 }] },
+    ],
+  },
 };
 
 function video(key: unknown, overrides: Record<string, unknown> = {}) {
@@ -61,6 +67,7 @@ describe('movie page details from TMDb', () => {
       overview: 'A hacker discovers the truth.',
       imdbId: 'tt0133093',
       runtimeMinutes: 136,
+      showtimesDates: { from: '1999-03-01', until: '1999-06-29' },
       genres: ['Action', 'Science Fiction'],
       directors: ['Lana Wachowski', 'Lilly Wachowski'],
       cast: [
@@ -73,7 +80,7 @@ describe('movie page details from TMDb', () => {
     expect(fetchMock).toHaveBeenCalledOnce();
     const url = new URL(String(fetchMock.mock.calls[0]![0]));
     expect(url.pathname).toBe('/3/movie/603');
-    expect(url.searchParams.get('append_to_response')).toBe('credits,videos');
+    expect(url.searchParams.get('append_to_response')).toBe('credits,videos,release_dates');
   });
 
   it.each([
@@ -95,6 +102,7 @@ describe('movie page details from TMDb', () => {
       overview: null,
       imdbId: null,
       runtimeMinutes: null,
+      showtimesDates: null,
       genres: [],
       directors: [],
       cast: [],
@@ -134,14 +142,17 @@ describe('movie page details from TMDb', () => {
   it('never shares an answer with the details that get stored', async () => {
     const { credits: _credits, videos: _videos, ...plain } = MATRIX;
     const fetchMock = vi.fn(async (url: URL | RequestInfo) => new Response(JSON.stringify(
-      String(url).includes('append_to_response') ? MATRIX : plain,
+      String(url).includes('credits') ? MATRIX : plain,
     )));
 
     await getMoviePageDetails(603, fetchMock);
     const { rawJson } = await getMovieDetails(603, fetchMock);
     await getMoviePageDetails(603, fetchMock);
 
-    expect(rawJson).toEqual(plain);
+    // Only the US releases are worth storing.
+    expect(rawJson).toEqual({
+      ...plain, release_dates: { results: [MATRIX.release_dates.results[1]] },
+    });
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 });

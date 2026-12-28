@@ -111,7 +111,7 @@ describe('TMDb response cache', () => {
     await getMovieDetails(1, fetchMock, { cache });
     await getMovieDetails(3, fetchMock, { cache });
     expect(cache.size).toBe(2);
-    expect(cache.keys()).toEqual(['/movie/1', '/movie/3']);
+    expect(cache.keys()).toEqual([1, 3].map((id) => `/movie/${id}?append_to_response=release_dates`));
 
     await getMovieDetails(1, fetchMock, { cache });
     await getMovieDetails(2, fetchMock, { cache });

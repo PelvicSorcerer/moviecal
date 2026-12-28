@@ -1,6 +1,8 @@
 import { RATE_LIMITED } from '../api/rate-limit';
 import { readImdbId } from '../imdb';
 import { placeAmpersandTitles, queryWithoutAnd } from '../movie-title';
+import { keepUsReleases, readShowtimesDates } from '../showtimes/dates';
+import type { ShowtimesDates } from '../showtimes/shared';
 import type { Json } from '../supabase/database';
 import { createTMDbCacheKey, TMDbResponseCache } from './cache';
 import { getServerTMDbEnv, TMDbEnvironmentError } from './env';
@@ -58,6 +60,8 @@ export interface MoviePageDetails extends NormalizedMovieSummary {
   genres: string[];
   imdbId: string | null;
   runtimeMinutes: number | null;
+  /** Null when it has none to expect, such as a movie that is only streaming. */
+  showtimesDates: ShowtimesDates | null;
   trailerUrl: string | null;
 }
 
@@ -315,7 +319,8 @@ function normalizeDetailResponse(payload: unknown): NormalizedMovieDetail {
 
   return {
     ...normalizedMovie,
-    rawJson: payload as Json,
+    // Undefined drops out when this is stored.
+    rawJson: { ...payload, release_dates: keepUsReleases(payload.release_dates) } as Json,
   };
 }
 
@@ -360,6 +365,7 @@ function normalizeMoviePageResponse(payload: unknown): MoviePageDetails {
     ...movie,
     imdbId: readImdbId(payload.imdb_id) ?? null,
     runtimeMinutes: readRuntimeMinutes(payload),
+    showtimesDates: readShowtimesDates(movie.releaseDate, payload),
     genres: readNames(readRecords(payload.genres)),
     directors: readNames(readRecords(credits.crew).filter(({ job }) => job === 'Director')),
     cast: readRecords(credits.cast).flatMap((member): MovieCastMember[] => {
@@ -532,7 +538,7 @@ export async function getMovieDetails(
 
   const payload = await fetchTMDbJson(
     `/movie/${tmdbId}`,
-    {},
+    { append_to_response: 'release_dates' },
     fetchImpl,
     TMDB_DETAILS_CACHE_TTL_MS,
     options,
@@ -542,7 +548,7 @@ export async function getMovieDetails(
 }
 
 /**
- * A movie's details, credits and videos in one TMDb call, for the movie page.
+ * A movie's details, credits, videos and release types in one TMDb call, for the movie page.
  * Kept apart from `getMovieDetails`, whose raw answer goes into the database.
  */
 export async function getMoviePageDetails(
@@ -556,7 +562,7 @@ export async function getMoviePageDetails(
 
   const payload = await fetchTMDbJson(
     `/movie/${tmdbId}`,
-    { append_to_response: 'credits,videos' },
+    { append_to_response: 'credits,videos,release_dates' },
     fetchImpl,
     TMDB_DETAILS_CACHE_TTL_MS,
     options,

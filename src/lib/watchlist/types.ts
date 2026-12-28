@@ -1,3 +1,4 @@
+import type { ShowtimesDates } from '../showtimes/shared';
 import type { Json } from '../supabase/database';
 import type { NormalizedMovieDetail } from '../tmdb/client';
 
@@ -8,6 +9,8 @@ export interface WatchlistMovie {
   overview: string | null;
   posterPath: string | null;
   releaseDate: string | null;
+  /** Left out when it has none to expect, such as a movie that is only streaming. */
+  showtimesDates?: ShowtimesDates;
   title: string;
   tmdbId: number;
 }

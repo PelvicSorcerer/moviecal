@@ -437,6 +437,35 @@ describe('runRefreshPipeline', () => {
     });
   });
 
+  it('saves a movie whose US releases became known, though its date is the same', async () => {
+    const upsertMovie = vi.fn().mockResolvedValue({ id: 42 });
+    const detail = buildMovieDetail({
+      rawJson: {
+        release_dates: {
+          results: [{
+            iso_3166_1: 'US',
+            release_dates: [{ release_date: '1999-03-31T00:00:00.000Z', type: 4 }],
+          }],
+        },
+      },
+    });
+    let stored = buildMovieRow({ raw_json: {} });
+    const refresh = () => runRefreshPipeline({
+      getMovieDetails: async () => detail,
+      repository: createWatchlistRepository({
+        listTrackedMovies: async () => [stored],
+        findMovieByTmdbId: async () => stored,
+        upsertMovie,
+      }),
+    });
+
+    await expect(refresh()).resolves.toMatchObject({ changedMovies: 1, releaseDateChanges: [] });
+    expect(upsertMovie).toHaveBeenCalledExactlyOnceWith(detail);
+
+    stored = buildMovieRow({ raw_json: detail.rawJson });
+    await expect(refresh()).resolves.toMatchObject({ changedMovies: 0, unchangedMovies: 1 });
+  });
+
   it.each([null, {}, { poster_path: ' ', overview: 123 }])(
     'normalizes missing or invalid stored metadata: %j', async (rawJson) => {
       const upsertMovie = vi.fn();
