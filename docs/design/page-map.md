@@ -22,7 +22,7 @@ Key pages and API routes in the current web app. The shared-list operations belo
 - `/watchlist/import` — authenticated page for pasting a plain-text list, reviewing the matched movies, and saving them to an editable watchlist (`?list=` preselects one).
 - `/watchlist/invite/[token]` — authenticated preview and acceptance page for a valid shared-list invitation. On an iPhone or iPad, it and the sign-in page before it also say how to join in the app.
 - `/friends` — authenticated start of a friends circle: what friends will and won't see, and the form to start one. Someone in a circle gets a row that opens it instead, and their current movie plans, marked New or Updated until opened in that browser. `?notice=left` or `?notice=gone` says why they were brought here from the circle's page.
-- `/friends/circle` — authenticated page for the visitor's one circle: who is in it, changing their name and leaving. The person in charge also gets the invite link, renaming and removing. Goes to `/friends` for someone in no circle.
+- `/friends/circle` — authenticated page for the visitor's one circle: who is in it, which of the visitor's shared lists count, changing their name and leaving. `#lists-that-count` leads to the lists. The person in charge also gets the invite link, renaming and removing. Goes to `/friends` for someone in no circle.
 - `/friends/plans/[planId]` — authenticated page for one movie plan, for the people in it. Before a time is picked: the times, who marked each, and the visitor's answer. After: the time, who is going, dropping out or joining, and the ticket link. Whoever runs the plan can pick, change the time and cancel. The same page says a plan isn't available, whether it was cancelled, never existed or isn't the visitor's to see. It never looks up showtimes.
 - `/friends/join/[token]` — public page a friends circle's invite link opens in a browser. Signed in, it shows the circle's name, who is in it and what friends see, and joins with a name. It says so when the visitor is already in this circle or in another, and gives one answer for every link that doesn't work. Signed out, it offers signing in or creating an account and coming back, and is the same for any link. Also says how to join in the app and copies the link. Opening it never joins.
 - `/settings/calendar` — calendar token management and subscription URL.
@@ -60,6 +60,8 @@ Key pages and API routes in the current web app. The shared-list operations belo
 - `/api/watchlist/[id]` — authenticated `DELETE` watchlist operation scoped to the requested `watchlist_id` target when present, or the actor's personal watchlist otherwise.
 - `/api/friends` — `GET` the visitor's friends circle, `POST` to start one, `PATCH` to rename it (in charge only). The friends routes give the same answers and `code`s as `/api/v1/friends` (`docs/api/v1-contract.md`), except that `GET` also says whether the circle has a live invite link, to the person in charge.
 - `/api/friends/me` — `PATCH` to change the visitor's name in the circle, `DELETE` to leave.
+- `/api/friends/lists` — `GET` the visitor's shared lists, each with whether it counts.
+- `/api/friends/lists/[watchlistId]` — `PUT` to turn one on or off for the visitor.
 - `/api/friends/invite` — in-charge-only `POST` that makes the invite link, replacing any earlier one.
 - `/api/friends/join` — `POST` that joins the circle behind an invite link, with the token and the visitor's name in the body.
 - `/api/friends/members/[memberId]` — in-charge-only `DELETE` that removes someone and replaces a live invite link.

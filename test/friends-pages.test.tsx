@@ -24,7 +24,11 @@ const answer = (status: number, body?: unknown) =>
 const denied = () => answer(403, { code: 'access_denied', error: 'Friends circle access denied.' });
 const press = (name: string) => fireEvent.click(screen.getByRole('button', { name }));
 const open = (hasInvite = false, changes: Partial<CircleView> = {}) => render(
-  <CirclePageClient initialCircle={{ ...circle, ...changes }} initialHasInvite={hasInvite} />,
+  <CirclePageClient
+    initialCircle={{ ...circle, ...changes }}
+    initialHasInvite={hasInvite}
+    initialLists={[]}
+  />,
 );
 
 beforeEach(() => vi.stubGlobal('fetch', fetchMock));

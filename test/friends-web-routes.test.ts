@@ -21,6 +21,8 @@ vi.mock('../src/lib/supabase/friends', () => ({
 
 import * as inviteRoute from '../src/app/api/friends/invite/route';
 import * as joinRoute from '../src/app/api/friends/join/route';
+import * as listRoute from '../src/app/api/friends/lists/[watchlistId]/route';
+import * as listsRoute from '../src/app/api/friends/lists/route';
 import * as meRoute from '../src/app/api/friends/me/route';
 import * as memberRoute from '../src/app/api/friends/members/[memberId]/route';
 import * as circleRoute from '../src/app/api/friends/route';
@@ -60,6 +62,9 @@ async function call(who: string | null, handler: Handler, body?: unknown) {
 const remove = (memberId: string): Handler => (request) =>
   memberRoute.DELETE(request, { params: Promise.resolve({ memberId }) });
 
+const choose = (watchlistId: string): Handler => (request) =>
+  listRoute.PUT(request, { params: Promise.resolve({ watchlistId }) });
+
 async function circleOfTwo() {
   await call(ANA, circleRoute.POST, { memberName: 'Ana', name: 'Film club' });
   const { body } = await call(ANA, inviteRoute.POST);
@@ -77,6 +82,8 @@ const EVERY_ROUTE: Array<[string, Handler]> = [
   ['DELETE me', meRoute.DELETE],
   ['POST invite', inviteRoute.POST],
   ['DELETE member', remove('x')],
+  ['GET lists', listsRoute.GET],
+  ['PUT list', choose('x')],
   ['POST join', joinRoute.POST],
 ];
 
@@ -148,6 +155,27 @@ describe('the website’s friends routes', () => {
     expect((await call(ANA, meRoute.DELETE)).status).toBe(204);
     expect((await call(BEN, circleRoute.GET)).body.circle.isInCharge).toBe(true);
     expect(await call(ANA, meRoute.PATCH, { name: 'Ana' })).toEqual({ body: DENIED, status: 403 });
+  });
+
+  it('lets someone choose which of their own shared lists count, and only for themselves', async () => {
+    await circleOfTwo();
+    const shared = world.addSharedList('Friday', [ANA, BEN], [1]);
+    const bens = world.addSharedList('Ben’s', [BEN], [2]);
+    const missing = { body: { code: 'list_not_found' }, status: 404 };
+
+    expect(await call(ANA, choose(shared), { counts: true })).toEqual({ body: null, status: 204 });
+    expect((await call(ANA, listsRoute.GET)).body).toEqual({ lists: [{ counts: true, id: shared, name: 'Friday' }] });
+    expect((await call(BEN, listsRoute.GET)).body.lists.map(({ counts }: { counts: boolean }) => counts))
+      .toEqual([false, false]);
+
+    expect(await call(ANA, choose(bens), { counts: true })).toMatchObject(missing);
+    expect(await call(ANA, choose('nothing'), { counts: true })).toMatchObject(missing);
+    expect(await call(ANA, choose(shared), { counts: 'yes' }))
+      .toMatchObject({ body: { code: 'invalid_input' }, status: 400 });
+
+    await call(ANA, meRoute.DELETE);
+    expect(await call(ANA, listsRoute.GET)).toEqual({ body: DENIED, status: 403 });
+    expect(await call(ANA, choose(shared), { counts: false })).toEqual({ body: DENIED, status: 403 });
   });
 
   it('joins with the link and a name, once', async () => {
