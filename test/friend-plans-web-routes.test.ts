@@ -35,6 +35,7 @@ import * as answerRoute from '../src/app/api/friends/plans/[planId]/answer/route
 import * as goingRoute from '../src/app/api/friends/plans/[planId]/going/route';
 import * as pickRoute from '../src/app/api/friends/plans/[planId]/pick/route';
 import * as planRoute from '../src/app/api/friends/plans/[planId]/route';
+import * as timesRoute from '../src/app/api/friends/plans/[planId]/times/route';
 
 const [ANA, BEN, CAT] = ['account-ana', 'account-ben', 'account-cat'];
 const PLAN = '11111111-1111-4111-8111-111111111111';
@@ -77,12 +78,17 @@ const go = (who: string, timeId: string, going: boolean) => call(who, goingRoute
 const news = () => mocks.sendPlanNews.mock.calls.splice(0).map(([{ kind, recipients }]) =>
   [kind, ...recipients.map(({ memberId }: { memberId: string }) => memberId)]);
 
+const typed = (startsAt: string) => ({ startsAt, theaterName: 'Malco' });
+const addTimes = (who: string, times: unknown[]) =>
+  call(who, timesRoute.POST, { timeZone: 'America/Chicago', times });
+
 const EVERY_ROUTE: Array<[string, Handler, unknown]> = [
   ['GET', planRoute.GET, undefined],
   ['DELETE', planRoute.DELETE, undefined],
   ['PUT answer', answerRoute.PUT, { notThisTime: true, timeIds: [] }],
   ['PUT pick', pickRoute.PUT, { timeId: PLAN }],
   ['PUT going', goingRoute.PUT, { going: true, timeId: PLAN }],
+  ['POST times', timesRoute.POST, { timeZone: 'America/Chicago', times: [typed('2027-01-08T21:00')] }],
 ];
 
 describe('the website’s movie plan routes', () => {
@@ -119,6 +125,18 @@ describe('the website’s movie plan routes', () => {
     }));
     expect((await send(handler, { authorization: 'Bearer valid-token' }, body)).status).toBe(401);
     expect(mocks.createSupabaseFriendPlansRepository).not.toHaveBeenCalled();
+  });
+
+  it('lets anyone in the plan add times, also after a pick, up to 50', async () => {
+    await pick(ANA, first);
+    news();
+    expect((await addTimes(BEN, [typed('2027-01-08T19:00'), typed('2027-01-10T20:30')])).body.plan.times).toHaveLength(3);
+    expect((await addTimes(BEN, [typed('2027-01-05T11:59')])).body.code).toBe('time_past');
+    const many = Array.from({ length: 48 }, (_, index) => typed(`2027-02-01T10:${String(index).padStart(2, '0')}`));
+    expect((await addTimes(BEN, many)).body.code).toBe('too_many_times');
+    vi.setSystemTime(new Date('2027-01-20T18:00:00Z'));
+    expect((await addTimes(BEN, [typed('2027-03-01T10:00')])).body.code).toBe('plan_over');
+    expect(news()).toEqual([]);
   });
 
   it.each(EVERY_ROUTE)('%s says nothing about a plan to someone who wasn’t asked', async (_name, handler, body) => {

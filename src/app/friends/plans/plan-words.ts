@@ -69,19 +69,19 @@ export function withAnswer(plan: PlanView, { notThisTime, timeIds }: PlanAnswerI
 }
 
 /** The theater's own clock, read as if it were UTC so that it is never converted. */
-function showClock(startsAt: string, options: Intl.DateTimeFormatOptions): string {
+export function showClock(startsAt: string, options: Intl.DateTimeFormatOptions): string {
   return new Date(`${startsAt}:00Z`)
     .toLocaleString('en-US', { ...options, timeZone: 'UTC' })
     .replace(/\s/g, ' ');
 }
 
 /** "Friday, January 8" */
-export const showDay = ({ startsAt }: PlanTime) =>
+export const showDay = ({ startsAt }: Pick<PlanTime, 'startsAt'>) =>
   showClock(startsAt, { day: 'numeric', month: 'long', weekday: 'long' });
 /** "7:00 PM" */
-export const showHour = ({ startsAt }: PlanTime) =>
+export const showHour = ({ startsAt }: Pick<PlanTime, 'startsAt'>) =>
   showClock(startsAt, { hour: 'numeric', minute: '2-digit' });
-export const showPlace = ({ format, theaterName }: PlanTime) =>
+export const showPlace = ({ format, theaterName }: Pick<PlanTime, 'format' | 'theaterName'>) =>
   [theaterName, format].filter(Boolean).join(', ');
 
 /** "Sam, Priya, and Nina" */

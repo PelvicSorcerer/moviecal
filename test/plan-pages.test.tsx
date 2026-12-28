@@ -191,6 +191,50 @@ describe('a picked time', () => {
   });
 });
 
+describe('adding times', () => {
+  const typeIn = (theater: string, date = '2090-01-10') => {
+    press('Type in a time');
+    fireEvent.change(screen.getByLabelText('Date'), { target: { value: date } });
+    fireEvent.change(screen.getByLabelText('Theater'), { target: { value: theater } });
+    press('Add this time');
+  };
+  const added = time('new', '2090-01-10T19:00', { theaterName: 'Rialto' });
+
+  it('sends typed-in times, also after a pick, and shows them', async () => {
+    open(picked);
+    press('Add times');
+    typeIn(' Rialto ');
+    expect(screen.getByText('Tue, Jan 10, 7:00 PM')).toBeTruthy();
+    fetchMock.mockResolvedValueOnce(reply(200, { plan: { ...picked, times: [...plan.times, added] } }));
+    press('Add 1 time');
+
+    await vi.waitFor(() => expect(screen.queryByRole('heading', { name: 'Times you’ll add' })).toBeNull());
+    expect(sent()).toEqual([['POST', '/times', {
+      timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+      times: [{ city: null, format: null, showing: null, startsAt: '2090-01-10T19:00', theaterName: 'Rialto' }],
+    }]]);
+  });
+
+  it('keeps the choices when it doesn’t work, and doesn’t add a time twice', async () => {
+    open({ times: [...plan.times, time('old', '2090-01-11T19:00')] });
+    press('Add times');
+    typeIn('malco grill', '2090-01-11');
+    expect(screen.getByRole('alert').textContent).toBe('That time is already in the plan.');
+    fireEvent.change(screen.getByLabelText('Theater'), { target: { value: 'Rialto' } });
+    press('Add this time');
+
+    fetchMock.mockResolvedValueOnce(refuse('too_many_times')).mockResolvedValueOnce(reply(200, { plan }));
+    press('Add 1 time');
+    expect((await screen.findByRole('alert')).textContent).toBe('A plan can have 50 times at most.');
+    expect(button('Add 1 time').disabled).toBe(false);
+  });
+
+  it('isn’t offered once the plan is over', () => {
+    open({ isOver: true });
+    expect(screen.queryByRole('button', { name: 'Add times' })).toBeNull();
+  });
+});
+
 describe('running a plan', () => {
   const people = [ana, { ...ben, answer: 'times' as const }, { ...cat, answer: 'not_this_time' as const }];
 

@@ -3,6 +3,7 @@ import type { Metadata } from 'next';
 import { requireFriendsPageActor } from '../../../../lib/api/friends-web';
 import { FriendsError } from '../../../../lib/friends';
 import { getPlan } from '../../../../lib/friends/plans';
+import { areShowtimesConfigured } from '../../../../lib/showtimes/sources';
 import { PlanPageClient } from '../plan-page-client';
 
 export const metadata: Metadata = {
@@ -20,5 +21,12 @@ export default async function PlanPage({ params }: { params: Promise<{ planId: s
     throw error;
   });
 
-  return <PlanPageClient key={planId} accountId={actor.userId} initialPlan={plan} />;
+  return (
+    <PlanPageClient
+      key={planId}
+      accountId={actor.userId}
+      initialPlan={plan}
+      showtimesEnabled={areShowtimesConfigured()}
+    />
+  );
 }
