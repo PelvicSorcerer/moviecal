@@ -1,5 +1,6 @@
 import { RATE_LIMITED } from '../api/rate-limit';
 import { readImdbId } from '../imdb';
+import { placeAmpersandTitles, queryWithoutAnd } from '../movie-title';
 import type { Json } from '../supabase/database';
 import { createTMDbCacheKey, TMDbResponseCache } from './cache';
 import { getServerTMDbEnv, TMDbEnvironmentError } from './env';
@@ -37,6 +38,8 @@ export interface NormalizedMovieSummary {
   title: string;
   tmdbId: number;
 }
+
+type MovieCandidate = NormalizedMovieSummary & { voteCount: number };
 
 export interface NormalizedMovieDetail extends NormalizedMovieSummary {
   rawJson: Json;
@@ -380,6 +383,23 @@ export async function searchMovies(
   return (await searchMoviesPage(query, 1, fetchImpl, options)).results;
 }
 
+/**
+ * Run a search and, when it has "and" between words, the same search without it
+ * alongside. A failure of the second leaves the first as it is.
+ */
+async function searchBothSpellings<T>(
+  query: string,
+  search: (query: string) => Promise<T>,
+): Promise<[T, T | null]> {
+  const withoutAnd = queryWithoutAnd(query);
+
+  return Promise.all([
+    search(query),
+    withoutAnd === null ? null : search(withoutAnd).catch(() => null),
+  ]);
+}
+
+/** Page 1 can also hold "&" films that TMDb ranks on a later page or leaves out. */
 export async function searchMoviesPage(
   query: string,
   page = 1,
@@ -396,13 +416,40 @@ export async function searchMoviesPage(
     throw new TMDbRequestError('Page must be an integer between 1 and 500.', 400);
   }
 
+  if (page > 1) {
+    return fetchSearchPage(trimmedQuery, page, fetchImpl, options);
+  }
+
+  const [found, withoutAnd] = await searchBothSpellings(
+    trimmedQuery,
+    (text) => fetchSearchPage(text, 1, fetchImpl, options),
+  );
+
+  if (!withoutAnd) {
+    return found;
+  }
+
+  const results = placeAmpersandTitles(trimmedQuery, found.results, withoutAnd.results);
+
+  return {
+    ...found,
+    results,
+    // With more pages, TMDb's total may already count the added films.
+    totalResults: found.totalPages > 1
+      ? found.totalResults
+      : found.totalResults + results.length - found.results.length,
+  };
+}
+
+async function fetchSearchPage(
+  query: string,
+  page: number,
+  fetchImpl: TMDbFetch,
+  options: TMDbRequestOptions,
+): Promise<MovieSearchPage> {
   const payload = await fetchTMDbJson(
     '/search/movie',
-    {
-      include_adult: 'false',
-      query: trimmedQuery,
-      page,
-    },
+    { include_adult: 'false', query, page },
     fetchImpl,
     TMDB_SEARCH_CACHE_TTL_MS,
     options,
@@ -431,12 +478,31 @@ export async function searchMovieCandidates(
   year: number | null = null,
   fetchImpl: TMDbFetch = fetch,
   options: TMDbRequestOptions = {},
-): Promise<(NormalizedMovieSummary & { voteCount: number })[]> {
+): Promise<MovieCandidate[]> {
+  const trimmedQuery = query.trim();
+  const search = (text: string) => fetchCandidates(text, year, fetchImpl, options);
+
+  // A single year has few films with one title, so the "&" ones are not crowded out.
+  if (year !== null) {
+    return search(trimmedQuery);
+  }
+
+  const [found, withoutAnd] = await searchBothSpellings(trimmedQuery, search);
+
+  return withoutAnd ? placeAmpersandTitles(trimmedQuery, found, withoutAnd) : found;
+}
+
+async function fetchCandidates(
+  query: string,
+  year: number | null,
+  fetchImpl: TMDbFetch,
+  options: TMDbRequestOptions,
+): Promise<MovieCandidate[]> {
   const payload = await fetchTMDbJson(
     '/search/movie',
     {
       include_adult: 'false',
-      query: query.trim(),
+      query,
       ...(year === null ? {} : { primary_release_year: year }),
     },
     fetchImpl,

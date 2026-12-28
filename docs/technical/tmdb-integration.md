@@ -7,6 +7,11 @@ API usage
 - Responses contain normalized `results`, `page`, `totalPages` (capped at TMDb's 500-page limit), and `totalResults`. Missing or invalid TMDb totals fall back to the page's result count. The web UI shows the total match count, falling back to the loaded count if a response omits the total and never showing fewer than the loaded count. It explicitly loads subsequent pages, de-duplicates movies by TMDb ID, and preserves loaded results for retry after a paging failure. Legacy responses without paging metadata remain single-page results.
 - `searchMoviesPage` exposes paging metadata; `searchMovies` preserves the array-only contract used by `/api/v1/movies/search`.
 
+"and" and "&"
+- TMDb ignores "&" in a search but matches "and" as a word, so "pride and prejudice" puts Pride & Prejudice (2005) on page 2 (checked live 2026-12-28).
+- When a search has "and" between words, `src/lib/tmdb/client.ts` also searches without it, at the same time. Films with "&", "+" or a comma where "and" was typed are added, or moved up, to where that answer ranks them, but only when their title has the typed words side by side. Other films found for the typed text keep their order.
+- This covers page 1 of `/api/movies/search`, all of `/api/v1/movies/search` (the iOS app and Siri), and matching for import when no year is given. It costs one more TMDb request, and if that request fails the typed results are returned alone.
+
 Near-miss titles
 - TMDb needs every typed word to be in the title (any order) and accepts an unfinished word only at the end. `src/lib/movie-title.ts` builds looser searches around that: one without small words and with the last ending trimmed, then up to three that each put one shortened word last.
 - `GET /api/movies/search` uses them on page 1 when the typed text finds at most one page and no film with that title. Added films count in `totalResults`. A failed looser search leaves the typed results as they are.
