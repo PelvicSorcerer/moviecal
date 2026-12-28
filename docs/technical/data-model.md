@@ -302,7 +302,7 @@ Which movies are playing (MOV-685, `20261228200000_mov_685_theater_checks.sql`):
 - `theater_checks` holds the latest complete answer to which movies have showtimes ahead in US theaters. Only the service role can touch it. See `docs/technical/showtimes.md`.
 - To undo it, a new migration drops the table. Nothing refers to it.
 
-Tonight's vote (MOV-714, `20261229010000_mov_714_tonights_vote.sql`):
+Tonight's vote (MOV-714, `20261229010000_mov_714_tonights_vote.sql` and `20261229020000_mov_714_vote_places_unchanged.sql`):
 
 - People on a shared list each answer yes, fine or no for some of its movies. Clients can't touch the four tables. They use these functions, which act as the JWT subject and need an accepted membership of the shared list:
 
@@ -321,7 +321,7 @@ Tonight's vote (MOV-714, `20261229010000_mov_714_tonights_vote.sql`):
 - Only people in the vote can save, finish, add or end. Which movies to offer, how to rank them and whether people have names is the server's business.
 - Answers are never returned to anyone else, and the service role can't read them. Totals come once everyone has finished. If someone leaves or is removed, their answers go and the vote stops waiting for them, so whoever saw the totals before and after can work out what they said. With two people left, each can always work out the other's.
 - A vote is over 12 hours after it started, when it is ended, or with fewer than two people left. A pick is over after 12 hours or when a new vote starts. Rows that are over stay, unread, until the next vote or pick, or until the list goes.
-- A place counts only while the membership is accepted and still for the same account and list, because a list's owner can update memberships.
+- A place counts only while the membership is accepted and still for the same account and list, because a list's owner can update memberships. While someone in a vote has a place that doesn't count, the vote is over, so changing one for a moment opens no totals.
 - Refusals: `42501` not allowed, also for a list or vote that doesn't exist; `22023` bad input, or a person or movie not on the list; `MC007` the vote is over; `MC008` everyone has finished, so answers are closed; `MC009` not everyone has, so no movies can be added; `MC010` a movie has no answer yet; `55P03` someone is leaving at this moment, so try again.
 - Each function waits only for its first lock, the list or the vote, and takes rows of people with `NOWAIT`, for the reason given under movie plans.
 - To undo it, a new migration drops the four tables and the functions the migration names in its last section. Nothing else refers to them.

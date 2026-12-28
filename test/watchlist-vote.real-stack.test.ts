@@ -1,11 +1,7 @@
 /**
- * MOV-714: names on a shared list, tonight's vote and tonight's pick, called the way
- * a signed-in person's client can.
- *
- * Two people acting at the same moment is tested with one transaction held open by
- * psql, so the order is certain rather than likely.
- *
- * Lane: real-stack (npm run lane:real-stack)
+ * MOV-714: names, tonight's vote and tonight's pick on a shared list, called the way a
+ * signed-in person's client can. For two people at the same moment, psql holds one
+ * transaction open. Lane: real-stack (npm run lane:real-stack)
  */
 import { spawn, spawnSync } from 'node:child_process';
 import { randomInt, randomUUID } from 'node:crypto';
@@ -15,17 +11,13 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import type { Database, WatchlistVoteAnswer } from '../src/lib/supabase/database';
 
-const url = process.env.NEXT_PUBLIC_SUPABASE_URL!;
-const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!;
-if (!new Set([
-  'http://127.0.0.1:54321', 'http://localhost:54321', 'http://[::1]:54321',
-]).has((url ?? '').replace(/\/$/, ''))) {
+const { NEXT_PUBLIC_SUPABASE_URL: url = '', NEXT_PUBLIC_SUPABASE_ANON_KEY: anonKey = '' } = process.env;
+if (!/^http:\/\/(127\.0\.0\.1|localhost|\[::1\]):54321\/?$/.test(url)) {
   throw new Error('MOV-714 real-stack tests require local Supabase.');
 }
 
-const PSQL_ARGS = [
-  'postgresql://postgres:postgres@127.0.0.1:54322/postgres', '-X', '-q', '-At', '-v', 'ON_ERROR_STOP=1',
-];
+const DATABASE = 'postgresql://postgres:postgres@127.0.0.1:54322/postgres';
+const PSQL_ARGS = [DATABASE, '-X', '-q', '-At', '-v', 'ON_ERROR_STOP=1'];
 const hasPsql = spawnSync('psql', ['--version']).status === 0;
 
 const options = { auth: { autoRefreshToken: false, persistSession: false } };
@@ -56,27 +48,17 @@ async function ok<T>(call: PromiseLike<{ data: T; error: unknown }>): Promise<T>
 }
 
 /** The error code of a call that must be refused. */
-async function refusal(call: PromiseLike<{ error: { code: string } | null }>) {
-  const { error } = await call;
-  expect(error).not.toBeNull();
-  return error!.code;
-}
+const refusal = async (call: PromiseLike<{ error: { code: string } | null }>) => (await call).error?.code;
 
 const deleteAccount = async (user: User) => (await admin.auth.admin.deleteUser(user.id)).error;
-
-async function makeMovies(count: number) {
-  const rows = await ok(admin.from('movies').insert(Array.from({ length: count }, () => ({
-    tmdb_id: 1_500_000_000 + randomInt(100_000_000), title: 'MOV-714', release_date: '2020-05-14',
-  }))).select('id'));
-  const ids = rows!.map((row) => row.id);
-  movieIds.push(...ids);
-  return ids;
-}
 
 /** A shared list, its members in the order they joined, and their membership ids. */
 async function makeList(count: number, movieCount = 2) {
   const people = await Promise.all(Array.from({ length: count }, makeUser));
-  const movies = await makeMovies(movieCount);
+  const movies = (await ok(admin.from('movies').insert(Array.from({ length: movieCount }, () => ({
+    tmdb_id: 1_500_000_000 + randomInt(100_000_000), title: 'MOV-714', release_date: '2020-05-14',
+  }))).select('id')))!.map((row) => row.id);
+  movieIds.push(...movies);
   const id = (await ok(admin.from('watchlists')
     .insert({ kind: 'shared', name: 'MOV-714', owner_user_id: people[0].id }).select('id').single()))!.id;
   const places = [(await ok(admin.from('watchlist_memberships').select('id').eq('watchlist_id', id).single()))!.id];
@@ -85,36 +67,30 @@ async function makeList(count: number, movieCount = 2) {
   return { id, movies, people, places };
 }
 
-async function addMember(watchlist_id: string, user: User, accepted_at: string | null = new Date().toISOString()) {
-  return (await ok(admin.from('watchlist_memberships')
+const addMember = async (watchlist_id: string, user: User, accepted_at: string | null = new Date().toISOString()) =>
+  (await ok(admin.from('watchlist_memberships')
     .insert({ accepted_at, role: 'editor', user_id: user.id, watchlist_id }).select('id').single()))!.id;
-}
-
 const leave = (list: string, user: User) => ok(admin.from('watchlist_memberships')
   .delete().eq('watchlist_id', list).eq('user_id', user.id));
 const takeOff = (list: string, movie_id: number) => ok(admin.from('watchlist_items')
   .delete().eq('watchlist_id', list).eq('movie_id', movie_id));
 
-const people = (user: User, target_watchlist_id: string) =>
-  user.client.rpc('shared_list_people', { target_watchlist_id });
-const setName = (user: User, target_watchlist_id: string, member_name: string) =>
-  user.client.rpc('set_watchlist_member_name', { member_name, target_watchlist_id });
-const begin = (user: User, target_watchlist_id: string, asked_membership_ids: string[], target_movie_ids: number[]) =>
-  user.client.rpc('start_watchlist_vote', { asked_membership_ids, target_movie_ids, target_watchlist_id });
-const read = (user: User, target_watchlist_id: string) =>
-  user.client.rpc('read_watchlist_vote', { target_watchlist_id });
-const answer = (user: User, target_vote_id: string, new_answers: Record<string, WatchlistVoteAnswer>) =>
-  user.client.rpc('save_watchlist_vote_answers', { new_answers, target_vote_id });
-const finish = (user: User, target_vote_id: string) =>
-  user.client.rpc('finish_watchlist_vote', { target_vote_id });
-const add = (user: User, target_vote_id: string, target_movie_ids: number[]) =>
-  user.client.rpc('add_watchlist_vote_movies', { target_movie_ids, target_vote_id });
-const end = (user: User, target_vote_id: string) =>
-  user.client.rpc('end_watchlist_vote', { target_vote_id });
-const pick = (user: User, target_watchlist_id: string, target_movie_id: number) =>
-  user.client.rpc('set_watchlist_pick', { target_movie_id, target_watchlist_id });
-const readPick = (user: User, target_watchlist_id: string) =>
-  user.client.rpc('read_watchlist_pick', { target_watchlist_id });
+type Answers = Record<string, WatchlistVoteAnswer>;
+const people = ({ client }: User, target_watchlist_id: string) => client.rpc('shared_list_people', { target_watchlist_id });
+const setName = ({ client }: User, target_watchlist_id: string, member_name: string) =>
+  client.rpc('set_watchlist_member_name', { member_name, target_watchlist_id });
+const begin = ({ client }: User, target_watchlist_id: string, asked_membership_ids: string[], target_movie_ids: number[]) =>
+  client.rpc('start_watchlist_vote', { asked_membership_ids, target_movie_ids, target_watchlist_id });
+const read = ({ client }: User, target_watchlist_id: string) => client.rpc('read_watchlist_vote', { target_watchlist_id });
+const answer = ({ client }: User, target_vote_id: string, new_answers: Answers) =>
+  client.rpc('save_watchlist_vote_answers', { new_answers, target_vote_id });
+const finish = ({ client }: User, target_vote_id: string) => client.rpc('finish_watchlist_vote', { target_vote_id });
+const add = ({ client }: User, target_vote_id: string, target_movie_ids: number[]) =>
+  client.rpc('add_watchlist_vote_movies', { target_movie_ids, target_vote_id });
+const end = ({ client }: User, target_vote_id: string) => client.rpc('end_watchlist_vote', { target_vote_id });
+const pick = ({ client }: User, target_watchlist_id: string, target_movie_id: number) =>
+  client.rpc('set_watchlist_pick', { target_movie_id, target_watchlist_id });
+const readPick = ({ client }: User, target_watchlist_id: string) => client.rpc('read_watchlist_pick', { target_watchlist_id });
 
 /** A list with an open vote on all its movies, by its first people. */
 async function makeVote(voters: number, others = 0, movieCount = 2) {
@@ -134,9 +110,9 @@ const totalsFor = async (user: User, list: string) =>
   (await ok(read(user, list)))!.movies.map(({ totals }) => totals && [totals.yes, totals.fine, totals.no]);
 
 function psql(input: string) {
-  const result = spawnSync('psql', PSQL_ARGS, { encoding: 'utf8', input });
-  expect(result.stderr).toBe('');
-  return result.stdout.trim();
+  const { stderr, stdout } = spawnSync('psql', PSQL_ARGS, { encoding: 'utf8', input });
+  expect(stderr).toBe('');
+  return stdout.trim();
 }
 
 /** Runs statements and keeps their transaction open until commit() is called. */
@@ -218,8 +194,7 @@ describe("tonight's vote — real database", () => {
     await ok(answer(ben, voteId, { [movies[0]]: 'fine' }));
 
     expect(await ok(read(ben, id))).toEqual({
-      everyone_finished: false,
-      id: voteId,
+      everyone_finished: false, id: voteId, started_at: expect.any(String), you_are_in_it: true,
       movies: [
         { movie_id: movies[0], totals: null, your_answer: 'fine' },
         { movie_id: movies[1], totals: null, your_answer: null },
@@ -229,8 +204,6 @@ describe("tonight's vote — real database", () => {
         { display_name: null, finished: false, is_you: true, membership_id: places[1] },
         { display_name: null, finished: false, is_you: false, membership_id: places[2] },
       ],
-      started_at: expect.any(String),
-      you_are_in_it: true,
     });
 
     // Finishing needs every answer, and can be repeated. An answer can change until all have.
@@ -303,11 +276,26 @@ describe("tonight's vote — real database", () => {
     await vote(ben, voteId, movies, 'no', 'yes');
     await ok(ana.client.from('watchlist_memberships').update({ user_id: eve.id }).eq('id', places[1]));
 
-    expect(await ok(read(eve, id))).toMatchObject({ movies: [], you_are_in_it: false });
+    expect(await ok(read(eve, id))).toBeNull();
     expect(await refusal(finish(eve, voteId))).toBe(DENIED);
-    await vote(ana, voteId, movies, 'yes', 'yes');
-    await vote(cat, voteId, movies, 'yes', 'yes');
-    expect(await totalsFor(ana, id)).toEqual([[2, 0, 0], [2, 0, 0]]);
+    expect(await refusal(answer(cat, voteId, { [movies[0]]: 'yes' }))).toBe(OVER);
+  }, 60_000);
+
+  it('opens no totals when the owner changes a place for a moment', async () => {
+    const { id, movies, people: [ana, ben, cat], places, vote: voteId } = await makeVote(3);
+    const eve = await makeUser();
+    const change = (values: { accepted_at?: string | null; user_id?: string }) =>
+      ok(ana.client.from('watchlist_memberships').update(values).eq('id', places[2]));
+    for (const user of [ana, ben]) await vote(user, voteId, movies, 'yes', 'no');
+    for (const catHasFinished of [false, true]) {
+      if (catHasFinished) await vote(cat, voteId, movies, 'yes', 'no');
+      for (const values of [{ accepted_at: null }, { user_id: eve.id }]) {
+        await change(values);
+        expect(await ok(read(ana, id))).toBeNull();
+        await change({ accepted_at: new Date().toISOString(), user_id: cat.id });
+      }
+      expect(await totalsFor(ana, id)).toEqual(catHasFinished ? [[3, 0, 0], [0, 0, 3]] : [null, null]);
+    }
   }, 60_000);
 
   it('refuses people and movies that are not on the list, and bad answers', async () => {
@@ -365,10 +353,7 @@ describe("tonight's vote — real database", () => {
     expect(open!.movies.map((row) => [row.your_answer, row.totals])).toEqual([['no', null], ['yes', null], [null, null]]);
 
     expect(await refusal(finish(ana, voteId))).toBe(UNANSWERED);
-    for (const user of [ana, ben]) {
-      await ok(answer(user, voteId, { [movies[2]]: 'yes' }));
-      await ok(finish(user, voteId));
-    }
+    for (const user of [ana, ben]) await vote(user, voteId, [movies[2]], 'yes');
     expect(await totalsFor(ben, id)).toEqual([[0, 0, 2], [1, 0, 1], [2, 0, 0]]);
   }, 60_000);
 
@@ -488,8 +473,7 @@ describe("tonight's vote — real database", () => {
       await vote(ana, voteId, movies, 'yes', 'yes');
       await ok(answer(cat, voteId, { [movies[0]]: 'yes', [movies[1]]: 'yes' }));
       const open = await openTransaction(statement(id, ben));
-      expect(await refusal(finish(cat, voteId))).toBe(TRY_AGAIN);
-      expect(await refusal(end(cat, voteId))).toBe(TRY_AGAIN);
+      for (const call of [finish, end]) expect(await refusal(call(cat, voteId))).toBe(TRY_AGAIN);
       await open.commit();
       await ok(finish(cat, voteId));
       expect(await totalsFor(ana, id)).toEqual([[2, 0, 0], [2, 0, 0]]);

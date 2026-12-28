@@ -688,10 +688,8 @@ describe("tonight's vote migration (MOV-714)", () => {
 
   it('only adds: it changes no existing table, function, or row, and adds no trigger', () => {
     expect(sql).not.toMatch(/^(drop|update|delete|truncate|insert)\b|create or replace|create trigger/im);
-    const tables = sql.match(/(?<=^create table public\.)\w+/gm);
-    expect(tables).toEqual([
-      'watchlist_member_names', 'watchlist_votes', 'watchlist_vote_people', 'watchlist_picks',
-    ]);
+    const tables = ['watchlist_member_names', 'watchlist_votes', 'watchlist_vote_people', 'watchlist_picks'];
+    expect(sql.match(/(?<=^create table public\.)\w+/gm)).toEqual(tables);
     expect(sql.match(/(?<=^alter table public\.)\w+/gm)).toEqual(tables);
   });
 
