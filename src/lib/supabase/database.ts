@@ -443,6 +443,13 @@ export interface Database {
         };
         Returns: string;
       };
+      create_another_friend_circle: {
+        Args: {
+          circle_name: string;
+          member_name: string;
+        };
+        Returns: string;
+      };
       current_friend_circle_id: {
         Args: Record<string, never>;
         Returns: string | null;
@@ -563,6 +570,17 @@ export interface Database {
         }[];
       };
       join_friend_circle: {
+        Args: {
+          invite_token_hash: string;
+          member_name: string;
+        };
+        Returns: {
+          circle_id: string;
+          circle_name: string;
+          joined: boolean;
+        }[];
+      };
+      join_another_friend_circle: {
         Args: {
           invite_token_hash: string;
           member_name: string;

@@ -64,9 +64,10 @@ friend_circles
 friend_circle_members
 - id UUID PRIMARY KEY DEFAULT gen_random_uuid()
 - circle_id UUID NOT NULL REFERENCES friend_circles(id)
-- user_id UUID NOT NULL REFERENCES users(id) UNIQUE
+- user_id UUID NOT NULL REFERENCES users(id)
 - display_name TEXT NOT NULL (trimmed, 1–40 characters)
 - joined_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT clock_timestamp()
+- UNIQUE(circle_id, user_id)
 
 friend_circle_invite_links
 - id UUID PRIMARY KEY DEFAULT gen_random_uuid()
@@ -158,9 +159,9 @@ Ownership invariants (enforced in the database by `20260924000000_mov_330_watchl
 Friends circles (MOV-636, `20261227040000_mov_636_friend_circles.sql`):
 
 - A circle is separate from watchlists: it gives nobody access to a list. Interest in a movie is having it, unwatched, on your personal list or on a shared list you chose to count (MOV-657, below).
-- The unique `user_id` is what keeps a person in one circle, also when they join two at once.
+- A person can be in up to 10 circles since MOV-691 (below). The migration's own comments still say one, because an applied migration is never edited.
 - The person in charge is the member with the earliest `joined_at`, ties broken by `friend_circle_members.id`. It is never stored. Anything that says who is in charge must use this same rule.
-- Signed-in clients write only through these functions, and those that name a circle (MOV-690, below). Each acts as the JWT subject. Those that work on an existing circle use that person's first one:
+- Signed-in clients write only through these functions, those that name a circle (MOV-690, below) and those for one more circle (MOV-691, below). Each acts as the JWT subject. Those that work on an existing circle use that person's first one:
 
   | Function | Who | Returns |
   | --- | --- | --- |
@@ -173,12 +174,12 @@ Friends circles (MOV-636, `20261227040000_mov_636_friend_circles.sql`):
   | `current_friend_circle_id()` | anyone | their first circle, or null |
 
 - No function renames a circle, changes a member's name, or previews a link, and signed-in clients can't do these directly. The server does them with the service role, after checking the caller (`src/lib/friends`).
-- Refusals: `42501` not allowed (the same for someone in no circle), `22023` a bad name or hash, `MC001` already in a circle, `MC002` the circle has its 20 people.
-- Every function that writes to an existing circle locks its row `FOR UPDATE` first, so changes to one circle happen one at a time. Joining rechecks the link and counts the members under that lock.
+- Refusals: `42501` not allowed (the same for someone in no circle), `22023` a bad name or hash, `MC001` already in a circle, `MC006` already in 10 (MOV-691, below), `MC002` the circle has its 20 people.
+- Every function that writes to an existing circle locks its row `FOR UPDATE` first (joining locks the person before it, see MOV-691), so changes to one circle happen one at a time. Joining rechecks the link and counts the members under that lock.
 - Replacing the link does not remove anyone. Removing someone does not replace the link, so a person who still has a live link can join again until it is replaced. The API replaces it first when it removes someone.
 - An `AFTER DELETE` trigger on `friend_circle_members` deletes a circle with nobody left, and its link goes with it. It takes the same lock, so two last people going at once can't leave an empty circle. It also covers account deletion, which removes the membership through the foreign key.
-- If an account deletion and another change to its circle deadlock, Postgres cancels one; nothing is half done, and it can be tried again.
-- To undo it, a new migration drops the three tables and these functions. Undo counted lists and movie plans (below) first, because they refer to circles and members.
+- If an account deletion and another change to one of its circles deadlock, Postgres cancels one; nothing is half done, and it can be tried again. That includes two accounts that share two circles and are deleted at once.
+- To undo it, a new migration drops the three tables and these functions. Undo everything below that refers to circles or members first.
 
 Counted lists (MOV-657, `20261227150000_mov_657_counted_lists.sql`):
 
@@ -199,7 +200,7 @@ Counted lists (MOV-657, `20261227150000_mov_657_counted_lists.sql`):
 
 Naming the circle (MOV-690, `20261228210000_mov_690_name_the_circle.sql`):
 
-- This prepares for several circles per person (MOV-688). Until MOV-691 a person is still in one at most, and nothing calls the functions below yet.
+- This prepared for several circles per person (MOV-688). Nothing calls the functions below yet; the server starts to with MOV-692.
 - **The first circle** is the one a person joined earliest, ties broken by member id. `current_friend_circle_id()` is the only place that decides it, and every function without a circle acts on it. App builds up to 17 can't name a circle, so those functions stay.
 - These name the circle, and do in it what the function without one does. They have names of their own because, as overloads, a call that lost its circle would act on the first one instead of failing.
 
@@ -216,7 +217,22 @@ Naming the circle (MOV-690, `20261228210000_mov_690_name_the_circle.sql`):
 - A circle the caller isn't in and one that doesn't exist get the same `42501`, without a lock or a wait, so neither the answer nor its timing tells them apart.
 - `start_friend_plan()` finds the circle itself: that of the plan if the id is already in use, else that of the people asked, because a member id belongs to one circle. The other plan functions find the caller's member through the plan's own circle, and `current_friend_plan_ids()` goes through every place the caller has.
 - The locks are those described for each function above and below. Old and new share one body, except for starting a plan, which has one function.
-- To undo it, a new migration puts back the functions and the two policies from MOV-636, MOV-643 and MOV-657, and drops the ones added here. No data is involved.
+- To undo it, a new migration puts back the functions and the two policies from MOV-636, MOV-643 and MOV-657, and drops the ones added here. No data is involved. Undo MOV-691 first.
+
+Several circles (MOV-691, `20261228220000_mov_691_several_circles.sql`):
+
+- A person can be in up to 10 circles, once in each. Circles know nothing of each other: someone in two is two members with two ids, names, sets of counted lists and sets of plans, and nothing a friend can read says that they are the same person.
+- These let a person into one more circle:
+
+  | Function | Beside | Difference |
+  | --- | --- | --- |
+  | `create_another_friend_circle(circle_name, member_name)` | `create_friend_circle` | works for someone in fewer than 10 circles, and refuses with `MC006` at 10 |
+  | `join_another_friend_circle(invite_token_hash, member_name)` | `join_friend_circle` | the same |
+
+- `create_friend_circle()` and `join_friend_circle()` still refuse anyone who is in any circle, with `MC001`, because app builds up to 17 know one circle.
+- Joining a circle they are already in changes nothing and returns `joined` false, also at 10. An unavailable link gives no row, also at 10. At 10, a full circle gives `MC006`, not `MC002`.
+- **All four take a lock on the person before they count that person's circles**, so a person's own creates and joins happen one at a time, whichever functions they use. It is an advisory transaction lock on the account id (`lock_friend_circle_actor()`), because someone in no circle has no row to lock. It comes before the circle's lock, always: nothing that holds a circle may wait for it. Leaving, removing and deleting an account don't take it, because they only make room.
+- To undo it, a new migration puts back `create_friend_circle()` and `join_friend_circle()` from MOV-636 and the unique `user_id`, and drops the rest. The constraint can't come back while anyone is in two circles, so decide first which of their places to delete.
 
 Movie plans (MOV-643, `20261227050000_mov_643_movie_plans.sql`):
 
