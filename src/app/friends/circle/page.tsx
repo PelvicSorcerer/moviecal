@@ -23,6 +23,7 @@ export default async function CirclePage() {
 
   return (
     <CirclePageClient
+      accountId={actor.userId}
       initialCircle={circle}
       initialHasInvite={hasInvite}
       initialLists={lists}

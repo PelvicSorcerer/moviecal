@@ -54,7 +54,7 @@ function compareText(left: string, right: string): number {
   return left === right ? 0 : left < right ? -1 : 1;
 }
 
-export function hasLeftTheaters({ movie }: WatchlistItem): boolean {
+export function hasLeftTheaters({ movie }: Pick<WatchlistItem, 'movie'>): boolean {
   return movie.theaterStatus === 'left';
 }
 

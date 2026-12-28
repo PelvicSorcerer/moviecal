@@ -13,7 +13,7 @@ The Showtimes button on a list shows when a movie plays nearby, with links to th
 
 ## Which movies are playing
 
-Each movie is sent with a `theaterStatus` (`readTheaterStatus` in `src/lib/showtimes/theater-status.ts`, MOV-685). The website offers Showtimes, and puts movies under "Left theaters", by it alone:
+Each movie is sent with a `theaterStatus` (`readTheaterStatus` in `src/lib/showtimes/theater-status.ts`, MOV-685). The website offers Showtimes, and puts movies under "Left theaters", by it alone. On the Friends page, "In theaters now" is for `playing` movies that are out:
 
 | Status | Meaning | Showtimes | "Left theaters" |
 | --- | --- | --- | --- |

@@ -548,7 +548,7 @@ export function removeE2EWatchlistItemFromTarget(
 
 type E2EWatchedByUser = Record<string, WatchedMovies>;
 
-function readE2EWatchedByUser(reader: CookieValueReader): E2EWatchedByUser {
+export function readE2EWatchedByUser(reader: CookieValueReader): E2EWatchedByUser {
   const rawValue = isE2ETestModeEnabled() ? reader.get(E2E_WATCHED_COOKIE)?.value : undefined;
 
   try {

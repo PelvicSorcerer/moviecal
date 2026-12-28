@@ -1,6 +1,6 @@
 'use client';
 
-import { useId, useState } from 'react';
+import { useId, useState, type ReactNode } from 'react';
 
 import { formatReleaseDate } from '../../../lib/format-release-date';
 import { letterboxdMovieUrl } from '../../../lib/letterboxd';
@@ -61,12 +61,15 @@ function CastMember({ member }: { member: MovieCastMember }) {
 /** Everything about one movie, and what the visitor can do with it. */
 export function MoviePageClient({
   back,
+  friends,
   movie,
   showtimesEnabled,
   signInHref,
   standing,
 }: {
   back: { href: string; label: string };
+  /** Who else wants to see it, which can come later than the rest. */
+  friends?: ReactNode;
   movie: MoviePageDetails & { theaterStatus: TheaterStatus };
   showtimesEnabled: boolean;
   signInHref: string;
@@ -189,6 +192,8 @@ export function MoviePageClient({
           </div>
 
           <p role="status" className="sr-only">{lists.announcement}</p>
+
+          {friends}
 
           {isOnAList ? (
             <Card flush className="divide-y divide-line px-4 sm:px-6">

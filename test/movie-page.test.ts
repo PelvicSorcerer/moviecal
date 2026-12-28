@@ -5,6 +5,7 @@ import { parseMovieId } from '../src/lib/tmdb/movie-id';
 
 describe('movie page addresses', () => {
   it.each([
+    '/friends',
     '/search',
     '/search?q=the%20matrix%20%26%20more',
     '/watchlist/list-1?show=watched&sort=title',
@@ -27,6 +28,7 @@ describe('movie page addresses', () => {
     '/\\evil.test/search',
     'javascript:alert(1)',
     '/watchlist',
+    '/friends/circle',
     '/watchlist/invite/secret',
     '/watchlist/../auth/sign-out',
     '//[',

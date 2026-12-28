@@ -2,10 +2,15 @@ import type { FriendsActor } from '../api/friends';
 import { createAccessTokenCookieOptions, type CookieValueReader } from '../auth/cookies';
 import { FriendsError, accessDenied, type FriendsRepository } from '../friends';
 import type { StoredPlan } from '../friends/plan-types';
+import type { WatchlistMovieRow } from '../watchlist';
 import {
   E2E_COOKIE_MAX_AGE_SECONDS,
   E2E_FRIENDS_COOKIE,
+  getE2EMovieFixture,
+  getE2EPersonalWatchlistId,
   isE2ETestModeEnabled,
+  readE2EWatchedByUser,
+  readE2EWatchlistItemsByWatchlist,
   readE2EWatchlists,
 } from './fixtures';
 import { createE2EPlans } from './friend-plans';
@@ -63,6 +68,15 @@ function createRepository(
     }
 
     return circle;
+  };
+  /** The lists that count for someone and have this movie, unless they watched it. */
+  const listsWanting = ({ id, userId }: E2ECircle['members'][number], movieId: number) => {
+    const items = readE2EWatchlistItemsByWatchlist(reader);
+    const counting = (state.counted ?? []).filter(({ memberId }) => memberId === id);
+
+    return readE2EWatchedByUser(reader)[userId]?.[movieId] ? [] : [
+      getE2EPersonalWatchlistId(userId), ...counting.map(({ watchlistId }) => watchlistId),
+    ].filter((listId) => items[listId]?.some(({ movie }) => movie.id === movieId));
   };
   const refuseSecondCircle = () => {
     if (circleOf(actorId)) {
@@ -125,9 +139,38 @@ function createRepository(
         name,
       }));
     },
-    // No browser test has movies in common yet.
-    async listMovies() { return []; },
-    async listSharedMovies() { return []; },
+    async listMovies(movieIds) {
+      return movieIds.flatMap((id): WatchlistMovieRow[] => {
+        const movie = getE2EMovieFixture(id);
+
+        return movie ? [{
+          id,
+          raw_json: movie.rawJson,
+          release_date: movie.releaseDate,
+          title: movie.title,
+          tmdb_id: id,
+          updated_at: '2026-12-28T00:00:00Z',
+        }] : [];
+      });
+    },
+    async listSharedMovies(movieId) {
+      const members = circleOf(actorId)?.members ?? [];
+      const me = members.find(({ userId }) => userId === actorId);
+      const ids = new Set(Object.values(readE2EWatchlistItemsByWatchlist(reader)).flat()
+        .map(({ movie }) => movie.id).filter((id) => movieId === undefined || id === movieId));
+
+      return [...ids].flatMap((id) => {
+        const mine = me ? listsWanting(me, id) : [];
+        const friends = members.filter((each) => each !== me && listsWanting(each, id).length > 0);
+
+        return mine.length > 0 && friends.length > 0 ? [{
+          alreadyKnown: friends
+            .every((friend) => listsWanting(friend, id).some((listId) => mine.includes(listId))),
+          memberIds: friends.map((friend) => friend.id),
+          movieId: id,
+        }] : [];
+      });
+    },
     async removeMember(memberId) {
       drop(requireCircleInCharge(), ({ id }) => id === memberId);
     },
