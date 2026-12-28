@@ -24,7 +24,10 @@ afterEach(() => {
 describe('lists that count', () => {
   const onGone = vi.fn();
   const openLists = (initialLists: Parameters<typeof ListsThatCount>[0]['initialLists'] = [friday]) => render(
-    <ListsThatCount initialLists={initialLists} onGone={onGone} place={{ accountId: 'account-1', memberId: 'ana' }} />,
+    <ListsThatCount
+      circlePath="/circles/film-club" initialLists={initialLists} onGone={onGone}
+      place={{ accountId: 'account-1', memberId: 'ana' }}
+    />,
   );
   const toggle = (name = 'Friday') => screen.getByRole<HTMLInputElement>('switch', { name });
   const settled = () => vi.waitFor(() => expect(router.refresh).toHaveBeenCalled());
@@ -39,7 +42,7 @@ describe('lists that count', () => {
     await settled();
 
     expect(fetchMock).toHaveBeenCalledOnce();
-    expect(fetchMock).toHaveBeenCalledWith('/api/friends/lists/friday', expect.objectContaining({
+    expect(fetchMock).toHaveBeenCalledWith('/api/friends/circles/film-club/lists/friday', expect.objectContaining({
       body: '{"counts":true}', method: 'PUT',
     }));
     expect(toggle().checked).toBe(true);
