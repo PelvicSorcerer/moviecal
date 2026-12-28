@@ -3,9 +3,13 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 
 import { Button, buttonClasses } from '../../ui';
+import { noteAccountDeletion } from '../../watchlist/first-steps';
 
 /** The delete button and its confirmation step. */
-export default function DeleteAccount({ usesApple }: { usesApple: boolean }) {
+export default function DeleteAccount({ accountId, usesApple }: {
+  accountId: string;
+  usesApple: boolean;
+}) {
   const openButtonRef = useRef<HTMLButtonElement>(null);
   const [confirming, setConfirming] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -20,7 +24,14 @@ export default function DeleteAccount({ usesApple }: { usesApple: boolean }) {
   }, []);
 
   const deleteForm = (children: ReactNode) => (
-    <form action="/auth/delete-account" method="post" onSubmit={() => setSubmitting(true)}>
+    <form
+      action="/auth/delete-account"
+      method="post"
+      onSubmit={() => {
+        noteAccountDeletion(accountId);
+        setSubmitting(true);
+      }}
+    >
       {children}
     </form>
   );

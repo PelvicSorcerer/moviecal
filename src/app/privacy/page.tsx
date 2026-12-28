@@ -11,7 +11,7 @@ export const metadata: Metadata = {
 // Every statement on this page describes what the code and the production setup
 // do today. If you change what is stored, sent to another company or kept in the
 // browser, change this page and the date in the same pull request.
-const LAST_UPDATED = 'December 27, 2026';
+const LAST_UPDATED = 'December 28, 2026';
 const CONTACT_EMAIL = 'privacy@pelvicsorcerer.com';
 const GOOGLE_POLICY_URL = 'https://developers.google.com/terms/api-services-user-data-policy';
 
@@ -198,6 +198,11 @@ export default function PrivacyPage() {
           <li>
             If you look up showtimes, your ZIP code is saved in your browser, or in the app until you sign
             out, so you do not have to type it again. We do not save it with your account.
+          </li>
+          <li>
+            Your browser, or the app on your phone, remembers for each account whether you are done with
+            the welcome for new people and the calendar tip on the Watchlists page, so that they do not
+            come back. Deleting your account there clears it.
           </li>
         </List>
       </Section>
