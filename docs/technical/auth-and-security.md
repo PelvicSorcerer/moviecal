@@ -153,6 +153,7 @@ The question about a new account, and creating or connecting one, are the same c
 - `authenticated` can only `SELECT`. All writes go through `SECURITY DEFINER` functions that take the person from `auth.uid()` and are executable by `authenticated` alone; their helpers are executable by no API role. A plan that doesn't exist and one the caller may not touch get the same refusal.
 - **A link in a plan must come from the server's own showtimes lookup.** Anyone signed in can call the functions directly, so these take no link and refuse one. Only the service role can write `booking_url`, `tickets_url` and `source`. Never pass on a link that a client sent. The columns take only `https` addresses, and none without a source.
 - `/api/v1/friends/plans` (MOV-644) reads plans with the caller's own client, so row level security decides what they see, and uses the service role only for names, the movie, and those three columns. It logs no ZIP code, name or database error.
+- `/api/friends/plans/[planId]` (MOV-682) is the same for the website: through `withFriendsWebActor`, with the same domain code, refusals and notifications.
 - The calendar feed (MOV-645) has no signed-in user, so it reads plans with the service role, limited to those the calendar token's owner is going to. It takes no names.
 - Theater, city and format are text that a friend may have typed. Escape them wherever they are shown.
 - Leaving, being removed and deleting an account take effect on the next request. The functions and the lock rule are in `docs/technical/data-model.md`.
