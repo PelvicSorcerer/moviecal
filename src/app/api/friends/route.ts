@@ -4,10 +4,10 @@ import { readBodyFields } from '../../../lib/api/friends';
 import { withFriendsWebActor } from '../../../lib/api/friends-web';
 import { createCircle, getCircleAndInvite, renameCircle } from '../../../lib/friends';
 
-/** The visitor's circle, or `null`, and for the person in charge whether it has a live link. */
+/** The visitor's first circle, or `null`, and for the person in charge whether it has a live link. */
 export async function GET(request: NextRequest): Promise<NextResponse> {
   return withFriendsWebActor(request, async (actor) =>
-    NextResponse.json(await getCircleAndInvite(actor)));
+    NextResponse.json(await getCircleAndInvite({ ...actor, circleId: null })));
 }
 
 /** Starts a circle with the visitor as its first member. */

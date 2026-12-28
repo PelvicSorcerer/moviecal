@@ -3,7 +3,9 @@
 import { useRouter } from 'next/navigation';
 import { useState, type FormEvent, type ReactNode } from 'react';
 
+import type { CircleView } from '../../../../lib/friends';
 import { Alert, Button, TextField } from '../../../ui';
+import { circleHref } from '../../circle-href';
 import { NAME_LIMITS, describeProblem, findNameProblem, sendFriends } from '../../friends-requests';
 
 /** Asks for a name and joins. `children` say what friends will see, above the button. */
@@ -24,11 +26,13 @@ export function JoinCircleForm({ token, children }: { children: ReactNode; token
 
     setIsJoining(true);
     // Someone who was in it already, such as after a lost answer, gets the same answer.
-    const answer = await sendFriends('POST', '/join', { memberName: name, token });
+    const answer = await sendFriends<{ circle: CircleView | null }>(
+      'POST', '/join', { memberName: name, token },
+    );
 
     if (answer.ok) {
       // The button stays off while the circle opens.
-      router.push('/friends/circle');
+      router.push(answer.data.circle ? circleHref(answer.data.circle.id) : '/friends');
       router.refresh();
       return;
     }

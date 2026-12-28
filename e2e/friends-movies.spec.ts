@@ -12,6 +12,7 @@ import { TEST_TMDB_IDS } from '../src/lib/test-data/catalog';
 import { expect, test } from './test-fixtures';
 
 const { INCEPTION, MATRIX } = TEST_TMDB_IDS;
+const CIRCLE = '00000000-0000-4000-8000-000000000694';
 const FRIDAY = '00000000-0000-4000-8000-000000000677';
 
 test('movies in common show on both pages, and follow the lists that count', async ({
@@ -20,7 +21,7 @@ test('movies in common show on both pages, and follow the lists that count', asy
   const joinedAt = '2026-12-27T00:00:00.000Z';
   const state: E2EFriendsState = {
     circles: [{
-      id: 'circle-1',
+      id: CIRCLE,
       invite: null,
       members: [
         { id: 'member-ana', joinedAt, name: 'Ana', userId: E2E_USER.id },
@@ -59,7 +60,7 @@ test('movies in common show on both pages, and follow the lists that count', asy
   await page.getByRole('link', { name: 'Choose lists' }).click();
   const friday = page.getByRole('switch', { name: 'Friday' });
   await expect(friday).not.toBeChecked();
-  const saved = page.waitForResponse('**/api/friends/lists/*');
+  const saved = page.waitForResponse('**/api/friends/circles/*/lists/*');
   await friday.click();
   expect((await saved).status()).toBe(204);
   await expect(friday).toBeChecked();
