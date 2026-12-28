@@ -79,7 +79,7 @@ export async function listPhonesOfMembers(
     throw failed('look up', phones.error.code);
   }
 
-  // An account is in one circle at most, so in this list once.
+  // The members of one plan are in one circle, so an account is in this list once.
   const memberOf = new Map(members.data.map((member) => [member.user_id, member.id]));
 
   return phones.data.map((phone) => ({

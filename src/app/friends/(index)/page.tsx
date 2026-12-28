@@ -30,12 +30,12 @@ export default async function FriendsPage({ searchParams }: {
   ]);
   // Null when they can't be read, so that the rest of the page still works.
   const [movies, lists] = circle ? await Promise.all([
-    listSharedMovies(actor.repository).catch(() => {
+    listSharedMovies(actor).catch(() => {
       console.error('[friends] Could not read the movies in common.');
 
       return null;
     }),
-    listCountableLists(actor).catch(() => null),
+    listCountableLists({ ...actor, circleId: null }).catch(() => null),
   ]) : [];
 
   return (

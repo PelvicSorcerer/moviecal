@@ -9,12 +9,14 @@ import {
   Alert, Button, ButtonLink, Card, EmptyState, MovieCard, PageHeader, TextLink,
 } from '../../ui';
 import { Disclosure, Question } from '../circle/disclosure';
-import { PickTime, PickedMessage } from './pick-time';
+import { ChooseTimes } from './choose-times';
+import { GroupChatMessage, PickTime } from './pick-time';
 import { PlanDays } from './plan-days';
+import { useDraft } from './plan-draft';
 import {
   answerWith, canAnswer, canDropOut, canJoin, canPick, describeAnswers, describeCancelling,
-  describeGoing, describeNotified, findPicked, findYou, isMarked, listGoing, showDay, showHour,
-  showPlace, type PlanTime,
+  describeGoing, describeNotified, findPicked, findYou, friendsIn, inWords, isMarked, listGoing,
+  showDay, showHour, showPlace, writeAskedMessage, writePickedMessage, type PlanTime,
 } from './plan-words';
 import { markPlanSeen } from './seen-plans';
 import { usePlan } from './use-plan';
@@ -115,11 +117,64 @@ function Picked({ plan, time, changes: { activity, setGoing } }: {
   );
 }
 
+/** Offering more times, also after one is picked. */
+function AddTimes({ plan, showtimesEnabled, changes: { activity, addTimes } }: {
+  changes: PlanChanges;
+  plan: PlanView;
+  showtimesEnabled: boolean;
+}) {
+  const draft = useDraft(plan.times);
+  const { chosen } = draft;
+  const isBusy = activity !== null;
+
+  return (
+    <Card
+      as="section"
+      title="More times"
+      description="Anyone in the plan can add times for everyone to choose from."
+    >
+      <Disclosure label="Add times" variant="secondary">
+        {(close) => (
+          <div className="mt-4 flex flex-col gap-4">
+            <ChooseTimes
+              chosenTitle="Times you’ll add"
+              draft={draft}
+              isBusy={isBusy}
+              movie={plan.movie}
+              showtimesEnabled={showtimesEnabled}
+            />
+            <div className="flex flex-wrap gap-3">
+              <Button
+                variant="primary"
+                disabled={isBusy || chosen.length === 0}
+                onClick={() => {
+                  if (draft.dropStarted()) {
+                    void addTimes(chosen).then((isDone) => { if (isDone) close(); });
+                  }
+                }}
+              >
+                {isBusy ? 'Saving…' : chosen.length === 0
+                  ? 'Choose a time' : `Add ${chosen.length} ${chosen.length === 1 ? 'time' : 'times'}`}
+              </Button>
+              <Button variant="quiet" disabled={isBusy} onClick={close}>Not now</Button>
+            </div>
+          </div>
+        )}
+      </Disclosure>
+    </Card>
+  );
+}
+
 /** One movie plan: answering it, or who is going, and running it for whoever may. */
-export function PlanPageClient({ accountId, initialPlan }: {
+export function PlanPageClient({
+  accountId, initialPlan, showtimesEnabled = false, wasJustStarted = false,
+}: {
   accountId: string;
   /** Null for a plan that isn't there, or isn't the visitor's to see. */
   initialPlan: PlanView | null;
+  showtimesEnabled?: boolean;
+  /** Whether the visitor comes from starting it. */
+  wasJustStarted?: boolean;
 }) {
   const changes = usePlan(initialPlan);
   const { activity, cancel, pick, plan, problem } = changes;
@@ -155,6 +210,7 @@ export function PlanPageClient({ accountId, initialPlan }: {
 
   const time = findPicked(plan);
   const isBusy = activity !== null;
+  const isYours = findYou(plan)?.id === plan.startedBy;
 
   async function pickTime(current: PlanView, timeId: string, close: () => void) {
     const notified = describeNotified(current);
@@ -172,7 +228,13 @@ export function PlanPageClient({ accountId, initialPlan }: {
       {time && picked?.timeId === time.id ? (
         <Alert tone="success" title="The time is set">
           {picked.notified}
-          <PickedMessage plan={plan} time={time} />
+          <GroupChatMessage message={writePickedMessage(plan, time)} />
+        </Alert>
+      ) : null}
+      {wasJustStarted && isYours && !time && !plan.isOver ? (
+        <Alert tone="success" title={`You asked ${inWords(friendsIn(plan).map(({ name }) => name))}`}>
+          {describeNotified(plan)}
+          <GroupChatMessage message={writeAskedMessage(plan)} />
         </Alert>
       ) : null}
       {plan.isOver ? <Alert role={undefined}>This plan is over.</Alert> : null}
@@ -188,6 +250,10 @@ export function PlanPageClient({ accountId, initialPlan }: {
       </MovieCard>
 
       {time ? <Picked plan={plan} time={time} changes={changes} /> : <Answers plan={plan} changes={changes} />}
+
+      {plan.isOver ? null : (
+        <AddTimes plan={plan} changes={changes} showtimesEnabled={showtimesEnabled} />
+      )}
 
       {plan.canManage ? (
         <Card as="section" title="You run this plan">

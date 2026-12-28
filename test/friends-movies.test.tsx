@@ -15,7 +15,7 @@ vi.mock('next/navigation', () => ({ useRouter: () => router }));
 const member = (id: string, name: string, isYou = false) =>
   ({ id, isYou, joinedAt: '2026-12-27T00:00:00.000Z', name });
 const circleFor = (...members: CircleView['members']): CircleView =>
-  ({ isInCharge: true, members, name: 'Film club' });
+  ({ id: 'circle', isInCharge: true, members, name: 'Film club' });
 const [ana, ben, cat] = [member('ana', 'Ana', true), member('ben', 'Ben'), member('cat', 'Cat')];
 
 const movie = (
@@ -35,7 +35,7 @@ const friday = { counts: false, id: 'friday', name: 'Friday' };
 const titles = () => screen.getAllByRole('heading', { level: 3 }).map((heading) => heading.textContent);
 const marked = () => screen.queryAllByText('New')
   .map((badge) => badge.closest('li')!.querySelector('h3')!.textContent);
-const question = () => screen.queryByRole('heading', { name: 'Which lists have movies you want to see?' });
+const question = () => screen.queryByRole('heading', { name: 'Which lists do you want to compare with your circle’s?' });
 
 /** Opens the Friends page as if anew. */
 function open(changes: Partial<Parameters<typeof FriendsPageClient>[0]> = {}) {
@@ -79,7 +79,7 @@ describe('movies in common', () => {
   it('says why there are none, or that they couldn’t be loaded', () => {
     open({ lists: [{ ...friday, counts: true }, { ...friday, id: 'other' }] });
     expect(screen.getByText(/^When a friend wants to see a movie/)).toBeTruthy();
-    expect(screen.getByRole('link', { name: 'Choose lists that count' })).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Choose lists to compare' })).toBeTruthy();
 
     open({ movies: [movie(7, 'From our list', null, ['ben'], true)] });
     expect(screen.getByText(/are all on lists you share/)).toBeTruthy();
@@ -140,7 +140,7 @@ describe('the question about lists', () => {
     expect(question()).toBeTruthy();
     expect(screen.getByRole('link', { name: 'Choose lists' }).getAttribute('href'))
       .toBe('/friends/circle#lists-that-count');
-    expect(screen.queryByRole('link', { name: 'Choose lists that count' })).toBeNull();
+    expect(screen.queryByRole('link', { name: 'Choose lists to compare' })).toBeNull();
 
     fireEvent.click(screen.getByRole('button', { name: 'Just My Watchlist' }));
     expect(question()).toBeNull();

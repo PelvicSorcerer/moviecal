@@ -16,7 +16,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     const { memberName, name } = await readBodyFields(request);
 
     return NextResponse.json(
-      { circle: await createCircle({ ...actor, memberName, name }) },
+      { circle: await createCircle({ ...actor, isAnother: false, memberName, name }) },
       { status: 201 },
     );
   });
@@ -27,6 +27,6 @@ export async function PATCH(request: NextRequest): Promise<NextResponse> {
   return withFriendsWebActor(request, async (actor) => {
     const { name } = await readBodyFields(request);
 
-    return NextResponse.json({ circle: await renameCircle({ ...actor, name }) });
+    return NextResponse.json({ circle: await renameCircle({ ...actor, circleId: null, name }) });
   });
 }

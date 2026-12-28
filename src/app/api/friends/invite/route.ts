@@ -9,8 +9,10 @@ import { toShareableOrigin } from '../../../../lib/request-origin';
  * in charge. The raw link is in this answer only, and is never logged.
  */
 export async function POST(request: NextRequest): Promise<NextResponse> {
-  return withFriendsWebActor(request, async ({ repository }) => NextResponse.json(
-    await createInvite({ baseUrl: toShareableOrigin(request.nextUrl.origin), repository }),
+  return withFriendsWebActor(request, async (actor) => NextResponse.json(
+    await createInvite({
+      ...actor, baseUrl: toShareableOrigin(request.nextUrl.origin), circleId: null,
+    }),
     { status: 201 },
   ));
 }

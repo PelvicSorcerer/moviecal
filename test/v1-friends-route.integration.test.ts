@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { hashWatchlistInviteToken } from '../src/lib/watchlist';
 import { buildWatchlistRow } from './support';
 import { createFriendsWorld } from './support/mocks/friends-world';
 
@@ -147,6 +148,7 @@ describe('v1 friends routes (mobile Bearer surface)', () => {
     expect(created.status).toBe(201);
     expect(created.body).toEqual({
       circle: {
+        id: world.circleIdOf(ANA),
         isInCharge: true,
         members: [{
           id: world.memberIdOf(ANA),
@@ -405,5 +407,67 @@ describe('v1 friends routes (mobile Bearer surface)', () => {
         .toMatchObject({ body: { code: 'invalid_input' }, status: 400 });
     }
     expect(await listsOf(ANA)).toMatchObject([{ counts: false }]);
+  });
+
+  describe('for someone in two circles', () => {
+    /** Ana runs both and Ben is in both, under other names. Cat's first is the second one. */
+    async function twoCircles() {
+      const token = await circleOf([BEN, 'Ben']);
+      const familyToken = 'f'.repeat(32);
+      const [ana, ben, cat] = [ANA, BEN, CAT].map((who) => world.repositoryFor(who));
+      const family = await ana.createAnotherCircle('Family', 'Mum');
+      await ana.rotateInviteLink(family, hashWatchlistInviteToken(familyToken));
+      await ben.joinAnotherCircle(hashWatchlistInviteToken(familyToken), 'Benjamin');
+      await cat.joinAnotherCircle(hashWatchlistInviteToken(familyToken), 'Cat');
+
+      return { club: world.circleIdOf(ANA), family, familyToken, token };
+    }
+    const circlesOf = async (who: string) => (await world.repositoryFor(who).listOwnCircles(who))
+      .map(({ members, name }) => [name, members.map((member) => member.name).join()]);
+
+    it('shows and changes the first one, and never mentions the other', async () => {
+      const { club, token } = await twoCircles();
+
+      expect((await show(BEN)).body.circle).toMatchObject({ id: club, name: 'Film club' });
+      expect((await call(BEN, meRoute.PATCH, { name: 'Benny' })).body.circle.id).toBe(club);
+      expect((await call(ANA, circleRoute.PATCH, { name: 'Matinee' })).body.circle.id).toBe(club);
+      expect((await join(BEN, token)).body).toMatchObject({ circle: { id: club }, joined: false });
+      expect((await preview(CAT, token)).body.alreadyJoined).toBe(false);
+      expect(answers.join()).not.toMatch(/Family|Mum|Benjamin/);
+      expect(await circlesOf(BEN)).toEqual([['Matinee', 'Ana,Benny'], ['Family', 'Mum,Benjamin,Cat']]);
+    });
+
+    it('refuses to start or join one more, and knows the links to both', async () => {
+      const { familyToken, token } = await twoCircles();
+      await create('account-dan', 'Dan', 'Work');
+      const work = await newLink('account-dan');
+
+      // The link to their second circle too: an older build would show it as their only one.
+      for (const attempt of [
+        await create(BEN), await join(BEN, work), await join(BEN, familyToken),
+      ]) {
+        expect(attempt).toMatchObject({ body: { code: 'already_in_circle' }, status: 409 });
+      }
+      for (const known of [token, familyToken]) {
+        expect((await preview(BEN, known)).body.alreadyJoined).toBe(true);
+      }
+      expect((await preview(BEN, work)).body.alreadyJoined).toBe(false);
+      expect(await circlesOf(BEN)).toHaveLength(2);
+    });
+
+    it('replaces links, removes and leaves in the first one, until the next takes its place', async () => {
+      const { club, family, familyToken, token } = await twoCircles();
+
+      expect(await remove(ANA, world.memberIdOf(BEN, family)))
+        .toMatchObject({ body: { code: 'member_not_found' }, status: 404 });
+      expect((await remove(ANA, world.memberIdOf(BEN, club))).status).toBe(200);
+      expect((await call(ANA, inviteRoute.DELETE)).status).toBe(204);
+      expect((await preview(CAT, token)).status).toBe(404);
+      expect((await preview(CAT, familyToken)).status).toBe(200);
+      expect(await circlesOf(BEN)).toEqual([['Family', 'Mum,Benjamin,Cat']]);
+
+      expect((await call(ANA, meRoute.DELETE)).status).toBe(204);
+      expect((await show(ANA)).body.circle).toMatchObject({ id: family, isInCharge: true });
+    });
   });
 });

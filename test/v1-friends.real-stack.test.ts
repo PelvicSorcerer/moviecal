@@ -9,6 +9,14 @@ import { randomInt, randomUUID } from 'node:crypto';
 import { createClient } from '@supabase/supabase-js';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
+import * as circlesRoute from '../src/app/api/v1/friends/circles/route';
+import * as namedCircleRoute from '../src/app/api/v1/friends/circles/[circleId]/route';
+import * as namedInviteRoute from '../src/app/api/v1/friends/circles/[circleId]/invite/route';
+import * as namedListsRoute from '../src/app/api/v1/friends/circles/[circleId]/lists/route';
+import * as namedListRoute from '../src/app/api/v1/friends/circles/[circleId]/lists/[watchlistId]/route';
+import * as namedMeRoute from '../src/app/api/v1/friends/circles/[circleId]/me/route';
+import * as namedMemberRoute from '../src/app/api/v1/friends/circles/[circleId]/members/[memberId]/route';
+import * as joinAnotherRoute from '../src/app/api/v1/friends/circles/join/route';
 import * as circleRoute from '../src/app/api/v1/friends/route';
 import * as inviteRoute from '../src/app/api/v1/friends/invite/route';
 import * as joinRoute from '../src/app/api/v1/friends/join/route';
@@ -17,9 +25,12 @@ import * as listRoute from '../src/app/api/v1/friends/lists/[watchlistId]/route'
 import * as meRoute from '../src/app/api/v1/friends/me/route';
 import * as memberRoute from '../src/app/api/v1/friends/members/[memberId]/route';
 import * as moviesRoute from '../src/app/api/v1/friends/movies/route';
+import * as moviesByCircleRoute from '../src/app/api/v1/friends/movies-by-circle/route';
 import * as previewRoute from '../src/app/api/v1/friends/preview/route';
 import * as movieRoute from '../src/app/api/v1/movies/[tmdbId]/route';
 import type { Database } from '../src/lib/supabase/database';
+import { createSupabaseFriendsRepository } from '../src/lib/supabase/friends';
+import { hashWatchlistInviteToken } from '../src/lib/watchlist';
 
 const url = process.env.NEXT_PUBLIC_SUPABASE_URL!;
 const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!;
@@ -242,5 +253,166 @@ describe('v1 friends routes — real database', () => {
     expect((await shared(ana))[tmdbId]).toBeUndefined();
     expect(await friendsOn(ana, tmdbId)).toEqual([]);
     expect((await listsOf(ana))[0].counts).toBe(false);
+  }, 60_000);
+
+  it('acts on the first of two circles, and leaves the other as it was (MOV-692)', async () => {
+    const [ana, ben] = people.map((person) => ({
+      ...person,
+      friends: createSupabaseFriendsRepository({
+        adminClient: admin,
+        userClient: createClient<Database>(url, anonKey, {
+          ...options, global: { headers: { Authorization: `Bearer ${person.token}` } },
+        }),
+      }),
+    }));
+    // The tests before this one may leave people in a circle.
+    for (const person of people) await call(person, meRoute.DELETE);
+    const secondToken = 's'.repeat(32);
+    await call(ana, circleRoute.POST, { memberName: 'Ana', name: 'Film club' });
+    await join(ben, await newToken(ana), 'Ben');
+    const second = await ana.friends.createAnotherCircle('Family', 'Mum');
+    await ana.friends.rotateInviteLink(second, hashWatchlistInviteToken(secondToken));
+    expect(await ben.friends.joinAnotherCircle(hashWatchlistInviteToken(secondToken), 'Benjamin'))
+      .toEqual({ circleId: second, joined: true });
+
+    expect((await call(ben, meRoute.PATCH, { name: 'Benny' })).status).toBe(200);
+    expect((await call(ben, previewRoute.POST, { token: secondToken })).body.alreadyJoined).toBe(true);
+    expect((await join(ben, secondToken, 'Ben')).body.code).toBe('already_in_circle');
+    expect((await ben.friends.listOwnCircles(ben.id))
+      .map(({ members, name }) => [name, members.map((member) => member.name)]))
+      .toEqual([['Film club', ['Ana', 'Benny']], ['Family', ['Mum', 'Benjamin']]]);
+
+    expect((await remove(ana, (await show(ben)).members[1].id)).status).toBe(200);
+    expect(await show(ben)).toMatchObject({ id: second, members: [{ name: 'Mum' }, { name: 'Benjamin' }] });
+    expect((await call(ana, meRoute.DELETE)).status).toBe(204);
+    expect(await show(ana)).toMatchObject({ id: second, isInCharge: true });
+  }, 60_000);
+
+  it('keeps two circles of one person apart', async () => {
+    const [ana, ben, cat] = people;
+    const at = (
+      handler: (request: Request, context: { params: Promise<{ circleId: string }> }) => Promise<Response>,
+      circleId: string,
+    ): Handler => (request) =>
+      handler(request, { params: Promise.resolve({ circleId: circleId.toUpperCase() }) });
+    const list = async (person: Person) => (await call(person, circlesRoute.GET)).body.circles
+      .map(({ isInCharge, members, name }: {
+        isInCharge: boolean; members: Array<{ name: string }>; name: string;
+      }) => [name, isInCharge, members.map((member) => member.name)]);
+    const start = async (person: Person, name: string, memberName: string) => {
+      const answer = await call(person, circlesRoute.POST, { memberName, name });
+      expect(answer.status).toBe(201);
+
+      return answer.body.circle.id as string;
+    };
+    const link = async (person: Person, circleId: string) =>
+      new URL((await call(person, at(namedInviteRoute.POST, circleId))).body.inviteUrl)
+        .pathname.split('/').pop()!;
+    // The tests before this one may leave people in a circle.
+    for (const person of people) await call(person, meRoute.DELETE);
+
+    const club = await start(ana, 'Film club', 'Ana');
+    const family = await start(ana, 'Family', 'Mum');
+    const [clubToken, familyToken] = [await link(ana, club), await link(ana, family)];
+    expect((await call(ben, joinAnotherRoute.POST, { memberName: 'Ben', token: clubToken })).body)
+      .toMatchObject({ circle: { id: club }, joined: true });
+    expect((await call(ben, joinAnotherRoute.POST, { memberName: 'Benjamin', token: familyToken })).body)
+      .toMatchObject({ circle: { id: family }, joined: true });
+    expect(await join(ben, familyToken, 'Ben'))
+      .toMatchObject({ body: { code: 'already_in_circle' }, status: 409 });
+    expect((await call(ben, previewRoute.POST, { token: familyToken })).body.alreadyJoined).toBe(true);
+    expect(await show(ben)).toMatchObject({ id: club, name: 'Film club' });
+
+    expect((await call(ben, at(namedMeRoute.PATCH, family), { name: 'Benji' })).status).toBe(200);
+    expect((await call(ben, meRoute.PATCH, { name: 'Benny' })).status).toBe(200);
+    expect((await call(ana, at(namedCircleRoute.PATCH, family), { name: 'Cousins' })).status).toBe(200);
+    expect(await list(ben))
+      .toEqual([['Film club', false, ['Ana', 'Benny']], ['Cousins', false, ['Mum', 'Benji']]]);
+
+    // Someone in neither, and an id that doesn't exist.
+    for (const circleId of [family, randomUUID()]) {
+      expect((await call(cat, at(namedMeRoute.PATCH, circleId), { name: 'Cat' })).status).toBe(403);
+      expect((await call(cat, at(namedInviteRoute.POST, circleId))).status).toBe(403);
+      expect((await call(cat, at(namedMeRoute.DELETE, circleId))).status).toBe(204);
+    }
+
+    const benji = (await call(ana, circlesRoute.GET)).body.circles[1].members[1].id;
+    const removed = await call(ana, (request) => namedMemberRoute.DELETE(request, {
+      params: Promise.resolve({ circleId: family, memberId: benji }),
+    }));
+    expect(removed.body.invite.inviteUrl).toContain('/friends/join/');
+    expect((await call(cat, previewRoute.POST, { token: familyToken })).status).toBe(404);
+    expect((await call(cat, previewRoute.POST, { token: clubToken })).status).toBe(200);
+    expect(await list(ben)).toEqual([['Film club', false, ['Ana', 'Benny']]]);
+
+    for (let time = 0; time < 2; time += 1) {
+      expect((await call(ana, at(namedMeRoute.DELETE, club))).status).toBe(204);
+      expect(await list(ana)).toEqual([['Cousins', true, ['Mum']]]);
+    }
+    expect(await list(ben)).toEqual([['Film club', true, ['Benny']]]);
+  }, 60_000);
+
+  it('counts lists and matches movies inside each of two circles (MOV-704)', async () => {
+    const [ana, ben] = people;
+    const inCircle = (person: Person, circleId: string, handler: typeof namedListsRoute.GET, body?: unknown) =>
+      call(person, (request) => handler(request, { params: Promise.resolve({ circleId }) }), body);
+    const count = (person: Person, circleId: string, watchlistId: string, counts: boolean) =>
+      call(person, (request) => namedListRoute.PUT(request, {
+        params: Promise.resolve({ circleId, watchlistId }),
+      }), { counts });
+    // The tests before this one may leave people in up to two circles.
+    for (const person of people) for (let time = 0; time < 2; time += 1) await call(person, meRoute.DELETE);
+
+    const ids: string[] = [];
+    for (const [name, anaName, benName] of [['Film club', 'Ana', 'Ben'], ['Family', 'Mum', 'Benjamin']]) {
+      const { circle } = (await call(ana, circlesRoute.POST, { memberName: anaName, name })).body;
+      const { inviteUrl } = (await inCircle(ana, circle.id, namedInviteRoute.POST)).body;
+      const token = new URL(inviteUrl).pathname.split('/').pop();
+      expect((await call(ben, joinAnotherRoute.POST, { memberName: benName, token })).status).toBe(200);
+      ids.push(circle.id);
+    }
+    const [club, family] = ids;
+    const [benInClub, benInFamily] = (await call(ana, circlesRoute.GET)).body.circles
+      .map(({ members }: { members: Array<{ id: string }> }) => members[1].id);
+
+    const tmdbId = 1_700_000_000 + randomInt(100_000_000);
+    const movie = await admin.from('movies').insert({ title: 'MOV-704', tmdb_id: tmdbId }).select('id').single();
+    movies.push({ id: movie.data!.id, tmdbId });
+    const list = (await admin.from('watchlists')
+      .insert({ kind: 'shared', name: 'MOV-704 night', owner_user_id: ana.id }).select('id').single()).data!.id;
+    expect((await admin.from('watchlist_items')
+      .insert({ movie_id: movie.data!.id, watchlist_id: list })).error).toBeNull();
+    expect((await admin.from('watchlist_memberships').insert({
+      accepted_at: new Date().toISOString(), role: 'editor', user_id: ben.id, watchlist_id: list,
+    })).error).toBeNull();
+    const circlesOf = async () => (await call(ana, moviesByCircleRoute.GET)).body.movies
+      .find((each: { movie: { tmdbId: number } }) => each.movie.tmdbId === tmdbId)?.circles;
+    const details = async () => (await call(ana, (request) =>
+      movieRoute.GET(request, { params: Promise.resolve({ tmdbId: String(tmdbId) }) }))).body;
+
+    expect((await count(ana, family, list, true)).status).toBe(204);
+    expect((await count(ben, club, list, true)).status).toBe(204);
+    expect(await circlesOf()).toBeUndefined();
+    expect((await count(ben, family, list, true)).status).toBe(204);
+    const inFamily = { alreadyKnown: true, circleId: family, memberIds: [benInFamily] };
+    expect(await circlesOf()).toEqual([inFamily]);
+    expect((await shared(ana))[tmdbId]).toBeUndefined();
+    expect(await details()).toMatchObject({
+      friendCircles: [{ friends: [{ id: benInFamily, name: 'Benjamin' }], id: family, name: 'Family' }],
+      friends: [],
+    });
+    const countsIn = async (circleId: string) => (await inCircle(ana, circleId, namedListsRoute.GET)).body.lists
+      .find(({ id }: { id: string }) => id === list).counts;
+    expect([await countsIn(club), await countsIn(family)]).toEqual([false, true]);
+
+    // The older route turns it on in the first circle.
+    expect((await setCounts(ana, list, true)).status).toBe(204);
+    expect(await circlesOf())
+      .toEqual([{ alreadyKnown: true, circleId: club, memberIds: [benInClub] }, inFamily]);
+    expect((await shared(ana))[tmdbId]).toEqual([benInClub]);
+    expect((await details()).friendCircles).toHaveLength(2);
+    expect((await count(ana, family, list, false)).status).toBe(204);
+    expect(await circlesOf()).toHaveLength(1);
+    expect((await count(people[2], family, list, true)).status).toBe(403);
   }, 60_000);
 });

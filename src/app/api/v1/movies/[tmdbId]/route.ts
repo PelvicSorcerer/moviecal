@@ -19,8 +19,8 @@ import { getMovieListState } from '../../../../../lib/watchlist';
 /**
  * Everything the movie page shows: TMDb's details, which of the caller's lists
  * the movie is on, their own watched mark, and the friends who want to see it too.
- * The details are not stored. `friends` is left out for someone in no circle, and
- * when that part fails, so that the rest still loads.
+ * The details are not stored. `friends` and `friendCircles` are left out for someone
+ * in no circle, and when that part fails, so that the rest still loads.
  *
  * Auth: `Authorization: Bearer <access-token>` only; no cookies, no refresh.
  */
@@ -65,7 +65,7 @@ export async function GET(
     return NextResponse.json({
       movie: { ...movie, theaterStatus: readTheaterStatus(movie, theaterCheck) },
       ...state,
-      ...(friends && { friends }),
+      ...friends,
     });
   } catch (error) {
     if (error instanceof TMDbEnvironmentError) {

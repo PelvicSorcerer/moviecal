@@ -51,8 +51,8 @@ export function ListsQuestion({ onDismiss }: { onDismiss: () => void }) {
   return (
     <Card
       as="section"
-      title="Which lists have movies you want to see?"
-      description="My Watchlist always counts. You can count shared lists too, so friends can find more in common with you."
+      title="Which lists do you want to compare with your circle’s?"
+      description="My Watchlist is always compared. You can compare shared lists too, to find more movies you have in common."
     >
       <div className="flex flex-wrap gap-3">
         <ButtonLink href={LISTS_HREF} variant="primary">Choose lists</ButtonLink>
@@ -144,7 +144,7 @@ export function MoviesInCommon({ circle, movies, offersLists, place: { accountId
                   : 'When a friend wants to see a movie that you want to see too, it shows up here.'}
               </p>
               {offersLists ? (
-                <ButtonLink href={LISTS_HREF} className="mt-4">Choose lists that count</ButtonLink>
+                <ButtonLink href={LISTS_HREF} className="mt-4">Choose lists to compare</ButtonLink>
               ) : null}
             </>
           )}

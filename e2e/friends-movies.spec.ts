@@ -69,7 +69,7 @@ test('movies in common show on both pages, and follow the lists that count', asy
 
   await page.goto('/friends');
   await expect(rows).toHaveCount(2);
-  await expect(page.getByText('Which lists have movies you want to see?')).toHaveCount(0);
+  await expect(page.getByText('Which lists do you want to compare with your circle’s?')).toHaveCount(0);
 
   // Once Ben counts that list too, it is no news to either of them.
   const [chosen] = (await context.cookies()).filter(({ name }) => name === E2E_FRIENDS_COOKIE);

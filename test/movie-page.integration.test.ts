@@ -98,6 +98,19 @@ describe('movie page', () => {
     expect((await generateMetadata(propsFor(String(MATRIX)))).title).toBe('The Matrix');
   });
 
+  it.each([
+    ['its poster', '/matrix.jpg', 'https://image.tmdb.org/t/p/w500/matrix.jpg'],
+    ['the site’s own preview without one', null, undefined],
+  ])('gives a shared link %s', async (_label, posterPath, expected) => {
+    fetchMock.mockImplementation(async () => Response.json({
+      id: MATRIX, title: 'The Matrix', poster_path: posterPath, credits: { cast: [], crew: [] },
+    }));
+    const { openGraph } = await generateMetadata(propsFor(String(MATRIX)));
+
+    expect(openGraph?.images).toEqual(expected && [{ alt: 'Poster for The Matrix', url: expected }]);
+    expect(openGraph?.title).toBe(expected && 'The Matrix');
+  });
+
   it('shows someone signed in their lists and mark, and the way back to a list', async () => {
     signIn();
     const markup = await renderPage(undefined, `/watchlist/${SHARED}?show=watched`);
@@ -159,13 +172,14 @@ describe('the friends on a movie page', () => {
   const ANA = TEST_USER_IDS.OWNER;
   const session = { accessToken: 'access-token', user: { id: ANA } };
   const renderBox = async () => renderToStaticMarkup(await MovieFriends({
-    session: session as Parameters<typeof MovieFriends>[0]['session'], tmdbId: MATRIX,
+    movie: { releaseDate: '1999-03-31', title: 'The Matrix', tmdbId: MATRIX },
+    session: session as Parameters<typeof MovieFriends>[0]['session'],
   }));
 
   async function circleOfTwo() {
     const world = createFriendsWorld();
     await world.repositoryFor(ANA).createCircle('Film club', 'Ana');
-    await world.repositoryFor(ANA).rotateInviteLink('hash');
+    await world.repositoryFor(ANA).rotateInviteLink(world.circleIdOf(ANA), 'hash');
     await world.repositoryFor('ben').joinCircle('hash', 'Ben');
     mocks.createSupabaseFriendsRepository.mockReturnValue(world.repositoryFor(ANA));
 
@@ -178,8 +192,8 @@ describe('the friends on a movie page', () => {
     expect(await renderBox()).toBe('');
 
     const list = world.addSharedList('Friday', [ANA, 'ben'], [row.movie!.id]);
-    await world.repositoryFor(ANA).setListCounts(list, true);
-    await world.repositoryFor('ben').setListCounts(list, true);
+    await world.repositoryFor(ANA).setListCounts(world.circleIdOf(ANA), list, true);
+    await world.repositoryFor('ben').setListCounts(world.circleIdOf('ben'), list, true);
     expect(await renderBox()).toMatch(/Friends who want to see it<.*>Ben</);
   });
 
@@ -201,7 +215,7 @@ describe('the friends on a movie page', () => {
     expect(mocks.createSupabaseFriendsRepository).not.toHaveBeenCalled();
 
     signIn();
-    mocks.createSupabaseFriendsRepository.mockReturnValue({ getOwnCircle: () => new Promise(() => {}) });
+    mocks.createSupabaseFriendsRepository.mockReturnValue({ listOwnCircles: () => new Promise(() => {}) });
     expect(await renderPage()).toContain('Keanu Reeves');
   });
 });

@@ -32,6 +32,7 @@ import {
 } from '../../../lib/tmdb/client';
 import { parseMovieId } from '../../../lib/tmdb/movie-id';
 import { getMovieListState, listUserWatchlists } from '../../../lib/watchlist';
+import { getMoviePosterUrl } from '../../movie-poster';
 import { Alert, PageHeader } from '../../ui';
 import { MovieFriends } from './movie-friends';
 import { MoviePageClient, type MovieStanding } from './movie-page-client';
@@ -135,20 +136,37 @@ export async function generateMetadata({ params }: MoviePageProps): Promise<Meta
     return { title: movie === 'missing' ? 'Page not found' : 'Movie' };
   }
 
-  return { title: movie.title, description: movie.overview ?? `Details about ${movie.title}.` };
+  const description = movie.overview || `Details about ${movie.title}.`;
+  const poster = getMoviePosterUrl(movie.posterPath, 'large');
+
+  return {
+    title: movie.title,
+    description,
+    // Without a poster, a shared link shows the site's own preview.
+    ...(poster ? {
+      openGraph: {
+        title: movie.title,
+        description,
+        images: [{ url: poster, alt: `Poster for ${movie.title}` }],
+        siteName: 'MovieCal',
+        type: 'website',
+      },
+      twitter: { card: 'summary' },
+    } : {}),
+  };
 }
 
 export default async function MoviePage({ params, searchParams }: MoviePageProps) {
   const [{ tmdbId: rawId }, { from }] = await Promise.all([params, searchParams]);
-  const movie = await loadMovie(rawId);
+  const details = await loadMovie(rawId);
 
-  if (movie === 'missing') {
+  if (details === 'missing') {
     notFound();
   }
 
   const origin = readMoviePageOrigin(from);
 
-  if (typeof movie === 'string') {
+  if (typeof details === 'string') {
     return (
       <div className="flex flex-col gap-6">
         <PageHeader
@@ -156,16 +174,16 @@ export default async function MoviePage({ params, searchParams }: MoviePageProps
           back={{ href: origin?.href ?? '/search', label: 'Back' }}
         />
         <Alert tone="error" title="We couldn’t load this movie">
-          {movie === 'rate-limited' ? TOO_MANY_LOOKUPS : 'Refresh the page to try again.'}
+          {details === 'rate-limited' ? TOO_MANY_LOOKUPS : 'Refresh the page to try again.'}
         </Alert>
       </div>
     );
   }
 
   const session = await getOptionalPageSession();
-  const standing = await loadStanding(session, movie.tmdbId);
-  // Only the Showtimes button needs it, and that needs an account.
-  const theaterStatus = standing ? await loadTheaterStatus(movie) : 'unknown';
+  const standing = await loadStanding(session, details.tmdbId);
+  // Only showtimes and plans need the status, and they need an account.
+  const movie = { ...details, theaterStatus: session ? await loadTheaterStatus(details) : 'unknown' as const };
   // The name of a list is shown only to someone who can open it.
   const originList = origin?.kind === 'list' && standing && standing !== 'unavailable'
     ? standing.watchlists.find(({ id }) => id === origin.watchlistId)
@@ -182,10 +200,10 @@ export default async function MoviePage({ params, searchParams }: MoviePageProps
       back={back}
       friends={session ? (
         <Suspense fallback={null}>
-          <MovieFriends session={session} tmdbId={movie.tmdbId} />
+          <MovieFriends movie={movie} session={session} />
         </Suspense>
       ) : null}
-      movie={{ ...movie, theaterStatus }}
+      movie={movie}
       showtimesEnabled={areShowtimesConfigured()}
       signInHref={`/sign-in?next=${encodeURIComponent(moviePageHref(movie.tmdbId, origin?.href))}`}
       standing={standing}

@@ -1,3 +1,5 @@
+import { isE2ETestModeEnabled } from '../e2e/fixtures';
+import { findE2EShowtimes } from '../e2e/showtimes';
 import { readImdbId } from '../imdb';
 import { getMovieDetails, TMDbRequestError } from '../tmdb/client';
 import { isCalendarDate, isZipCode, type ShowtimesResponse } from './shared';
@@ -43,6 +45,10 @@ export function readShowtimesRequest(params: URLSearchParams): ShowtimesRequest 
 export async function lookUpShowtimes(
   { date, tmdbId, zip }: ShowtimesRequest,
 ): Promise<ShowtimesResponse | ShowtimesFailure> {
+  if (isE2ETestModeEnabled()) {
+    return findE2EShowtimes({ date, zip });
+  }
+
   if (!areShowtimesConfigured()) {
     return { error: 'Showtimes are not set up.', status: 503 };
   }
