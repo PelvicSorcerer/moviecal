@@ -9,7 +9,7 @@ export type FriendsAnswer<T> = { data: T; ok: true } | { ok: false; problem: Fri
 
 /** Sends one request to the website's friends routes. Never throws. */
 export async function sendFriends<T>(
-  method: 'DELETE' | 'GET' | 'PATCH' | 'POST',
+  method: 'DELETE' | 'GET' | 'PATCH' | 'POST' | 'PUT',
   path = '',
   body?: Record<string, unknown>,
 ): Promise<FriendsAnswer<T>> {

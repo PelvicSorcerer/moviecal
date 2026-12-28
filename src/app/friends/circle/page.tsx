@@ -2,22 +2,30 @@ import type { Metadata } from 'next';
 import { redirect } from 'next/navigation';
 
 import { requireFriendsPageActor } from '../../../lib/api/friends-web';
-import { getCircleAndInvite } from '../../../lib/friends';
+import { getCircleAndInvite, listCountableLists } from '../../../lib/friends';
 import { CirclePageClient } from './circle-page-client';
 
 export const metadata: Metadata = {
   title: 'Friends circle',
-  description: 'Who is in your friends circle, and its invite link.',
+  description: 'Who is in your friends circle, its invite link, and your lists that count.',
 };
 
 export default async function CirclePage() {
-  const { circle, hasInvite } = await getCircleAndInvite(
-    await requireFriendsPageActor('/friends/circle'),
-  );
+  const actor = await requireFriendsPageActor('/friends/circle');
+  const [{ circle, hasInvite }, lists] = await Promise.all([
+    getCircleAndInvite(actor),
+    listCountableLists(actor).catch(() => null),
+  ]);
 
   if (!circle) {
     redirect('/friends');
   }
 
-  return <CirclePageClient initialCircle={circle} initialHasInvite={hasInvite} />;
+  return (
+    <CirclePageClient
+      initialCircle={circle}
+      initialHasInvite={hasInvite}
+      initialLists={lists}
+    />
+  );
 }
