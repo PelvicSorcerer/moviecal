@@ -122,6 +122,11 @@ async function showCircle(args: InCircle): Promise<CircleView | null> {
 export const getCircle = ({ repository, userId }: Actor) =>
   showCircle({ circleId: null, repository, userId });
 
+/** Every circle the caller is in, the one they joined first at the top. */
+export async function listCircles({ repository, userId }: Actor): Promise<CircleView[]> {
+  return (await repository.listOwnCircles(userId)).map(toCircleView);
+}
+
 /** The caller's first circle, and whether a link they could replace is live. Only the person in charge is told. */
 export async function getCircleAndInvite({ repository, userId }: Actor): Promise<CircleAndInvite> {
   const circle = await repository.getOwnCircle(userId);
@@ -133,14 +138,15 @@ export async function getCircleAndInvite({ repository, userId }: Actor): Promise
   };
 }
 
-/** Refuses someone who is in a circle already. */
+/** Unless `isAnother`, refuses someone who is in a circle already. */
 export async function createCircle(
-  args: Actor & { memberName: unknown; name: unknown },
+  args: Actor & { isAnother: boolean; memberName: unknown; name: unknown },
 ): Promise<CircleView | null> {
-  const circleId = await args.repository.createCircle(
-    normalizeCircleName(args.name),
-    normalizeMemberName(args.memberName),
-  );
+  const name = normalizeCircleName(args.name);
+  const memberName = normalizeMemberName(args.memberName);
+  const circleId = args.isAnother
+    ? await args.repository.createAnotherCircle(name, memberName)
+    : await args.repository.createCircle(name, memberName);
 
   return showCircle({ ...args, circleId });
 }
@@ -228,18 +234,21 @@ export async function previewInvite(args: Actor & { token: unknown }): Promise<C
   };
 }
 
-/** Refuses a link to any circle but the caller's first, if they have one. */
+/** Unless `isAnother`, refuses a link to any circle but the caller's first. */
 export async function joinCircle(
-  args: Actor & { memberName: unknown; token: unknown },
+  args: Actor & { isAnother: boolean; memberName: unknown; token: unknown },
 ): Promise<{ circle: CircleView | null; joined: boolean }> {
   const memberName = normalizeMemberName(args.memberName);
-  const answer = await args.repository.joinCircle(requireInviteHash(args.token), memberName);
+  const tokenHash = requireInviteHash(args.token);
+  const answer = args.isAnother
+    ? await args.repository.joinAnotherCircle(tokenHash, memberName)
+    : await args.repository.joinCircle(tokenHash, memberName);
 
   if (!answer) {
     throw inviteUnavailable();
   }
 
-  const circle = await getCircle(args);
+  const circle = await showCircle({ ...args, circleId: args.isAnother ? answer.circleId : null });
 
   // The database lets someone "join" any circle they are in. A caller that knows one
   // circle must not be shown a different one as theirs.

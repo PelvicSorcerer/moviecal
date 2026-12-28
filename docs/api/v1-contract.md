@@ -225,7 +225,12 @@ The token is a secret. Send it only in the body, never in a path or query string
 
 ### Friends circles
 
-Bearer-only (MOV-637). A person can be in up to 10 circles (MOV-692), but no endpoint takes a circle's id yet. Each acts on the caller's **first circle**: the one they joined earliest or, once they have left that, the next. App builds up to 17 use these, so they keep their paths, bodies and answers. No answer says that the caller or a friend is in another circle. The rules are in `docs/technical/data-model.md`.
+Bearer-only (MOV-637, MOV-703). A person can be in up to 10 circles, always in the order they joined them. The rules are in `docs/technical/data-model.md`.
+
+- `/api/v1/friends/circles` and everything under it name the circle, and touch no other. New code uses these.
+- The other endpoints don't name one, and act on the caller's **first circle**: the one they joined earliest or, once they have left that, the next. App builds up to 17 use them, so they keep their paths, bodies and answers. For someone in one circle or none, that is all there is.
+
+Circles know nothing of each other. Someone in two of the caller's circles is two members with two ids, and no answer says that they are the same person. Only `GET /api/v1/friends/circles` says that the caller is in several.
 
 A `Circle` is what the caller sees of it:
 
@@ -240,7 +245,25 @@ A `Circle` is what the caller sees of it:
 }
 ```
 
-`id` names the circle. Members come longest in the circle first, and the first is in charge. A member's `id` belongs to this circle; it is not an account ID and changes if the person joins again. No answer holds an email address, an account ID, a watched mark, or which lists someone else counts. Only `GET /api/v1/friends/lists` holds lists' names, and only of the caller's own.
+`id` names the circle in a path, in capitals or not (app builds up to 17 ignore it). Members come longest in the circle first, and the first is in charge. A member's `id` belongs to this circle; it is not an account ID and changes if the person joins again. No answer holds an email address, an account ID, a watched mark, or which lists someone else counts. Only `GET /api/v1/friends/lists` holds lists' names, and only of the caller's own.
+
+Naming the circle (`circles` is short for `/api/v1/friends/circles`):
+
+| Request | Body | Answer |
+| --- | --- | --- |
+| `GET circles` | | `200` `{ circles: Circle[] }`, the one joined first at the top; `[]` for none |
+| `POST circles` | `{ name, memberName }` | `201` `{ circle }`, with the caller in charge |
+| `POST circles/join` | `{ token, memberName }` | `200` `{ joined, circle }`, with the circle the link was for; `joined` is `false`, and nothing changes, for someone already in it |
+| `PATCH circles/{id}` (in charge) | `{ name }` | `200` `{ circle }` |
+| `PATCH circles/{id}/me` | `{ name }` | `200` `{ circle }`, with the caller's new name there |
+| `DELETE circles/{id}/me` | | `204`; leaves it, also when not in it |
+| `POST circles/{id}/invite` (in charge) | | `201` `{ inviteUrl, expiresAt }`; any earlier link to it stops working |
+| `DELETE circles/{id}/invite` (in charge) | | `204`; revokes its link, also when there is none |
+| `DELETE circles/{id}/members/{memberId}` (in charge) | | `200` `{ invite: { inviteUrl, expiresAt } \| null }` |
+
+A circle the caller isn't in, one that doesn't exist and an `{id}` that isn't a UUID get the same answer: `403` `access_denied`, or `204` for leaving.
+
+For the first circle, and for links to any:
 
 | Request | Body | Answer |
 | --- | --- | --- |
@@ -274,11 +297,12 @@ Refusals carry a `code` beside `error`:
 | Status | `code` | When |
 | --- | --- | --- |
 | `400` | `invalid_input` | A missing or bad name, `counts` that isn't `true` or `false`, or removing yourself (leave instead) |
-| `403` | `access_denied` | Not in charge, or in no circle: the same answer for both |
+| `403` | `access_denied` | Not in charge, in no circle, or not in the one named: the same answer for all |
 | `404` | `member_not_found` | Nobody in the circle has that ID |
 | `404` | `list_not_found` | Choosing a personal list, a list the caller isn't on, or one that doesn't exist: the same answer for all |
 | `404` | `invite_unavailable` | A malformed, unknown, replaced, revoked, or expired link: the same answer for all |
-| `409` | `already_in_circle` | Creating while in any circle, or joining while in any but the one the link is for. For someone in several, only their first counts as that one |
+| `409` | `already_in_circle` | `POST /api/v1/friends` while in any circle, and `POST /api/v1/friends/join` while in any but the one the link is for. For someone in several, only their first counts as that one |
+| `409` | `too_many_circles` | `POST circles` and `POST circles/join` while in 10 circles; leave one first |
 | `409` | `circle_full` | The circle has its 20 people |
 | `503` | `try_again` | Something involved was being left or deleted at that very moment. Nothing changed; send the same request again |
 
@@ -323,7 +347,7 @@ A `Plan` is what the caller sees of it:
 ```
 
 - Every field is always present, except `movie.imdbId`, which is left out when unknown, and `movie.showtimesDates`, left out when the movie has none. `releaseDate`, `posterPath`, `overview`, `startedBy`, `going`, `city`, `format`, `bookingUrl`, `ticketsUrl` and `pickedTimeId` can be `null`.
-- `people`, `startedBy` and `markedBy` use the member ids and names of `GET /api/v1/friends`. `people` comes longest in the circle first. `startedBy` is `null` once that person is gone.
+- `people`, `startedBy` and `markedBy` use the member ids and names of `GET /api/v1/friends`. Until MOV-693, plans are for the first circle only. `people` comes longest in the circle first. `startedBy` is `null` once that person is gone.
 - `canManage`: the caller can pick, change and cancel. Someone who manages a plan they were never asked to is not in `people`, and can't answer or go.
 - `answer` is `"none"`, `"times"` or `"not_this_time"`. `going` is `null` until a time is picked.
 - `times` comes soonest first. `startsAt` is the theater's own clock, with no offset; show it as it is. `isPast` is worked out with `timeZone`. Link `bookingUrl`, or else `ticketsUrl`.
