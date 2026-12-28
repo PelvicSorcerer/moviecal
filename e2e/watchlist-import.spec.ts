@@ -9,7 +9,7 @@ test('a pasted list is matched, checked and saved', async ({
   await seedAuthenticatedSession();
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/watchlist');
-  await page.getByRole('link', { name: 'Import a list' }).click();
+  await page.getByRole('link', { name: 'Import a list' }).first().click();
   // The dev server may still be compiling the page on its first visit.
   await expect(page.getByRole('heading', { level: 1, name: 'Import a list' }))
     .toBeVisible({ timeout: 20_000 });

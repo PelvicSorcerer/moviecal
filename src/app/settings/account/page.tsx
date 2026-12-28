@@ -109,7 +109,7 @@ export default async function AccountPage({
           </p>
         </div>
         <div className="mt-6 border-t border-line pt-4">
-          <DeleteAccount usesApple={preview.usesApple} />
+          <DeleteAccount accountId={session.user.id} usesApple={preview.usesApple} />
         </div>
       </Card>
     </div>

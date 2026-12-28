@@ -8,6 +8,7 @@ import {
   readE2EWatchlistItemsForWatchlist,
   readE2EWatchlists,
 } from '../../../lib/e2e/fixtures';
+import { isNewAccount } from '../../../lib/new-account';
 import { createServerSupabaseClient, createServerSupabaseServiceRoleClient } from '../../../lib/supabase/server';
 import { createSupabaseWatchlistRepository } from '../../../lib/supabase/watchlist';
 import {
@@ -72,8 +73,10 @@ export default async function WatchlistPage() {
         actions={<ButtonLink href="/watchlist/import">Import a list</ButtonLink>}
       />
       <WatchlistPageClient
+        accountId={user.id}
         initialSummaries={summaries}
         initialWatchlists={watchlists}
+        isNewAccount={isNewAccount(user.created_at)}
         loadFailed={loadFailed}
       />
     </div>

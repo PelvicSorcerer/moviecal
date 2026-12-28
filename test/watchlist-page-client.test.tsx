@@ -3,7 +3,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 
-import { WatchlistPageClient } from '../src/app/watchlist/watchlist-page-client';
+import {
+  WatchlistPageClient as PageClient,
+  type WatchlistPageClientProps,
+} from '../src/app/watchlist/watchlist-page-client';
 import { buildWatchlistSummary } from './support';
 
 const personal = buildWatchlistSummary();
@@ -12,6 +15,11 @@ const shared = buildWatchlistSummary({
   kind: 'shared',
   name: 'Friday movie night',
 });
+
+// Someone who signed up a while ago. What a new person sees is in first-steps.test.tsx.
+const WatchlistPageClient = (props: Omit<WatchlistPageClientProps, 'accountId' | 'isNewAccount'>) => (
+  <PageClient accountId="user-1" isNewAccount={false} {...props} />
+);
 
 const refresh = vi.fn();
 

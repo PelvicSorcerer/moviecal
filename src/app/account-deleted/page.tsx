@@ -4,6 +4,7 @@ import { redirect } from 'next/navigation';
 import { ACCOUNT_PATH } from '../../lib/auth/account-deletion-web';
 import { getOptionalUser } from '../../lib/auth/session';
 import { ButtonLink, Card, PageHeader, TextLink } from '../ui';
+import { ForgetAccount } from './forget-account';
 
 export const metadata: Metadata = {
   title: 'Account deleted',
@@ -28,6 +29,7 @@ export default async function AccountDeletedPage({
 
   return (
     <Card className="mx-auto w-full max-w-md sm:mt-8">
+      <ForgetAccount />
       <PageHeader title="Your account was deleted" description="You’re signed out." />
       <div className="mt-6 flex flex-col gap-4 text-sm text-ink">
         <p>If you added your calendar link to a calendar app, you can remove it there.</p>
