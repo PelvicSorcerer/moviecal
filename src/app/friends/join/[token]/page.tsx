@@ -1,57 +1,151 @@
 import type { Metadata } from 'next';
+import type { ReactNode } from 'react';
 
-import { CopyInviteLink } from '../../../open-invite-in-app';
-import { Card, PageHeader } from '../../../ui';
+import type { FriendsActor } from '../../../../lib/api/friends';
+import { getOptionalFriendsPageActor } from '../../../../lib/api/friends-web';
+import { getAuthOptions } from '../../../../lib/auth/options';
+import { FriendsError, getCircle, previewInvite, type CirclePreview } from '../../../../lib/friends';
+import { OpenInviteInApp } from '../../../open-invite-in-app';
+import { ButtonLink, Card, PageHeader } from '../../../ui';
 import { WhatFriendsSee } from '../../what-friends-see';
+import { JoinCircleForm } from './join-circle-form';
 
 export const metadata: Metadata = {
   title: 'Friends circle invite',
-  description: 'Join a friends circle in the MovieCal iPhone app.',
+  description: 'Join a friends circle on moviecal.',
   // The URL is a bearer secret. This repeats the middleware's Referrer-Policy
   // header inside the document, and keeps the page out of search indexes.
   referrer: 'no-referrer',
   robots: { index: false, follow: false },
 };
 
-const STEPS = [
-  'Copy this invite on your iPhone.',
-  'In the MovieCal app, go to Friends and tap Join a Circle.',
-  'Paste the link. You’ll see who is in the circle before you join.',
-];
+type Invite =
+  | { kind: 'failed' }
+  | { kind: 'unavailable' }
+  | { kind: 'found'; ownCircleName: string | null; preview: CirclePreview };
 
-/**
- * Where a circle's invite link leads in a browser. Circles are only in the app,
- * so this says how to join there. It never looks the link up: the page is the
- * same for any link, and says nothing about the circle.
- */
+/** What the link leads to for someone signed in. Joins nothing. */
+async function readInvite(actor: FriendsActor, token: string): Promise<Invite> {
+  try {
+    const preview = await previewInvite({ ...actor, token });
+
+    return { kind: 'found', ownCircleName: (await getCircle(actor))?.name ?? null, preview };
+  } catch (error) {
+    // Never thrown on or logged: a database error can contain the link's hash.
+    return error instanceof FriendsError && error.code === 'invite_unavailable'
+      ? { kind: 'unavailable' }
+      : { kind: 'failed' };
+  }
+}
+
+function describeMembers(names: string[]): string {
+  if (names.length === 1) return `${names[0]} uses it to find movies you both want to see.`;
+
+  const others = names.slice(0, -1).join(', ');
+  const comma = names.length > 2 ? ',' : '';
+
+  return `${others}${comma} and ${names[names.length - 1]} use it to find movies they all want to see.`;
+}
+
+function InviteLayout({ title, description, children }: {
+  children: ReactNode;
+  description: string;
+  title: string;
+}) {
+  return (
+    <div className="mx-auto flex w-full max-w-md flex-col gap-6 [overflow-wrap:anywhere]">
+      <PageHeader title={title} description={description} />
+      {children}
+    </div>
+  );
+}
+
+/** The same for any link: the circle is looked up only for someone signed in. */
+function SignedOutInvite({ invitePath, signUp }: { invitePath: string; signUp: boolean }) {
+  const next = `?next=${encodeURIComponent(invitePath)}`;
+
+  return (
+    <InviteLayout
+      title="You’re invited to a friends circle"
+      description="A circle shows you and your friends the movies you both want to see."
+    >
+      <Card
+        as="section"
+        title="Sign in to join"
+        description="You’ll come back here to see who is in the circle before you join."
+      >
+        <div className="flex flex-col gap-3">
+          <ButtonLink href={`/sign-in${next}`} variant="primary" fullWidth>Sign in</ButtonLink>
+          {signUp ? (
+            <ButtonLink href={`/sign-up${next}`} fullWidth>Create an account</ButtonLink>
+          ) : null}
+        </div>
+      </Card>
+      <Card as="section" title="What friends see" description="You can leave a circle at any time.">
+        <WhatFriendsSee />
+      </Card>
+      <OpenInviteInApp invitePath={invitePath} selectOnFailure />
+    </InviteLayout>
+  );
+}
+
+/** Where a circle's invite link leads in a browser. Opening it never joins. */
 export default async function FriendsInvitePage(
   context: { params: Promise<{ token: string }> },
 ) {
   const { token } = await context.params;
+  const invitePath = `/friends/join/${token}`;
+  const actor = await getOptionalFriendsPageActor();
+
+  if (!actor) {
+    return <SignedOutInvite invitePath={invitePath} signUp={(await getAuthOptions()).signUp} />;
+  }
+
+  const invite = await readInvite(actor, token);
+
+  if (invite.kind === 'unavailable') {
+    return (
+      <InviteLayout
+        title="This invite isn’t available"
+        description="The link may have expired or been replaced. Ask the person who sent it for a new one."
+      >
+        <div><ButtonLink href="/friends">Go to Friends</ButtonLink></div>
+      </InviteLayout>
+    );
+  }
+
+  if (invite.kind === 'failed') {
+    return (
+      <InviteLayout
+        title="We couldn’t check this invite"
+        description="Something went wrong on our side. Reload this page to try again."
+      >
+        <div><ButtonLink href="/friends">Go to Friends</ButtonLink></div>
+      </InviteLayout>
+    );
+  }
+
+  const { ownCircleName, preview: { alreadyJoined, circle } } = invite;
+
+  if (alreadyJoined || ownCircleName !== null) {
+    return (
+      <InviteLayout
+        title={`You’re ${alreadyJoined ? 'already ' : ''}in ${ownCircleName ?? circle.name}`}
+        description={alreadyJoined
+          ? 'This invite is to the circle you’re in, so there’s nothing more to do.'
+          : `This invite is to ${circle.name}. You can be in one circle at a time. To join this one, leave yours first, then open this link again.`}
+      >
+        <div><ButtonLink href="/friends/circle" variant="primary">Open your circle</ButtonLink></div>
+      </InviteLayout>
+    );
+  }
 
   return (
-    <div className="mx-auto flex w-full max-w-md flex-col gap-6">
-      <PageHeader
-        title="You’re invited to a friends circle"
-        description="A circle shows you and your friends the movies you both want to see. Circles are in the MovieCal iPhone app."
-      />
-
-      <Card as="section" title="Join in the app">
-        <ol className="mb-4 flex list-decimal flex-col gap-2 pl-5 text-sm text-ink">
-          {STEPS.map((step) => <li key={step}>{step}</li>)}
-        </ol>
-        <CopyInviteLink invitePath={`/friends/join/${token}`} variant="primary" selectOnFailure />
+    <InviteLayout title={`Join ${circle.name}?`} description={describeMembers(circle.memberNames)}>
+      <Card as="section" title="Join this circle">
+        <JoinCircleForm token={token}><WhatFriendsSee /></JoinCircleForm>
       </Card>
-
-      <Card
-        as="section"
-        title="Don’t have the app?"
-        description="It isn’t in the App Store yet. Ask the friend who sent you this link how to get it."
-      />
-
-      <Card as="section" title="What friends see" description="You can leave a circle at any time.">
-        <WhatFriendsSee />
-      </Card>
-    </div>
+      <OpenInviteInApp invitePath={invitePath} selectOnFailure />
+    </InviteLayout>
   );
 }

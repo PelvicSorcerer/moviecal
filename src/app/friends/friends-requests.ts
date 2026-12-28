@@ -9,7 +9,7 @@ export type FriendsAnswer<T> = { data: T; ok: true } | { ok: false; problem: Fri
 
 /** Sends one request to the website's friends routes. Never throws. */
 export async function sendFriends<T>(
-  method: 'DELETE' | 'GET' | 'PATCH' | 'POST',
+  method: 'DELETE' | 'GET' | 'PATCH' | 'POST' | 'PUT',
   path = '',
   body?: Record<string, unknown>,
 ): Promise<FriendsAnswer<T>> {
@@ -45,6 +45,8 @@ export function describeProblem({ code, message, status }: FriendsProblem, fallb
       return 'You’re already in a circle. To start or join another, leave that one first.';
     case 'circle_full':
       return 'This circle is full. It can have 20 people.';
+    case 'invite_unavailable':
+      return 'This invite link no longer works. Ask for a new one.';
     case 'invalid_input':
     case 'try_again':
       return message ?? fallback;

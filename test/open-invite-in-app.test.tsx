@@ -8,6 +8,7 @@ import { CopyInviteLink, OpenInviteInApp } from '../src/app/open-invite-in-app';
 import { isIosBrowser, readInvitePath } from '../src/lib/ios-app';
 
 const INVITE_PATH = '/watchlist/invite/made-up-token-for-tests';
+const CIRCLE_INVITE_PATH = '/friends/join/made-up-token-for-tests';
 
 describe('apple-app-site-association', () => {
   it('hands only invite links to our app, as JSON', async () => {
@@ -41,16 +42,17 @@ describe('isIosBrowser', () => {
 });
 
 describe('readInvitePath', () => {
-  it('takes an invite and nothing else', () => {
-    expect(readInvitePath(INVITE_PATH)).toBe(INVITE_PATH);
+  it.each([INVITE_PATH, CIRCLE_INVITE_PATH])('takes the invite %s and nothing else', (invitePath) => {
+    expect(readInvitePath(invitePath)).toBe(invitePath);
 
     for (const path of [
       undefined,
       '/watchlist',
-      '/watchlist/invite/short',
-      `${INVITE_PATH}/more`,
-      `${INVITE_PATH}?next=/`,
-      `https://example.com${INVITE_PATH}`,
+      '/friends',
+      `${invitePath.slice(0, invitePath.lastIndexOf('/'))}/short`,
+      `${invitePath}/more`,
+      `${invitePath}?next=/`,
+      `https://example.com${invitePath}`,
     ]) {
       expect(readInvitePath(path)).toBeNull();
     }
@@ -78,6 +80,15 @@ describe('OpenInviteInApp', () => {
     expect(await screen.findByText('Link copied.')).toBeTruthy();
     expect(writeText).toHaveBeenCalledExactlyOnceWith(`${window.location.origin}${INVITE_PATH}`);
     expect(container.innerHTML).not.toContain(INVITE_PATH);
+  });
+
+  it.each([
+    [INVITE_PATH, /go to Watchlists, tap \+ and choose Join with an Invite Link\./],
+    [CIRCLE_INVITE_PATH, /go to Friends and tap Join a Circle\./],
+  ])('says where %s goes in the app', (invitePath, steps) => {
+    render(<OpenInviteInApp invitePath={invitePath} />);
+
+    expect(screen.getByText(steps)).toBeTruthy();
   });
 
   it('says what to do when copying is refused', async () => {
