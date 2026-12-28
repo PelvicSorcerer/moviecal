@@ -17,6 +17,8 @@ describe('site navigation', () => {
     ['/search', 'Search'],
     ['/watchlist', 'Watchlists'],
     ['/watchlist/shared-list', 'Watchlists'],
+    ['/friends', 'Friends'],
+    ['/friends/circle', 'Friends'],
     ['/settings/calendar', 'Calendar'],
   ])('marks only the current section for %s', (pathname, label) => {
     mocks.usePathname.mockReturnValue(pathname);
@@ -36,12 +38,12 @@ describe('site navigation', () => {
     },
   );
 
-  it('lists Search, Watchlists and Calendar, with no Home item', () => {
+  it('lists Search, Watchlists, Friends and Calendar, with no Home item', () => {
     mocks.usePathname.mockReturnValue('/');
 
     const markup = renderToStaticMarkup(createElement(SiteNavigation));
 
     expect([...markup.matchAll(/<a[^>]*href="([^"]+)"[^>]*>([^<]+)<\/a>/g)].map(([, href, label]) => [href, label]))
-      .toEqual([['/search', 'Search'], ['/watchlist', 'Watchlists'], ['/settings/calendar', 'Calendar']]);
+      .toEqual([['/search', 'Search'], ['/watchlist', 'Watchlists'], ['/friends', 'Friends'], ['/settings/calendar', 'Calendar']]);
   });
 });

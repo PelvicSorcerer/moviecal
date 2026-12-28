@@ -6,13 +6,14 @@ import { usePathname } from 'next/navigation';
 const navigationLinks = [
   { href: '/search', label: 'Search' },
   { href: '/watchlist', label: 'Watchlists' },
+  { href: '/friends', label: 'Friends' },
   { href: '/settings/calendar', label: 'Calendar' },
 ];
 
 const linkClasses =
-  'inline-flex min-h-11 items-center rounded-lg px-3 text-sm font-medium text-muted hover:bg-subtle hover:text-ink aria-[current=page]:bg-accent-soft aria-[current=page]:text-accent-hover';
+  'inline-flex min-h-11 items-center rounded-lg px-2 text-sm font-medium text-muted min-[360px]:px-3 hover:bg-subtle hover:text-ink aria-[current=page]:bg-accent-soft aria-[current=page]:text-accent-hover';
 
-/** Sits beside Sign out, to keep the main links to the three people use most. */
+/** Sits beside Sign out, to keep the main links to what people use most. */
 export function AccountLink() {
   return (
     <Link

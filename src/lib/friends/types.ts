@@ -26,6 +26,12 @@ export interface CircleView {
   name: string;
 }
 
+/** What the website's circle page starts from. */
+export interface CircleAndInvite {
+  circle: CircleView | null;
+  hasInvite: boolean;
+}
+
 /** The raw link, which is shown once and never stored. */
 export interface CircleInvite {
   expiresAt: string;

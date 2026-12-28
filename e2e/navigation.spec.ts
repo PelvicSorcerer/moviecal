@@ -6,6 +6,7 @@ const homeRoute = { path: '/', title: 'moviecal' };
 const navigationRoutes = [
   { path: '/search', label: 'Search', title: 'Search | moviecal' },
   { path: '/watchlist', label: 'Watchlists', title: 'Watchlists | moviecal' },
+  { path: '/friends', label: 'Friends', title: 'Friends | moviecal' },
   { path: '/settings/calendar', label: 'Calendar', title: 'Calendar settings | moviecal' },
 ];
 const routes = [homeRoute, ...navigationRoutes];
@@ -15,7 +16,7 @@ async function expectHeaderFits(page: Page, signedIn: boolean) {
   const controls = header.locator('a, button');
 
   // Signed in, Account sits beside Sign out.
-  await expect(controls).toHaveCount(signedIn ? 6 : 5);
+  await expect(controls).toHaveCount(signedIn ? 7 : 6);
   for (const control of await controls.all()) {
     await expect(control).toBeVisible();
     await expect(control).toBeInViewport({ ratio: 1 });
@@ -77,7 +78,10 @@ for (const width of [375, 1280]) {
       expect(bounds!.y + bounds!.height).toBeGreaterThanOrEqual(900 - 1);
     });
   });
+}
 
+// 640 and 768 are where the header becomes one row, and where it gains the email.
+for (const width of [375, 640, 768, 1280]) {
   test.describe(`site navigation at ${width}px`, () => {
     test.use({ viewport: { width, height: 900 } });
 
@@ -93,14 +97,14 @@ for (const width of [375, 1280]) {
         const navigation = page.getByRole('navigation', { name: 'Main navigation' });
 
         await expect(page).toHaveTitle('moviecal');
-        await expect(navigation.getByRole('link')).toHaveText(['Search', 'Watchlists', 'Calendar']);
+        await expect(navigation.getByRole('link')).toHaveText(['Search', 'Watchlists', 'Friends', 'Calendar']);
         await expect(navigation.locator('[aria-current]')).toHaveCount(0);
         await expectHeaderFits(page, signedIn);
 
         for (const { path, label, title } of navigationRoutes) {
           await navigation.getByRole('link', { name: label, exact: true }).click();
 
-          if (!signedIn && (path === '/watchlist' || path === '/settings/calendar')) {
+          if (!signedIn && path !== '/search') {
             await expect(page).toHaveURL(
               new RegExp(`/sign-in\\?next=${encodeURIComponent(path)}$`),
             );
@@ -157,9 +161,7 @@ for (const width of [375, 1280]) {
           await expect(page).toHaveURL('/sign-in');
           await expectHeaderFits(page, false);
         } else {
-          await page.keyboard.press('Shift+Tab');
-          await page.keyboard.press('Shift+Tab');
-          await page.keyboard.press('Shift+Tab');
+          for (const _link of navigationRoutes) await page.keyboard.press('Shift+Tab');
           await expect(page.getByRole('navigation', { name: 'Main navigation' }).getByRole('link', { name: 'Search' })).toBeFocused();
           await page.keyboard.press('Enter');
           await expect(page).toHaveURL('/search');
@@ -205,6 +207,8 @@ test.describe('browser page titles', () => {
     for (const path of [
       '/sign-in',
       '/watchlist',
+      '/friends',
+      '/friends/circle',
       '/settings/calendar',
       '/watchlist/e2e-title-watchlist',
       '/watchlist/invite/invalid-invite',

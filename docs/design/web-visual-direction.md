@@ -65,10 +65,11 @@ security warnings, in plain words.
 every page. Pages do not render their own.
 
 - **Header:** white, one bottom border. The "moviecal" wordmark is a link to
-  the home page and is **not** a heading. Then Search, Watchlists, Calendar,
-  then Sign in, or Account and Sign out. No tagline and no "Home" item. On phones the
-  wordmark, Account and Sign in/out share the first row, the three links wrap to a
-  second row, and the email is hidden. The current section has
+  the home page and is **not** a heading. Then Search, Watchlists, Friends,
+  Calendar, then Sign in, or Account and Sign out. No tagline and no "Home" item. On phones the
+  wordmark, Account and Sign in/out share the first row, the four links wrap to a
+  second row, and the email is hidden. That row is full at 320px, so a fifth link
+  needs another layout. The current section has
   `aria-current="page"` and the soft accent fill.
 - **Footer:** one quiet line, the TMDb attribution and one link, to the privacy
   policy.
@@ -288,7 +289,7 @@ page the person is on so the back link returns there.
 ## Shared states
 
 - **Loading:** `PageLoading` (`src/app/page-loading.tsx`) with
-  `page="search" | "watchlists" | "watchlist" | "calendar"`. A route
+  `page="search" | "watchlists" | "watchlist" | "friends" | "calendar" | "account"`. A route
   whose page can call `notFound()` gets no `loading.tsx`, which would turn the
   404 into a 200; show the pending state on the link instead
   (`OpeningIndicator`, which `MovieCard` includes).

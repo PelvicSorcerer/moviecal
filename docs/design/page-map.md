@@ -4,7 +4,7 @@ Key pages and API routes in the current web app. The shared-list operations belo
 
 ## Frontend pages
 
-- `/` — product overview with sign-up (while new accounts are open), sign-in and movie search links for signed-out visitors; a welcome with direct Search, Watchlists, and Calendar settings links for signed-in visitors.
+- `/` — product overview with sign-up (while new accounts are open), sign-in and movie search links for signed-out visitors; a welcome with direct Search, Watchlists, Friends, and Calendar settings links for signed-in visitors.
 - `/privacy` — public privacy policy, linked from the footer of every page. Change it, and its date, whenever what the app stores or shares changes.
 - `/sign-in` — sign-in with email and password, or with Apple or Google when they are available. `?connect=apple` or `?connect=google` signs in and connects that account.
 - `/sign-up` — create an account with Apple, Google or an email address. Goes to `/sign-in` while new accounts are closed. The iPhone app opens it without `?next=`, and the sign-up then ends on `/open-app`; every link on this site must carry `?next=`.
@@ -21,6 +21,8 @@ Key pages and API routes in the current web app. The shared-list operations belo
 - `/watchlist/[watchlistId]` — authenticated page for one personal or shared watchlist the acting user is authorized to access. The only place a list's movies are shown, sorted and filtered. Each opens the movie's page. `?show=`, `?sort=` and `?filter=` hold the view. With no `?sort=`, a list opens on soonest first, which ends with the movies released more than 45 days ago, most recent first, under "Left theaters".
 - `/watchlist/import` — authenticated page for pasting a plain-text list, reviewing the matched movies, and saving them to an editable watchlist (`?list=` preselects one).
 - `/watchlist/invite/[token]` — authenticated preview and acceptance page for a valid shared-list invitation. On an iPhone or iPad, it and the sign-in page before it also say how to join in the app.
+- `/friends` — authenticated start of a friends circle: what friends will and won't see, and the form to start one. Someone in a circle gets a row that opens it instead. `?notice=left` or `?notice=gone` says why they were brought here from the circle's page.
+- `/friends/circle` — authenticated page for the visitor's one circle: who is in it, changing their name and leaving. The person in charge also gets the invite link, renaming and removing. Goes to `/friends` for someone in no circle.
 - `/friends/join/[token]` — public page a friends circle's invite link opens in a browser. Says how to join in the iPhone app and what friends see, and copies the link. The same for any link: it never looks one up.
 - `/settings/calendar` — calendar token management and subscription URL.
 - `/settings/account` — authenticated page showing the account's email address and what deleting it does, naming each owned shared list and its next owner, with the delete button. Linked beside Sign out.
@@ -55,5 +57,9 @@ Key pages and API routes in the current web app. The shared-list operations belo
 - `/api/watchlist/shared/[watchlistId]/membership` — `DELETE` for an editor to leave a shared watchlist (owners are refused).
 - `/api/watchlist/shared/[watchlistId]` — owner-only `DELETE` to permanently delete a shared watchlist. Cascades its items, memberships, and invite links; refuses a personal watchlist and any non-owner caller without mutating anything.
 - `/api/watchlist/[id]` — authenticated `DELETE` watchlist operation scoped to the requested `watchlist_id` target when present, or the actor's personal watchlist otherwise.
+- `/api/friends` — `GET` the visitor's friends circle, `POST` to start one, `PATCH` to rename it (in charge only). The friends routes give the same answers and `code`s as `/api/v1/friends` (`docs/api/v1-contract.md`), except that `GET` also says whether the circle has a live invite link, to the person in charge.
+- `/api/friends/me` — `PATCH` to change the visitor's name in the circle, `DELETE` to leave.
+- `/api/friends/invite` — in-charge-only `POST` that makes the invite link, replacing any earlier one.
+- `/api/friends/members/[memberId]` — in-charge-only `DELETE` that removes someone and replaces a live invite link.
 - `/api/calendar/[token]` — public tokenized calendar feed endpoint returning `text/calendar`.
 - `/api/cron/refresh-releases` — protected scheduled release-date refresh endpoint.

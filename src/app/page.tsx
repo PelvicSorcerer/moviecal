@@ -34,6 +34,13 @@ const destinations = [
     variant: 'secondary',
   },
   {
+    title: 'Your friends',
+    description: 'Start a circle for the people you see movies with.',
+    href: '/friends',
+    label: 'View friends',
+    variant: 'secondary',
+  },
+  {
     title: 'Your calendar',
     description: 'Get release dates in the calendar app you already use.',
     href: '/settings/calendar',
@@ -49,7 +56,7 @@ export default async function Home() {
     return (
       <div className="flex flex-col gap-6">
         <PageHeader title="Welcome back" description="What would you like to do?" />
-        <div className="grid gap-4 md:grid-cols-3">
+        <div className="grid gap-4 md:grid-cols-2">
           {destinations.map(({ title, description, href, label, variant }) => (
             <Card key={href} as="section" className="flex flex-col items-start gap-4">
               <div className="flex-1">
