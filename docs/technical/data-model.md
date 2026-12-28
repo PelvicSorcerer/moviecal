@@ -238,7 +238,7 @@ Phones that get notifications (MOV-661, `20261227180000_mov_661_push_devices.sql
 Which movies are playing (MOV-685, `20261228200000_mov_685_theater_checks.sql`):
 
 - `theater_checks` holds the latest complete answer to which movies have showtimes ahead in US theaters. Only the service role can touch it. See `docs/technical/showtimes.md`.
-- To undo it, a new migration drops the table. Nothing refers to it.
+- To undo it, a new migration drops the table. Nothing refers to it, and without it every released movie's status is `unknown`.
 
 Shared-list creation and RETURNING policy audit (MOV-407):
 

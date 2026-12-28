@@ -81,14 +81,14 @@ export interface ShowtimesDates {
   until: string;
 }
 
-/** Whether to offer showtimes. The server works out the days (`readShowtimesDates`). */
-export function mayHaveShowtimes(
-  { showtimesDates }: { showtimesDates?: ShowtimesDates | null },
-  today: string,
-): boolean {
-  return showtimesDates != null
-    && today >= showtimesDates.from && today <= showtimesDates.until;
-}
+/**
+ * Where a movie stands with US theaters, by the latest check of what is playing:
+ * - `playing`: it has showtimes ahead somewhere, advance sales included.
+ * - `upcoming`: it is not out yet, and nothing is on sale.
+ * - `left`: it is out, and a check since then found no showtimes.
+ * - `unknown`: it is out, and no check can tell. Never say that it has left.
+ */
+export type TheaterStatus = 'playing' | 'upcoming' | 'left' | 'unknown';
 
 export function isZipCode(value: string): boolean {
   return /^\d{5}$/.test(value);

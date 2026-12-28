@@ -5,7 +5,8 @@ import { useId, useState } from 'react';
 import { formatReleaseDate } from '../../../lib/format-release-date';
 import { letterboxdMovieUrl } from '../../../lib/letterboxd';
 import { formatRuntime } from '../../../lib/movie-page';
-import { mayHaveShowtimes } from '../../../lib/showtimes/shared';
+import type { TheaterStatus } from '../../../lib/showtimes/shared';
+import { mayHaveShowtimes } from '../../../lib/showtimes/theater-status';
 import type { MovieCastMember, MoviePageDetails } from '../../../lib/tmdb/client';
 import type { WatchlistSummary } from '../../../lib/watchlist';
 import { ImdbLink } from '../../imdb-link';
@@ -66,7 +67,7 @@ export function MoviePageClient({
   standing,
 }: {
   back: { href: string; label: string };
-  movie: MoviePageDetails;
+  movie: MoviePageDetails & { theaterStatus: TheaterStatus };
   showtimesEnabled: boolean;
   signInHref: string;
   /** Null for a visitor who is not signed in. */

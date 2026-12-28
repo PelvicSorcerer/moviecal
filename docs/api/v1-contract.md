@@ -57,6 +57,7 @@ Returns the authenticated user's personal watchlist items.
           "title": "The Matrix",
           "releaseDate": "1999-03-31",
           "showtimesDates": { "from": "1999-03-01", "until": "1999-06-29" },
+          "theaterStatus": "left",
           "posterPath": "/matrix.jpg",
           "overview": "A hacker discovers the truth."
         }
@@ -91,7 +92,7 @@ Neither endpoint accepts a body.
 
 - `WatchlistView`: `{ id: string, kind: "personal" | "shared", name: string, ownerUserId: string, role: "owner" | "editor", canEdit: boolean }`.
 - `Page`: `{ limit: number, nextCursor: string | null }`.
-- Item and movie shapes match the personal API above. List/item IDs are stable database IDs; movie `id` is the database integer and `tmdbId` is TMDb identity. Shared read `addedAt` is UTC ISO-8601 with `Z`; release dates remain `YYYY-MM-DD` or `null`. The singular personal API preserves its existing stored timestamp spelling. A movie also carries `imdbId` (for example `"tt0133093"`) when its stored details have one; the field is absent otherwise, on every endpoint that returns items. `showtimesDates` holds the first and last day the movie may have showtimes, and is absent when it has none to expect (see [Showtimes](#showtimes)).
+- Item and movie shapes match the personal API above. List/item IDs are stable database IDs; movie `id` is the database integer and `tmdbId` is TMDb identity. Shared read `addedAt` is UTC ISO-8601 with `Z`; release dates remain `YYYY-MM-DD` or `null`. The singular personal API preserves its existing stored timestamp spelling. A movie also carries `imdbId` (for example `"tt0133093"`) when its stored details have one; the field is absent otherwise, on every endpoint that returns items. `showtimesDates` holds the first and last day the movie may have showtimes, and is absent when it has none to expect (see [Showtimes](#showtimes)). `theaterStatus` is always present: `playing`, `upcoming`, `left` or `unknown`.
 - Optional `limit` defaults to 50 (absent/blank) and accepts integers 1–100. Optional `cursor` is an opaque canonical base64url encoding of the last returned row ID. Send `nextCursor` unchanged for the next page; `null` ends pagination.
 - Lists are ordered personal first, then ascending list ID. Items are newest `addedAt` first, then ascending item ID for ties. Pagination applies to the currently authorized collection, not a frozen snapshot: concurrent additions may require restarting; deleted/revoked cursor rows produce `400` with `{ "error": "Invalid pagination cursor." }`.
 - Owner and accepted editor see shared lists; pending invitees and outsiders do not. Detail returns identical `404` `{ "error": "Watchlist not found." }` for forbidden and nonexistent lists. Invalid bearer returns `401` before repository construction. Pagination errors return `400`; unexpected errors return `500`, always using the common error shape.
@@ -543,6 +544,7 @@ Everything the movie page shows about one movie, and where it stands for the cal
       "title": "The Matrix",
       "releaseDate": "1999-03-31",
       "showtimesDates": { "from": "1999-03-01", "until": "1999-06-29" },
+      "theaterStatus": "left",
       "posterPath": "/matrix.jpg",
       "overview": "A hacker discovers the truth.",
       "imdbId": "tt0133093",
@@ -621,7 +623,7 @@ When a movie plays near a ZIP code on one day. It is the same lookup as the webs
 - `isPartial` (optional boolean): there were too many showings nearby to list them all.
 - `nearestFarther` (optional theater): with no nearby theater, the closest one farther away among those the source already had.
 - `startsAt` is the theater's own clock, with no offset; do not convert it. `bookingUrl` is `null` when the showing cannot be booked online; link the theater's `ticketsUrl` when there is one. `format`, `city`, `distanceMiles` and `ticketsUrl` can be `null`, and `ticketsUrl` can be absent.
-- The server answers for any movie and day. Offer showtimes only from `showtimesDates.from` to `showtimesDates.until`, both included, by the person's own date, and not at all when a movie has no `showtimesDates`. The server works the days out from the release date and the US release types, so a movie that is only streaming has none. Search results do not carry the field. The website does the same: one of the sources has a small weekly search limit.
+- The server answers for any movie and day. Offer showtimes by the movie's `theaterStatus`: always for `playing`, and never for `upcoming` (not out, nothing on sale) or `left` (out, and no showtimes anywhere in the US). For `unknown`, or a value the app does not know, offer them only from `showtimesDates.from` to `showtimesDates.until`, both included, by the person's own date, and not at all when a movie has no `showtimesDates`. Only `left` may be shown as having left theaters. The status is for the whole US, not the person's area, and `playing` includes advance sales, so it can come before the release date. It is stored, so reading it uses no showtimes search. The server works the days out from the release date and the US release types, so a movie that is only streaming has none. Search results do not carry the field. The website does the same: one of the sources has a small weekly search limit.
 - `400` for a bad movie id, ZIP code or date. `401` for a missing or invalid bearer. `404` if TMDb does not know the movie; other TMDb failures pass through their status. `503` `{ "error": "Showtimes are not set up." }` with no source set up, or `"Showtimes are unavailable right now."` when the lookup fails.
 - The ZIP code and token are never logged.
 

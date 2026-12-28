@@ -8,17 +8,21 @@ import { getOptionalPageSession } from '../../../lib/auth/session';
 import {
   findE2EUserById,
   getE2EMoviePageDetails,
+  getE2ETheaterStatus,
   isE2ETestModeEnabled,
   readE2ESavedMovies,
   readE2EWatchedMovies,
   readE2EWatchlists,
 } from '../../../lib/e2e/fixtures';
 import { moviePageHref, readMoviePageOrigin } from '../../../lib/movie-page';
+import type { TheaterStatus } from '../../../lib/showtimes/shared';
 import { areShowtimesConfigured } from '../../../lib/showtimes/sources';
+import { readTheaterStatus } from '../../../lib/showtimes/theater-status';
 import {
   createServerSupabaseClient,
   createServerSupabaseServiceRoleClient,
 } from '../../../lib/supabase/server';
+import { loadTheaterCheck } from '../../../lib/supabase/theater-checks';
 import { createSupabaseWatchlistRepository } from '../../../lib/supabase/watchlist';
 import {
   getMoviePageDetails,
@@ -66,6 +70,19 @@ const loadMovie = cache(async (
     throw error;
   }
 });
+
+async function loadTheaterStatus(movie: MoviePageDetails): Promise<TheaterStatus> {
+  if (isE2ETestModeEnabled()) {
+    return getE2ETheaterStatus(movie.tmdbId);
+  }
+
+  try {
+    return readTheaterStatus(movie, await loadTheaterCheck(createServerSupabaseServiceRoleClient()));
+  } catch {
+    // Supabase is not set up. The page still shows the details.
+    return 'unknown';
+  }
+}
 
 /** The visitor's lists and mark: null when signed out, "unavailable" when they can't be read. */
 async function loadStanding(tmdbId: number): Promise<MovieStanding | 'unavailable' | null> {
@@ -144,6 +161,8 @@ export default async function MoviePage({ params, searchParams }: MoviePageProps
   }
 
   const standing = await loadStanding(movie.tmdbId);
+  // Only the Showtimes button needs it, and that needs an account.
+  const theaterStatus = standing ? await loadTheaterStatus(movie) : 'unknown';
   // The name of a list is shown only to someone who can open it.
   const originList = origin?.kind === 'list' && standing && standing !== 'unavailable'
     ? standing.watchlists.find(({ id }) => id === origin.watchlistId)
@@ -157,7 +176,7 @@ export default async function MoviePage({ params, searchParams }: MoviePageProps
       // Next.js keeps the state when only the address changes.
       key={movie.tmdbId}
       back={back}
-      movie={movie}
+      movie={{ ...movie, theaterStatus }}
       showtimesEnabled={areShowtimesConfigured()}
       signInHref={`/sign-in?next=${encodeURIComponent(moviePageHref(movie.tmdbId, origin?.href))}`}
       standing={standing}

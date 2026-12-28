@@ -10,6 +10,11 @@ import { buildWatchlistRow, createSharedWatchlistReadRepository } from './suppor
 const mocks = vi.hoisted(() => ({
   getOptionalPageSession: vi.fn(),
   createSupabaseWatchlistRepository: vi.fn(),
+  loadTheaterCheck: vi.fn(),
+}));
+
+vi.mock('../src/lib/supabase/theater-checks', () => ({
+  loadTheaterCheck: mocks.loadTheaterCheck,
 }));
 
 vi.mock('next/navigation', () => ({
