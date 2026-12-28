@@ -246,6 +246,22 @@ export interface Database {
         Update: Partial<Database['public']['Tables']['push_devices']['Row']>;
         Relationships: [];
       };
+      theater_checks: {
+        Row: {
+          checked_at: string;
+          id: boolean;
+          playing_tmdb_ids: number[];
+          unmatched_titles: string[];
+        };
+        Insert: {
+          checked_at: string;
+          id?: boolean;
+          playing_tmdb_ids: number[];
+          unmatched_titles: string[];
+        };
+        Update: Partial<Database['public']['Tables']['theater_checks']['Row']>;
+        Relationships: [];
+      };
       watched_movies: {
         Row: {
           movie_id: number;

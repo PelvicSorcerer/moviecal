@@ -50,6 +50,7 @@ Former members lose access as a consequence of the cascade, and private calendar
 ## Server-only/protected endpoints
 
 - `GET /api/cron/refresh-releases` — protected Vercel Cron entrypoint for scheduled release-date refresh. It must be callable only by the configured scheduler or trusted server-side process.
+- `GET /api/cron/refresh-theaters` — protected Vercel Cron entrypoint that checks twice a week which movies are playing in US theaters. See `docs/technical/showtimes.md`.
 - `POST /api/cron/refresh-releases` — protected fallback entrypoint for trusted server-side callers that need to trigger the same refresh path outside Vercel Cron.
 
 Both refresh entrypoints skip database writes when title, release date, poster path, and overview match the stored movie. Their responses retain `trackedMovies`, `refreshedMovies` (all successfully processed movies, including unchanged ones), and `failedMovies`, and add `changedMovies`, `unchangedMovies`, and `releaseDateChanges`. Changed counts include newly inserted movies; the date-change list contains only successfully saved changes to existing rows, as `{ tmdbId, from, to }` with nullable dates, capped at 100 entries. Counts still cover the entire run when the list is capped. Per-movie failures return the same summary with HTTP 502; authentication and environment-error behavior are unchanged.

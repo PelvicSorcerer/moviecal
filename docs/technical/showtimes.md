@@ -11,6 +11,16 @@ The Showtimes button on a list shows when a movie plays nearby, with links to th
 - The button shows between two days that the server works out and sends with each movie as `showtimesDates` (`readShowtimesDates` in `src/lib/showtimes/dates.ts`). Nothing is looked up before it is pressed. See below.
 - The app keeps each day's answer while its screen is open, so going back to a day asks nothing. Try Again asks again.
 
+## Which movies are playing
+
+The server keeps the latest answer to which movies have showtimes ahead anywhere in the US (MOV-685). Nothing on the website or in the app uses it yet.
+
+- `GET /api/cron/refresh-theaters` asks API Cinéma for every such movie (`/v1/movies?playing=true`) and replaces the one row in `theater_checks`. That takes a request for each 200 movies, an estimated 10 in December 2026. TMDb's "now playing" is no use here: it goes by release dates.
+- Vercel calls it daily at 06:00 UTC, on production only. It asks when there has been no check since the last Monday or Thursday, so a failed check is tried again the next day.
+- It gives up, and keeps the last answer, when a page is missing or short, or when fewer than 40 of the week's 100 requests would be left for people.
+- A few movies at the source have no TMDb id yet, so their titles are kept instead.
+- On the free plan, theaters are read again every one to three days, so the answer can lag by about that long, plus the time since the check.
+
 ## Which movies may have showtimes
 
 The days run from 30 before the release date to 90 after it, cut short by what TMDb says about the movie's US releases (MOV-671):

@@ -1,8 +1,7 @@
-import { timingSafeEqual } from 'node:crypto';
-
 import { NextResponse, type NextRequest } from 'next/server';
 
-import { getServerCronEnv, CronEnvironmentError } from '../../../../lib/cron/env';
+import { isAuthorizedCronRequest } from '../../../../lib/cron/authorize';
+import { CronEnvironmentError } from '../../../../lib/cron/env';
 import { runRefreshPipeline } from '../../../../lib/release-refresh';
 import {
   createServerSupabaseServiceRoleClient,
@@ -11,37 +10,6 @@ import { createSupabaseWatchlistRepository } from '../../../../lib/supabase/watc
 import { getFreshMovieDetails } from '../../../../lib/tmdb/client';
 import { TMDbEnvironmentError } from '../../../../lib/tmdb/env';
 import { apiError, handleDomainError } from '../../../../lib/api/response';
-
-function readCronSecret(request: NextRequest): string | null {
-  const authorization = request.headers.get('authorization')?.trim();
-
-  if (authorization?.startsWith('Bearer ')) {
-    const token = authorization.slice('Bearer '.length).trim();
-
-    return token || null;
-  }
-
-  const headerSecret = request.headers.get('x-cron-secret')?.trim();
-
-  return headerSecret || null;
-}
-
-function isAuthorizedRequest(request: NextRequest): boolean {
-  const providedSecret = readCronSecret(request);
-
-  if (!providedSecret) {
-    return false;
-  }
-
-  const { secret } = getServerCronEnv();
-  const expectedBytes = Buffer.from(secret);
-  const providedBytes = Buffer.from(providedSecret);
-
-  return (
-    expectedBytes.length === providedBytes.length &&
-    timingSafeEqual(expectedBytes, providedBytes)
-  );
-}
 
 function createRefreshRepository() {
   const adminClient = createServerSupabaseServiceRoleClient();
@@ -54,7 +22,7 @@ function createRefreshRepository() {
 
 async function handleRefreshRequest(request: NextRequest) {
   try {
-    if (!isAuthorizedRequest(request)) {
+    if (!isAuthorizedCronRequest(request)) {
       return apiError('Unauthorized.', 401);
     }
 
