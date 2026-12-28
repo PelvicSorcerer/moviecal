@@ -21,9 +21,9 @@ export const metadata: Metadata = {
   // What other apps show for a shared link, with the picture in opengraph-image.png.
   // One preview for every page: most links lead someone signed out to the sign-in page.
   openGraph: {
-    title: 'moviecal: movies to see, with friends',
+    title: 'MovieCal: movies to see, with friends',
     description,
-    siteName: 'moviecal',
+    siteName: 'MovieCal',
     type: 'website',
   },
   twitter: { card: 'summary_large_image' },

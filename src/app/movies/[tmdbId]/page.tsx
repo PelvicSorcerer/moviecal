@@ -131,7 +131,7 @@ export async function generateMetadata({ params }: MoviePageProps): Promise<Meta
         title: movie.title,
         description,
         images: [{ url: poster, alt: `Poster for ${movie.title}` }],
-        siteName: 'moviecal',
+        siteName: 'MovieCal',
         type: 'website',
       },
       twitter: { card: 'summary' },

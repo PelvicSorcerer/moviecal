@@ -22,7 +22,7 @@ test('a shared link shows the site’s preview, with a picture anyone can load',
   const preview = await readPreview(request, '/');
 
   expect(preview).toMatchObject({
-    'og:title': 'moviecal: movies to see, with friends',
+    'og:title': 'MovieCal: movies to see, with friends',
     'og:description': 'Keep movie watchlists, share them with friends, and get release dates in your calendar.',
     'og:image': expect.stringMatching(PICTURE),
     'og:image:width': '1200',
