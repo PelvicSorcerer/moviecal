@@ -235,6 +235,22 @@ describe('adding times', () => {
   });
 });
 
+describe('a plan that was just started', () => {
+  const show = (startedBy: string) => render(
+    <PlanPageClient accountId="account-1" initialPlan={{ ...plan, people: [ana, ben, cat], startedBy }} wasJustStarted />,
+  );
+
+  it('says who was asked and has a message for the group chat, only for who started it', () => {
+    show('ana');
+    expect(screen.getByText('You asked Ben and Cat')).toBeTruthy();
+    expect(screen.getByText(/^Want to see The Matrix together\?/)).toBeTruthy();
+    expect(button('Copy message')).toBeTruthy();
+    cleanup();
+    show('ben');
+    expect(screen.queryByRole('button', { name: 'Copy message' })).toBeNull();
+  });
+});
+
 describe('running a plan', () => {
   const people = [ana, { ...ben, answer: 'times' as const }, { ...cat, answer: 'not_this_time' as const }];
 

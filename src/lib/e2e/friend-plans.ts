@@ -1,6 +1,7 @@
 import type { FriendsRepository } from '../friends';
 import { FriendsError, planNotFound } from '../friends/errors';
 import type { ConfirmedPlanTime, FriendPlansRepository, StoredPlan } from '../friends/plan-types';
+import { mapWatchlistMovieRow } from '../watchlist';
 
 /** Movie plans for a browser test, by the rules of the database functions. */
 export function createE2EPlans(
@@ -42,10 +43,6 @@ export function createE2EPlans(
     return id;
   });
 
-  const notYet = async () => {
-    throw new Error('No browser test starts a plan yet.');
-  };
-
   return {
     async addTimes(planId, times) {
       return offer((await use(planId)).plan, times);
@@ -64,7 +61,10 @@ export function createE2EPlans(
       await use(planId, true);
       state.plans = state.plans?.filter(({ id }) => id !== planId);
     },
-    findMovieId: notYet,
+    // A browser test's movies have the same id in both places.
+    async findMovieId(tmdbId) {
+      return tmdbId;
+    },
     async getPlan(planId) {
       return structuredClone((await see(planId))?.plan ?? null);
     },
@@ -88,10 +88,31 @@ export function createE2EPlans(
         if (!time.source) Object.assign(time, links.get(time.id));
       });
     },
-    saveMovie: notYet,
+    async saveMovie({ tmdbId }) {
+      return { id: tmdbId };
+    },
     async setGoing(planId, _timeId, isGoing) {
       (await use(planId)).me!.going = isGoing;
     },
-    start: notYet,
+    async start({ id, memberIds, movieId, times }) {
+      const [row] = await friends.listMovies([movieId]);
+      const me = (await friends.getOwnCircle(actorId))!.ownMemberId;
+      state.plans ??= [];
+
+      if (!state.plans.some((plan) => plan.id === id)) {
+        state.plans.push({
+          id,
+          movie: mapWatchlistMovieRow(row),
+          people: [me, ...memberIds].map((memberId) => ({
+            answer: 'none', going: null, markedTimeIds: [], memberId,
+          })),
+          pickedTimeId: null,
+          startedBy: me,
+          times: [],
+        });
+      }
+
+      return offer((await use(id)).plan, times);
+    },
   };
 }

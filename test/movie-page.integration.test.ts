@@ -154,7 +154,8 @@ describe('the friends on a movie page', () => {
   const ANA = TEST_USER_IDS.OWNER;
   const session = { accessToken: 'access-token', user: { id: ANA } };
   const renderBox = async () => renderToStaticMarkup(await MovieFriends({
-    session: session as Parameters<typeof MovieFriends>[0]['session'], tmdbId: MATRIX,
+    movie: { releaseDate: '1999-03-31', title: 'The Matrix', tmdbId: MATRIX },
+    session: session as Parameters<typeof MovieFriends>[0]['session'],
   }));
 
   async function circleOfTwo() {

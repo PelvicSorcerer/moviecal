@@ -10,13 +10,13 @@ import {
 } from '../../ui';
 import { Disclosure, Question } from '../circle/disclosure';
 import { ChooseTimes } from './choose-times';
-import { PickTime, PickedMessage } from './pick-time';
+import { GroupChatMessage, PickTime } from './pick-time';
 import { PlanDays } from './plan-days';
 import { useDraft } from './plan-draft';
 import {
   answerWith, canAnswer, canDropOut, canJoin, canPick, describeAnswers, describeCancelling,
-  describeGoing, describeNotified, findPicked, findYou, isMarked, listGoing, showDay, showHour,
-  showPlace, type PlanTime,
+  describeGoing, describeNotified, findPicked, findYou, friendsIn, inWords, isMarked, listGoing,
+  showDay, showHour, showPlace, writeAskedMessage, writePickedMessage, type PlanTime,
 } from './plan-words';
 import { markPlanSeen } from './seen-plans';
 import { usePlan } from './use-plan';
@@ -166,11 +166,15 @@ function AddTimes({ plan, showtimesEnabled, changes: { activity, addTimes } }: {
 }
 
 /** One movie plan: answering it, or who is going, and running it for whoever may. */
-export function PlanPageClient({ accountId, initialPlan, showtimesEnabled = false }: {
+export function PlanPageClient({
+  accountId, initialPlan, showtimesEnabled = false, wasJustStarted = false,
+}: {
   accountId: string;
   /** Null for a plan that isn't there, or isn't the visitor's to see. */
   initialPlan: PlanView | null;
   showtimesEnabled?: boolean;
+  /** Whether the visitor comes from starting it. */
+  wasJustStarted?: boolean;
 }) {
   const changes = usePlan(initialPlan);
   const { activity, cancel, pick, plan, problem } = changes;
@@ -206,6 +210,7 @@ export function PlanPageClient({ accountId, initialPlan, showtimesEnabled = fals
 
   const time = findPicked(plan);
   const isBusy = activity !== null;
+  const isYours = findYou(plan)?.id === plan.startedBy;
 
   async function pickTime(current: PlanView, timeId: string, close: () => void) {
     const notified = describeNotified(current);
@@ -223,7 +228,13 @@ export function PlanPageClient({ accountId, initialPlan, showtimesEnabled = fals
       {time && picked?.timeId === time.id ? (
         <Alert tone="success" title="The time is set">
           {picked.notified}
-          <PickedMessage plan={plan} time={time} />
+          <GroupChatMessage message={writePickedMessage(plan, time)} />
+        </Alert>
+      ) : null}
+      {wasJustStarted && isYours && !time && !plan.isOver ? (
+        <Alert tone="success" title={`You asked ${inWords(friendsIn(plan).map(({ name }) => name))}`}>
+          {describeNotified(plan)}
+          <GroupChatMessage message={writeAskedMessage(plan)} />
         </Alert>
       ) : null}
       {plan.isOver ? <Alert role={undefined}>This plan is over.</Alert> : null}

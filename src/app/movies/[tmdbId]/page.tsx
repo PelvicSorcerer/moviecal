@@ -163,7 +163,7 @@ export default async function MoviePage({ params, searchParams }: MoviePageProps
       back={back}
       friends={session ? (
         <Suspense fallback={null}>
-          <MovieFriends session={session} tmdbId={movie.tmdbId} />
+          <MovieFriends movie={movie} session={session} />
         </Suspense>
       ) : null}
       movie={movie}

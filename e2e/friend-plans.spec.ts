@@ -1,6 +1,14 @@
 import type { BrowserContext, Page } from '@playwright/test';
 
-import { E2E_COLLABORATOR_USER, E2E_FRIENDS_COOKIE, E2E_USER } from '../src/lib/e2e/fixtures';
+import {
+  E2E_COLLABORATOR_USER,
+  E2E_FRIENDS_COOKIE,
+  E2E_USER,
+  E2E_WATCHLIST_COOKIE,
+  createE2EWatchlistItem,
+  getE2EPersonalWatchlistId,
+  serializeE2EWatchlistItems,
+} from '../src/lib/e2e/fixtures';
 import type { E2EFriendsState } from '../src/lib/e2e/friends';
 import { expect, test } from './test-fixtures';
 
@@ -12,6 +20,7 @@ const time = (id: string, startsAt: string) => ({
 });
 const FRIDAY = '22222222-2222-4222-8222-222222222222';
 const SATURDAY = '33333333-3333-4333-8333-333333333333';
+const [ANA, BEN] = ['44444444-4444-4444-8444-444444444444', '55555555-5555-4555-8555-555555555555'];
 
 /** Ana started a plan and asked Ben, who hasn't answered. */
 const createState = (): E2EFriendsState => ({
@@ -19,17 +28,17 @@ const createState = (): E2EFriendsState => ({
     id: 'circle-1',
     invite: null,
     members: [
-      { id: 'ana', joinedAt: '2026-12-27T00:00:00.000Z', name: 'Ana', userId: E2E_USER.id },
-      { id: 'ben', joinedAt: '2026-12-28T00:00:00.000Z', name: 'Ben', userId: E2E_COLLABORATOR_USER.id },
+      { id: ANA, joinedAt: '2026-12-27T00:00:00.000Z', name: 'Ana', userId: E2E_USER.id },
+      { id: BEN, joinedAt: '2026-12-28T00:00:00.000Z', name: 'Ben', userId: E2E_COLLABORATOR_USER.id },
     ],
     name: 'Film club',
   }],
   plans: [{
     id: PLAN,
     movie: { id: 1, overview: null, posterPath: null, releaseDate: '2090-01-01', title: 'The Matrix', tmdbId: 603 },
-    people: ['ana', 'ben'].map((memberId) => ({ answer: 'none', going: null, markedTimeIds: [], memberId })),
+    people: [ANA, BEN].map((memberId) => ({ answer: 'none', going: null, markedTimeIds: [], memberId })),
     pickedTimeId: null,
-    startedBy: 'ana',
+    startedBy: ANA,
     times: [time(FRIDAY, '2090-01-06T19:00'), time(SATURDAY, '2090-01-07T14:15')],
   }],
 });
@@ -120,6 +129,42 @@ test('someone who was asked can drop out and join, but not run the plan', async 
   await expect(page.getByRole('button', { name: 'I’m going' })).toBeEnabled();
   await page.goto('/friends/plans/unknown');
   await expect(page.getByText('This plan isn’t available')).toBeVisible();
+});
+
+test('someone starts a plan from a movie’s page with a typed-in time', async ({
+  baseURL, context, page, seedAuthenticatedSession,
+}) => {
+  await page.setViewportSize({ width: 375, height: 800 });
+  await seedAuthenticatedSession();
+  await seed(context, baseURL, { circles: createState().circles });
+  await context.addCookies([{
+    name: E2E_WATCHLIST_COOKIE,
+    value: serializeE2EWatchlistItems(Object.fromEntries([E2E_USER, E2E_COLLABORATOR_USER]
+      .map(({ id }) => [getE2EPersonalWatchlistId(id), [createE2EWatchlistItem(603)]]))),
+    url: baseURL, httpOnly: true, sameSite: 'Lax',
+  }]);
+
+  await page.goto('/movies/603');
+  await page.getByRole('button', { name: 'Plan a time' }).click();
+  await expect(page.getByText('This movie doesn’t seem to be in theaters.')).toBeVisible();
+  await expect(page.getByRole('checkbox', { name: /Ben/ })).toBeChecked();
+  await page.getByRole('button', { name: 'Type in a time' }).click();
+  await page.getByLabel('Date').fill(dayAhead(5));
+  await page.getByLabel('Time', { exact: true }).fill('20:15');
+  await page.getByLabel('Theater').fill('Malco Grill');
+  await page.getByRole('button', { name: 'Add this time' }).click();
+  expect(await fitsTheScreen(page)).toBe(true);
+  await page.getByRole('button', { name: 'Ask about 1 time' }).click();
+
+  await expect(page).toHaveURL(/\/friends\/plans\/[0-9a-f-]{36}\?notice=asked$/);
+  await expect(page.getByText('You asked Ben')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Copy message' })).toBeFocused();
+  await expect(page.getByRole('checkbox', { name: /8:15 PM.*Malco Grill/ })).toBeVisible();
+  await page.goBack();
+  await expect(page).toHaveURL('/movies/603');
+  await page.reload();
+  await page.getByRole('link', { name: 'See the plan' }).click();
+  await expect(page.getByText('Ben hasn’t answered yet.')).toBeVisible();
 });
 
 test('a friend adds a time from showtimes to a plan', async ({
