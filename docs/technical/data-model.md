@@ -206,10 +206,10 @@ Naming the circle (MOV-690, `20261228210000_mov_690_name_the_circle.sql`):
   | Function | Beside | Difference |
   | --- | --- | --- |
   | `current_friend_circle_ids()` | `current_friend_circle_id()` | every circle, in the order they joined; the read policies use it |
-  | `rotate_named_friend_circle_invite_link(target_circle_id, new_token_hash)` | `rotate_friend_circle_invite_link` | |
-  | `remove_named_friend_circle_member(target_circle_id, target_member_id)` | `remove_friend_circle_member` | |
+  | `rotate_named_friend_circle_invite_link(target_circle_id, new_token_hash)` | `rotate_friend_circle_invite_link` | none |
+  | `remove_named_friend_circle_member(target_circle_id, target_member_id)` | `remove_friend_circle_member` | none |
   | `leave_named_friend_circle(target_circle_id)` | `leave_friend_circle` | returns nothing, and refuses where the other returns false |
-  | `set_named_friend_circle_list_counts(target_circle_id, target_watchlist_id, counts)` | `set_friend_circle_list_counts` | |
+  | `set_named_friend_circle_list_counts(target_circle_id, target_watchlist_id, counts)` | `set_friend_circle_list_counts` | none |
   | `named_friend_circle_counted_list_ids(target_circle_id)` | `current_friend_circle_counted_list_ids` | refuses where the other returns nothing |
   | `all_friend_circles_shared_movies()` | `friend_circle_shared_movies` | every circle: `circle_id` as well, one row for each circle and movie, matched and `already_known` inside that circle |
 
