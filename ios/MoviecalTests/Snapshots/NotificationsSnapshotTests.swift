@@ -8,11 +8,11 @@ extension AppShellSnapshotTests {
     private static let tall = CGSize(width: 390, height: 2400)
 
     func testNotificationsOfferSnapshots() {
-        let circle = FriendCircle(name: "Friday Crew", isInCharge: true, members: [
+        let circle = FriendCircle(id: "c1", name: "Friday Crew", isInCharge: true, members: [
             .init(id: "1", name: "Adam", isYou: true), .init(id: "2", name: "Sam", isYou: false),
         ])
         let tab = NavigationStack {
-            FriendsContentView(state: .inCircle(circle), shared: [], offersNotifications: true, today: "2026-12-26")
+            FriendsContentView(state: .inCircles([circle]), shared: [], offersNotifications: true, today: "2026-12-26")
                 .mainTabTitle("Friends")
                 .toolbar { AccountButton() }
         }

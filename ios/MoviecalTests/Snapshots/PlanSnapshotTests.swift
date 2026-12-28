@@ -8,7 +8,7 @@ extension AppShellSnapshotTests {
     private typealias Make = ShowtimesFixtures
 
     private static let planCircle = FriendCircle(
-        name: "Friday Crew", isInCharge: true,
+        id: "c1", name: "Friday Crew", isInCharge: true,
         members: ["Adam", "Sam", "Priya", "Leo", "Nina"].map { .init(id: $0, name: $0, isYou: $0 == "Adam") }
     )
 
@@ -111,7 +111,7 @@ extension AppShellSnapshotTests {
     func testPlansSnapshots() {
         let tab = NavigationStack {
             FriendsContentView(
-                state: .inCircle(Self.planCircle), shared: [], plans: [Self.plan], planNews: { _ in .new }, today: "2026-12-26"
+                state: .inCircles([Self.planCircle]), shared: [], plans: [Self.plan], planNews: { _ in .new }, today: "2026-12-26"
             )
                 .mainTabTitle("Friends")
         }

@@ -12,7 +12,7 @@ extension AppShellSnapshotTests {
     private static let tallest = CGSize(width: 390, height: 2700)
 
     private func circle(you: String) -> FriendCircle {
-        FriendCircle(name: "Friday Crew", isInCharge: you == Self.names[0], members: Self.names.map {
+        FriendCircle(id: "c1", name: "Friday Crew", isInCharge: you == Self.names[0], members: Self.names.map {
             .init(id: $0, name: $0, isYou: $0 == you)
         })
     }
@@ -64,8 +64,19 @@ extension AppShellSnapshotTests {
         assertSnapshot(of: tab(.noCircle, notice: "You’re no longer in Friday Crew."), named: "Friends-Removed")
     }
 
+    func testSeveralCirclesSnapshots() {
+        let family = FriendCircle(id: "c2", name: "Family", isInCharge: false, members: [
+            .init(id: "Jo", name: "Jo", isYou: false), .init(id: "Me", name: "Adam", isYou: true),
+        ])
+        let several = tab(.inCircles([circle(you: "Adam"), family]), notice: "Family: Your invite link is ready.")
+        assertSnapshot(of: several, named: "Friends-SeveralCircles")
+        assertSnapshot(
+            of: several.dynamicTypeSize(.accessibility5), named: "Friends-SeveralCircles-LargeText", size: Self.tall
+        )
+    }
+
     func testSharedMoviesSnapshots() {
-        let inCircle = FriendsViewModel.State.inCircle(circle(you: "Adam"))
+        let inCircle = FriendsViewModel.State.inCircles([circle(you: "Adam")])
         assertSnapshot(of: tab(inCircle, shared: Self.shared), named: "Friends-Movies")
         assertSnapshot(
             of: tab(inCircle, shared: Self.shared).dynamicTypeSize(.accessibility5), named: "Friends-Movies-LargeText",
@@ -73,12 +84,12 @@ extension AppShellSnapshotTests {
         )
         assertSnapshot(of: tab(inCircle), named: "Friends-NothingShared")
         assertSnapshot(of: tab(inCircle, shared: nil, failed: true), named: "Friends-MoviesFailed")
-        let alone = FriendCircle(name: "Friday Crew", isInCharge: true, members: [.init(id: "Adam", name: "Adam", isYou: true)])
-        assertSnapshot(of: tab(.inCircle(alone)), named: "Friends-Alone")
+        let alone = FriendCircle(id: "c1", name: "Friday Crew", isInCharge: true, members: [.init(id: "Adam", name: "Adam", isYou: true)])
+        assertSnapshot(of: tab(.inCircles([alone])), named: "Friends-Alone")
     }
 
     func testListsThatCountSnapshots() {
-        let inCircle = FriendsViewModel.State.inCircle(circle(you: "Adam"))
+        let inCircle = FriendsViewModel.State.inCircles([circle(you: "Adam")])
         assertSnapshot(of: tab(inCircle, shared: Self.shared, asks: true, hasListsOff: true), named: "Friends-ListsQuestion")
         assertSnapshot(
             of: tab(inCircle, asks: true, hasListsOff: true).dynamicTypeSize(.accessibility5),

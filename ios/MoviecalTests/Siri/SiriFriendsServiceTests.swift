@@ -71,7 +71,7 @@ final class SiriFriendsServiceTests: XCTestCase {
         circle: [String]?, shared: [(Film, [String])] = [], known: Set<Int> = [], own: [Film] = [], horror: [Film] = [], countsHorror: Bool = false
     ) {
         let members = (["Ana"] + (circle ?? [])).map { #"{"id":"id-\#($0)","name":"\#($0)","isYou":\#($0 == "Ana")}"# }
-        let body = #"{"name":"Friday Crew","isInCharge":true,"members":[\#(members.joined(separator: ","))]}"#
+        let body = #"{"id":"c1","name":"Friday Crew","isInCharge":true,"members":[\#(members.joined(separator: ","))]}"#
         replies["friends"] = (200, #"{"circle":\#(circle == nil ? "null" : body)}"#)
         let movies = shared.map { film, names in
             #"{"movie":\#(movie(film)),"alreadyKnown":\#(known.contains(film.id)),"memberIds":[\#(names.map { "\"id-\($0)\"" }.joined(separator: ","))]}"#

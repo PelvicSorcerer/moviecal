@@ -92,7 +92,7 @@ final class CountedListsTests: XCTestCase {
         await viewModel.load()
         XCTAssertFalse(viewModel.lists.shouldAsk, "They answered before signing out")
 
-        await viewModel.leave()
+        await viewModel.leave("c1")
         XCTAssertNil(viewModel.lists.lists)
         server.members = ["Ana", "Sam"]
         await viewModel.load()

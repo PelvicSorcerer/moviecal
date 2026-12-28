@@ -23,7 +23,7 @@ final class FriendsViewModelTests: XCTestCase {
         XCTAssertNil(none.notice)
 
         let some = await loaded(FakeCircleServer(members: ["Ana", "Sam"]))
-        XCTAssertEqual(some.circle, FriendCircle(name: "Friday Crew", isInCharge: true, members: [
+        XCTAssertEqual(some.circle, FriendCircle(id: "c1", name: "Friday Crew", isInCharge: true, members: [
             .init(id: "id-Ana", name: "Ana", isYou: true), .init(id: "id-Sam", name: "Sam", isYou: false),
         ]))
         XCTAssertEqual(some.circle?.you?.name, "Ana")
@@ -31,7 +31,7 @@ final class FriendsViewModelTests: XCTestCase {
 
     func testAFailedLoadCanBeTriedAgainAndKeepsWhatIsShown() async {
         let server = FakeCircleServer(members: ["Ana"])
-        server.refusals["GET "] = (500, "{}")
+        server.refusals["GET /circles"] = (500, "{}")
         let viewModel = await loaded(server)
         XCTAssertEqual(viewModel.state, .failed)
 
@@ -39,7 +39,7 @@ final class FriendsViewModelTests: XCTestCase {
         await viewModel.load()
         XCTAssertEqual(names(viewModel), ["Ana"])
 
-        server.refusals["GET "] = (500, "{}")
+        server.refusals["GET /circles"] = (500, "{}")
         await viewModel.load()
         XCTAssertEqual(names(viewModel), ["Ana"])
         XCTAssertEqual(viewModel.errorMessage, FriendsViewModel.refreshFailedMessage)
@@ -52,7 +52,7 @@ final class FriendsViewModelTests: XCTestCase {
         XCTAssertNil(problem)
         XCTAssertEqual(server.bodies.last, ["name": "Film Club", "memberName": "Ana"])
         XCTAssertEqual(viewModel.circle?.name, "Film Club")
-        XCTAssertFalse(viewModel.mayHaveSentLink)
+        XCTAssertFalse(viewModel.link(to: "c1").mayHaveBeenSent)
     }
 
     func testStartingSaysWhyItFailedAndChangesNothing() async {
@@ -83,20 +83,20 @@ final class FriendsViewModelTests: XCTestCase {
     func testChangingNames() async {
         let server = FakeCircleServer(members: ["Ana", "Sam"])
         let viewModel = await loaded(server)
-        await viewModel.makeLink()
-        let link = viewModel.invite
+        await viewModel.makeLink(to: "c1")
+        let link = viewModel.link(to: "c1").invite
 
-        let renamed = await viewModel.rename("Film Club")
-        let changed = await viewModel.changeOwnName("Anna")
+        let renamed = await viewModel.rename("c1", to: "Film Club")
+        let changed = await viewModel.changeOwnName(in: "c1", to: "Anna")
         XCTAssertNil(renamed)
         XCTAssertNil(changed)
         XCTAssertEqual(viewModel.circle?.name, "Film Club")
         XCTAssertEqual(viewModel.circle?.you?.name, "Anna")
         XCTAssertNotNil(link)
 
-        server.refusals = ["PATCH ": (500, "{}"), "PATCH /me": (500, "{}")]
-        let renameProblem = await viewModel.rename("Other")
-        let changeProblem = await viewModel.changeOwnName("Other")
+        server.refusals = ["PATCH /circles/c1": (500, "{}"), "PATCH /circles/c1/me": (500, "{}")]
+        let renameProblem = await viewModel.rename("c1", to: "Other")
+        let changeProblem = await viewModel.changeOwnName(in: "c1", to: "Other")
         XCTAssertEqual(renameProblem, "We couldn’t rename the circle. Try again.")
         XCTAssertEqual(changeProblem, "We couldn’t change your name. Try again.")
         XCTAssertEqual(viewModel.circle?.name, "Film Club")
@@ -106,49 +106,49 @@ final class FriendsViewModelTests: XCTestCase {
     func testMakingAndReplacingTheLink() async {
         let server = FakeCircleServer(members: ["Ana"])
         let viewModel = await loaded(server)
-        XCTAssertTrue(viewModel.mayHaveSentLink, "Another link may have been sent before the app opened.")
-        await viewModel.makeLink()
-        let first = viewModel.invite
+        XCTAssertTrue(viewModel.link(to: "c1").mayHaveBeenSent, "Another link may have been sent before the app opened.")
+        await viewModel.makeLink(to: "c1")
+        let first = viewModel.link(to: "c1").invite
         XCTAssertEqual(viewModel.notice, "Your invite link is ready.")
         XCTAssertEqual(first?.expiryText.contains("2027"), true)
 
-        await viewModel.makeLink()
-        XCTAssertNotNil(viewModel.invite)
-        XCTAssertNotEqual(viewModel.invite, first)
+        await viewModel.makeLink(to: "c1")
+        XCTAssertNotNil(viewModel.link(to: "c1").invite)
+        XCTAssertNotEqual(viewModel.link(to: "c1").invite, first)
         XCTAssertEqual(viewModel.notice, "Your new invite link is ready. The old one no longer works.")
 
         // The server said no, so the link still works.
-        server.refusals["POST /invite"] = (500, "{}")
-        await viewModel.makeLink()
-        XCTAssertNotNil(viewModel.invite)
+        server.refusals["POST /circles/c1/invite"] = (500, "{}")
+        await viewModel.makeLink(to: "c1")
+        XCTAssertNotNil(viewModel.link(to: "c1").invite)
         XCTAssertEqual(viewModel.errorMessage, "We couldn’t make an invite link. Try again.")
 
         // The reply was lost, so it may not.
         server.refusals = [:]
-        server.lostReplies = ["POST /invite"]
-        await viewModel.makeLink()
-        XCTAssertNil(viewModel.invite)
+        server.lostReplies = ["POST /circles/c1/invite"]
+        await viewModel.makeLink(to: "c1")
+        XCTAssertNil(viewModel.link(to: "c1").invite)
         XCTAssertEqual(viewModel.errorMessage?.hasSuffix(FriendsViewModel.deadLinkNote), true)
-        XCTAssertNil(viewModel.activity)
+        XCTAssertNil(viewModel.activity(in: "c1"))
     }
 
     func testRemovingSomeoneTakesTheNewLink() async throws {
         let server = FakeCircleServer(members: ["Ana", "Sam", "Leo"])
         let viewModel = await loaded(server)
         let people = try XCTUnwrap(viewModel.circle?.members)
-        await viewModel.remove(people[0])
+        await viewModel.remove(people[0], from: "c1")
         XCTAssertFalse(server.requests.contains { $0.hasPrefix("DELETE") }, "You leave, you don’t remove yourself.")
 
-        await viewModel.remove(people[1])
+        await viewModel.remove(people[1], from: "c1")
         XCTAssertEqual(names(viewModel), ["Ana", "Leo"])
         XCTAssertEqual(viewModel.notice, "Sam is no longer in the circle.")
-        XCTAssertFalse(viewModel.mayHaveSentLink)
+        XCTAssertFalse(viewModel.link(to: "c1").mayHaveBeenSent)
 
-        await viewModel.makeLink()
-        let old = viewModel.invite
-        await viewModel.remove(people[2])
-        XCTAssertNotNil(viewModel.invite)
-        XCTAssertNotEqual(viewModel.invite, old)
+        await viewModel.makeLink(to: "c1")
+        let old = viewModel.link(to: "c1").invite
+        await viewModel.remove(people[2], from: "c1")
+        XCTAssertNotNil(viewModel.link(to: "c1").invite)
+        XCTAssertNotEqual(viewModel.link(to: "c1").invite, old)
         XCTAssertEqual(viewModel.notice?.contains("the old one no longer works"), true)
     }
 
@@ -156,17 +156,17 @@ final class FriendsViewModelTests: XCTestCase {
         let server = FakeCircleServer(members: ["Ana", "Sam"])
         let viewModel = await loaded(server)
         let sam = try XCTUnwrap(viewModel.circle?.members.last)
-        await viewModel.makeLink()
-        server.refusals["DELETE /members/id-Sam"] = (500, "{}")
-        await viewModel.remove(sam)
+        await viewModel.makeLink(to: "c1")
+        server.refusals["DELETE /circles/c1/members/id-Sam"] = (500, "{}")
+        await viewModel.remove(sam, from: "c1")
         XCTAssertEqual(names(viewModel), ["Ana", "Sam"])
         XCTAssertEqual(viewModel.errorMessage, "We couldn’t remove Sam. Try again." + FriendsViewModel.deadLinkNote)
-        XCTAssertNil(viewModel.invite)
+        XCTAssertNil(viewModel.link(to: "c1").invite)
 
         // Removed, with the reply lost.
         server.refusals = [:]
-        server.lostReplies = ["DELETE /members/id-Sam"]
-        await viewModel.remove(sam)
+        server.lostReplies = ["DELETE /circles/c1/members/id-Sam"]
+        await viewModel.remove(sam, from: "c1")
         XCTAssertEqual(names(viewModel), ["Ana"])
         XCTAssertEqual(viewModel.notice, "Sam is no longer in the circle.")
         XCTAssertNil(viewModel.errorMessage)
@@ -175,18 +175,18 @@ final class FriendsViewModelTests: XCTestCase {
     func testLeaving() async {
         let server = FakeCircleServer(members: ["Ana", "Sam"])
         let viewModel = await loaded(server)
-        await viewModel.makeLink()
-        server.refusals["DELETE /me"] = (500, "{}")
-        await viewModel.leave()
+        await viewModel.makeLink(to: "c1")
+        server.refusals["DELETE /circles/c1/me"] = (500, "{}")
+        await viewModel.leave("c1")
         XCTAssertEqual(names(viewModel), ["Ana", "Sam"])
         XCTAssertEqual(viewModel.errorMessage, "We couldn’t take you out of the circle. Try again.")
 
         server.refusals = [:]
-        await viewModel.leave()
+        await viewModel.leave("c1")
         XCTAssertEqual(viewModel.state, .noCircle)
         XCTAssertEqual(viewModel.notice, "You left Friday Crew.")
-        XCTAssertNil(viewModel.invite)
-        XCTAssertNil(viewModel.activity)
+        XCTAssertNil(viewModel.link(to: "c1").invite)
+        XCTAssertNil(viewModel.activity(in: "c1"))
     }
 
     func testSomeoneRemovedMeanwhileGetsAPlainMessage() async {
@@ -207,8 +207,8 @@ final class FriendsViewModelTests: XCTestCase {
         let server = FakeCircleServer(members: ["Sam", "Ana"])
         let viewModel = await loaded(server)
         server.members = nil
-        server.refusals["PATCH /me"] = (403, FakeCircleServer.refusal("access_denied"))
-        let problem = await viewModel.changeOwnName("Anna")
+        server.refusals["PATCH /circles/c1/me"] = (403, FakeCircleServer.refusal("access_denied"))
+        let problem = await viewModel.changeOwnName(in: "c1", to: "Anna")
         XCTAssertEqual(problem, "You’re no longer in this circle.")
         XCTAssertEqual(viewModel.state, .noCircle)
     }
@@ -216,7 +216,7 @@ final class FriendsViewModelTests: XCTestCase {
     func testSigningOutClearsEverything() async {
         let server = FakeCircleServer(members: ["Ana", "Sam"])
         let viewModel = await loaded(server)
-        await viewModel.makeLink()
+        await viewModel.makeLink(to: "c1")
         // Signs out while a request runs: its answer belongs to the last person.
         MockURLProtocol.requestHandler = { request in
             DispatchQueue.main.sync { MainActor.assumeIsolated { viewModel.clear() } }
@@ -230,10 +230,10 @@ final class FriendsViewModelTests: XCTestCase {
 
     private func assertCleared(_ viewModel: FriendsViewModel, line: UInt = #line) {
         XCTAssertEqual(viewModel.state, .loading, line: line)
-        XCTAssertNil(viewModel.invite, line: line)
+        XCTAssertNil(viewModel.link(to: "c1").invite, line: line)
         XCTAssertNil(viewModel.notice, line: line)
         XCTAssertNil(viewModel.errorMessage, line: line)
-        XCTAssertTrue(viewModel.mayHaveSentLink, line: line)
+        XCTAssertTrue(viewModel.link(to: "c1").mayHaveBeenSent, line: line)
     }
 
     func testRepliesAreNotSavedInTheCache() async {
@@ -252,8 +252,8 @@ final class FriendsViewModelTests: XCTestCase {
             tokenProvider: FixedAuthTokenProvider(accessToken: "token"),
             session: MockURLProtocol.makeSession(cache: cache)
         )
-        let circle = try? await client.fetchCircle()
-        XCTAssertNotNil(circle)
+        let circles = try? await client.fetchCircles()
+        XCTAssertEqual(circles?.count, 1)
         XCTAssertNil(sent.flatMap(cache.cachedResponse))
     }
 
