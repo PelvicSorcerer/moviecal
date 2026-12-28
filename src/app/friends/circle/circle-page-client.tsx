@@ -3,7 +3,7 @@
 import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
 
-import type { CircleAndInvite, CircleInvite, CircleView } from '../../../lib/friends';
+import type { CircleAndInvite, CircleInvite, CircleView, CountableList } from '../../../lib/friends';
 import { Alert, Badge, Button, Card, PageHeader, TextField } from '../../ui';
 import {
   NAME_LIMITS,
@@ -13,6 +13,7 @@ import {
   type FriendsProblem,
 } from '../friends-requests';
 import { Disclosure, NameForm, Question } from './disclosure';
+import { ListsThatCount } from './lists-that-count';
 
 type Member = CircleView['members'][number];
 type CircleAnswer = { circle: CircleView | null };
@@ -65,10 +66,12 @@ function NewInvite({ invite }: { invite: CircleInvite }) {
   );
 }
 
-/** Who is in the circle, inviting, names and leaving. */
-export function CirclePageClient({ initialCircle, initialHasInvite }: {
+/** Who is in the circle, inviting, the lists that count, names and leaving. */
+export function CirclePageClient({ initialCircle, initialHasInvite, initialLists }: {
   initialCircle: CircleView;
   initialHasInvite: boolean;
+  /** Null when they couldn't be loaded. */
+  initialLists: CountableList[] | null;
 }) {
   const router = useRouter();
   const [circle, setCircle] = useState(initialCircle);
@@ -312,6 +315,8 @@ export function CirclePageClient({ initialCircle, initialHasInvite }: {
           )}
         </Card>
       ) : null}
+
+      <ListsThatCount initialLists={initialLists} onGone={() => goToFriends('gone')} />
 
       <Card as="section" flush title="Circle settings">
         <ul className="divide-y divide-line border-t border-line px-4 sm:px-6 [&>li]:flex [&>li]:flex-wrap [&>li]:py-2">
