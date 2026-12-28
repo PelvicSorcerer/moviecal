@@ -1,17 +1,21 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
 
+import { MovieFriends } from '../src/app/movies/[tmdbId]/movie-friends';
 import MoviePage, { generateMetadata } from '../src/app/movies/[tmdbId]/page';
 import { TEST_TMDB_IDS, TEST_USER_IDS, TEST_WATCHLIST_IDS } from '../src/lib/test-data/catalog';
 import { clearTMDbResponseCache } from '../src/lib/tmdb/client';
 import type { WatchlistRepository } from '../src/lib/watchlist';
 import { buildWatchlistRow, createSharedWatchlistReadRepository } from './support';
+import { createFriendsWorld } from './support/mocks/friends-world';
 
 const mocks = vi.hoisted(() => ({
   getOptionalPageSession: vi.fn(),
+  createSupabaseFriendsRepository: vi.fn(),
   createSupabaseWatchlistRepository: vi.fn(),
 }));
 
+vi.mock('next/headers', () => ({ cookies: async () => ({ get: () => undefined }) }));
 vi.mock('next/navigation', () => ({
   notFound: () => { throw new Error('NOT_FOUND'); },
   useRouter: () => ({ refresh: vi.fn() }),
@@ -22,6 +26,9 @@ vi.mock('../src/lib/auth/session', () => ({
 vi.mock('../src/lib/supabase/server', () => ({
   createServerSupabaseClient: vi.fn(),
   createServerSupabaseServiceRoleClient: vi.fn(),
+}));
+vi.mock('../src/lib/supabase/friends', () => ({
+  createSupabaseFriendsRepository: mocks.createSupabaseFriendsRepository,
 }));
 vi.mock('../src/lib/supabase/watchlist', () => ({
   createSupabaseWatchlistRepository: mocks.createSupabaseWatchlistRepository,
@@ -140,5 +147,56 @@ describe('movie page', () => {
     ));
 
     expect(await renderPage()).toContain('Too many movie lookups are happening right now.');
+  });
+});
+
+describe('the friends on a movie page', () => {
+  const ANA = TEST_USER_IDS.OWNER;
+  const session = { accessToken: 'access-token', user: { id: ANA } };
+  const renderBox = async () => renderToStaticMarkup(await MovieFriends({
+    session: session as Parameters<typeof MovieFriends>[0]['session'], tmdbId: MATRIX,
+  }));
+
+  async function circleOfTwo() {
+    const world = createFriendsWorld();
+    await world.repositoryFor(ANA).createCircle('Film club', 'Ana');
+    await world.repositoryFor(ANA).rotateInviteLink('hash');
+    await world.repositoryFor('ben').joinCircle('hash', 'Ben');
+    mocks.createSupabaseFriendsRepository.mockReturnValue(world.repositoryFor(ANA));
+
+    return world;
+  }
+
+  it('names who wants to see it, also when a list both count is all they share', async () => {
+    signIn();
+    const world = await circleOfTwo();
+    expect(await renderBox()).toBe('');
+
+    const list = world.addSharedList('Friday', [ANA, 'ben'], [row.movie!.id]);
+    await world.repositoryFor(ANA).setListCounts(list, true);
+    await world.repositoryFor('ben').setListCounts(list, true);
+    expect(await renderBox()).toMatch(/Friends who want to see it<.*>Ben</);
+  });
+
+  it('is left out for someone in no circle, and when it can’t be read', async () => {
+    signIn();
+    mocks.createSupabaseFriendsRepository.mockReturnValue(createFriendsWorld().repositoryFor(ANA));
+    expect(await renderBox()).toBe('');
+
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    mocks.createSupabaseFriendsRepository.mockImplementation(() => { throw new Error('secret detail'); });
+    expect(await renderBox()).toBe('');
+    expect(await renderPage()).toContain('Mark as unwatched');
+    expect(JSON.stringify(log.mock.calls)).not.toContain('secret detail');
+    log.mockRestore();
+  });
+
+  it('doesn’t hold up the page, and isn’t looked up for a visitor', async () => {
+    await renderPage();
+    expect(mocks.createSupabaseFriendsRepository).not.toHaveBeenCalled();
+
+    signIn();
+    mocks.createSupabaseFriendsRepository.mockReturnValue({ getOwnCircle: () => new Promise(() => {}) });
+    expect(await renderPage()).toContain('Keanu Reeves');
   });
 });

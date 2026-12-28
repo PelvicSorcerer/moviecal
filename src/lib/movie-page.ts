@@ -1,17 +1,18 @@
 const PATH_BASE = 'https://moviecal.invalid';
 
-/** A movie's page. `from` is the list or search that its back link returns to. */
+/** A movie's page. `from` is the page that its back link returns to. */
 export function moviePageHref(tmdbId: number, from?: string): string {
   return `/movies/${tmdbId}${from ? `?from=${encodeURIComponent(from)}` : ''}`;
 }
 
 export type MoviePageOrigin =
+  | { kind: 'friends'; href: string }
   | { kind: 'search'; href: string }
   | { kind: 'list'; href: string; watchlistId: string };
 
 /**
  * Where a movie's page was opened from. `from` is part of the address, so anyone
- * can write it: only this site's search and list pages count.
+ * can write it: only this site's search, list and Friends pages count.
  */
 export function readMoviePageOrigin(
   from: string | string[] | undefined,
@@ -28,6 +29,10 @@ export function readMoviePageOrigin(
 
   if (pathname === '/search') {
     return { kind: 'search', href: `${pathname}${search}` };
+  }
+
+  if (pathname === '/friends') {
+    return { kind: 'friends', href: pathname };
   }
 
   const watchlistId = /^\/watchlist\/([^/]+)$/.exec(pathname)?.[1];

@@ -2,11 +2,13 @@
 
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 
-import type { CircleAndInvite, CircleView } from '../../lib/friends';
+import type { CircleAndInvite, CircleView, CountableList, SharedMovie } from '../../lib/friends';
 import { Alert, Button, Card, OpeningIndicator, PageHeader, TextField } from '../ui';
+import { answerListsQuestion, forgetFriends, useHasAnsweredLists } from './friends-memory';
 import { NAME_LIMITS, describeProblem, findNameProblem, sendFriends } from './friends-requests';
+import { ListsQuestion, MoviesInCommon } from './movies-in-common';
 import { WhatFriendsSee } from './what-friends-see';
 
 function CircleRow({ circle }: { circle: CircleView }) {
@@ -25,6 +27,35 @@ function CircleRow({ circle }: { circle: CircleView }) {
         <span aria-hidden="true" className="text-lg leading-none text-muted">›</span>
       </div>
     </Card>
+  );
+}
+
+/** For someone in a circle: a way into it, and the movies its people have in common. */
+function InCircle({ accountId, circle, lists, movies }: FriendsInCommon & { circle: CircleView }) {
+  const memberId = circle.members.find(({ isYou }) => isYou)?.id ?? '';
+  const hasAnswered = useHasAnsweredLists({ accountId, memberId });
+  const countsAny = lists?.some(({ counts }) => counts) ?? false;
+  const asksForLists = !hasAnswered && !countsAny && lists != null && lists.length > 0;
+
+  useEffect(() => {
+    // Chosen before, perhaps in the app.
+    if (countsAny) answerListsQuestion({ accountId, memberId });
+  }, [accountId, countsAny, memberId]);
+
+  return (
+    <>
+      <CircleRow circle={circle} />
+      {asksForLists ? (
+        <ListsQuestion onDismiss={() => answerListsQuestion({ accountId, memberId })} />
+      ) : null}
+      <MoviesInCommon
+        circle={circle}
+        movies={movies}
+        // The question leads there too.
+        offersLists={!asksForLists && (lists?.some(({ counts }) => !counts) ?? false)}
+        place={{ accountId, memberId }}
+      />
+    </>
   );
 }
 
@@ -99,8 +130,16 @@ function StartCircle({ onStarted, onAlreadyInCircle }: {
   );
 }
 
-/** Start a circle, or open the one the person is in. */
-export function FriendsPageClient({ initialCircle, notice }: {
+interface FriendsInCommon {
+  accountId: string;
+  /** The shared lists that can count. Null or missing when that isn't known. */
+  lists: CountableList[] | null | undefined;
+  /** Null when they couldn't be loaded, and undefined before the person was in a circle. */
+  movies: SharedMovie[] | null | undefined;
+}
+
+/** Start a circle, or see the movies in common with the one the person is in. */
+export function FriendsPageClient({ accountId, initialCircle, lists, movies, notice }: FriendsInCommon & {
   initialCircle: CircleView | null;
   /** Shown to someone in no circle. */
   notice: string | null;
@@ -108,6 +147,13 @@ export function FriendsPageClient({ initialCircle, notice }: {
   const router = useRouter();
   const [circle, setCircle] = useState(initialCircle);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+
+  const isInCircle = circle !== null;
+
+  useEffect(() => {
+    // They left, were removed or never joined.
+    if (!isInCircle) forgetFriends(accountId);
+  }, [accountId, isInCircle]);
 
   function show(next: CircleView) {
     setCircle(next);
@@ -119,11 +165,11 @@ export function FriendsPageClient({ initialCircle, notice }: {
     <div className="flex max-w-2xl flex-col gap-6">
       <PageHeader
         title="Friends"
-        description="A circle shows you and your friends which movies you all want to see. Find those movies on the Friends tab of the MovieCal iPhone app."
+        description="A circle shows you and your friends which movies you all want to see."
       />
       {errorMessage ? <Alert tone="error">{errorMessage}</Alert> : null}
       {circle ? (
-        <CircleRow circle={circle} />
+        <InCircle accountId={accountId} circle={circle} lists={lists} movies={movies} />
       ) : (
         <>
           {notice ? <Alert>{notice}</Alert> : null}

@@ -274,7 +274,8 @@ The Search page and the movie page share `src/app/search/list-picker.tsx`:
 `src/app/movies/[tmdbId]` shows everything about one movie. What is not known is
 left out, except the overview. Its one primary button is the most useful next
 step: Showtimes while it may be in theaters, Rate on Letterboxd once watched, or
-adding it when it is on no list. Link to it with `moviePageHref`, passing the
+adding it when it is on no list. A soft accent box names the friends who want to
+see it too; it loads after the rest and is left out when there are none. Link to it with `moviePageHref`, passing the
 page the person is on so the back link returns there.
 
 ## Lists and their movies

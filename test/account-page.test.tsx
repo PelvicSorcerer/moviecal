@@ -138,6 +138,7 @@ describe('account deleted page', () => {
     const key = (accountId: string) => `moviecal:first-steps-ended:${accountId}`;
     window.localStorage.setItem(key('user-1'), 'welcome calendar-tip');
     window.localStorage.setItem(key('user-2'), 'welcome');
+    window.localStorage.setItem('moviecal:friends:user-1', '{"memberId":"ana","seen":[603]}');
 
     await open();
     fireEvent.click(screen.getByRole('button', { name: 'Delete account' }));
@@ -147,6 +148,7 @@ describe('account deleted page', () => {
 
     await show({ apple: 'none' });
     expect(window.localStorage.getItem(key('user-1'))).toBeNull();
+    expect(window.localStorage.getItem('moviecal:friends:user-1')).toBeNull();
     expect(window.localStorage.getItem(key('user-2'))).toBe('welcome');
     expect(window.sessionStorage).toHaveLength(0);
   });

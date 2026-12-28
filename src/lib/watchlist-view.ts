@@ -62,7 +62,7 @@ function compareText(left: string, right: string): number {
 export const THEATRICAL_RUN_DAYS = 45;
 
 /** Whether the movie's run in theaters is probably over. */
-export function hasLeftTheaters(item: WatchlistItem, today: string): boolean {
+export function hasLeftTheaters(item: Pick<WatchlistItem, 'movie'>, today: string): boolean {
   const cutoff = new Date(`${today}T00:00:00.000Z`);
   cutoff.setUTCDate(cutoff.getUTCDate() - THEATRICAL_RUN_DAYS);
 
