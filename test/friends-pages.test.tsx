@@ -46,7 +46,7 @@ describe('friends page', () => {
   };
 
   it('asks for both names before it sends anything', () => {
-    render(<FriendsPageClient initialCircle={null} notice={null} />);
+    render(<FriendsPageClient accountId="a" initialCircle={null} notice={null} plans={[]} />);
     fireEvent.change(screen.getByLabelText('Your name'), { target: { value: 'a'.repeat(41) } });
     press('Start circle');
 
@@ -57,7 +57,7 @@ describe('friends page', () => {
 
   it('starts a circle and shows its row', async () => {
     fetchMock.mockResolvedValueOnce(answer(201, { circle: { ...circle, members: [ana] } }));
-    render(<FriendsPageClient initialCircle={null} notice={null} />);
+    render(<FriendsPageClient accountId="a" initialCircle={null} notice={null} plans={[]} />);
     start();
 
     expect((await screen.findByRole('link', { name: 'Film club' })).getAttribute('href')).toBe('/friends/circle');
@@ -68,7 +68,7 @@ describe('friends page', () => {
     fetchMock
       .mockResolvedValueOnce(answer(409, { code: 'already_in_circle', error: 'x' }))
       .mockResolvedValueOnce(answer(200, { circle, hasInvite: false }));
-    render(<FriendsPageClient initialCircle={null} notice={null} />);
+    render(<FriendsPageClient accountId="a" initialCircle={null} notice={null} plans={[]} />);
     start();
 
     expect((await screen.findByRole('alert')).textContent).toContain('You’re already in a circle.');

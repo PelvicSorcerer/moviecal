@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 
 import { requireFriendsPageActor } from '../../../lib/api/friends-web';
 import { getCircle } from '../../../lib/friends';
+import { listPlans } from '../../../lib/friends/plans';
 import { FriendsPageClient } from '../friends-page-client';
 
 export const metadata: Metadata = {
@@ -19,12 +20,21 @@ export default async function FriendsPage({ searchParams }: {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   const actor = await requireFriendsPageActor('/friends');
-  const [circle, { notice }] = await Promise.all([getCircle(actor), searchParams]);
+  const [circle, plans, { notice }] = await Promise.all([
+    getCircle(actor),
+    listPlans(actor).catch(() => {
+      console.error('[friends] Could not read the plans for the Friends page.');
+      return null;
+    }),
+    searchParams,
+  ]);
 
   return (
     <FriendsPageClient
+      accountId={actor.userId}
       initialCircle={circle}
       notice={notice === 'gone' || notice === 'left' ? NOTICES[notice] : null}
+      plans={plans}
     />
   );
 }

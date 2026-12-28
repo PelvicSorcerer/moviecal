@@ -5,8 +5,10 @@ import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 
 import type { CircleAndInvite, CircleView } from '../../lib/friends';
+import type { PlanView } from '../../lib/friends/plan-types';
 import { Alert, Button, Card, OpeningIndicator, PageHeader, TextField } from '../ui';
 import { NAME_LIMITS, describeProblem, findNameProblem, sendFriends } from './friends-requests';
+import { PlansSection } from './plans/plans-section';
 import { WhatFriendsSee } from './what-friends-see';
 
 function CircleRow({ circle }: { circle: CircleView }) {
@@ -100,10 +102,13 @@ function StartCircle({ onStarted, onAlreadyInCircle }: {
 }
 
 /** Start a circle, or open the one the person is in. */
-export function FriendsPageClient({ initialCircle, notice }: {
+export function FriendsPageClient({ accountId, initialCircle, notice, plans }: {
+  accountId: string;
   initialCircle: CircleView | null;
   /** Shown to someone in no circle. */
   notice: string | null;
+  /** Null when they couldn't be read. */
+  plans: PlanView[] | null;
 }) {
   const router = useRouter();
   const [circle, setCircle] = useState(initialCircle);
@@ -123,7 +128,10 @@ export function FriendsPageClient({ initialCircle, notice }: {
       />
       {errorMessage ? <Alert tone="error">{errorMessage}</Alert> : null}
       {circle ? (
-        <CircleRow circle={circle} />
+        <>
+          <CircleRow circle={circle} />
+          <PlansSection accountId={accountId} plans={plans} />
+        </>
       ) : (
         <>
           {notice ? <Alert>{notice}</Alert> : null}
