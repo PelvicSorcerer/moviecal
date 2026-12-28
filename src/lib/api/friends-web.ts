@@ -106,7 +106,7 @@ export async function loadFriendsForMoviePage(
       return movie?.id ?? null;
     };
 
-    const friends = await listFriendsForMovie({ ...actor, findMovieId });
+    const friends = (await listFriendsForMovie({ ...actor, findMovieId }))?.friends;
 
     if (!friends?.length) return null;
 

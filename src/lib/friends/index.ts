@@ -5,6 +5,7 @@ import {
   inviteTokenHashOrNull,
   mapWatchlistMovieRow,
   toUtcIsoString,
+  type WatchlistMovie,
 } from '../watchlist';
 import { FriendsError, accessDenied, alreadyInCircle } from './errors';
 import { readId } from './read-id';
@@ -15,6 +16,8 @@ import type {
   CircleView,
   CountableList,
   FriendsRepository,
+  FriendsWanting,
+  MovieInCircles,
   OwnCircle,
   SharedMovie,
 } from './types';
@@ -287,77 +290,110 @@ export async function removeMember(
   return invite;
 }
 
-/** The caller's shared lists by name. My Watchlist always counts, so it isn't one. */
-export async function listCountableLists(
-  { repository, userId }: Actor,
-): Promise<CountableList[]> {
-  if (!await repository.getOwnCircle(userId)) {
-    throw accessDenied();
-  }
+/**
+ * The caller's shared lists by name, each with whether it counts in this circle.
+ * My Watchlist always counts, so it isn't one.
+ */
+export async function listCountableLists(args: InCircle): Promise<CountableList[]> {
+  const circle = await requireCircle(args);
 
-  return (await repository.listCountableLists(userId))
+  return (await args.repository.listCountableLists(args.userId, circle.id))
     .map(({ counts, id, name }) => ({ counts, id, name }))
     .sort((left, right) => (
       left.name.localeCompare(right.name, 'en') || left.id.localeCompare(right.id)
     ));
 }
 
-/** Turns one shared list on or off for the caller, and for nobody else. */
+/** Turns one shared list on or off for the caller in this circle, and for nobody else. */
 export async function setListCounts(
-  { counts, repository, userId, watchlistId }: Actor & { counts: unknown; watchlistId: string },
+  { counts, watchlistId, ...args }: InCircle & { counts: unknown; watchlistId: string },
 ): Promise<void> {
   if (typeof counts !== 'boolean') {
     throw new FriendsError('invalid_input', 'Say whether the list counts, with true or false.');
   }
 
+  const circle = await requireCircle(args);
   const id = readId(watchlistId);
 
-  if (id !== null && await repository.setListCounts(id, counts)) {
-    return;
+  // The same for a personal list, one they aren't on and no list at all.
+  if (id === null || !await args.repository.setListCounts(circle.id, id, counts)) {
+    throw new FriendsError('list_not_found', 'Shared list not found.');
   }
-
-  // The database gives one refusal for everything, so look for the circle. The
-  // answer is the same for a personal list, one they aren't on and no list at all.
-  throw await repository.getOwnCircle(userId)
-    ? new FriendsError('list_not_found', 'Shared list not found.')
-    : accessDenied();
 }
 
-/** The movies the caller shares with their circle, soonest release first. */
-export async function listSharedMovies(repository: FriendsRepository): Promise<SharedMovie[]> {
-  const shared = await repository.listSharedMovies();
-  const rows = await repository.listMovies(shared.map(({ movieId }) => movieId));
-  const movies = new Map(rows.map((row) => [row.id, mapWatchlistMovieRow(row)]));
-
-  return shared
-    .flatMap(({ alreadyKnown, memberIds, movieId }) => {
-      const movie = movies.get(movieId);
-
-      return movie ? [{ alreadyKnown, memberIds, movie }] : [];
-    })
+/** These movies, soonest release first and unknown dates last. */
+async function readMovies(
+  repository: FriendsRepository,
+  movieIds: Iterable<number>,
+): Promise<WatchlistMovie[]> {
+  return (await repository.listMovies([...new Set(movieIds)]))
+    .map(mapWatchlistMovieRow)
     .sort((left, right) => (
-      (left.movie.releaseDate ?? '9999').localeCompare(right.movie.releaseDate ?? '9999')
-      || left.movie.id - right.movie.id
+      (left.releaseDate ?? '9999').localeCompare(right.releaseDate ?? '9999')
+      || left.id - right.id
     ));
+}
+
+/** The movies the caller shares with each of their circles, every movie once. */
+export async function listMoviesByCircle(
+  { repository, userId }: Actor,
+): Promise<MovieInCircles[]> {
+  const [circles, shared] = await Promise.all([
+    repository.listOwnCircles(userId),
+    repository.listSharedMovies(),
+  ]);
+  const movies = await readMovies(repository, shared.map(({ movieId }) => movieId));
+
+  return movies.flatMap((movie) => {
+    // In the order they joined them, and without one they left meanwhile.
+    const wanting = circles.flatMap(({ id }) => shared
+      .filter(({ circleId, movieId }) => circleId === id && movieId === movie.id)
+      .map(({ alreadyKnown, circleId, memberIds }) => ({ alreadyKnown, circleId, memberIds })));
+
+    return wanting.length > 0 ? [{ circles: wanting, movie }] : [];
+  });
+}
+
+/** The movies the caller shares with their first circle. */
+export async function listSharedMovies(actor: Actor): Promise<SharedMovie[]> {
+  const [circle, movies] = await Promise.all([
+    actor.repository.getOwnCircle(actor.userId),
+    listMoviesByCircle(actor),
+  ]);
+
+  return movies.flatMap(({ circles, movie }) => circles
+    .filter(({ circleId }) => circleId === circle?.id)
+    .map(({ alreadyKnown, memberIds }) => ({ alreadyKnown, memberIds, movie })));
 }
 
 /**
  * The friends who want to see one movie too, by the same rule as
- * `listSharedMovies`. Undefined when the caller is in no circle.
+ * `listMoviesByCircle`. Undefined when the caller is in no circle.
  */
 export async function listFriendsForMovie(
   args: Actor & { findMovieId: () => Promise<number | null> },
-): Promise<Array<{ id: string; name: string }> | undefined> {
-  const circle = await args.repository.getOwnCircle(args.userId);
+): Promise<FriendsWanting | undefined> {
+  const circles = await args.repository.listOwnCircles(args.userId);
 
-  if (!circle) {
+  if (circles.length === 0) {
     return undefined;
   }
 
   const movieId = await args.findMovieId();
-  const [shared] = movieId === null ? [] : await args.repository.listSharedMovies(movieId);
+  const shared = movieId === null ? [] : await args.repository.listSharedMovies(movieId);
+  const wanting = circles.map(({ id, members, name }) => {
+    const memberIds = shared.find(({ circleId }) => circleId === id)?.memberIds ?? [];
 
-  return circle.members
-    .filter(({ id }) => shared?.memberIds.includes(id))
-    .map(({ id, name }) => ({ id, name }));
+    return {
+      friends: members.filter((member) => memberIds.includes(member.id))
+        .map((member) => ({ id: member.id, name: member.name })),
+      id,
+      name,
+    };
+  });
+
+  return {
+    friendCircles: wanting.filter(({ friends }) => friends.length > 0),
+    friends: wanting[0].friends,
+  };
 }

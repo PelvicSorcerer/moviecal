@@ -57,7 +57,7 @@ export default function PrivacyPage() {
           </li>
           <li>
             If you are in a friends circle: its name, the name you typed for your friends to see, when you
-            joined, who else is in it and which of your shared lists you chose to count for it.
+            joined, who else is in it and which of your shared lists you chose to compare in it.
           </li>
           <li>
             If you are in a movie plan with friends: the movie, who started it and who was asked, the
@@ -123,20 +123,21 @@ export default function PrivacyPage() {
             charge, which is whoever has been in it longest.
           </li>
           <li>
-            You count as wanting to see a movie if it is on your My Watchlist, or on a shared list you
-            chose to count, and you have not marked it as watched. Friends who want to see the same movie see your
-            name on it. When you mark it as watched, or it is no longer on a list that counts, your name
+            We compare your lists with your friends’ to find movies you both want to see. We take a movie
+            as one you want to see if it is on your My Watchlist, or on a shared list you chose to
+            compare, and you have not marked it as watched. Friends who want to see the same movie see your
+            name on it. When you mark it as watched, or it is no longer on a list you compare, your name
             stops showing on it.
           </li>
           <li>
-            A shared list counts only if you turn it on. Then every movie on it counts for you, whoever
-            added it. Only you choose this for yourself, and we do not tell the list’s other members.
-            Leaving the circle or the list ends it.
+            A shared list is compared only if you turn it on. Then every movie on it is one you want to
+            see, whoever added it, until you mark it as watched. Only you choose this for yourself, and
+            we do not tell the list’s other members. Leaving the circle or the list ends it.
           </li>
           <li>
             Being in a circle does not show friends your email address, your other movies, what you have
             marked as watched, the names of your lists or which list a movie is on. If you and a friend
-            are on the same shared list and both count it, they may be able to tell that you count it.
+            are on the same shared list and both compare it, they may be able to tell that you do.
           </li>
           <li>
             Anyone who has the circle’s invite link can sign in, see the circle’s name and the names of
@@ -207,7 +208,7 @@ export default function PrivacyPage() {
           <li>
             If you are in a friends circle, your browser, or the app on your phone, remembers which of
             the movies you have in common you have already seen listed, so that it can mark new ones,
-            and whether you have answered the question about which lists count. It keeps no names. This
+            and whether you have answered the question about which lists to compare. It keeps no names. This
             is cleared when you leave the circle or delete your account there.
           </li>
           <li>

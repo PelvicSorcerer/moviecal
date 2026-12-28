@@ -20,7 +20,7 @@ export function WhatFriendsSee() {
       <SeenList title="They’ll see" items={WILL_SEE} />
       <p className="text-sm text-muted">
         Movies you want to see are the ones on My Watchlist, plus any shared list you choose to
-        count.
+        compare.
       </p>
       <SeenList title="They won’t see" items={WONT_SEE} />
     </div>

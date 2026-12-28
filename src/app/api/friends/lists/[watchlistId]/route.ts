@@ -11,7 +11,7 @@ export async function PUT(
 ): Promise<NextResponse> {
   return withFriendsWebActor(request, async (actor) => {
     const { counts } = await readBodyFields(request);
-    await setListCounts({ ...actor, ...await params, counts });
+    await setListCounts({ ...actor, ...await params, circleId: null, counts });
 
     return new NextResponse(null, { status: 204 });
   });

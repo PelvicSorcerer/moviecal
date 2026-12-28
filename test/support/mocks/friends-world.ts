@@ -39,13 +39,14 @@ export function createFriendsWorld(movies: WatchlistMovieRow[] = []) {
     members = members.filter((member) => member.id !== id);
   };
 
-  const isCounted = (userId: string, listId: string) =>
-    counted.some((choice) => choice.listId === listId && choice.memberId === own(userId)?.id);
-  /** The shared lists that count for someone and have this movie. */
-  const countedListsWith = (userId: string, movieId: number) => lists.filter((list) =>
-    list.memberUserIds.includes(userId) && isCounted(userId, list.id) && list.movieIds.includes(movieId));
-  const isWanted = (userId: string, movieId: number) =>
-    (wants.get(userId) ?? []).includes(movieId) || countedListsWith(userId, movieId).length > 0;
+  const isCounted = (member: Member | undefined, listId: string) =>
+    counted.some((choice) => choice.listId === listId && choice.memberId === member?.id);
+  /** The shared lists that count for someone in one circle and have this movie. */
+  const countedListsWith = (member: Member, movieId: number) => lists.filter((list) =>
+    list.memberUserIds.includes(member.userId) && isCounted(member, list.id)
+    && list.movieIds.includes(movieId));
+  const isWanted = (member: Member, movieId: number) =>
+    (wants.get(member.userId) ?? []).includes(movieId) || countedListsWith(member, movieId).length > 0;
 
   /** What the repository does when this person calls it. */
   function repositoryFor(actorId: string): FriendsRepository {
@@ -103,29 +104,29 @@ export function createFriendsWorld(movies: WatchlistMovieRow[] = []) {
       joinCircle: joinWithin(1),
       async leaveCircle(circleId) { drop(own(actorId, circleId)?.id); },
       listOwnCircles,
-      async listCountableLists(userId) {
+      async listCountableLists(userId, circleId) {
         return lists.filter(({ memberUserIds }) => memberUserIds.includes(userId))
           // The rest of the list is here on purpose, like the user id above.
-          .map((list) => ({ ...list, counts: isCounted(userId, list.id) }));
+          .map((list) => ({ ...list, counts: isCounted(own(userId, circleId), list.id) }));
       },
       async listMovies(ids) { return movies.filter(({ id }) => ids.includes(id)); },
       async listSharedMovies(movieId) {
-        const friends = peopleIn(own(actorId)?.circleId).filter(({ userId }) => userId !== actorId);
         const everyId = new Set([...wants.values(), ...lists.map((list) => list.movieIds)].flat());
-        return [...everyId]
-          .filter((id) => own(actorId) && isWanted(actorId, id))
-          .filter((id) => movieId === undefined || id === movieId)
+        return members.filter(({ userId }) => userId === actorId).flatMap((me) => [...everyId]
+          .filter((id) => isWanted(me, id) && (movieId === undefined || id === movieId))
           .map((id) => {
-            const named = friends.filter(({ userId }) => isWanted(userId, id));
-            const mine = countedListsWith(actorId, id);
+            const named = peopleIn(me.circleId)
+              .filter((each) => each !== me && isWanted(each, id));
+            const mine = countedListsWith(me, id);
             return {
-              alreadyKnown: named.every(({ userId }) =>
-                countedListsWith(userId, id).some((list) => mine.includes(list))),
+              alreadyKnown: named.every((friend) =>
+                countedListsWith(friend, id).some((list) => mine.includes(list))),
+              circleId: me.circleId,
               memberIds: named.map((friend) => friend.id),
               movieId: id,
             };
           })
-          .filter(({ memberIds }) => memberIds.length > 0);
+          .filter(({ memberIds }) => memberIds.length > 0));
       },
       async removeMember(circleId, memberId) {
         requireCircleInCharge(circleId);
@@ -145,8 +146,8 @@ export function createFriendsWorld(movies: WatchlistMovieRow[] = []) {
         links.push({ circleId, expiresAt, hash, revoked: false });
         return new Date(expiresAt).toISOString();
       },
-      async setListCounts(watchlistId, counts) {
-        const memberId = own(actorId)?.id;
+      async setListCounts(circleId, watchlistId, counts) {
+        const memberId = own(actorId, circleId)?.id;
         const list = lists.find(({ id }) => id === watchlistId);
         if (!memberId || !list?.memberUserIds.includes(actorId)) return false;
         const index = counted.findIndex((choice) =>

@@ -1,4 +1,4 @@
-/** MOV-703: the routes that name a circle, and the older ones for someone in two. */
+/** MOV-703 and MOV-704: the routes that name a circle, and the older ones for someone in two. */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createFriendsWorld } from './support/mocks/friends-world';
@@ -23,12 +23,18 @@ import * as circlesRoute from '../src/app/api/v1/friends/circles/route';
 import * as circleRoute from '../src/app/api/v1/friends/circles/[circleId]/route';
 import * as inviteRoute from '../src/app/api/v1/friends/circles/[circleId]/invite/route';
 import * as meRoute from '../src/app/api/v1/friends/circles/[circleId]/me/route';
+import * as listsRoute from '../src/app/api/v1/friends/circles/[circleId]/lists/route';
+import * as listRoute from '../src/app/api/v1/friends/circles/[circleId]/lists/[watchlistId]/route';
 import * as memberRoute from '../src/app/api/v1/friends/circles/[circleId]/members/[memberId]/route';
 import * as joinRoute from '../src/app/api/v1/friends/circles/join/route';
 import * as oldInviteRoute from '../src/app/api/v1/friends/invite/route';
 import * as oldJoinRoute from '../src/app/api/v1/friends/join/route';
+import * as oldListsRoute from '../src/app/api/v1/friends/lists/route';
+import * as oldListRoute from '../src/app/api/v1/friends/lists/[watchlistId]/route';
 import * as oldMeRoute from '../src/app/api/v1/friends/me/route';
 import * as oldMemberRoute from '../src/app/api/v1/friends/members/[memberId]/route';
+import * as oldMoviesRoute from '../src/app/api/v1/friends/movies/route';
+import * as moviesRoute from '../src/app/api/v1/friends/movies-by-circle/route';
 import * as previewRoute from '../src/app/api/v1/friends/preview/route';
 import * as oldRoute from '../src/app/api/v1/friends/route';
 
@@ -36,6 +42,11 @@ const ANA = 'account-ana';
 const BEN = 'account-ben';
 const CAT = 'account-cat';
 const NO_CIRCLE = '00000000-0000-4000-8000-000000000000';
+/** Movie 3 comes out first, and nobody knows when movie 2 does. */
+const MOVIES = [[1, '2027-02-01'], [2, null], [3, '2027-01-01']].map(([id, release_date]) => ({
+  id: id as number, raw_json: {}, release_date: release_date as string | null, title: `Movie ${id}`,
+  tmdb_id: 100 + (id as number), updated_at: '2026-12-28T00:00:00Z',
+}));
 const DENIED = {
   body: { code: 'access_denied', error: 'Friends circle access denied.' }, status: 403,
 };
@@ -53,6 +64,10 @@ const at = (handler: NamedHandler<{ circleId: string }>, circleId: string): Hand
 const memberAt = (circleId: string, memberId: string): Handler => (request) =>
   memberRoute.DELETE(request, {
     params: Promise.resolve({ circleId, memberId: memberId.toUpperCase() }),
+  });
+const listAt = (circleId: string, watchlistId: string): Handler => (request) =>
+  listRoute.PUT(request, {
+    params: Promise.resolve({ circleId: circleId.toUpperCase(), watchlistId: watchlistId.toUpperCase() }),
   });
 
 async function call(who: string | null, handler: Handler, body?: unknown) {
@@ -104,7 +119,20 @@ const NAMED: Array<[string, (circleId: string) => Handler, unknown]> = [
   ['POST invite', (id) => at(inviteRoute.POST, id), undefined],
   ['DELETE invite', (id) => at(inviteRoute.DELETE, id), undefined],
   ['DELETE member', (id) => memberAt(id, NO_CIRCLE), undefined],
+  ['GET lists', (id) => at(listsRoute.GET, id), undefined],
+  ['PUT list', (id) => listAt(id, NO_CIRCLE), { counts: true }],
 ];
+const FOR_EVERY_MEMBER = ['PATCH me', 'GET lists', 'PUT list'];
+
+const countedIn = async (who: string, circleId: string) =>
+  (await call(who, at(listsRoute.GET, circleId))).body.lists
+    .map(({ counts, name }: { counts: boolean; name: string }) => [name, counts]);
+/** Each movie with its circles, as `[circleId, memberIds, alreadyKnown]`. */
+const moviesOf = async (who: string) => (await call(who, moviesRoute.GET)).body.movies
+  .map(({ circles, movie }: {
+    circles: Array<{ alreadyKnown: boolean; circleId: string; memberIds: string[] }>;
+    movie: { tmdbId: number };
+  }) => [movie.tmdbId, ...circles.map((each) => [each.circleId, each.memberIds, each.alreadyKnown])]);
 
 describe('v1 friends circles by id', () => {
   const consoleSpies = (['error', 'warn', 'info', 'log'] as const)
@@ -112,7 +140,7 @@ describe('v1 friends circles by id', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
-    world = createFriendsWorld();
+    world = createFriendsWorld(MOVIES);
     answers = [];
   });
 
@@ -126,6 +154,7 @@ describe('v1 friends circles by id', () => {
     ['GET circles', circlesRoute.GET],
     ['POST circles', circlesRoute.POST],
     ['POST join', joinRoute.POST],
+    ['GET movies', moviesRoute.GET],
     ['DELETE me', at(meRoute.DELETE, NO_CIRCLE)],
     ...NAMED.map(([name, handler]) => [name, handler(NO_CIRCLE)] as [string, Handler]),
   ])('%s answers 401 before anything is read', async (_name, handler) => {
@@ -237,9 +266,68 @@ describe('v1 friends circles by id', () => {
     }
     // In it, but not in charge.
     for (const [name, handler, body] of NAMED) {
-      if (name !== 'PATCH me') expect(await call(BEN, handler(club), body)).toEqual(DENIED);
+      if (!FOR_EVERY_MEMBER.includes(name)) expect(await call(BEN, handler(club), body)).toEqual(DENIED);
     }
     expect(await summary(ANA)).toEqual(before);
+  });
+
+  it('gives each movie once, with only its own people for each circle', async () => {
+    expect(await call(ANA, moviesRoute.GET)).toEqual({ body: { movies: [] }, status: 200 });
+    const { club, family } = await twoCircles();
+    world.setWants(ANA, [1, 2, 3]);
+    world.setWants(BEN, [1, 3]);
+    world.setWants(CAT, [2, 3]);
+    const [ben, benjamin, cat] = [
+      world.memberIdOf(BEN, club), world.memberIdOf(BEN, family), world.memberIdOf(CAT, family),
+    ];
+
+    expect(await moviesOf(ANA)).toEqual([
+      [103, [club, [ben], false], [family, [benjamin, cat], false]],
+      [101, [club, [ben], false], [family, [benjamin], false]],
+      [102, [family, [cat], false]],
+    ]);
+    // Older builds know the names in the first circle only.
+    expect((await call(ANA, oldMoviesRoute.GET)).body.movies).toMatchObject([
+      { alreadyKnown: false, memberIds: [ben], movie: { tmdbId: 103 } }, { memberIds: [ben], movie: { tmdbId: 101 } },
+    ]);
+    expect(await moviesOf(CAT)).toEqual([
+      [103, [family, [world.memberIdOf(ANA, family), benjamin], false]],
+      [102, [family, [world.memberIdOf(ANA, family)], false]],
+    ]);
+  });
+
+  it('counts a list in one circle, and not in the other', async () => {
+    const { club, family } = await twoCircles();
+    const friday = world.addSharedList('Friday', [ANA, BEN], [1]);
+    const count = (who: string, circleId: string, counts: unknown) =>
+      call(who, listAt(circleId, friday), { counts });
+
+    expect(await count(ANA, family, true)).toEqual({ body: null, status: 204 });
+    expect(await countedIn(ANA, family)).toEqual([['Friday', true]]);
+    expect(await countedIn(ANA, club)).toEqual([['Friday', false]]);
+    expect(await countedIn(BEN, family)).toEqual([['Friday', false]]);
+    // Counted by Ben too, but in the other circle.
+    await count(BEN, club, true);
+    expect(await moviesOf(ANA)).toEqual([]);
+    await count(BEN, family, true);
+    expect(await moviesOf(ANA)).toEqual([[101, [family, [world.memberIdOf(BEN, family)], true]]]);
+    expect((await call(ANA, oldMoviesRoute.GET)).body).toEqual({ movies: [] });
+    await count(ANA, family, false);
+    expect(await moviesOf(ANA)).toEqual([]);
+
+    // The older routes choose for the first circle.
+    const old: Handler = (request) =>
+      oldListRoute.PUT(request, { params: Promise.resolve({ watchlistId: friday }) });
+    expect((await call(ANA, old, { counts: true })).status).toBe(204);
+    expect((await call(ANA, oldListsRoute.GET)).body)
+      .toEqual({ lists: [{ counts: true, id: friday, name: 'Friday' }] });
+    expect(await countedIn(ANA, club)).toEqual([['Friday', true]]);
+    expect(await countedIn(ANA, family)).toEqual([['Friday', false]]);
+
+    expect(await count(CAT, family, true))
+      .toMatchObject({ body: { code: 'list_not_found' }, status: 404 });
+    expect(await count(ANA, family, 'true'))
+      .toMatchObject({ body: { code: 'invalid_input' }, status: 400 });
   });
 
   it('never says that anyone is in another circle', async () => {

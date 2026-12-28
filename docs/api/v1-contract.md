@@ -225,10 +225,10 @@ The token is a secret. Send it only in the body, never in a path or query string
 
 ### Friends circles
 
-Bearer-only (MOV-637, MOV-703). A person can be in up to 10 circles, always in the order they joined them. The rules are in `docs/technical/data-model.md`.
+Bearer-only (MOV-637, MOV-703, MOV-693, MOV-704). A person can be in up to 10 circles, always in the order they joined them. The rules are in `docs/technical/data-model.md`.
 
 - `/api/v1/friends/circles` and everything under it name the circle, and touch no other. New code uses these.
-- `/api/v1/friends/plans`, below, covers the plans of every circle, and each plan says which one it is with.
+- `/api/v1/friends/movies-by-circle` and the plans below cover every circle at once, and say which one each part is about.
 - The other endpoints don't name one, and act on the caller's **first circle**: the one they joined earliest or, once they have left that, the next. App builds up to 17 use them, so they keep their paths, bodies and answers. For someone in one circle or none, that is all there is.
 
 Circles know nothing of each other. Someone in two of the caller's circles is two members with two ids, and no answer says that they are the same person. Only the caller is told which circles they are in.
@@ -246,7 +246,7 @@ A `Circle` is what the caller sees of it:
 }
 ```
 
-`id` names the circle in a path, in capitals or not (app builds up to 17 ignore it). Members come longest in the circle first, and the first is in charge. A member's `id` belongs to this circle; it is not an account ID and changes if the person joins again. No answer holds an email address, an account ID, a watched mark, or which lists someone else counts. Only `GET /api/v1/friends/lists` holds lists' names, and only of the caller's own.
+`id` names the circle in a path, in capitals or not (app builds up to 17 ignore it). Members come longest in the circle first, and the first is in charge. A member's `id` belongs to this circle; it is not an account ID and changes if the person joins again. No answer holds an email address, an account ID, a watched mark, or which lists someone else counts. Only the two `lists` endpoints hold lists' names, and only of the caller's own.
 
 Naming the circle (`circles` is short for `/api/v1/friends/circles`):
 
@@ -261,8 +261,18 @@ Naming the circle (`circles` is short for `/api/v1/friends/circles`):
 | `POST circles/{id}/invite` (in charge) | | `201` `{ inviteUrl, expiresAt }`; any earlier link to it stops working |
 | `DELETE circles/{id}/invite` (in charge) | | `204`; revokes its link, also when there is none |
 | `DELETE circles/{id}/members/{memberId}` (in charge) | | `200` `{ invite: { inviteUrl, expiresAt } \| null }` |
+| `GET circles/{id}/lists` | | `200` `{ lists: { id, name, counts }[] }`, with what counts in this circle |
+| `PUT circles/{id}/lists/{watchlistId}` | `{ counts }` | `204`; `counts` is `true` or `false`, for this circle only |
 
 A circle the caller isn't in, one that doesn't exist and an `{id}` that isn't a UUID get the same answer: `403` `access_denied`, or `204` for leaving.
+
+For every circle at once:
+
+| Request | Answer |
+| --- | --- |
+| `GET /api/v1/friends/movies-by-circle` | `200` `{ movies: { movie, circles: { circleId, memberIds, alreadyKnown }[] }[] }` |
+
+Each movie comes once, with an entry for every circle in which a friend wants to see it too, in the order the caller joined them. `circles` is never empty, and each entry is worked out inside its own circle: `memberIds` are that circle's, and its `alreadyKnown` says nothing about another. The names are in `GET circles`.
 
 For the first circle, and for links to any:
 
@@ -287,10 +297,11 @@ For the first circle, and for links to any:
 - Removing someone also replaces the link, so that they can't come back with it. `invite` is the new link, or `null` when there was no live one. If the removal fails after that, the old link has already stopped working.
 - **What counts (MOV-658).** A person wants to see a movie if it is on their My Watchlist or on a shared list they chose to count, and they haven't watched it.
   - `lists` holds every shared list the caller owns or has joined, by name. A list starts with `counts: false`. My Watchlist is not in it, because it always counts. `[]` means no shared lists.
-  - `PUT` changes one list for the caller only, is safe to repeat, and shows in `GET /api/v1/friends/movies` and `friends` on a movie's details on the next request.
+  - `PUT` changes one list for the caller only, in one circle only, is safe to repeat, and shows in the movies in common and on a movie's details on the next request.
+  - My Watchlist counts in every circle. A new circle starts with every shared list off.
   - Leaving or being removed from the circle or the list, or deleting the list, forgets the choice.
-- `movies` holds each movie the caller wants to see that someone else in the circle wants to see too. `movie` has the usual shape and `memberIds` says who. Soonest release first, unknown dates last. `[]` for someone in no circle.
-- `alreadyKnown` is `true` when every friend in `memberIds` counts a shared list with that movie that the caller counts too. Leave those movies out of a list of news; `friends` on a movie's details still names everyone.
+- `movies` holds each movie the caller wants to see that someone else in the circle wants to see too. `movie` has the usual shape and `memberIds` says who. Soonest release first, unknown dates last. `[]` for someone in no circle. The order and `[]` are the same in `movies-by-circle`.
+- `alreadyKnown` is `true` when every friend in `memberIds` counts a shared list with that movie that the caller counts too. Leave those movies out of a list of news; a movie's details still name everyone.
 - Leaving, being removed, and deleting an account take effect on everyone's next request.
 
 Refusals carry a `code` beside `error`:
@@ -586,11 +597,14 @@ Everything the movie page shows about one movie, and where it stands for the cal
       { "watchlistId": "list-id", "name": "My watchlist", "itemId": "item-id" }
     ],
     "watchedAt": "2026-12-25T10:00:00.000Z",
-    "friends": [{ "id": "member-id", "name": "Ben" }]
+    "friends": [{ "id": "member-id", "name": "Ben" }],
+    "friendCircles": [
+      { "id": "circle-id", "name": "Film club", "friends": [{ "id": "member-id", "name": "Ben" }] }
+    ]
   }
   ```
 
-- `friends` holds the people in the caller's circle who want to see the movie too, under the same rule as `GET /api/v1/friends/movies`. It is left out when the caller is in no circle, and when that part could not be read. `[]` means nobody.
+- `friendCircles` has each of the caller's circles in which someone wants to see the movie too, with its id, its name and those friends, under the same rule as `GET /api/v1/friends/movies-by-circle` and in the same order. `friends` holds the people of the first circle only, for app builds up to 17. Both are left out when the caller is in no circle, and when that part could not be read. `[]` means nobody.
 - Every other field is always present. In `movie`, only `tmdbId` and `title` are sure to have a value: an unknown value is `null` and an unknown list is `[]`. `imdbId` and `showtimesDates` are `null` here when there is no value, where endpoints that return items leave them out. In a cast member, `character` and `profilePath` can be `null`.
 - `cast` has at most 15 people, in TMDb's order. `profilePath` is a TMDb image path, like `posterPath`.
 - `trailerUrl` is always a YouTube link.
