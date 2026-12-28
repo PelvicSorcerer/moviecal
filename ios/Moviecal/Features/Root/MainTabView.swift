@@ -15,13 +15,19 @@ struct MainTabView: View {
 
     private var isOnFriends: Bool { navigator.tab == .friends }
 
+    /// iOS also sets the selection when the tab that is showing is tapped, which
+    /// a change of `navigator.tab` wouldn't tell.
+    private var tappedTab: Binding<AppNavigator.Tab> {
+        Binding { navigator.tab } set: { navigator.tap($0) }
+    }
+
     private var tabLabel: String {
         let news = [friends.shared.hasNew ? "new movies" : nil, friends.plans.hasNews ? "news in your plans" : nil]
         return (["Friends"] + news.compactMap { $0 }).joined(separator: ", ")
     }
 
     var body: some View {
-        TabView(selection: $navigator.tab) {
+        TabView(selection: tappedTab) {
             SearchView(apiClient: apiClient, path: $navigator.searchPath, term: $navigator.searchTerm)
                 .tabItem {
                     Label("Search", systemImage: "magnifyingglass")

@@ -32,6 +32,8 @@ final class AppNavigator {
     /// Counts the requests to open the Friends tab, which then goes back to its
     /// first page. A tapped invite leaves that tab's page alone.
     private(set) var friendsOpenings = 0
+    /// Counts the taps on Search that ask for its search field and the keyboard.
+    private(set) var searchFieldRequests = 0
     /// Whether something was opened since the last person signed in.
     @ObservationIgnored private var hasArrived = false
 
@@ -49,6 +51,13 @@ final class AppNavigator {
             watchlistPath = NavigationPath([list])
             tab = .watchlist
         }
+    }
+
+    /// The person tapped a tab. As in Apple's apps, tapping Search again goes to
+    /// its search field. From a movie's page, iOS uses that tap to go back.
+    func tap(_ tapped: Tab) {
+        if tapped == .search, tab == .search, searchPath.isEmpty { searchFieldRequests += 1 }
+        tab = tapped
     }
 
     /// Goes back to all lists from one that is gone, if it's still what is open.

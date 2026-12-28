@@ -14,6 +14,7 @@ struct SearchView: View {
     @Environment(AppNavigator.self) private var navigator: AppNavigator?
     /// The add screen opens ready to type.
     @State private var isSearching: Bool
+    @FocusState private var isFieldFocused: Bool
     @Binding private var path: [MovieOpening]
     /// What Siri was asked to search for.
     @Binding private var term: String?
@@ -65,6 +66,7 @@ struct SearchView: View {
                 placement: searchFieldPosition.placement,
                 prompt: "Movies"
             )
+            .searchFocused($isFieldFocused)
             // Keeps Done in reach while typing.
             .searchPresentationToolbarBehavior(target == nil ? .automatic : .avoidHidingContent)
             .toolbar {
@@ -87,6 +89,13 @@ struct SearchView: View {
                 guard isShowing == false, case .loaded = viewModel.state else { return }
                 Task { await viewModel.refreshLists() }
             }
+        }
+        // A tap on the Search tab while it's showing. Search can still be active
+        // with the keyboard put away, so the field needs the focus as well.
+        .onChange(of: navigator?.searchFieldRequests) {
+            guard target == nil else { return }
+            isSearching = true
+            isFieldFocused = true
         }
         .onChange(of: term, initial: true) {
             guard let term else { return }
