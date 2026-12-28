@@ -148,7 +148,7 @@ describe('v1 movie plan routes', () => {
     friends = createFriendsWorld();
     plans = createPlansWorld(friends);
     await friends.repositoryFor(ANA).createCircle('Film club', 'Ana');
-    await friends.repositoryFor(ANA).rotateInviteLink('hash');
+    await friends.repositoryFor(ANA).rotateInviteLink(friends.circleIdOf(ANA), 'hash');
     for (const [who, name] of [[BEN, 'Ben'], [CAT, 'Cat']]) {
       await friends.repositoryFor(who).joinCircle('hash', name);
     }
@@ -381,7 +381,7 @@ describe('v1 movie plan routes', () => {
     await answer(BEN, [id]);
     expect(await call(ANA, planRoute.GET)).toEqual(NOT_FOUND);
 
-    await friends.repositoryFor(BEN).leaveCircle();
+    await friends.repositoryFor(BEN).leaveCircle(friends.circleIdOf(BEN));
     expect(await planOf(ANA)).toMatchObject({
       canManage: true, people: [{ name: 'Cat' }], startedBy: null, times: [{ markedBy: [] }, {}],
     });
@@ -476,7 +476,7 @@ describe('v1 movie plan routes', () => {
   it('tells whoever took over once everyone has answered, and nobody about a plan that is over', async () => {
     const { body } = await start(BEN, { memberIds: [idOf(CAT)] });
     expect(await newsSent()).toEqual([['started', 'cat']]);
-    await friends.repositoryFor(BEN).leaveCircle();
+    await friends.repositoryFor(BEN).leaveCircle(friends.circleIdOf(BEN));
     await answer(CAT, [body.plan.times[0].id]);
     expect(await newsSent([ANA, CAT])).toEqual([['answered', 'ana']]);
 

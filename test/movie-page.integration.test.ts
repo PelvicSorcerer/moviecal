@@ -174,7 +174,7 @@ describe('the friends on a movie page', () => {
   async function circleOfTwo() {
     const world = createFriendsWorld();
     await world.repositoryFor(ANA).createCircle('Film club', 'Ana');
-    await world.repositoryFor(ANA).rotateInviteLink('hash');
+    await world.repositoryFor(ANA).rotateInviteLink(world.circleIdOf(ANA), 'hash');
     await world.repositoryFor('ben').joinCircle('hash', 'Ben');
     mocks.createSupabaseFriendsRepository.mockReturnValue(world.repositoryFor(ANA));
 

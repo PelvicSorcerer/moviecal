@@ -247,7 +247,7 @@ describe('v1 movie details route (mobile Bearer surface)', () => {
 
     beforeEach(async () => {
       await friends.repositoryFor(OWNER).createCircle('Film club', 'Ana');
-      await friends.repositoryFor(OWNER).rotateInviteLink('hash');
+      await friends.repositoryFor(OWNER).rotateInviteLink(friends.circleIdOf(OWNER), 'hash');
       await friends.repositoryFor(COLLABORATOR).joinCircle('hash', 'Ben');
       await friends.repositoryFor(OUTSIDER).joinCircle('hash', 'Cat');
       friends.setWants(OWNER, [movieIdOf(MATRIX)]);

@@ -45,7 +45,7 @@ beforeEach(async () => {
   mocks.getAuthOptions.mockResolvedValue({ signUp: true });
   world = createFriendsWorld();
   await world.repositoryFor('ana').createCircle('Film club', 'Ana');
-  await world.repositoryFor('ana').rotateInviteLink(HASH);
+  await world.repositoryFor('ana').rotateInviteLink(world.circleIdOf('ana'), HASH);
   mocks.getActor.mockImplementation(async () => actorFor('cal'));
 });
 afterEach(() => {
@@ -91,7 +91,7 @@ describe('friends invite page', () => {
 
   it('is the same for a malformed, made-up, replaced and expired link', async () => {
     const replacement = 'another-made-up-token';
-    await world.repositoryFor('ana').rotateInviteLink(hashWatchlistInviteToken(replacement));
+    await world.repositoryFor('ana').rotateInviteLink(world.circleIdOf('ana'), hashWatchlistInviteToken(replacement));
     world.expireLinks();
     const pages = [];
 

@@ -16,7 +16,7 @@ vi.mock('next/navigation', () => ({ useRouter: () => router }));
 const member = (id: string, name: string, isYou = false) =>
   ({ id, isYou, joinedAt: '2026-12-27T00:00:00.000Z', name });
 const circleFor = (...members: CircleView['members']): CircleView =>
-  ({ isInCharge: true, members, name: 'Film club' });
+  ({ id: 'circle', isInCharge: true, members, name: 'Film club' });
 const [ana, ben, cat] = [member('ana', 'Ana', true), member('ben', 'Ben'), member('cat', 'Cat')];
 const today = toLocalDate(new Date());
 
