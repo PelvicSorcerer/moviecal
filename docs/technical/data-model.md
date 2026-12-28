@@ -127,6 +127,31 @@ friend_plan_marks
 - member_id UUID NOT NULL, with plan_id REFERENCES friend_plan_people(plan_id, member_id)
 - PRIMARY KEY (time_id, member_id)
 
+watchlist_member_names
+- membership_id UUID PRIMARY KEY REFERENCES watchlist_memberships(id)
+- watchlist_id, user_id UUID NOT NULL (whose place it was when they chose the name)
+- display_name TEXT NOT NULL (trimmed, 1–40 characters)
+
+watchlist_votes
+- id UUID PRIMARY KEY DEFAULT gen_random_uuid()
+- watchlist_id UUID NOT NULL UNIQUE REFERENCES watchlists(id)
+- item_ids UUID[] NOT NULL (the `watchlist_items` offered, in order)
+- started_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT clock_timestamp()
+
+watchlist_vote_people
+- vote_id UUID NOT NULL REFERENCES watchlist_votes(id)
+- membership_id UUID NOT NULL REFERENCES watchlist_memberships(id)
+- user_id UUID NOT NULL (whose place it was when they were asked)
+- answers JSONB NOT NULL DEFAULT '{}' (private: item id to `yes`, `fine` or `no`)
+- finished_at TIMESTAMP WITH TIME ZONE NULL
+- PRIMARY KEY (vote_id, membership_id)
+
+watchlist_picks
+- watchlist_id UUID PRIMARY KEY REFERENCES watchlists(id)
+- item_id UUID NOT NULL
+- picked_by UUID NULL REFERENCES watchlist_memberships(id) ON DELETE SET NULL
+- picked_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT clock_timestamp()
+
 calendar_tokens
 - id UUID PRIMARY KEY DEFAULT gen_random_uuid()
 - user_id UUID REFERENCES users(id) UNIQUE
@@ -276,6 +301,30 @@ Which movies are playing (MOV-685, `20261228200000_mov_685_theater_checks.sql`):
 
 - `theater_checks` holds the latest complete answer to which movies have showtimes ahead in US theaters. Only the service role can touch it. See `docs/technical/showtimes.md`.
 - To undo it, a new migration drops the table. Nothing refers to it.
+
+Tonight's vote (MOV-714, `20261229010000_mov_714_tonights_vote.sql`):
+
+- People on a shared list each answer yes, fine or no for some of its movies. Clients can't touch the four tables. They use these functions, which act as the JWT subject and need an accepted membership of the shared list:
+
+  | Function | Does |
+  | --- | --- |
+  | `set_watchlist_member_name(target_watchlist_id, member_name)` | Sets the caller's own name on the list. |
+  | `shared_list_people(target_watchlist_id)` | Everyone on it: `membership_id`, `display_name` or null, `is_you`. |
+  | `start_watchlist_vote(target_watchlist_id, asked_membership_ids, target_movie_ids)` | Starts a vote with the caller and one or more others, and ends the last pick. If one is open, returns that instead, with `started` false. |
+  | `read_watchlist_vote(target_watchlist_id)` | The open vote or null (`WatchlistVote` in `database.ts`). A member who wasn't asked sees who was, and no movies. |
+  | `save_watchlist_vote_answers(target_vote_id, new_answers)` | Saves `{"<movie id>": "yes"}` and so on. Movies not named keep their answer; ones not in the vote are skipped. |
+  | `finish_watchlist_vote(target_vote_id)` | Needs an answer for every movie. |
+  | `add_watchlist_vote_movies(target_vote_id, target_movie_ids)` | Once everyone has finished, adds movies and opens the vote again for all. Earlier answers stay. |
+  | `end_watchlist_vote(target_vote_id)` | Deletes the vote and its answers. False if the caller has no such open vote. Leaves the pick. |
+  | `set_watchlist_pick(target_watchlist_id, target_movie_id)`, `read_watchlist_pick(target_watchlist_id)` | Tonight's pick, with or without a vote, by any member. |
+
+- Only people in the vote can save, finish, add or end. Which movies to offer, how to rank them and whether people have names is the server's business.
+- Answers are never returned to anyone else, and the service role can't read them. Totals come once everyone has finished. If someone leaves or is removed, their answers go and the vote stops waiting for them, so whoever saw the totals before and after can work out what they said. With two people left, each can always work out the other's.
+- A vote is over 12 hours after it started, when it is ended, or with fewer than two people left. A pick is over after 12 hours or when a new vote starts. Rows that are over stay, unread, until the next vote or pick, or until the list goes.
+- A place counts only while the membership is accepted and still for the same account and list, because a list's owner can update memberships.
+- Refusals: `42501` not allowed, also for a list or vote that doesn't exist; `22023` bad input, or a person or movie not on the list; `MC007` the vote is over; `MC008` everyone has finished, so answers are closed; `MC009` not everyone has, so no movies can be added; `MC010` a movie has no answer yet; `55P03` someone is leaving at this moment, so try again.
+- Each function waits only for its first lock, the list or the vote, and takes rows of people with `NOWAIT`, for the reason given under movie plans.
+- To undo it, a new migration drops the four tables and the functions the migration names in its last section. Nothing else refers to them.
 
 Shared-list creation and RETURNING policy audit (MOV-407):
 
