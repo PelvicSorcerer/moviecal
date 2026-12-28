@@ -54,15 +54,21 @@ export function CopyInviteLink({ invitePath, variant, selectOnFailure = false }:
 }
 
 /** For someone who has the iPhone app but landed on the website: how to open this invite there. */
-export function OpenInviteInApp({ invitePath, className }: { invitePath: string; className?: string }) {
+export function OpenInviteInApp({ invitePath, className, selectOnFailure }: {
+  invitePath: string;
+  className?: string;
+  selectOnFailure?: boolean;
+}) {
   return (
     <Alert
       role={undefined}
       title="Have the MovieCal app?"
       className={className}
-      action={<CopyInviteLink invitePath={invitePath} />}
+      action={<CopyInviteLink invitePath={invitePath} selectOnFailure={selectOnFailure} />}
     >
-      To join there, copy this invite. Then in the app, go to Watchlists, tap + and choose Join with an Invite Link.
+      {invitePath.startsWith('/friends/')
+        ? 'To join there, copy this invite. Then in the app, go to Friends and tap Join a Circle.'
+        : 'To join there, copy this invite. Then in the app, go to Watchlists, tap + and choose Join with an Invite Link.'}
     </Alert>
   );
 }

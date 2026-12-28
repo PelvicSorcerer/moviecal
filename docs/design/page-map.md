@@ -23,7 +23,7 @@ Key pages and API routes in the current web app. The shared-list operations belo
 - `/watchlist/invite/[token]` — authenticated preview and acceptance page for a valid shared-list invitation. On an iPhone or iPad, it and the sign-in page before it also say how to join in the app.
 - `/friends` — authenticated start of a friends circle: what friends will and won't see, and the form to start one. Someone in a circle gets a row that opens it instead. `?notice=left` or `?notice=gone` says why they were brought here from the circle's page.
 - `/friends/circle` — authenticated page for the visitor's one circle: who is in it, changing their name and leaving. The person in charge also gets the invite link, renaming and removing. Goes to `/friends` for someone in no circle.
-- `/friends/join/[token]` — public page a friends circle's invite link opens in a browser. Says how to join in the iPhone app and what friends see, and copies the link. The same for any link: it never looks one up.
+- `/friends/join/[token]` — public page a friends circle's invite link opens in a browser. Signed in, it shows the circle's name, who is in it and what friends see, and joins with a name. It says so when the visitor is already in this circle or in another, and gives one answer for every link that doesn't work. Signed out, it offers signing in or creating an account and coming back, and is the same for any link. Also says how to join in the app and copies the link. Opening it never joins.
 - `/settings/calendar` — calendar token management and subscription URL.
 - `/settings/account` — authenticated page showing the account's email address and what deleting it does, naming each owned shared list and its next owner, with the delete button. Linked beside Sign out.
 - `/account-deleted` — public confirmation after deleting an account, with how to remove moviecal from an Apple or Google account when needed. Goes to `/settings/account` for someone signed in.
@@ -60,6 +60,7 @@ Key pages and API routes in the current web app. The shared-list operations belo
 - `/api/friends` — `GET` the visitor's friends circle, `POST` to start one, `PATCH` to rename it (in charge only). The friends routes give the same answers and `code`s as `/api/v1/friends` (`docs/api/v1-contract.md`), except that `GET` also says whether the circle has a live invite link, to the person in charge.
 - `/api/friends/me` — `PATCH` to change the visitor's name in the circle, `DELETE` to leave.
 - `/api/friends/invite` — in-charge-only `POST` that makes the invite link, replacing any earlier one.
+- `/api/friends/join` — `POST` that joins the circle behind an invite link, with the token and the visitor's name in the body.
 - `/api/friends/members/[memberId]` — in-charge-only `DELETE` that removes someone and replaces a live invite link.
 - `/api/calendar/[token]` — public tokenized calendar feed endpoint returning `text/calendar`.
 - `/api/cron/refresh-releases` — protected scheduled release-date refresh endpoint.

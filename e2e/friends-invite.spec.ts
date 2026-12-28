@@ -1,14 +1,19 @@
 import type { Page } from '@playwright/test';
 
+import { E2E_FRIENDS_COOKIE, E2E_USER } from '../src/lib/e2e/fixtures';
+import type { E2EFriendsState } from '../src/lib/e2e/friends';
+import { hashWatchlistInviteToken } from '../src/lib/watchlist';
 import { expect, test } from './test-fixtures';
 
 const TOKEN = 'made-up-token-for-tests';
 const INVITE_PATH = `/friends/join/${TOKEN}`;
 const HEADING = 'You’re invited to a friends circle';
+const UNAVAILABLE = 'This invite isn’t available';
 
 const mainText = (page: Page) => page.locator('main').innerText();
+const h1 = (page: Page) => page.getByRole('heading', { level: 1 });
 
-test('a friends invite opens signed out, and its link can be copied', async ({ page, context }) => {
+test('signed out, an invite offers signing in and leads back to it', async ({ page, context }) => {
   await context.grantPermissions(['clipboard-read', 'clipboard-write']);
   const requests: string[] = [];
   page.on('request', (request) => requests.push(request.url()));
@@ -18,7 +23,7 @@ test('a friends invite opens signed out, and its link can be copied', async ({ p
   expect(response?.headers()['referrer-policy']).toBe('no-referrer');
   expect(response?.headers()['x-robots-tag']).toBe('noindex, nofollow');
   await expect(page).toHaveURL(INVITE_PATH);
-  await expect(page.getByRole('heading', { level: 1, name: HEADING })).toBeVisible();
+  await expect(h1(page)).toHaveText(HEADING);
   await expect(page).toHaveTitle('Friends circle invite | moviecal');
   await expect(page.getByText('Movies you want to see that they do too', { exact: true })).toBeVisible();
   await expect(page.locator('main')).toContainText('plus any shared list you choose to count');
@@ -29,9 +34,16 @@ test('a friends invite opens signed out, and its link can be copied', async ({ p
   const { origin } = new URL(page.url());
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(`${origin}${INVITE_PATH}`);
   expect(requests.filter((url) => new URL(url).origin !== origin)).toEqual([]);
+
+  await page.getByRole('main').getByRole('link', { name: 'Sign in' }).click();
+  await page.getByLabel('Email').fill('friend@example.com');
+  await page.getByLabel('Password', { exact: true }).fill('password123');
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await expect(page).toHaveURL(INVITE_PATH);
+  await expect(h1(page)).toHaveText(UNAVAILABLE);
 });
 
-test('the page is the same for any link', async ({ page }) => {
+test('signed out, the page is the same for any link', async ({ page }) => {
   await page.goto(INVITE_PATH);
   const text = await mainText(page);
 
@@ -41,12 +53,48 @@ test('the page is the same for any link', async ({ page }) => {
   }
 });
 
-test('it opens signed in, on a phone, without scrolling sideways', async ({ page, seedAuthenticatedSession }) => {
+test('someone signed in can join on a phone, and only by pressing Join', async ({
+  baseURL, context, page, seedAuthenticatedSession,
+}) => {
+  const state: E2EFriendsState = {
+    circles: [{
+      id: 'circle-1',
+      invite: {
+        expiresAt: new Date(Date.now() + 86_400_000).toISOString(),
+        tokenHash: hashWatchlistInviteToken(TOKEN),
+      },
+      members: [
+        { id: 'member-ana', joinedAt: '2026-12-27T00:00:00.000Z', name: 'Ana', userId: E2E_USER.id },
+      ],
+      name: 'Film club',
+    }],
+  };
   await page.setViewportSize({ width: 320, height: 700 });
-  await seedAuthenticatedSession();
-  await page.goto(INVITE_PATH);
+  await seedAuthenticatedSession({ user: 'collaborator' });
+  await context.addCookies([{
+    name: E2E_FRIENDS_COOKIE, value: JSON.stringify(state), url: baseURL, httpOnly: true, sameSite: 'Lax',
+  }]);
 
-  await expect(page.getByRole('heading', { level: 1, name: HEADING })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Sign out' })).toBeVisible();
+  await page.goto('/friends/join/another-made-up-token');
+  await expect(h1(page)).toHaveText(UNAVAILABLE);
+
+  await page.goto(INVITE_PATH);
+  await expect(h1(page)).toHaveText('Join Film club?');
+  await expect(page.getByText('Ana uses it to find movies you both want to see.')).toBeVisible();
+  await expect(page).toHaveTitle('Friends circle invite | moviecal');
+  await expect(page.locator('body')).not.toContainText(TOKEN, { useInnerText: true });
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+  await page.goto('/friends');
+  await expect(page.getByRole('button', { name: 'Start circle' })).toBeVisible();
+
+  await page.goto(INVITE_PATH);
+  await page.getByLabel('Your name').fill('Ben');
+  await page.getByRole('button', { name: 'Join circle' }).click();
+  await expect(page).toHaveURL('/friends/circle');
+  await expect(h1(page)).toHaveText('Film club');
+  await expect(page.getByRole('listitem').filter({ hasText: 'Ana' })).toContainText('In charge');
+  await expect(page.getByRole('listitem').filter({ hasText: 'Ben' })).toContainText('You');
+
+  await page.goto(INVITE_PATH);
+  await expect(h1(page)).toHaveText('You’re already in Film club');
 });
