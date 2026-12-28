@@ -32,7 +32,7 @@ export default function SiteNavigation() {
   return (
     <nav
       aria-label="Main navigation"
-      className="order-3 -mx-2 flex w-full items-center gap-1 sm:order-2 sm:mx-0 sm:w-auto"
+      className="order-3 -mx-2 flex w-full items-center gap-1 md:order-2 md:mx-0 md:w-auto"
     >
       {navigationLinks.map(({ href, label }) => {
         const isCurrent = pathname === href || pathname.startsWith(`${href}/`);

@@ -66,7 +66,7 @@ every page. Pages do not render their own.
 
 - **Header:** white, one bottom border. The "moviecal" wordmark is a link to
   the home page and is **not** a heading. Then Search, Watchlists, Friends,
-  Calendar, then Sign in, or Account and Sign out. No tagline and no "Home" item. On phones the
+  Calendar, then Sign in, or Account and Sign out. No tagline and no "Home" item. Below 768px the
   wordmark, Account and Sign in/out share the first row, the four links wrap to a
   second row, and the email is hidden. That row is full at 320px, so a fifth link
   needs another layout. The current section has

@@ -80,7 +80,7 @@ for (const width of [375, 1280]) {
   });
 }
 
-// 640 and 768 are where the header becomes one row, and where it gains the email.
+// 768 is where the header becomes one row and gains the email. 640 is still two rows.
 for (const width of [375, 640, 768, 1280]) {
   test.describe(`site navigation at ${width}px`, () => {
     test.use({ viewport: { width, height: 900 } });
