@@ -24,10 +24,10 @@ export default async function RootLayout({ children }: { children: React.ReactNo
         <a href="#main-content" className="skip-link">Skip to main content</a>
         <header className="border-b border-line bg-surface">
           {/*
-            Up to 768px the wordmark and the sign in or out control share the
+            On phones the wordmark and the sign in or out control share the
             first row and the page links wrap to a full-width second row.
           */}
-          <div className="mx-auto flex w-full max-w-5xl flex-wrap items-center gap-x-4 px-4 py-2 sm:px-6 md:flex-nowrap md:gap-x-6">
+          <div className="mx-auto flex w-full max-w-5xl flex-wrap items-center gap-x-4 px-4 py-2 sm:flex-nowrap sm:gap-x-6 sm:px-6">
             <Link
               href="/"
               className="-ml-2 inline-flex min-h-11 items-center rounded-lg px-2 text-lg font-semibold tracking-tight text-ink"
@@ -35,7 +35,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
               moviecal
             </Link>
             <SiteNavigation />
-            <div className="order-2 ml-auto flex min-w-0 items-center gap-1 md:order-3">
+            <div className="order-2 ml-auto flex min-w-0 items-center gap-1 sm:order-3">
               {user ? (
                 <>
                   <span className="mr-1 hidden max-w-56 truncate text-sm text-muted md:inline">{user.email}</span>

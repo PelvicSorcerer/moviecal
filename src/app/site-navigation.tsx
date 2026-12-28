@@ -6,14 +6,13 @@ import { usePathname } from 'next/navigation';
 const navigationLinks = [
   { href: '/search', label: 'Search' },
   { href: '/watchlist', label: 'Watchlists' },
-  { href: '/friends', label: 'Friends' },
   { href: '/settings/calendar', label: 'Calendar' },
 ];
 
 const linkClasses =
-  'inline-flex min-h-11 items-center rounded-lg px-2 text-sm font-medium text-muted min-[360px]:px-3 hover:bg-subtle hover:text-ink aria-[current=page]:bg-accent-soft aria-[current=page]:text-accent-hover';
+  'inline-flex min-h-11 items-center rounded-lg px-3 text-sm font-medium text-muted hover:bg-subtle hover:text-ink aria-[current=page]:bg-accent-soft aria-[current=page]:text-accent-hover';
 
-/** Sits beside Sign out, to keep the main links to what people use most. */
+/** Sits beside Sign out, to keep the main links to the three people use most. */
 export function AccountLink() {
   return (
     <Link
@@ -32,7 +31,7 @@ export default function SiteNavigation() {
   return (
     <nav
       aria-label="Main navigation"
-      className="order-3 -mx-2 flex w-full items-center gap-1 md:order-2 md:mx-0 md:w-auto"
+      className="order-3 -mx-2 flex w-full items-center gap-1 sm:order-2 sm:mx-0 sm:w-auto"
     >
       {navigationLinks.map(({ href, label }) => {
         const isCurrent = pathname === href || pathname.startsWith(`${href}/`);

@@ -2,14 +2,13 @@ import { Card } from './ui/card';
 import { Skeleton } from './ui/skeleton';
 
 interface PageLoadingProps {
-  page: 'search' | 'watchlists' | 'watchlist' | 'friends' | 'calendar' | 'account';
+  page: 'search' | 'watchlists' | 'watchlist' | 'calendar' | 'account';
 }
 
 const labels = {
   search: 'Loading search…',
   watchlists: 'Loading watchlists…',
   watchlist: 'Loading watchlist…',
-  friends: 'Loading friends…',
   calendar: 'Loading calendar…',
   account: 'Loading account…',
 };

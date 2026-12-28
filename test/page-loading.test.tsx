@@ -4,7 +4,6 @@ import { cleanup, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import PageLoading from '../src/app/page-loading';
-import FriendsLoading from '../src/app/friends/(index)/loading';
 import SearchLoading from '../src/app/search/loading';
 import AccountLoading from '../src/app/settings/account/loading';
 import CalendarLoading from '../src/app/settings/calendar/loading';
@@ -17,7 +16,6 @@ describe('PageLoading', () => {
     ['search', 'Loading search…'],
     ['watchlists', 'Loading watchlists…'],
     ['watchlist', 'Loading watchlist…'],
-    ['friends', 'Loading friends…'],
     ['calendar', 'Loading calendar…'],
   ] as const)('announces the %s page with a visually hidden status label', (page, label) => {
     render(<PageLoading page={page} />);
@@ -50,7 +48,6 @@ describe('PageLoading', () => {
 
   it.each([
     ['Watchlists', WatchlistsLoading, 'Loading watchlists…'],
-    ['Friends', FriendsLoading, 'Loading friends…'],
     ['Calendar', CalendarLoading, 'Loading calendar…'],
     ['Account', AccountLoading, 'Loading account…'],
   ] as const)('wires the %s route fallback to its own announcement', (_name, Loading, label) => {

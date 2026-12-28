@@ -92,5 +92,5 @@ async function authenticate(request: NextRequest): Promise<NextResponse> {
 }
 
 export const config = {
-  matcher: ['/watchlist/:path*', '/friends/:path*', '/settings/account/:path*', '/settings/calendar/:path*', '/search', '/movies/:path+'],
+  matcher: ['/watchlist/:path*', '/settings/account/:path*', '/settings/calendar/:path*', '/search', '/movies/:path+', '/friends/join/:path+'],
 };

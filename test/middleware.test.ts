@@ -268,18 +268,6 @@ describe('/friends/join/:token — public secret URL', () => {
   });
 });
 
-describe('/friends — protected route', () => {
-  it.each(['/friends', '/friends/circle', '/friends/join'])('sends signed-out visitors to %s to sign in and back', async (path) => {
-    mocks.resolveAuthTokens.mockResolvedValue({
-      user: null, refreshedSession: null, shouldClearCookies: false,
-    });
-    const response = await middleware(new NextRequest(`https://moviecal.test${path}`));
-
-    expect(response.headers.get('location'))
-      .toBe(`https://moviecal.test/sign-in?next=${encodeURIComponent(path)}`);
-  });
-});
-
 describe('middleware matcher', () => {
   const runsOn = (path: string) => unstable_doesMiddlewareMatch({
     config,
@@ -296,10 +284,7 @@ describe('middleware matcher', () => {
     expect(runsOn('/settings/account')).toBe(true);
   });
 
-  it('runs on friends pages, and not on friends routes', () => {
-    expect(runsOn('/friends')).toBe(true);
-    expect(runsOn('/friends/circle')).toBe(true);
-    expect(runsOn('/api/friends')).toBe(false);
+  it('runs on friends invites, and not on the app\'s friends routes', () => {
     expect(runsOn('/friends/join/secret')).toBe(true);
     expect(runsOn('/api/v1/friends/join')).toBe(false);
   });
