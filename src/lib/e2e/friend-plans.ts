@@ -1,6 +1,6 @@
 import type { FriendsRepository } from '../friends';
 import { FriendsError, planNotFound } from '../friends/errors';
-import type { FriendPlansRepository, StoredPlan } from '../friends/plan-types';
+import type { ConfirmedPlanTime, FriendPlansRepository, StoredPlan } from '../friends/plan-types';
 
 /** Movie plans for a browser test, by the rules of the database functions. */
 export function createE2EPlans(
@@ -28,12 +28,28 @@ export function createE2EPlans(
 
     return seen;
   };
+  /** The same theater, time and format is one time, whoever adds it. */
+  const offer = (plan: StoredPlan, times: ConfirmedPlanTime[]) => times.map(({ links: _links, ...time }) => {
+    const keyOf = ({ format, startsAt, theaterName }: typeof time) =>
+      `${startsAt} ${theaterName} ${format}`.toLowerCase();
+    const same = plan.times.find((other) => keyOf(other) === keyOf(time));
+
+    if (same) return same.id;
+
+    const id = crypto.randomUUID();
+    plan.times.push({ ...time, bookingUrl: null, id, source: null, ticketsUrl: null });
+
+    return id;
+  });
+
   const notYet = async () => {
-    throw new Error('No browser test starts a plan or adds times yet.');
+    throw new Error('No browser test starts a plan yet.');
   };
 
   return {
-    addTimes: notYet,
+    async addTimes(planId, times) {
+      return offer((await use(planId)).plan, times);
+    },
     async answer(planId, timeIds, notThisTime) {
       const { me, plan } = await use(planId);
 
@@ -67,7 +83,11 @@ export function createE2EPlans(
         person.going = person.markedTimeIds.includes(timeId);
       });
     },
-    saveLinks: notYet,
+    async saveLinks(planId, links) {
+      state.plans?.find(({ id }) => id === planId)?.times.forEach((time) => {
+        if (!time.source) Object.assign(time, links.get(time.id));
+      });
+    },
     saveMovie: notYet,
     async setGoing(planId, _timeId, isGoing) {
       (await use(planId)).me!.going = isGoing;

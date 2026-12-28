@@ -5,6 +5,7 @@ import { useRef, useState } from 'react';
 
 import type { PlanView } from '../../../lib/friends/plan-types';
 import { sendFriends, type FriendsAnswer, type FriendsProblem } from '../friends-requests';
+import { TOO_MANY_TIMES, isOffered, readTimeZone, type DraftTime } from './plan-draft';
 import { hasAnswer, withAnswer, withGoing, type PlanAnswerInput } from './plan-words';
 
 type PlanReply = { plan: PlanView } | null;
@@ -24,6 +25,8 @@ function explain({ code, status }: FriendsProblem): string {
       return 'That time has already started.';
     case 'plan_over':
       return 'This plan is over, so it can’t be changed.';
+    case 'too_many_times':
+      return TOO_MANY_TIMES;
     case 'access_denied':
       return 'You can’t change this plan anymore.';
     default:
@@ -127,6 +130,18 @@ export function usePlan(initialPlan: PlanView | null) {
     ) !== null;
   }
 
+  /** Returns whether the plan has these times now. */
+  async function addTimes(times: DraftTime[]): Promise<boolean> {
+    if (!plan || activityRef.current) return false;
+
+    return await change(
+      plan,
+      'changing',
+      (path) => sendFriends('POST', `${path}/times`, { timeZone: readTimeZone(), times }),
+      (now) => now !== null && times.every((time) => isOffered(now.times, time)),
+    ) !== null;
+  }
+
   /** Returns whether the plan is cancelled now. */
   async function cancel(): Promise<boolean> {
     if (!plan || activityRef.current) return false;
@@ -136,5 +151,5 @@ export function usePlan(initialPlan: PlanView | null) {
     ) !== null;
   }
 
-  return { activity, answer, cancel, pick, plan, problem, setGoing };
+  return { activity, addTimes, answer, cancel, pick, plan, problem, setGoing };
 }

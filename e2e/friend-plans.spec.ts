@@ -34,9 +34,13 @@ const createState = (): E2EFriendsState => ({
   }],
 });
 
-const seed = (context: BrowserContext, baseURL: string | undefined) => context.addCookies([{
-  name: E2E_FRIENDS_COOKIE, value: JSON.stringify(createState()), url: baseURL, httpOnly: true, sameSite: 'Lax',
+const seed = (
+  context: BrowserContext, baseURL: string | undefined, state = createState(),
+) => context.addCookies([{
+  name: E2E_FRIENDS_COOKIE, value: JSON.stringify(state), url: baseURL, httpOnly: true, sameSite: 'Lax',
 }]);
+/** Such as 2090-01-06, that many days from now. */
+const dayAhead = (days: number) => new Date(Date.now() + days * 86_400_000).toISOString().slice(0, 10);
 /** Presses something, and waits until the answer is kept. */
 const saveBy = (page: Page, press: () => Promise<void>) =>
   Promise.all([page.waitForResponse((response) => response.request().method() === 'PUT'), press()]);
@@ -116,4 +120,35 @@ test('someone who was asked can drop out and join, but not run the plan', async 
   await expect(page.getByRole('button', { name: 'I’m going' })).toBeEnabled();
   await page.goto('/friends/plans/unknown');
   await expect(page.getByText('This plan isn’t available')).toBeVisible();
+});
+
+test('a friend adds a time from showtimes to a plan', async ({
+  baseURL, context, page, seedAuthenticatedSession,
+}) => {
+  const state = createState();
+  state.plans![0].movie = {
+    ...state.plans![0].movie, releaseDate: dayAhead(-7),
+    showtimesDates: { from: dayAhead(-30), until: dayAhead(30) },
+  };
+  await page.setViewportSize({ width: 375, height: 800 });
+  await seedAuthenticatedSession({ user: 'collaborator' });
+  await seed(context, baseURL, state);
+
+  await page.goto(PLAN_PATH);
+  await page.getByRole('button', { name: 'Add times' }).click();
+  await page.getByLabel('ZIP code').fill('66062');
+  await page.getByRole('button', { name: 'Find theaters' }).click();
+  await page.getByRole('group', { name: 'Day' }).getByRole('button').nth(3).click();
+  await expect(page.getByRole('button', { name: /7:00 PM · Sold out/ })).toBeDisabled();
+  await page.getByRole('button', { name: /1:15 PM at AMC Test Town 12/ }).click();
+  await page.getByRole('button', { name: /3:35 PM at Malco Test Cinema Grill/ }).click();
+  expect(await fitsTheScreen(page)).toBe(true);
+  await page.getByRole('button', { name: 'Add 2 times' }).click();
+
+  await expect(page.getByRole('checkbox', { name: /1:15 PM.*AMC Test Town 12/ })).toBeVisible();
+  await expect(page.getByRole('checkbox', { name: /3:35 PM.*Malco Test Cinema Grill/ })).toBeVisible();
+  await expect(page.getByRole('link', { name: /API Cinéma/ })).toBeVisible();
+  const { plan } = await (await page.request.get(`/api${PLAN_PATH}`)).json();
+  expect(plan.times.map(({ bookingUrl, ticketsUrl }: Record<string, string>) => bookingUrl ?? ticketsUrl))
+    .toEqual(expect.arrayContaining(['https://www.amctheatres.com/showtimes/101', 'https://go.api-cinema.com/c/test']));
 });

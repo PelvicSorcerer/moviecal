@@ -9,8 +9,10 @@ import {
   Alert, Button, ButtonLink, Card, EmptyState, MovieCard, PageHeader, TextLink,
 } from '../../ui';
 import { Disclosure, Question } from '../circle/disclosure';
+import { ChooseTimes } from './choose-times';
 import { PickTime, PickedMessage } from './pick-time';
 import { PlanDays } from './plan-days';
+import { useDraft } from './plan-draft';
 import {
   answerWith, canAnswer, canDropOut, canJoin, canPick, describeAnswers, describeCancelling,
   describeGoing, describeNotified, findPicked, findYou, isMarked, listGoing, showDay, showHour,
@@ -115,11 +117,60 @@ function Picked({ plan, time, changes: { activity, setGoing } }: {
   );
 }
 
+/** Offering more times, also after one is picked. */
+function AddTimes({ plan, showtimesEnabled, changes: { activity, addTimes } }: {
+  changes: PlanChanges;
+  plan: PlanView;
+  showtimesEnabled: boolean;
+}) {
+  const draft = useDraft(plan.times);
+  const { chosen } = draft;
+  const isBusy = activity !== null;
+
+  return (
+    <Card
+      as="section"
+      title="More times"
+      description="Anyone in the plan can add times for everyone to choose from."
+    >
+      <Disclosure label="Add times" variant="secondary">
+        {(close) => (
+          <div className="mt-4 flex flex-col gap-4">
+            <ChooseTimes
+              chosenTitle="Times you’ll add"
+              draft={draft}
+              isBusy={isBusy}
+              movie={plan.movie}
+              showtimesEnabled={showtimesEnabled}
+            />
+            <div className="flex flex-wrap gap-3">
+              <Button
+                variant="primary"
+                disabled={isBusy || chosen.length === 0}
+                onClick={() => {
+                  if (draft.dropStarted()) {
+                    void addTimes(chosen).then((isDone) => { if (isDone) close(); });
+                  }
+                }}
+              >
+                {isBusy ? 'Saving…' : chosen.length === 0
+                  ? 'Choose a time' : `Add ${chosen.length} ${chosen.length === 1 ? 'time' : 'times'}`}
+              </Button>
+              <Button variant="quiet" disabled={isBusy} onClick={close}>Not now</Button>
+            </div>
+          </div>
+        )}
+      </Disclosure>
+    </Card>
+  );
+}
+
 /** One movie plan: answering it, or who is going, and running it for whoever may. */
-export function PlanPageClient({ accountId, initialPlan }: {
+export function PlanPageClient({ accountId, initialPlan, showtimesEnabled = false }: {
   accountId: string;
   /** Null for a plan that isn't there, or isn't the visitor's to see. */
   initialPlan: PlanView | null;
+  showtimesEnabled?: boolean;
 }) {
   const changes = usePlan(initialPlan);
   const { activity, cancel, pick, plan, problem } = changes;
@@ -188,6 +239,10 @@ export function PlanPageClient({ accountId, initialPlan }: {
       </MovieCard>
 
       {time ? <Picked plan={plan} time={time} changes={changes} /> : <Answers plan={plan} changes={changes} />}
+
+      {plan.isOver ? null : (
+        <AddTimes plan={plan} changes={changes} showtimesEnabled={showtimesEnabled} />
+      )}
 
       {plan.canManage ? (
         <Card as="section" title="You run this plan">
