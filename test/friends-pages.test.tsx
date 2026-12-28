@@ -7,7 +7,7 @@ import { CirclePageClient } from '../src/app/friends/circle/circle-page-client';
 import { FriendsPageClient } from '../src/app/friends/friends-page-client';
 import type { CircleView } from '../src/lib/friends';
 
-const router = { push: vi.fn(), refresh: vi.fn() };
+const router = { push: vi.fn(), replace: vi.fn(), refresh: vi.fn() };
 const fetchMock = vi.fn();
 
 vi.mock('next/navigation', () => ({ useRouter: () => router }));
@@ -41,8 +41,8 @@ afterEach(() => {
   vi.resetAllMocks();
 });
 
-const openFriends = () => render(
-  <FriendsPageClient accountId="a" initialCircle={null} lists={undefined} movies={undefined} notice={null} plans={[]} />,
+const openFriends = (notice: string | null = null) => render(
+  <FriendsPageClient accountId="a" initialCircles={[]} lists={undefined} movies={undefined} notice={notice} plans={[]} />,
 );
 
 describe('friends page', () => {
@@ -67,19 +67,45 @@ describe('friends page', () => {
     openFriends();
     start();
 
-    expect((await screen.findByRole('link', { name: 'Film club' })).getAttribute('href')).toBe('/friends/circle');
+    expect((await screen.findByRole('link', { name: 'Film club' })).getAttribute('href')).toBe('/friends/circles/circle');
     expect(screen.getByText('Only you')).toBeTruthy();
   });
 
   it('shows the circle someone turned out to be in', async () => {
     fetchMock
       .mockResolvedValueOnce(answer(409, { code: 'already_in_circle', error: 'x' }))
-      .mockResolvedValueOnce(answer(200, { circle, hasInvite: false }));
+      .mockResolvedValueOnce(answer(200, { circles: [circle] }));
     openFriends();
     start();
 
     expect((await screen.findByRole('alert')).textContent).toContain('You’re already in a circle.');
     expect(screen.getByRole('link', { name: 'Film club' })).toBeTruthy();
+    expect(fetchMock.mock.calls[1][0]).toBe('/api/friends/circles');
+  });
+
+  it('lists every circle in the order given, each opening its own page', () => {
+    const family = { ...circle, id: 'family', members: [ana], name: 'Family' };
+    render(
+      <FriendsPageClient
+        accountId="a" initialCircles={[circle, family]} lists={[]} movies={[]} notice="You left the circle." plans={[]}
+      />,
+    );
+
+    expect(screen.getByRole('heading', { name: 'Your circles' })).toBeTruthy();
+    expect(['Film club', 'Family'].map((name) => screen.getByRole('link', { name }).getAttribute('href')))
+      .toEqual(['/friends/circles/circle', '/friends/circles/family']);
+    expect(screen.getByText('You left the circle.')).toBeTruthy();
+  });
+
+  it('drops the note about the last circle once another is started', async () => {
+    fetchMock.mockResolvedValueOnce(answer(201, { circle }));
+    openFriends('You left the circle.');
+    expect(screen.getByText('You left the circle.')).toBeTruthy();
+    start();
+
+    expect(await screen.findByRole('heading', { name: 'Your circle' })).toBeTruthy();
+    expect(screen.queryByText('You left the circle.')).toBeNull();
+    expect(router.replace).toHaveBeenCalledWith('/friends');
   });
 });
 
@@ -161,6 +187,8 @@ describe('circle page', () => {
     press('Yes, leave');
 
     await vi.waitFor(() => expect(router.push).toHaveBeenCalledWith('/friends?notice=left'));
+    expect(fetchMock.mock.calls.map(([url, { method }]) => `${method} ${url}`))
+      .toEqual(['DELETE /api/friends/circles/circle/me', 'GET /api/friends/circles/circle']);
   });
 
   it.each([
