@@ -4,6 +4,8 @@ Key pages and API routes in the current web app. The shared-list operations belo
 
 ## Frontend pages
 
+A shared link to any page shows one preview, set in `src/app/layout.tsx` with the picture `src/app/opengraph-image.png`. Only a movie's page has its own, with its title and poster. Invite links must keep the shared one: never put a circle, list or person's name in a preview.
+
 - `/` — product overview with sign-up (while new accounts are open), sign-in and movie search links for signed-out visitors; a welcome with direct Search, Watchlists, Friends, and Calendar settings links for signed-in visitors.
 - `/privacy` — public privacy policy, linked from the footer of every page. Change it, and its date, whenever what the app stores or shares changes.
 - `/sign-in` — sign-in with email and password, or with Apple or Google when they are available. `?connect=apple` or `?connect=google` signs in and connects that account.
