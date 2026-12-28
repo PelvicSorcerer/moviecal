@@ -34,6 +34,19 @@ final class ModelDecodingTests: XCTestCase {
         XCTAssertEqual(item.movie.overview, "A hacker discovers the truth.")
     }
 
+    func testShowtimesDatesDecodeWhetherSentNullOrLeftOut() throws {
+        func dates(_ field: String) throws -> ShowtimesDates? {
+            let json = #"{"id":1,"tmdbId":2,"title":"M","releaseDate":"1999-03-31"\#(field)}"#
+            return try decoder.decode(Movie.self, from: Data(json.utf8)).showtimesDates
+        }
+        XCTAssertEqual(
+            try dates(#","showtimesDates":{"from":"1999-03-01","until":"1999-06-29"}"#),
+            ShowtimesDates(from: "1999-03-01", until: "1999-06-29")
+        )
+        XCTAssertNil(try dates(#","showtimesDates":null"#))
+        XCTAssertNil(try dates(""), "As in answers saved before the field existed")
+    }
+
     func testMovieSearchResultDecodesFromContractExampleAndOmitsWatchlistId() throws {
         let json = """
         {

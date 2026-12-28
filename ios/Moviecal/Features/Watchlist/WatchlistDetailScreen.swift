@@ -422,7 +422,7 @@ struct WatchlistDetailContentView: View {
     private func movieRow(_ item: WatchlistItem, canEdit: Bool) -> some View {
         // Any list the person can see can be marked, since marks are their own.
         let hasShowtimes = item.watchedAt == nil
-            && ShowtimesRules.mayBeInTheaters(item.movie.releaseDate, today: today)
+            && item.movie.mayHaveShowtimes(on: today)
         let row = WatchlistMovieRow(
             movie: item.movie,
             isWatched: item.watchedAt != nil,

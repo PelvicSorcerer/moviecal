@@ -23,7 +23,7 @@ extension AppShellSnapshotTests {
                 addedAt: "2026-12-0\(9 - id)T05:00:00.000Z",
                 movie: Movie(
                     id: id, tmdbId: id, title: title, releaseDate: releaseDate, posterPath: nil,
-                    overview: "Only on the movie's page."
+                    overview: "Only on the movie's page.", showtimesDates: ShowtimesFixtures.dates(releaseDate)
                 ),
                 watchedAt: watchedAt
             )

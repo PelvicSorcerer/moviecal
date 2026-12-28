@@ -66,6 +66,8 @@ final class SiriShowtimesService {
     /// The latest answers by TMDb ID, so that redrawing a card asks for nothing.
     private(set) var answers: [Int: SiriShowtimes] = [:]
     private(set) var choiceOutcomes: [Int: MovieChoiceOutcome] = [:]
+    /// The days movies may have showtimes, by TMDb ID, as read on one day.
+    private var checked: [Int: (day: String, dates: ShowtimesDates?)] = [:]
 
     init(
         apiClient: APIClient,
@@ -105,10 +107,49 @@ final class SiriShowtimesService {
     func movies(matching title: String) async throws -> [MovieSearchResult] {
         try requireReady()
         let day = today()
-        let playing = try await watchlist.movies(matching: title, limit: nil)
-            .filter { ShowtimesRules.mayBeInTheaters($0.releaseDate, today: day) }
+        let found = try await watchlist.movies(matching: title, limit: nil)
+            .filter { Self.isWorthChecking($0.releaseDate, today: day) }
+        let ids = try await idsWithShowtimes(among: found.map(\.tmdbId), today: day)
+        let playing = found.filter { ids.contains($0.tmdbId) }
         guard !playing.isEmpty else { throw SiriError.notInTheaters }
         return playing
+    }
+
+    /// Search results don't carry the days, so each movie's details are read. The
+    /// days are never far from the release, so a movie more than a year away from
+    /// its own isn't worth a request.
+    private static func isWorthChecking(_ releaseDate: String?, today: String) -> Bool {
+        guard let releaseDate,
+              let earliest = WatchlistArrangement.day(today, adding: -365),
+              let latest = WatchlistArrangement.day(today, adding: 365)
+        else { return false }
+        return earliest <= releaseDate && releaseDate <= latest
+    }
+
+    /// Fails if any movie can't be checked, because leaving one out could make
+    /// another with the same title look like the one that is meant.
+    private func idsWithShowtimes(among ids: [Int], today: String) async throws -> Set<Int> {
+        try await withThrowingTaskGroup(of: Int?.self) { group in
+            for id in Set(ids) {
+                group.addTask { @MainActor in try await self.hasShowtimes(tmdbId: id, today: today) ? id : nil }
+            }
+            return try await group.reduce(into: []) { found, id in
+                if let id { found.insert(id) }
+            }
+        }
+    }
+
+    private func hasShowtimes(tmdbId: Int, today: String) async throws -> Bool {
+        if let known = checked[tmdbId], known.day == today { return known.dates?.contains(today) == true }
+        do {
+            let dates = try await apiClient.fetchMovieDetails(tmdbId: tmdbId).movie.showtimesDates
+            checked[tmdbId] = (today, dates)
+            return dates?.contains(today) == true
+        } catch APIClientError.notFound {
+            return false
+        } catch {
+            throw SiriWatchlistService.siriError(for: error)
+        }
     }
 
     /// Looks up one day, or the first day the app's own screen would show.
@@ -116,9 +157,10 @@ final class SiriShowtimesService {
         let zip = try requireReady()
         let today = today()
         let releaseDay = movie.releaseDate.map { WatchlistArrangement.day($0) }
-        guard ShowtimesRules.mayBeInTheaters(releaseDay, today: today) else { throw SiriError.notInTheaters }
         let day = date.map { WatchlistArrangement.day($0) } ?? max(releaseDay ?? today, today)
         guard day >= today else { throw SiriError.pastDay }
+        // A saved shortcut comes here without a search.
+        guard try await hasShowtimes(tmdbId: movie.id, today: today) else { throw SiriError.notInTheaters }
 
         do {
             let response = try await apiClient.fetchShowtimes(tmdbId: movie.id, zip: zip, date: day)

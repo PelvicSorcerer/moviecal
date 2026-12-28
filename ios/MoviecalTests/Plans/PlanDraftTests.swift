@@ -20,13 +20,16 @@ final class PlanDraftTests: XCTestCase {
         defaults.removePersistentDomain(forName: suite)
     }
 
-    private func movie(_ releaseDate: String?) -> Movie {
-        Movie(id: 1, tmdbId: 603, title: "The Matrix", releaseDate: releaseDate, posterPath: nil, overview: nil)
+    private func movie(_ releaseDate: String?, isStreaming: Bool = false) -> Movie {
+        Movie(
+            id: 1, tmdbId: 603, title: "The Matrix", releaseDate: releaseDate, posterPath: nil, overview: nil,
+            showtimesDates: isStreaming ? nil : ShowtimesFixtures.dates(releaseDate)
+        )
     }
 
-    private func makeDraft(releaseDate: String? = "2026-12-18") -> PlanDraft {
+    private func makeDraft(releaseDate: String? = "2026-12-18", isStreaming: Bool = false) -> PlanDraft {
         PlanDraft(
-            movie: movie(releaseDate), people: FakePlanServer.friends, wanting: ["Sam", "Priya"],
+            movie: movie(releaseDate, isStreaming: isStreaming), people: FakePlanServer.friends, wanting: ["Sam", "Priya"],
             apiClient: FakeImportServer.makeClient(), savedZip: SavedZipCode(defaults: defaults), today: "2026-12-26",
             now: { self.clock }
         )
@@ -104,7 +107,13 @@ final class PlanDraftTests: XCTestCase {
         XCTAssertEqual(coming.noShowtimesText, "Showtimes aren’t out yet. Type in a time to ask about.")
         XCTAssertEqual(TheaterClock.write(coming.suggestedTime), "2027-03-19T19:00")
         XCTAssertEqual(makeDraft(releaseDate: nil).noShowtimesText, coming.noShowtimesText)
-        XCTAssertNotEqual(makeDraft(releaseDate: "1999-03-31").noShowtimesText, coming.noShowtimesText)
+        let gone = "This movie doesn’t seem to be in theaters. Type in a time to ask about."
+        XCTAssertEqual(makeDraft(releaseDate: "1999-03-31").noShowtimesText, gone)
+        for date in ["2026-12-18", "2027-01-08"] {
+            let streaming = makeDraft(releaseDate: date, isStreaming: true)
+            XCTAssertNil(streaming.showtimes, date)
+            XCTAssertEqual(streaming.noShowtimesText, gone, date)
+        }
         XCTAssertNil(makeDraft().noShowtimesText)
     }
 
