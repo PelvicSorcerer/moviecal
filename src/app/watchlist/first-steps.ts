@@ -4,6 +4,7 @@ import { useEffect, useSyncExternalStore } from 'react';
 
 import { forgetSeenPlans } from '../friends/plans/seen-plans';
 import type { WatchlistOverviewSummary, WatchlistSummary } from '../../lib/watchlist';
+import { forgetFriends } from '../friends/friends-memory';
 
 /**
  * What the Watchlists page offers someone new: a welcome until they have a movie
@@ -100,6 +101,7 @@ export function forgetDeletedAccount() {
 
     if (!accountId) return;
 
+    forgetFriends(accountId);
     window.localStorage.removeItem(STORAGE_KEY_PREFIX + accountId);
     forgetSeenPlans(accountId);
     window.sessionStorage.removeItem(DELETING_ACCOUNT_KEY);

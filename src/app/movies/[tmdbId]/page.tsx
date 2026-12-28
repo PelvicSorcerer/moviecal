@@ -1,7 +1,7 @@
 import type { Metadata } from 'next';
 import { cookies } from 'next/headers';
 import { notFound } from 'next/navigation';
-import { cache } from 'react';
+import { Suspense, cache } from 'react';
 
 import { TOO_MANY_LOOKUPS } from '../../../lib/api/rate-limit';
 import { getOptionalPageSession } from '../../../lib/auth/session';
@@ -29,6 +29,7 @@ import {
 import { parseMovieId } from '../../../lib/tmdb/movie-id';
 import { getMovieListState, listUserWatchlists } from '../../../lib/watchlist';
 import { Alert, PageHeader } from '../../ui';
+import { MovieFriends } from './movie-friends';
 import { MoviePageClient, type MovieStanding } from './movie-page-client';
 
 interface MoviePageProps {
@@ -68,9 +69,10 @@ const loadMovie = cache(async (
 });
 
 /** The visitor's lists and mark: null when signed out, "unavailable" when they can't be read. */
-async function loadStanding(tmdbId: number): Promise<MovieStanding | 'unavailable' | null> {
-  const session = await getOptionalPageSession();
-
+async function loadStanding(
+  session: Awaited<ReturnType<typeof getOptionalPageSession>>,
+  tmdbId: number,
+): Promise<MovieStanding | 'unavailable' | null> {
   if (!session) {
     return null;
   }
@@ -143,20 +145,27 @@ export default async function MoviePage({ params, searchParams }: MoviePageProps
     );
   }
 
-  const standing = await loadStanding(movie.tmdbId);
+  const session = await getOptionalPageSession();
+  const standing = await loadStanding(session, movie.tmdbId);
   // The name of a list is shown only to someone who can open it.
   const originList = origin?.kind === 'list' && standing && standing !== 'unavailable'
     ? standing.watchlists.find(({ id }) => id === origin.watchlistId)
     : undefined;
   const back = origin && originList
     ? { href: origin.href, label: originList.name }
-    : { href: origin?.kind === 'search' ? origin.href : '/search', label: 'Search' };
+    : origin?.kind === 'friends' ? { href: origin.href, label: 'Friends' }
+      : { href: origin?.kind === 'search' ? origin.href : '/search', label: 'Search' };
 
   return (
     <MoviePageClient
       // Next.js keeps the state when only the address changes.
       key={movie.tmdbId}
       back={back}
+      friends={session ? (
+        <Suspense fallback={null}>
+          <MovieFriends session={session} tmdbId={movie.tmdbId} />
+        </Suspense>
+      ) : null}
       movie={movie}
       showtimesEnabled={areShowtimesConfigured()}
       signInHref={`/sign-in?next=${encodeURIComponent(moviePageHref(movie.tmdbId, origin?.href))}`}

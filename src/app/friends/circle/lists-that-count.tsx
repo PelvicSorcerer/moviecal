@@ -1,10 +1,11 @@
 'use client';
 
 import { useRouter } from 'next/navigation';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import type { CountableList } from '../../../lib/friends';
 import { Alert, Button, Card } from '../../ui';
+import { answerListsQuestion, noteListChange, type Place } from '../friends-memory';
 import { describeProblem, mayHaveWorked, sendFriends } from '../friends-requests';
 
 const SWITCH = 'h-6 w-11 shrink-0 cursor-pointer appearance-none rounded-full bg-line-strong transition-colors '
@@ -14,11 +15,12 @@ const SWITCH = 'h-6 w-11 shrink-0 cursor-pointer appearance-none rounded-full bg
 const getLists = () => sendFriends<{ lists: CountableList[] }>('GET', '/lists');
 
 /** Which of the person's lists count as movies they want to see. */
-export function ListsThatCount({ initialLists, onGone }: {
+export function ListsThatCount({ initialLists, onGone, place }: {
   /** Null when they couldn't be loaded. */
   initialLists: CountableList[] | null;
   /** The person turned out to be in no circle. */
   onGone: () => void;
+  place: Place;
 }) {
   const router = useRouter();
   const [lists, setLists] = useState(initialLists);
@@ -27,6 +29,12 @@ export function ListsThatCount({ initialLists, onGone }: {
   const savingRef = useRef(new Set<string>());
   const [isLoading, setIsLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const { accountId, memberId } = place;
+
+  useEffect(() => {
+    // Chosen before, perhaps in the app.
+    if (lists?.some(({ counts }) => counts)) answerListsQuestion({ accountId, memberId });
+  }, [accountId, lists, memberId]);
 
   async function load() {
     setIsLoading(true);
@@ -63,7 +71,10 @@ export function ListsThatCount({ initialLists, onGone }: {
     }
 
     const list = now.data.lists.find((each) => each.id === id);
-    setLists(now.data.lists);
+    // Only this one, because another may have been saved since that was read.
+    setLists((current) => current && current.flatMap((each) => (
+      each.id !== id ? [each] : list ? [list] : []
+    )));
 
     if (!list) setErrorMessage(`You’re no longer on ${name}.`);
     else if (list.counts !== counts) {
@@ -78,10 +89,13 @@ export function ListsThatCount({ initialLists, onGone }: {
     savingRef.current.add(list.id);
     setWanted((current) => ({ ...current, [list.id]: counts }));
     setErrorMessage(null);
+    noteListChange(place);
     await save(list, counts);
+    // The Friends page may have been opened in between.
+    noteListChange(place);
     savingRef.current.delete(list.id);
     setWanted(({ [list.id]: _saved, ...others }) => others);
-    // Otherwise Back and Forward show the pages as they were before.
+    // Otherwise the Friends page shows the movies as they were before.
     router.refresh();
   }
 

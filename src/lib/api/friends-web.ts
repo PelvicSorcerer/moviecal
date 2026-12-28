@@ -9,7 +9,9 @@ import {
 } from '../auth/session';
 import { hasE2EAuthenticatedSession } from '../e2e/fixtures';
 import { createE2EFriends } from '../e2e/friends';
-import { createServerSupabaseClient } from '../supabase/server';
+import { listFriendsForMovie } from '../friends';
+import { createServerSupabaseClient, createServerSupabaseServiceRoleClient } from '../supabase/server';
+import { createSupabaseWatchlistRepository } from '../supabase/watchlist';
 import {
   answerFriends,
   createFriendsActor,
@@ -73,4 +75,35 @@ export async function getOptionalFriendsPageActor(): Promise<FriendsActor | null
     { accessToken: session.accessToken, userId: session.user.id },
     await cookies(),
   ).actor;
+}
+
+/**
+ * The friends who want to see a movie too. Empty for someone in no circle, and
+ * when that can't be read, so that the movie's page works all the same.
+ */
+export async function listFriendsForMoviePage(
+  { accessToken, user }: { accessToken: string; user: { id: string } },
+  tmdbId: number,
+): Promise<Array<{ id: string; name: string }>> {
+  try {
+    const reader = await cookies();
+    const { actor } = createWebActor({ accessToken, userId: user.id }, reader);
+    const findMovieId = async () => {
+      // A browser test's movies have the same id in both places.
+      if (hasE2EAuthenticatedSession(reader)) return tmdbId;
+
+      const movie = await createSupabaseWatchlistRepository({
+        adminClient: createServerSupabaseServiceRoleClient(),
+        userClient: createServerSupabaseClient(accessToken),
+      }).findMovieByTmdbId(tmdbId);
+
+      return movie?.id ?? null;
+    };
+
+    return await listFriendsForMovie({ ...actor, findMovieId }) ?? [];
+  } catch {
+    console.error('[friends] Could not read who wants to see a movie.');
+
+    return [];
+  }
 }

@@ -25,6 +25,7 @@ const denied = () => answer(403, { code: 'access_denied', error: 'Friends circle
 const press = (name: string) => fireEvent.click(screen.getByRole('button', { name }));
 const open = (hasInvite = false, changes: Partial<CircleView> = {}) => render(
   <CirclePageClient
+    accountId="account-1"
     initialCircle={{ ...circle, ...changes }}
     initialHasInvite={hasInvite}
     initialLists={[]}
@@ -38,6 +39,10 @@ afterEach(() => {
   vi.resetAllMocks();
 });
 
+const openFriends = () => render(
+  <FriendsPageClient accountId="a" initialCircle={null} lists={undefined} movies={undefined} notice={null} plans={[]} />,
+);
+
 describe('friends page', () => {
   const start = () => {
     fireEvent.change(screen.getByLabelText('Circle’s name'), { target: { value: 'Film club' } });
@@ -46,7 +51,7 @@ describe('friends page', () => {
   };
 
   it('asks for both names before it sends anything', () => {
-    render(<FriendsPageClient accountId="a" initialCircle={null} notice={null} plans={[]} />);
+    openFriends();
     fireEvent.change(screen.getByLabelText('Your name'), { target: { value: 'a'.repeat(41) } });
     press('Start circle');
 
@@ -57,7 +62,7 @@ describe('friends page', () => {
 
   it('starts a circle and shows its row', async () => {
     fetchMock.mockResolvedValueOnce(answer(201, { circle: { ...circle, members: [ana] } }));
-    render(<FriendsPageClient accountId="a" initialCircle={null} notice={null} plans={[]} />);
+    openFriends();
     start();
 
     expect((await screen.findByRole('link', { name: 'Film club' })).getAttribute('href')).toBe('/friends/circle');
@@ -68,7 +73,7 @@ describe('friends page', () => {
     fetchMock
       .mockResolvedValueOnce(answer(409, { code: 'already_in_circle', error: 'x' }))
       .mockResolvedValueOnce(answer(200, { circle, hasInvite: false }));
-    render(<FriendsPageClient accountId="a" initialCircle={null} notice={null} plans={[]} />);
+    openFriends();
     start();
 
     expect((await screen.findByRole('alert')).textContent).toContain('You’re already in a circle.');

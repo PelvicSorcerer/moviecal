@@ -67,7 +67,8 @@ function NewInvite({ invite }: { invite: CircleInvite }) {
 }
 
 /** Who is in the circle, inviting, the lists that count, names and leaving. */
-export function CirclePageClient({ initialCircle, initialHasInvite, initialLists }: {
+export function CirclePageClient({ accountId, initialCircle, initialHasInvite, initialLists }: {
+  accountId: string;
   initialCircle: CircleView;
   initialHasInvite: boolean;
   /** Null when they couldn't be loaded. */
@@ -316,7 +317,11 @@ export function CirclePageClient({ initialCircle, initialHasInvite, initialLists
         </Card>
       ) : null}
 
-      <ListsThatCount initialLists={initialLists} onGone={() => goToFriends('gone')} />
+      <ListsThatCount
+        initialLists={initialLists}
+        onGone={() => goToFriends('gone')}
+        place={{ accountId, memberId: you?.id ?? '' }}
+      />
 
       <Card as="section" flush title="Circle settings">
         <ul className="divide-y divide-line border-t border-line px-4 sm:px-6 [&>li]:flex [&>li]:flex-wrap [&>li]:py-2">
