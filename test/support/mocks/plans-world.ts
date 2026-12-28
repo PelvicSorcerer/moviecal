@@ -30,8 +30,9 @@ export function createPlansWorld(friends: ReturnType<typeof createFriendsWorld>)
 
   function repositoryFor(actorId: string): FriendPlansRepository {
     const see = async (planId: string) => {
-      const circle = await friends.repositoryFor(actorId).getOwnCircle(actorId);
       const plan = plans.get(planId);
+      const circle = (await friends.repositoryFor(actorId).listOwnCircles(actorId))
+        .find(({ id }) => id === plan?.circleId);
       if (!circle || !plan) return null;
       const members = circle.members.map(({ id }) => id);
       if (!members.includes(plan.startedBy ?? '')) plan.startedBy = null;
@@ -83,11 +84,15 @@ export function createPlansWorld(friends: ReturnType<typeof createFriendsWorld>)
         me!.going = isGoing;
       },
       async start({ id, memberIds, movieId, times }) {
-        const own = friends.memberIdOf(actorId);
         const plan = plans.get(id);
+        const circles = await friends.repositoryFor(actorId).listOwnCircles(actorId);
+        const circle = circles.find((each) => each.id === plan?.circleId) ?? circles
+          .find(({ members }) => members.some((member) => memberIds.includes(member.id)))!;
+        const own = circle.ownMemberId;
         if (plan && plan.startedBy !== own) throw accessDenied();
         if (!plan) {
           plans.set(id, {
+            circleId: circle.id,
             id,
             movie: [...movies.values()].find((movie) => movie.id === movieId)!,
             people: [own, ...memberIds].map((memberId) => ({

@@ -228,9 +228,10 @@ The token is a secret. Send it only in the body, never in a path or query string
 Bearer-only (MOV-637, MOV-703). A person can be in up to 10 circles, always in the order they joined them. The rules are in `docs/technical/data-model.md`.
 
 - `/api/v1/friends/circles` and everything under it name the circle, and touch no other. New code uses these.
+- `/api/v1/friends/plans`, below, covers the plans of every circle, and each plan says which one it is with.
 - The other endpoints don't name one, and act on the caller's **first circle**: the one they joined earliest or, once they have left that, the next. App builds up to 17 use them, so they keep their paths, bodies and answers. For someone in one circle or none, that is all there is.
 
-Circles know nothing of each other. Someone in two of the caller's circles is two members with two ids, and no answer says that they are the same person. Only `GET /api/v1/friends/circles` says that the caller is in several.
+Circles know nothing of each other. Someone in two of the caller's circles is two members with two ids, and no answer says that they are the same person. Only the caller is told which circles they are in.
 
 A `Circle` is what the caller sees of it:
 
@@ -310,7 +311,7 @@ Refusals carry a `code` beside `error`:
 
 ### Movie plans
 
-Bearer-only (MOV-644, MOV-653). A plan is to see one movie with some of the caller's circle. Only the people in it can see it; once whoever started it is gone, the person in charge of the circle can too, and manages it. The rules are in `docs/technical/data-model.md`.
+Bearer-only (MOV-644, MOV-653, MOV-693). A plan is to see one movie with some of one of the caller's circles. These endpoints cover the plans of every circle, also for app builds that know only the first. Only the people in it can see it; once whoever started it is gone, the person in charge of the circle can too, and manages it. The rules are in `docs/technical/data-model.md`.
 
 A `Plan` is what the caller sees of it:
 
@@ -321,6 +322,7 @@ A `Plan` is what the caller sees of it:
     "id": 12, "tmdbId": 603, "title": "The Matrix", "releaseDate": "1999-03-31",
     "posterPath": "/matrix.jpg", "overview": "A hacker discovers the truth.", "imdbId": "tt0133093"
   },
+  "circle": { "id": "circle-id", "name": "Film club" },
   "startedBy": "member-id",
   "canManage": true,
   "people": [
@@ -347,7 +349,8 @@ A `Plan` is what the caller sees of it:
 ```
 
 - Every field is always present, except `movie.imdbId`, which is left out when unknown, and `movie.showtimesDates`, left out when the movie has none. `releaseDate`, `posterPath`, `overview`, `startedBy`, `going`, `city`, `format`, `bookingUrl`, `ticketsUrl` and `pickedTimeId` can be `null`.
-- `people`, `startedBy` and `markedBy` use the member ids and names of `GET /api/v1/friends`. Until MOV-693, plans are for the first circle only. `people` comes longest in the circle first. `startedBy` is `null` once that person is gone.
+- `circle` is the caller's circle that the plan is with (app builds up to 17 ignore it). It never changes. Show its name only to someone in several.
+- `people`, `startedBy` and `markedBy` use that circle's member ids and names. `people` comes longest in the circle first. `startedBy` is `null` once that person is gone.
 - `canManage`: the caller can pick, change and cancel. Someone who manages a plan they were never asked to is not in `people`, and can't answer or go.
 - `answer` is `"none"`, `"times"` or `"not_this_time"`. `going` is `null` until a time is picked.
 - `times` comes soonest first. `startsAt` is the theater's own clock, with no offset; show it as it is. `isPast` is worked out with `timeZone`. Link `bookingUrl`, or else `ticketsUrl`.
@@ -357,7 +360,7 @@ A `Plan` is what the caller sees of it:
 
 | Request | Who | Body | Answer |
 | --- | --- | --- | --- |
-| `GET /api/v1/friends/plans` | anyone | | `200` `{ plans: Plan[] }`: those not over, the one coming up first at the top; `[]` for someone in no circle |
+| `GET /api/v1/friends/plans` | anyone | | `200` `{ plans: Plan[] }`: those not over, of every circle, the one coming up first at the top; `[]` for someone in no circle |
 | `POST /api/v1/friends/plans` | anyone in a circle | `{ id, tmdbId, memberIds, timeZone, times }` | `201` `{ plan }` |
 | `GET /api/v1/friends/plans/{id}` | who can see it | | `200` `{ plan }`, also when it is over |
 | `DELETE /api/v1/friends/plans/{id}` | who manages it | | `204`; cancels it for everyone |
@@ -366,7 +369,7 @@ A `Plan` is what the caller sees of it:
 | `PUT /api/v1/friends/plans/{id}/pick` | who manages it | `{ timeId }` | `200` `{ plan }` |
 | `PUT /api/v1/friends/plans/{id}/going` | people in it | `{ timeId, going }` | `200` `{ plan }` |
 
-- **Starting.** The app makes up `id`, a UUID, and keeps it until it gets an answer: the same request again makes no second plan. A repeat adds any new times, but keeps the people first asked. `memberIds` are the friends to ask, at least one; the caller is always in the plan.
+- **Starting.** The app makes up `id`, a UUID, and keeps it until it gets an answer: the same request again makes no second plan. A repeat adds any new times, but keeps the people first asked. `memberIds` are the friends to ask, at least one; the caller is always in the plan. They must all be from one circle, which is then the plan's, so no field names it. The same movie can have a plan in each circle.
 - **Times.** 1 to 50 in a request, and 50 in a plan. `timeZone` is the phone's, such as `America/Chicago`. Each time is:
 
   ```json
@@ -394,7 +397,7 @@ Refusals carry a `code` beside `error`:
 | `400` | `invalid_input` | A missing or bad field, or nobody asked |
 | `403` | `access_denied` | Starting while in no circle; managing a plan someone else runs; answering or going without having been asked |
 | `404` | `plan_not_found` | No such plan, cancelled, or not the caller's to see: the same answer for all. After `DELETE`, treat it as done |
-| `404` | `member_not_found` | Someone asked is not in the circle |
+| `404` | `member_not_found` | Someone asked is in none of the caller's circles, or not in the same one as the others. Nothing is started. Read the circle again |
 | `404` | `movie_not_found` | TMDb doesn't know the movie |
 | `404` | `time_not_found` | The plan has no such time |
 | `409` | `time_past` | Offering, marking, picking or joining a time that has started |

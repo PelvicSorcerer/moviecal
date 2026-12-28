@@ -24,6 +24,7 @@ const time = (id: string, startsAt: string, change: object = {}) => ({
 });
 const plan: PlanView = {
   canManage: false,
+  circle: { id: 'circle', name: 'Film club' },
   credits: [{ name: 'API Cinéma', url: 'https://api-cinema.com' }],
   id: 'plan-1',
   isOver: false,

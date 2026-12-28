@@ -16,7 +16,7 @@ const time = (id: string, startsAt: string) => ({
 });
 /** A plan as Ana sees it. */
 const plan = (people: Person[], change: Partial<PlanView> = {}): PlanView => ({
-  canManage: true, credits: [], id: 'plan-id', isOver: false,
+  canManage: true, circle: { id: 'circle', name: 'Film club' }, credits: [], id: 'plan-id', isOver: false,
   movie: { id: 1, overview: null, posterPath: null, releaseDate: null, title: 'Dune: Part Three', tmdbId: 2 },
   people, pickedTimeId: null, startedBy: 'ana',
   times: [time('sat', '2027-01-09T19:00'), time('sun', '2027-01-10T00:05')], ...change,
