@@ -57,7 +57,7 @@ test('someone can start a circle, invite, rename and leave', async ({ page, seed
   await expect(page).toHaveURL('/friends');
 });
 
-test('someone can choose which shared lists count', async ({ context, baseURL, page, seedAuthenticatedSession }) => {
+test('someone can choose which shared lists to compare', async ({ context, baseURL, page, seedAuthenticatedSession }) => {
   const id = '00000000-0000-4000-8000-000000000001';
   const state: E2EFriendsState = {
     circles: [{
@@ -74,7 +74,7 @@ test('someone can choose which shared lists count', async ({ context, baseURL, p
   }]);
 
   await page.goto('/friends/circle');
-  await expect(page.getByText('Always counts')).toBeVisible();
+  await expect(page.getByText('Always compared')).toBeVisible();
   const friday = page.getByRole('switch', { name: 'Friday movie night' });
   await expect(friday).not.toBeChecked();
   const saved = page.waitForResponse(`**/api/friends/lists/${id}`);

@@ -7,7 +7,7 @@ import { CirclePageClient } from './circle-page-client';
 
 export const metadata: Metadata = {
   title: 'Friends circle',
-  description: 'Who is in your friends circle, its invite link, and your lists that count.',
+  description: 'Who is in your friends circle, its invite link, and which of your lists to compare.',
 };
 
 export default async function CirclePage() {

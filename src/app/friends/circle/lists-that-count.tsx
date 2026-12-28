@@ -104,14 +104,14 @@ export function ListsThatCount({ initialLists, onGone, place }: {
       as="section"
       id="lists-that-count"
       className="scroll-mt-4"
-      title="Lists that count"
-      description="Choose which of your lists have movies you want to see. Movies on lists that count are the ones you want to see, until you mark them watched."
+      title="Lists to compare"
+      description="Choose which of your lists to compare with your circle’s."
     >
       {errorMessage ? <Alert tone="error" className="mb-4">{errorMessage}</Alert> : null}
       <ul className="divide-y divide-line border-y border-line">
         <li className="flex min-h-14 flex-wrap items-center justify-between gap-x-4 py-2">
           <span className="text-sm font-medium text-ink">My Watchlist</span>
-          <span className="text-sm text-muted">Always counts</span>
+          <span className="text-sm text-muted">Always compared</span>
         </li>
         {lists?.map((list) => (
           <li key={list.id}>
@@ -141,8 +141,8 @@ export function ListsThatCount({ initialLists, onGone, place }: {
         ) : (
           <p>
             {lists.length === 0
-              ? 'You’re not on any shared lists. When you are, you can choose here whether they count.'
-              : 'Everything on a list you turn on counts, whoever added it. Friends see only the movies you have in common, never the list.'}
+              ? 'You’re not on any shared lists. When you are, you can choose here whether to compare them.'
+              : 'MovieCal compares these lists with your friends’ lists to find movies you both want to see. Friends see only the movies you have in common, not the whole list. Movies you’ve watched are left out.'}
           </p>
         )}
       </div>
