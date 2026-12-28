@@ -1,12 +1,14 @@
 import type { FriendsActor } from '../api/friends';
 import { createAccessTokenCookieOptions, type CookieValueReader } from '../auth/cookies';
 import { FriendsError, accessDenied, type FriendsRepository } from '../friends';
+import type { StoredPlan } from '../friends/plan-types';
 import {
   E2E_COOKIE_MAX_AGE_SECONDS,
   E2E_FRIENDS_COOKIE,
   isE2ETestModeEnabled,
   readE2EWatchlists,
 } from './fixtures';
+import { createE2EPlans } from './friend-plans';
 
 interface E2ECircle {
   id: string;
@@ -21,6 +23,7 @@ export interface E2EFriendsState {
   circles: E2ECircle[];
   /** The shared lists that people chose to count. Everyone here is on them. */
   counted?: Array<{ memberId: string; watchlistId: string }>;
+  plans?: StoredPlan[];
 }
 
 const INVITE_LIFETIME_MS = 7 * 24 * 60 * 60 * 1000;
@@ -168,13 +171,13 @@ export function createE2EFriends(reader: CookieValueReader, userId: string): {
   save: (response: { cookies: { set(...args: any[]): unknown } }) => void;
 } {
   const state = readE2EFriends(reader);
+  const repository = createRepository(state, reader, userId);
 
   return {
     actor: {
       notify: () => {},
-      // No browser test has movie plans yet.
-      plans: {} as FriendsActor['plans'],
-      repository: createRepository(state, reader, userId),
+      plans: createE2EPlans(state, repository, userId),
+      repository,
       userId,
     },
     save(response) {

@@ -2,7 +2,11 @@ import { cookies } from 'next/headers';
 import { NextResponse, type NextRequest } from 'next/server';
 
 import type { CookieValueReader } from '../auth/cookies';
-import { authenticateApiRequest, requireAuthenticatedPageSession } from '../auth/session';
+import {
+  authenticateApiRequest,
+  getOptionalPageSession,
+  requireAuthenticatedPageSession,
+} from '../auth/session';
 import { hasE2EAuthenticatedSession } from '../e2e/fixtures';
 import { createE2EFriends } from '../e2e/friends';
 import { createServerSupabaseClient } from '../supabase/server';
@@ -59,4 +63,14 @@ export async function requireFriendsPageActor(path: string): Promise<FriendsActo
   const { accessToken, user } = await requireAuthenticatedPageSession(path);
 
   return createWebActor({ accessToken, userId: user.id }, await cookies()).actor;
+}
+
+/** The same for a page anyone can open: null for someone signed out. */
+export async function getOptionalFriendsPageActor(): Promise<FriendsActor | null> {
+  const session = await getOptionalPageSession();
+
+  return session && createWebActor(
+    { accessToken: session.accessToken, userId: session.user.id },
+    await cookies(),
+  ).actor;
 }
