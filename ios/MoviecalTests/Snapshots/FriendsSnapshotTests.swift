@@ -26,7 +26,8 @@ extension AppShellSnapshotTests {
     ].enumerated().map { id, movie in
         SharedMovie(
             movie: Movie(id: id, tmdbId: id, title: movie.0, releaseDate: movie.1, posterPath: nil, overview: nil,
-                         showtimesDates: ShowtimesFixtures.dates(movie.1)),
+                         showtimesDates: ShowtimesFixtures.dates(movie.1),
+                         theaterStatus: ShowtimesFixtures.status(movie.1, today: "2026-12-26")),
             memberIds: movie.2
         )
     }

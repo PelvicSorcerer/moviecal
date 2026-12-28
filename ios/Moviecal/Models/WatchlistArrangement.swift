@@ -39,9 +39,6 @@ struct WatchlistArrangement: Equatable {
     var sort = WatchlistSort.releaseSoonest
     var filter = WatchlistFilter.all
 
-    /// How long after its release date a movie is assumed to stay in theaters.
-    static let theatricalRunDays = 45
-
     /// The device's local date as `yyyy-MM-dd`, the form release dates take.
     static func day(_ date: Date = .now, timeZone: TimeZone = .current) -> String {
         var calendar = Calendar(identifier: .gregorian)
@@ -62,11 +59,10 @@ struct WatchlistArrangement: Equatable {
     func groups(of items: [WatchlistItem], today: String) -> (current: [WatchlistItem], leftTheaters: [WatchlistItem]) {
         let shown = items.filter { matches($0, today: today) }
         guard sort == .releaseSoonest else { return (shown.sorted(by: isOrderedBefore), []) }
-        let cutoff = Self.theatersCutoff(today: today)
         let latestFirst = WatchlistArrangement(sort: .releaseLatest)
         return (
-            shown.filter { !Self.hasLeftTheaters($0, cutoff: cutoff) }.sorted(by: isOrderedBefore),
-            shown.filter { Self.hasLeftTheaters($0, cutoff: cutoff) }.sorted(by: latestFirst.isOrderedBefore)
+            shown.filter { !$0.movie.hasLeftTheaters }.sorted(by: isOrderedBefore),
+            shown.filter { $0.movie.hasLeftTheaters }.sorted(by: latestFirst.isOrderedBefore)
         )
     }
 
@@ -74,10 +70,6 @@ struct WatchlistArrangement: Equatable {
         if filter == .all { return true }
         guard let releaseDate = item.movie.knownReleaseDate else { return false }
         return filter == .upcoming ? releaseDate > today : releaseDate <= today
-    }
-
-    private static func theatersCutoff(today: String) -> String {
-        day(today, adding: -theatricalRunDays) ?? ""
     }
 
     /// The `yyyy-MM-dd` day that many days after `day`, or nil if `day` isn't one.
@@ -91,11 +83,6 @@ struct WatchlistArrangement: Equatable {
               let result = calendar.date(byAdding: .day, value: days, to: date)
         else { return nil }
         return Self.day(result, timeZone: utc)
-    }
-
-    private static func hasLeftTheaters(_ item: WatchlistItem, cutoff: String) -> Bool {
-        guard let releaseDate = item.movie.knownReleaseDate else { return false }
-        return releaseDate < cutoff
     }
 
     private func isOrderedBefore(_ left: WatchlistItem, _ right: WatchlistItem) -> Bool {

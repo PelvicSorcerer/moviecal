@@ -47,6 +47,20 @@ final class ModelDecodingTests: XCTestCase {
         XCTAssertNil(try dates(""), "As in answers saved before the field existed")
     }
 
+    func testTheaterStatusDecodesWhateverTheServerSends() throws {
+        func status(_ field: String) throws -> TheaterStatus? {
+            let json = #"{"id":1,"tmdbId":2,"title":"M","releaseDate":"1999-03-31"\#(field)}"#
+            return try decoder.decode(Movie.self, from: Data(json.utf8)).theaterStatus
+        }
+        for (name, expected) in [
+            ("playing", TheaterStatus.playing), ("upcoming", .upcoming), ("left", .left), ("unknown", .unknown),
+            ("something-new", .unknown),
+        ] {
+            XCTAssertEqual(try status(#","theaterStatus":"\#(name)""#), expected)
+        }
+        XCTAssertNil(try status(""), "As in answers saved before the field existed")
+    }
+
     func testMovieSearchResultDecodesFromContractExampleAndOmitsWatchlistId() throws {
         let json = """
         {

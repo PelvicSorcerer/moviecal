@@ -78,7 +78,8 @@ final class MoviePageViewModel {
             overview: details?.overview ?? known.overview,
             imdbId: details?.imdbId ?? known.imdbId,
             // Once loaded, no days means no showtimes.
-            showtimesDates: details == nil ? known.showtimesDates : details?.showtimesDates
+            showtimesDates: details == nil ? known.showtimesDates : details?.showtimesDates,
+            theaterStatus: details == nil ? known.theaterStatus : details?.theaterStatus
         )
     }
 

@@ -52,14 +52,13 @@ struct SharedMovieRow: Equatable, Identifiable {
     static func rows(
         for shared: [SharedMovie], in circle: FriendCircle, new: Set<Int> = [], today: String = WatchlistArrangement.day()
     ) -> [SharedMovieRow] {
-        let cutoff = WatchlistArrangement.day(today, adding: -WatchlistArrangement.theatricalRunDays) ?? today
         let friends = circle.members.filter { !$0.isYou }
 
         /// The group a movie belongs to, and its date.
         func place(_ movie: Movie) -> (group: Int, date: String) {
             guard let date = movie.releaseDate, !date.isEmpty else { return (3, "") }
             if date > today { return (1, date) }
-            return (date >= cutoff && movie.mayHaveShowtimes(on: today) ? 0 : 2, date)
+            return (movie.isInTheaters(on: today) ? 0 : 2, date)
         }
 
         return shared.compactMap { entry in

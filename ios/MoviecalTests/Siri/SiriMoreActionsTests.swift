@@ -97,12 +97,15 @@ final class SiriMoreActionsTests: XCTestCase {
     }
 
     /// Every movie has a wide run, unless it is only streaming.
-    private func stubDetails(_ movies: [(id: Int, date: String)], streaming: Set<Int> = []) {
+    private func stubDetails(
+        _ movies: [(id: Int, date: String)], streaming: Set<Int> = [], status: TheaterStatus = .unknown
+    ) {
         for (id, date) in movies {
             let dates = streaming.contains(id) ? nil : ShowtimesFixtures.dates(date)
             let field = dates.map { #"{"from":"\#($0.from)","until":"\#($0.until)"}"# } ?? "null"
             replies["GET movies/\(id)"] = (200, """
-            {"movie":{"title":"M","releaseDate":"\(date)","showtimesDates":\(field),"genres":[],"directors":[],"cast":[]},
+            {"movie":{"title":"M","releaseDate":"\(date)","showtimesDates":\(field),
+            "theaterStatus":"\(status.rawValue)","genres":[],"directors":[],"cast":[]},
             "lists":[],"watchedAt":null}
             """)
         }
@@ -246,7 +249,10 @@ final class SiriMoreActionsTests: XCTestCase {
                 + "AMC times aren’t available right now."
         )
         XCTAssertEqual(showtimes.answers[603], answer)
-        XCTAssertEqual(requests, ["GET movies/search", "GET movies/603", "GET showtimes"], "Details are read once")
+        XCTAssertEqual(
+            requests.sorted(), ["GET movies/19995", "GET movies/603", "GET movies/search", "GET showtimes"],
+            "Details are read once"
+        )
     }
 
     func testTwoMoviesInTheatersAreOfferedAndATapShowsOne() async throws {
@@ -322,6 +328,19 @@ final class SiriMoreActionsTests: XCTestCase {
         let saved = MovieEntity(watchlist.movies(ids: [1])[0])
         await assertThrows(.notInTheaters) { _ = try await self.showtimes.showtimes(for: saved, on: nil) }
         XCTAssertFalse(requests.contains("GET showtimes"))
+    }
+
+    func testWhatTheServerFoundDecidesWhateverTheDates() async throws {
+        stubSearch([(1, "The Matrix", "1999-03-31"), (2, "The Matrix", "2026-12-18")])
+        stubDetails([(1, "1999-03-31")], status: .playing)
+        stubDetails([(2, "2026-12-18")], status: .left)
+        stubShowtimes()
+
+        let match = try await showtimes.movies(titled: "The Matrix", year: nil)
+        guard case .clear(let movie) = match else { return XCTFail("Only one is playing") }
+        XCTAssertEqual(movie.tmdbId, 1)
+        _ = try await showtimes.showtimes(for: MovieEntity(movie), on: nil)
+        XCTAssertEqual(requests.last, "GET showtimes")
     }
 
     func testAMovieThatCannotBeCheckedIsNotGuessedAt() async {

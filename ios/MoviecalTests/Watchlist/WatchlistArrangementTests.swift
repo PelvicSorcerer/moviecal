@@ -5,11 +5,12 @@ import XCTest
 final class WatchlistArrangementTests: XCTestCase {
     private let today = "2026-06-20"
 
-    private func item(_ id: String, added: String = "2026-06-13T05:00:00.000Z", title: String = "Movie", release: String?) -> WatchlistItem {
+    private func item(_ id: String, added: String = "2026-06-13T05:00:00.000Z", title: String = "Movie", release: String?, status: TheaterStatus? = nil) -> WatchlistItem {
         WatchlistItem(
             id: id,
             addedAt: added,
-            movie: Movie(id: 1, tmdbId: 1, title: title, releaseDate: release, posterPath: nil, overview: nil)
+            movie: Movie(id: 1, tmdbId: 1, title: title, releaseDate: release, posterPath: nil, overview: nil,
+                         theaterStatus: status)
         )
     }
 
@@ -58,23 +59,30 @@ final class WatchlistArrangementTests: XCTestCase {
         XCTAssertEqual(ids(.releaseLatest, of: list), ["future", "another-unknown", "unknown"])
     }
 
-    func testSoonestFirstPutsMoviesReleasedMoreThan45DaysAgoBelowTheRest() {
+    func testSoonestFirstPutsMoviesThatLeftTheatersBelowTheRest() {
         let list = [
-            item("old", release: "1999-03-31"),
-            item("day-46", release: "2026-05-05"),
-            item("day-45", release: "2026-05-06"),
-        ] + items
+            item("old", release: "1999-03-31", status: .left),
+            item("streaming", release: "2026-06-18", status: .left),
+            item("long-run", release: "2025-12-19", status: .playing),
+            item("back-again", release: "1980-05-21", status: .playing),
+            item("unchecked", release: "2026-01-16", status: .unknown),
+            item("older-server", release: "2026-01-17"),
+            item("on-sale", release: "2026-06-26", status: .playing),
+            item("coming", release: "2026-12-18", status: .upcoming),
+            item("undated", release: nil, status: .upcoming),
+        ]
         func groups(_ sort: WatchlistSort, _ filter: WatchlistFilter = .all) -> [[String]] {
             let groups = WatchlistArrangement(sort: sort, filter: filter).groups(of: list, today: today)
             return [groups.current.map(\.id), groups.leftTheaters.map(\.id)]
         }
+        let out = ["back-again", "long-run", "unchecked", "older-server"]
+        let ahead = ["on-sale", "coming"]
+        let left = ["streaming", "old"]
 
-        XCTAssertEqual(groups(.releaseSoonest), [["day-45", "past", "today", "future", "unknown"], ["day-46", "old"]])
-        XCTAssertEqual(groups(.releaseSoonest, .released), [["day-45", "past", "today"], ["day-46", "old"]])
-        XCTAssertEqual(groups(.releaseSoonest, .upcoming), [["future"], []])
-        XCTAssertEqual(
-            ids(.releaseSoonest, of: list), ["day-45", "past", "today", "future", "unknown", "day-46", "old"]
-        )
+        XCTAssertEqual(groups(.releaseSoonest), [out + ahead + ["undated"], left])
+        XCTAssertEqual(groups(.releaseSoonest, .released), [out, left])
+        XCTAssertEqual(groups(.releaseSoonest, .upcoming), [ahead, []])
+        XCTAssertEqual(ids(.releaseSoonest, of: list), out + ahead + ["undated"] + left)
         for sort in WatchlistSort.allCases where sort != .releaseSoonest {
             XCTAssertEqual(groups(sort)[0].count, list.count, "\(sort)")
             XCTAssertEqual(groups(sort)[1], [], "\(sort)")

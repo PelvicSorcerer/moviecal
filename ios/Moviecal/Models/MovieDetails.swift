@@ -18,6 +18,7 @@ struct MovieDetails: Decodable, Equatable {
     let overview: String?
     let imdbId: String?
     let showtimesDates: ShowtimesDates?
+    let theaterStatus: TheaterStatus?
     let runtimeMinutes: Int?
     let genres: [String]
     let directors: [String]

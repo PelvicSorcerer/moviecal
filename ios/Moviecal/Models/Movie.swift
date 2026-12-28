@@ -13,6 +13,8 @@ public struct Movie: Codable, Hashable, Identifiable {
     public let imdbId: String?
     /// Nil when it has no showtimes to expect, such as a movie that is only streaming.
     public let showtimesDates: ShowtimesDates?
+    /// Nil from a server, or in an answer saved, from before the field existed.
+    public let theaterStatus: TheaterStatus?
 
     public init(
         id: Int,
@@ -22,7 +24,8 @@ public struct Movie: Codable, Hashable, Identifiable {
         posterPath: String?,
         overview: String?,
         imdbId: String? = nil,
-        showtimesDates: ShowtimesDates? = nil
+        showtimesDates: ShowtimesDates? = nil,
+        theaterStatus: TheaterStatus? = nil
     ) {
         self.id = id
         self.tmdbId = tmdbId
@@ -32,6 +35,7 @@ public struct Movie: Codable, Hashable, Identifiable {
         self.overview = overview
         self.imdbId = imdbId
         self.showtimesDates = showtimesDates
+        self.theaterStatus = theaterStatus
     }
 }
 

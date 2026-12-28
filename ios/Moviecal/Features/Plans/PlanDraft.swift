@@ -74,7 +74,11 @@ final class PlanDraft: Identifiable {
             return "You can still type in a time to ask about."
         }
         // A movie with a date but no days for showtimes is only coming out at home.
-        let isAhead = movie.showtimesDates.map { $0.from > today } ?? (movie.releaseDate == nil)
+        let isAhead = switch movie.theaterStatus ?? .unknown {
+        case .upcoming: movie.showtimesDates != nil || movie.releaseDate == nil
+        case .unknown: movie.showtimesDates.map { $0.from > today } ?? (movie.releaseDate == nil)
+        case .playing, .left: false
+        }
         return isAhead
             ? "Showtimes aren’t out yet. Type in a time to ask about."
             : "This movie doesn’t seem to be in theaters. Type in a time to ask about."
