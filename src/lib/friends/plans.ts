@@ -57,6 +57,7 @@ function toView(plan: StoredPlan, circle: OwnCircle): PlanView {
 
   return {
     canManage: canManage(plan, circle),
+    circle: { id: circle.id, name: circle.name },
     credits: [...credits],
     id: plan.id,
     isOver: isPlanOver(plan),
@@ -82,13 +83,17 @@ function toView(plan: StoredPlan, circle: OwnCircle): PlanView {
   };
 }
 
+/** The circle a plan is with, among the caller's. Undefined once they have left it. */
+const circleOf = ({ circleId }: StoredPlan, circles: OwnCircle[]) =>
+  circles.find(({ id }) => id === circleId);
+
 /** Reads a plan for someone who may see it. The database decides who that is. */
 async function requirePlan({ planId, plans, repository, userId }: OnePlan) {
   const id = readId(planId);
-  const circle = id && await repository.getOwnCircle(userId);
-  const plan = circle && await plans.getPlan(id);
+  const plan = id && await plans.getPlan(id);
+  const circle = plan && circleOf(plan, await repository.listOwnCircles(userId));
 
-  if (!plan) {
+  if (!plan || !circle) {
     throw planNotFound();
   }
 
@@ -124,23 +129,24 @@ export async function getPlan(args: OnePlan): Promise<PlanView> {
   return toView(plan, circle);
 }
 
-/** The caller's current plans, the one that comes up first at the top. */
+/** The caller's current plans in all their circles, the one that comes up first at the top. */
 export async function listPlans(
   { plans, repository, userId }: PlanActor,
 ): Promise<PlanView[]> {
-  const circle = await repository.getOwnCircle(userId);
-
-  if (!circle) {
-    return [];
-  }
-
+  const [stored, circles] = await Promise.all([
+    plans.listPlans(), repository.listOwnCircles(userId),
+  ]);
   const next = ({ pickedTimeId, times }: PlanView) => (
     times.find(({ id, isPast: past }) => (pickedTimeId ? id === pickedTimeId : !past))
     ?? times[times.length - 1]
   ).startsAt;
 
-  return (await plans.listPlans())
-    .map((plan) => toView(plan, circle))
+  return stored
+    .flatMap((plan) => {
+      const circle = circleOf(plan, circles);
+
+      return circle ? [toView(plan, circle)] : [];
+    })
     .filter(({ isOver }) => !isOver)
     .sort((left, right) => (
       next(left).localeCompare(next(right)) || left.id.localeCompare(right.id)
@@ -212,7 +218,11 @@ export async function startPlan(args: PlanActor & {
 
   const newTimes = readNewTimes(args.times, args.timeZone);
   const memberIds = readIds(args.memberIds);
-  const circle = await repository.getOwnCircle(userId);
+  const circles = await repository.listOwnCircles(userId);
+  // A member id belongs to one circle, so whoever is asked says which one it is.
+  // Anyone who isn't in it, also from another circle of the caller's, is refused below.
+  const circle = circles.find(({ members }) => members.some(({ id: memberId }) =>
+    memberIds.includes(memberId))) ?? circles[0];
 
   if (!circle) {
     throw accessDenied();

@@ -10,8 +10,8 @@ export function createE2EPlans(
   actorId: string,
 ): FriendPlansRepository {
   const see = async (planId: string) => {
-    const circle = await friends.getOwnCircle(actorId);
     const plan = state.plans?.find(({ id }) => id === planId);
+    const circle = (await friends.listOwnCircles(actorId)).find(({ id }) => id === plan?.circleId);
 
     if (!circle || !plan) return null;
 
@@ -96,11 +96,14 @@ export function createE2EPlans(
     },
     async start({ id, memberIds, movieId, times }) {
       const [row] = await friends.listMovies([movieId]);
-      const me = (await friends.getOwnCircle(actorId))!.ownMemberId;
+      const circle = (await friends.listOwnCircles(actorId))
+        .find(({ members }) => members.some((member) => memberIds.includes(member.id)))!;
+      const me = circle.ownMemberId;
       state.plans ??= [];
 
       if (!state.plans.some((plan) => plan.id === id)) {
         state.plans.push({
+          circleId: circle.id,
           id,
           movie: mapWatchlistMovieRow(row),
           people: [me, ...memberIds].map((memberId) => ({

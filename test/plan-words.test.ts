@@ -16,7 +16,7 @@ const people: PlanView['people'] = [
   { answer: 'not_this_time', going: null, id: 'cat', isYou: false, name: 'Cat' },
 ];
 const plan: PlanView = {
-  canManage: true, credits: [], id: 'plan', isOver: false,
+  canManage: true, circle: { id: 'circle', name: 'Film club' }, credits: [], id: 'plan', isOver: false,
   movie: { id: 1, overview: null, posterPath: null, releaseDate: null, title: 'The Matrix', tmdbId: 603 },
   people, pickedTimeId: null, startedBy: 'ana',
   times: [time('fri', '2027-01-08T19:00', ['ben']), time('sat', '2027-01-09T00:15', [])],
