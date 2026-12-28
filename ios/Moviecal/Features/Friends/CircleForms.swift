@@ -10,7 +10,7 @@ struct WhatFriendsSee: View {
         } header: {
             Text("They’ll see")
         } footer: {
-            Text("Movies you want to see are the ones on My Watchlist, plus any shared list you choose to count.")
+            Text("Movies you want to see are the ones on My Watchlist, plus any shared list you choose to compare.")
         }
         Section("They won’t see") {
             row("The rest of your movies", isSeen: false)
