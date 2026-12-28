@@ -4,6 +4,7 @@ const placeholderText = /early mvp|scaffold|authentication foundation|protected 
 const signedInDestinations = [
   { name: 'Search movies', path: '/search', title: 'Search | moviecal' },
   { name: 'View watchlists', path: '/watchlist', title: 'Watchlists | moviecal' },
+  { name: 'View friends', path: '/friends', title: 'Friends | moviecal' },
   { name: 'Calendar settings', path: '/settings/calendar', title: 'Calendar settings | moviecal' },
 ];
 
@@ -50,7 +51,7 @@ for (const width of [375, 1280]) {
       const main = page.getByRole('main');
 
       await expect(main.getByRole('heading', { level: 1 })).toHaveText('Welcome back');
-      await expect(main.getByRole('link')).toHaveCount(3);
+      await expect(main.getByRole('link')).toHaveCount(4);
       await expect(page.getByRole('link', { name: /sign in/i })).toHaveCount(0);
 
       for (const { name, path, title } of signedInDestinations) {
@@ -79,7 +80,7 @@ for (const width of [375, 1280]) {
         await expect(page.getByRole('banner').getByRole('heading')).toHaveCount(0);
         await expect(page.getByRole('banner').getByRole('link', { name: 'moviecal', exact: true }))
           .toHaveAttribute('href', '/');
-        await expect(main.getByRole('heading', { level: 2 })).toHaveCount(3);
+        await expect(main.getByRole('heading', { level: 2 })).toHaveCount(signedIn ? 4 : 3);
         await expect(page.locator('body')).not.toContainText(placeholderText);
         await expect(page.locator('meta[name="description"]')).toHaveAttribute(
           'content',

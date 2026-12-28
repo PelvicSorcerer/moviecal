@@ -98,6 +98,7 @@ export default async function AccountPage({
           <ul className="mt-2 flex list-disc flex-col gap-2 pl-5">
             <li>Your account and the ways you sign in to it.</li>
             <li>Your own watchlist, and which movies you’ve marked as watched.</li>
+            <li>Your place in your friends circle, and your name there.</li>
             <li>Your calendar link. Calendars that use it stop updating.</li>
           </ul>
 
