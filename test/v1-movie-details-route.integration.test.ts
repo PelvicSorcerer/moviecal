@@ -259,7 +259,7 @@ describe('v1 movie details route (mobile Bearer surface)', () => {
       const body = await (await readMovie(MATRIX)).json();
 
       expect(body.friends).toEqual([{ id: friends.memberIdOf(COLLABORATOR), name: 'Ben' }]);
-      expect(shared).toEqual([{ alreadyKnown: false, memberIds: [body.friends[0].id], movieId: movieIdOf(MATRIX) }]);
+      expect(shared).toEqual([{ alreadyKnown: false, circleId: friends.circleIdOf(OWNER), memberIds: [body.friends[0].id], movieId: movieIdOf(MATRIX) }]);
       // Ben wants Inception, but the owner doesn't. Nobody has saved the last one.
       expect((await (await readMovie(INCEPTION)).json()).friends).toEqual([]);
       expect((await (await readMovie(UNSAVED)).json()).friends).toEqual([]);
@@ -268,24 +268,53 @@ describe('v1 movie details route (mobile Bearer surface)', () => {
     it('follows the lists that count, and names friends the tab already knows about', async () => {
       const list = friends.addSharedList('Movie night', [OWNER, COLLABORATOR], [movieIdOf(INCEPTION)]);
       const owner = friends.repositoryFor(OWNER);
+      const circleId = friends.circleIdOf(OWNER);
       const ben = { id: friends.memberIdOf(COLLABORATOR), name: 'Ben' };
       friends.setWants(COLLABORATOR, []);
-      await owner.setListCounts(list, true);
+      await owner.setListCounts(circleId, list, true);
       expect((await (await readMovie(INCEPTION)).json()).friends).toEqual([]);
 
-      await friends.repositoryFor(COLLABORATOR).setListCounts(list, true);
+      await friends.repositoryFor(COLLABORATOR).setListCounts(circleId, list, true);
       expect(await owner.listSharedMovies(movieIdOf(INCEPTION)))
-        .toEqual([{ alreadyKnown: true, memberIds: [ben.id], movieId: movieIdOf(INCEPTION) }]);
+        .toEqual([{ alreadyKnown: true, circleId, memberIds: [ben.id], movieId: movieIdOf(INCEPTION) }]);
       expect((await (await readMovie(INCEPTION)).json()).friends).toEqual([ben]);
 
-      await owner.setListCounts(list, false);
+      await owner.setListCounts(circleId, list, false);
       expect((await (await readMovie(INCEPTION)).json()).friends).toEqual([]);
+    });
+
+    it('names them for each circle, and leaves out a circle where nobody does', async () => {
+      const [owner, ben] = [friends.repositoryFor(OWNER), friends.repositoryFor(COLLABORATOR)];
+      const club = friends.circleIdOf(OWNER);
+      expect((await (await readMovie(MATRIX)).json()).friendCircles).toEqual([
+        { friends: [{ id: friends.memberIdOf(COLLABORATOR), name: 'Ben' }], id: club, name: 'Film club' },
+      ]);
+
+      const family = await owner.createAnotherCircle('Family', 'Mum');
+      await owner.rotateInviteLink(family, 'family-hash');
+      await ben.joinAnotherCircle('family-hash', 'Benjamin');
+      const benjamin = { id: friends.memberIdOf(COLLABORATOR, family), name: 'Benjamin' };
+      const both = await (await readMovie(MATRIX)).json();
+      expect(both.friends).toEqual([{ id: friends.memberIdOf(COLLABORATOR), name: 'Ben' }]);
+      expect(both.friendCircles).toEqual([
+        { friends: both.friends, id: club, name: 'Film club' },
+        { friends: [benjamin], id: family, name: 'Family' },
+      ]);
+
+      // A list that both count in the second circle only.
+      friends.setWants(COLLABORATOR, []);
+      const list = friends.addSharedList('Movie night', [OWNER, COLLABORATOR], [movieIdOf(MATRIX)]);
+      for (const person of [owner, ben]) await person.setListCounts(family, list, true);
+      expect(await (await readMovie(MATRIX)).json()).toMatchObject({
+        friendCircles: [{ friends: [benjamin], id: family, name: 'Family' }], friends: [],
+      });
+      expect((await (await readMovie(UNSAVED)).json()).friendCircles).toEqual([]);
     });
 
     it('still loads, without friends, when that part fails', async () => {
       const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
       mocks.createSupabaseFriendsRepository.mockReturnValue({
-        getOwnCircle: async () => { throw new Error('secret'); },
+        listOwnCircles: async () => { throw new Error('secret'); },
       });
 
       const response = await readMovie(MATRIX);
@@ -294,6 +323,7 @@ describe('v1 movie details route (mobile Bearer surface)', () => {
       const body = await response.json();
       expect(body).toMatchObject({ movie: { tmdbId: MATRIX }, watchedAt: '2026-12-25T10:00:00.000Z' });
       expect(body).not.toHaveProperty('friends');
+      expect(body).not.toHaveProperty('friendCircles');
       expect(logged.mock.calls.flat().join()).not.toContain('secret');
       logged.mockRestore();
     });
