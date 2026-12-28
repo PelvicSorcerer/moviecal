@@ -120,6 +120,7 @@ The question about a new account, and creating or connecting one, are the same c
 ### Names and votes on a shared list
 
 - A person's answers in tonight's vote (MOV-714) are private from everyone else on the list, its owner and the server: no API role can read `watchlist_vote_people.answers`. Never log answers or pass on anything finer than the totals from `read_watchlist_vote()`.
+- People on a list see each other's membership id and chosen name, never an account id or email. The rules are in `docs/technical/data-model.md`.
 
 ## Invite links
 
