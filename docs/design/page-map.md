@@ -55,5 +55,9 @@ Key pages and API routes in the current web app. The shared-list operations belo
 - `/api/watchlist/shared/[watchlistId]/membership` — `DELETE` for an editor to leave a shared watchlist (owners are refused).
 - `/api/watchlist/shared/[watchlistId]` — owner-only `DELETE` to permanently delete a shared watchlist. Cascades its items, memberships, and invite links; refuses a personal watchlist and any non-owner caller without mutating anything.
 - `/api/watchlist/[id]` — authenticated `DELETE` watchlist operation scoped to the requested `watchlist_id` target when present, or the actor's personal watchlist otherwise.
+- `/api/friends` — `GET` the visitor's friends circle, `POST` to start one, `PATCH` to rename it (in charge only). The friends routes give the same answers and `code`s as `/api/v1/friends` (`docs/api/v1-contract.md`), except that `GET` also says whether the circle has a live invite link, to the person in charge.
+- `/api/friends/me` — `PATCH` to change the visitor's name in the circle, `DELETE` to leave.
+- `/api/friends/invite` — in-charge-only `POST` that makes the invite link, replacing any earlier one.
+- `/api/friends/members/[memberId]` — in-charge-only `DELETE` that removes someone and replaces a live invite link.
 - `/api/calendar/[token]` — public tokenized calendar feed endpoint returning `text/calendar`.
 - `/api/cron/refresh-releases` — protected scheduled release-date refresh endpoint.

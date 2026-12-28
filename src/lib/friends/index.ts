@@ -9,6 +9,7 @@ import {
 import { FriendsError, accessDenied } from './errors';
 import { readId } from './read-id';
 import type {
+  CircleAndInvite,
   CircleInvite,
   CirclePreview,
   CircleView,
@@ -71,16 +72,29 @@ async function requireCircleInCharge({ repository, userId }: Actor): Promise<Own
   return circle;
 }
 
+const toCircleView = (circle: OwnCircle): CircleView => ({
+  isInCharge: isInCharge(circle),
+  members: circle.members.map(({ id, joinedAt, name }) => ({
+    id, isYou: id === circle.ownMemberId, joinedAt: toUtcIsoString(joinedAt), name,
+  })),
+  name: circle.name,
+});
+
 /** The caller's circle, or null when they are in none. */
 export async function getCircle({ repository, userId }: Actor): Promise<CircleView | null> {
   const circle = await repository.getOwnCircle(userId);
 
-  return circle && {
-    isInCharge: isInCharge(circle),
-    members: circle.members.map(({ id, joinedAt, name }) => ({
-      id, isYou: id === circle.ownMemberId, joinedAt: toUtcIsoString(joinedAt), name,
-    })),
-    name: circle.name,
+  return circle && toCircleView(circle);
+}
+
+/** The caller's circle, and whether a link they could replace is live. Only the person in charge is told. */
+export async function getCircleAndInvite({ repository, userId }: Actor): Promise<CircleAndInvite> {
+  const circle = await repository.getOwnCircle(userId);
+
+  return {
+    circle: circle && toCircleView(circle),
+    hasInvite: circle !== null && isInCharge(circle)
+      && await repository.hasLiveInviteLink(circle.id),
   };
 }
 

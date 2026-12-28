@@ -1,0 +1,157 @@
+import type { FriendsActor } from '../api/friends';
+import { createAccessTokenCookieOptions, type CookieValueReader } from '../auth/cookies';
+import { FriendsError, accessDenied, type FriendsRepository } from '../friends';
+import { E2E_COOKIE_MAX_AGE_SECONDS, E2E_FRIENDS_COOKIE, isE2ETestModeEnabled } from './fixtures';
+
+interface E2ECircle {
+  id: string;
+  invite: { expiresAt: string; tokenHash: string } | null;
+  /** Longest in the circle first. */
+  members: Array<{ id: string; joinedAt: string; name: string; userId: string }>;
+  name: string;
+}
+
+/** Everything about friends that a browser test keeps in its cookie. */
+export interface E2EFriendsState {
+  circles: E2ECircle[];
+}
+
+const INVITE_LIFETIME_MS = 7 * 24 * 60 * 60 * 1000;
+
+function readE2EFriends(reader: CookieValueReader): E2EFriendsState {
+  const value = isE2ETestModeEnabled() ? reader.get(E2E_FRIENDS_COOKIE)?.value : undefined;
+
+  try {
+    return value ? (JSON.parse(value) as E2EFriendsState) : { circles: [] };
+  } catch {
+    return { circles: [] };
+  }
+}
+
+const isLive = ({ invite }: E2ECircle) => invite !== null && Date.parse(invite.expiresAt) > Date.now();
+
+/** Changes `state` by the rules of the database functions (`docs/technical/data-model.md`). */
+function createRepository(state: E2EFriendsState, actorId: string): FriendsRepository {
+  const circleOf = (userId: string) => state.circles
+    .find(({ members }) => members.some((member) => member.userId === userId));
+  const newMember = (name: string) => ({
+    id: crypto.randomUUID(), joinedAt: new Date().toISOString(), name, userId: actorId,
+  });
+  const drop = (circle: E2ECircle, isGone: (member: E2ECircle['members'][number]) => boolean) => {
+    circle.members = circle.members.filter((member) => !isGone(member));
+    state.circles = state.circles.filter(({ members }) => members.length > 0);
+  };
+  const requireCircleInCharge = () => {
+    const circle = circleOf(actorId);
+
+    if (circle?.members[0].userId !== actorId) {
+      throw accessDenied();
+    }
+
+    return circle;
+  };
+  const refuseSecondCircle = () => {
+    if (circleOf(actorId)) {
+      throw new FriendsError('already_in_circle', 'You are already in a friends circle.');
+    }
+  };
+
+  return {
+    async createCircle(name, memberName) {
+      refuseSecondCircle();
+      state.circles.push({
+        id: crypto.randomUUID(), invite: null, members: [newMember(memberName)], name,
+      });
+    },
+    async findCircleByInviteHash(tokenHash) {
+      const circle = state.circles
+        .find((each) => isLive(each) && each.invite?.tokenHash === tokenHash);
+
+      return circle
+        ? { id: circle.id, memberNames: circle.members.map(({ name }) => name), name: circle.name }
+        : null;
+    },
+    async getOwnCircle(userId) {
+      const circle = circleOf(userId);
+
+      return circle ? {
+        id: circle.id,
+        members: circle.members,
+        name: circle.name,
+        ownMemberId: circle.members.find((member) => member.userId === userId)!.id,
+      } : null;
+    },
+    async hasLiveInviteLink(circleId) {
+      return state.circles.some((circle) => circle.id === circleId && isLive(circle));
+    },
+    async joinCircle(tokenHash, memberName) {
+      const circle = state.circles
+        .find((each) => isLive(each) && each.invite?.tokenHash === tokenHash);
+
+      if (!circle) return null;
+      if (circleOf(actorId) === circle) return false;
+
+      refuseSecondCircle();
+      circle.members.push(newMember(memberName));
+
+      return true;
+    },
+    async leaveCircle() {
+      const circle = circleOf(actorId);
+
+      if (circle) drop(circle, ({ userId }) => userId === actorId);
+    },
+    // No browser test has movies in common or lists that count yet.
+    async listCountableLists() { return []; },
+    async listMovies() { return []; },
+    async listSharedMovies() { return []; },
+    async removeMember(memberId) {
+      drop(requireCircleInCharge(), ({ id }) => id === memberId);
+    },
+    async renameCircle(circleId, name) {
+      const circle = state.circles.find(({ id }) => id === circleId);
+
+      if (circle) circle.name = name;
+    },
+    async renameMember(userId, name) {
+      const member = circleOf(userId)?.members.find((each) => each.userId === userId);
+
+      if (!member) throw accessDenied();
+      member.name = name;
+    },
+    async rotateInviteLink(tokenHash) {
+      const circle = requireCircleInCharge();
+      circle.invite = tokenHash === null
+        ? null
+        : { expiresAt: new Date(Date.now() + INVITE_LIFETIME_MS).toISOString(), tokenHash };
+
+      return circle.invite?.expiresAt ?? null;
+    },
+    async setListCounts() { return false; },
+  };
+}
+
+/** Friends for a browser test, by the same domain code as everyone else's. */
+export function createE2EFriends(reader: CookieValueReader, userId: string): {
+  actor: FriendsActor;
+  save: (response: { cookies: { set(...args: any[]): unknown } }) => void;
+} {
+  const state = readE2EFriends(reader);
+
+  return {
+    actor: {
+      notify: () => {},
+      // No browser test has movie plans yet.
+      plans: {} as FriendsActor['plans'],
+      repository: createRepository(state, userId),
+      userId,
+    },
+    save(response) {
+      response.cookies.set(
+        E2E_FRIENDS_COOKIE,
+        JSON.stringify(state),
+        createAccessTokenCookieOptions(E2E_COOKIE_MAX_AGE_SECONDS),
+      );
+    },
+  };
+}

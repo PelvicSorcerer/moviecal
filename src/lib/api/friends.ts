@@ -7,7 +7,7 @@ import type { FriendPlansRepository } from '../friends/plan-types';
 import { sendPlanNews } from '../notifications/send-plan-news';
 import { createSupabaseFriendPlansRepository } from '../supabase/friend-plans';
 import { createSupabaseFriendsRepository } from '../supabase/friends';
-import { createServerSupabaseServiceRoleClient } from '../supabase/server';
+import { createServerSupabaseServiceRoleClient, type ServerSupabaseClient } from '../supabase/server';
 import { apiError, handleDomainError } from './response';
 
 /** Tells people on their phones once the request has been answered. Never fails. */
@@ -19,18 +19,38 @@ function notifyLater(news: PlanNews | null): void {
   }
 }
 
+/** The person a request comes from, and what an endpoint needs to act for them. */
+export interface FriendsActor {
+  notify: (news: PlanNews | null) => void;
+  plans: FriendPlansRepository;
+  repository: FriendsRepository;
+  userId: string;
+}
+
+export type FriendsOperation = (actor: FriendsActor) => Promise<NextResponse>;
+
+/** `userId` must be who `userClient` is signed in as, checked by the caller. */
+export function createFriendsActor(
+  userId: string,
+  userClient: ServerSupabaseClient,
+): FriendsActor {
+  const clients = { adminClient: createServerSupabaseServiceRoleClient(), userClient };
+
+  return {
+    notify: notifyLater,
+    plans: createSupabaseFriendPlansRepository(clients),
+    repository: createSupabaseFriendsRepository(clients),
+    userId,
+  };
+}
+
 /**
  * Runs one friends endpoint for the person the bearer token belongs to. Nothing
  * in a request can name another person or a circle.
  */
 export async function withFriendsActor(
   request: Request,
-  operation: (actor: {
-    notify: (news: PlanNews | null) => void;
-    plans: FriendPlansRepository;
-    repository: FriendsRepository;
-    userId: string;
-  }) => Promise<NextResponse>,
+  operation: FriendsOperation,
 ): Promise<NextResponse> {
   const identity = await resolveBearerIdentity(request);
 
@@ -38,18 +58,16 @@ export async function withFriendsActor(
     return apiError('Unauthorized.', 401);
   }
 
-  try {
-    const clients = {
-      adminClient: createServerSupabaseServiceRoleClient(),
-      userClient: identity.userClient,
-    };
+  return answerFriends(() => createFriendsActor(identity.user.id, identity.userClient), operation);
+}
 
-    return await operation({
-      notify: notifyLater,
-      plans: createSupabaseFriendPlansRepository(clients),
-      repository: createSupabaseFriendsRepository(clients),
-      userId: identity.user.id,
-    });
+/** Runs the operation, and turns a refusal into an answer with its `code`. */
+export async function answerFriends(
+  createActor: () => FriendsActor,
+  operation: FriendsOperation,
+): Promise<NextResponse> {
+  try {
+    return await operation(createActor());
   } catch (error) {
     if (error instanceof FriendsError) {
       return NextResponse.json(

@@ -1,0 +1,161 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { NextRequest } from 'next/server';
+
+import { createFriendsWorld } from './support/mocks/friends-world';
+
+const mocks = vi.hoisted(() => ({
+  createSupabaseFriendsRepository: vi.fn(),
+  resolveAuthTokensWithClient: vi.fn(),
+}));
+
+vi.mock('../src/lib/auth/identity', () => ({
+  resolveAuthTokensWithClient: mocks.resolveAuthTokensWithClient,
+}));
+vi.mock('../src/lib/supabase/server', () => ({
+  createServerSupabaseClient: vi.fn(),
+  createServerSupabaseServiceRoleClient: vi.fn(),
+}));
+vi.mock('../src/lib/supabase/friends', () => ({
+  createSupabaseFriendsRepository: mocks.createSupabaseFriendsRepository,
+}));
+
+import * as inviteRoute from '../src/app/api/friends/invite/route';
+import * as meRoute from '../src/app/api/friends/me/route';
+import * as memberRoute from '../src/app/api/friends/members/[memberId]/route';
+import * as circleRoute from '../src/app/api/friends/route';
+import { hashWatchlistInviteToken } from '../src/lib/watchlist';
+
+const ANA = 'account-ana';
+const BEN = 'account-ben';
+const DENIED = { code: 'access_denied', error: 'Friends circle access denied.' };
+const COOKIES = 'moviecal-access-token=access; moviecal-refresh-token=refresh';
+
+type Handler = (request: NextRequest) => Promise<Response>;
+
+let world = createFriendsWorld();
+
+const send = (handler: Handler, headers: Record<string, string>, body?: unknown) =>
+  handler(new NextRequest('https://moviecal-nine.vercel.app/api/friends', {
+    body: JSON.stringify(body), headers, method: 'POST',
+  }));
+
+async function call(who: string | null, handler: Handler, body?: unknown) {
+  mocks.resolveAuthTokensWithClient.mockResolvedValue({
+    refreshedSession: null,
+    shouldClearCookies: false,
+    user: who ? { email: `${who}@example.com`, id: who } : null,
+  });
+  mocks.createSupabaseFriendsRepository.mockReturnValue(world.repositoryFor(who ?? ''));
+  const response = await send(handler, { cookie: COOKIES }, body);
+  const text = await response.text();
+  // No answer may name an account.
+  expect(text).not.toMatch(/account-|@example|userId|user_id|email/);
+
+  return { body: text ? JSON.parse(text) : null, status: response.status };
+}
+
+const remove = (memberId: string): Handler => (request) =>
+  memberRoute.DELETE(request, { params: Promise.resolve({ memberId }) });
+
+async function circleOfTwo() {
+  await call(ANA, circleRoute.POST, { memberName: 'Ana', name: 'Film club' });
+  const { body } = await call(ANA, inviteRoute.POST);
+  const token = body.inviteUrl.split('/').pop();
+  await world.repositoryFor(BEN).joinCircle(hashWatchlistInviteToken(token), 'Ben');
+
+  return body.inviteUrl as string;
+}
+
+const EVERY_ROUTE: Array<[string, Handler]> = [
+  ['GET', circleRoute.GET],
+  ['POST', circleRoute.POST],
+  ['PATCH', circleRoute.PATCH],
+  ['PATCH me', meRoute.PATCH],
+  ['DELETE me', meRoute.DELETE],
+  ['POST invite', inviteRoute.POST],
+  ['DELETE member', remove('x')],
+];
+
+describe('the website’s friends routes', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    world = createFriendsWorld();
+  });
+
+  it.each(EVERY_ROUTE)('%s needs the session cookies, and takes no bearer token', async (_name, handler) => {
+    expect(await call(null, handler)).toEqual({ body: { error: 'Authentication required.' }, status: 401 });
+
+    mocks.resolveAuthTokensWithClient.mockImplementation(async (_client, tokens) => ({
+      refreshedSession: null, shouldClearCookies: false, user: tokens ? { id: ANA } : null,
+    }));
+    expect((await send(handler, { authorization: 'Bearer valid-token' })).status).toBe(401);
+    expect(mocks.createSupabaseFriendsRepository).not.toHaveBeenCalled();
+  });
+
+  it('starts a circle and shows it, and refuses a second one', async () => {
+    expect(await call(ANA, circleRoute.GET)).toEqual({ body: { circle: null, hasInvite: false }, status: 200 });
+    const started = await call(ANA, circleRoute.POST, { memberName: ' Ana ', name: 'Film  club' });
+
+    expect(started.status).toBe(201);
+    expect(started.body.circle).toMatchObject({
+      isInCharge: true, members: [{ isYou: true, name: 'Ana' }], name: 'Film club',
+    });
+    expect(await call(ANA, circleRoute.POST, { memberName: 'Ana', name: 'Another' }))
+      .toMatchObject({ body: { code: 'already_in_circle' }, status: 409 });
+    expect(await call(BEN, circleRoute.POST, { memberName: '', name: 'Another' }))
+      .toMatchObject({ body: { code: 'invalid_input' }, status: 400 });
+  });
+
+  it('gives the link once, on the public address, and then says only that there is one', async () => {
+    const inviteUrl = await circleOfTwo();
+
+    expect(inviteUrl).toMatch(/^https:\/\/moviecal\.pelvicsorcerer\.com\/friends\/join\/[\w-]+$/);
+    const shown = await call(ANA, circleRoute.GET);
+    expect(shown.body.hasInvite).toBe(true);
+    expect(JSON.stringify(shown.body)).not.toContain(inviteUrl.split('/').pop());
+    // Someone not in charge isn't told.
+    expect((await call(BEN, circleRoute.GET)).body.hasInvite).toBe(false);
+
+    world.expireLinks();
+    expect((await call(ANA, circleRoute.GET)).body.hasInvite).toBe(false);
+  });
+
+  it('lets only the person in charge invite, rename and remove', async () => {
+    const oldUrl = await circleOfTwo();
+    const refused = { body: DENIED, status: 403 };
+
+    expect(await call(BEN, inviteRoute.POST)).toEqual(refused);
+    expect(await call(BEN, circleRoute.PATCH, { name: 'Mine' })).toEqual(refused);
+    expect(await call(BEN, remove(world.memberIdOf(ANA)))).toEqual(refused);
+
+    expect((await call(ANA, circleRoute.PATCH, { name: 'Movie club' })).body.circle.name).toBe('Movie club');
+    expect(await call(ANA, remove('nobody'))).toMatchObject({ body: { code: 'member_not_found' }, status: 404 });
+    const removed = await call(ANA, remove(world.memberIdOf(BEN)));
+    expect(removed.status).toBe(200);
+    expect(removed.body.invite.inviteUrl).not.toBe(oldUrl);
+    expect((await call(BEN, circleRoute.GET)).body.circle).toBeNull();
+  });
+
+  it('lets anyone change their own name and leave', async () => {
+    await circleOfTwo();
+    const renamed = await call(BEN, meRoute.PATCH, { name: 'Benny' });
+
+    expect(renamed.body.circle.members.map(({ name }: { name: string }) => name)).toEqual(['Ana', 'Benny']);
+    expect((await call(ANA, meRoute.DELETE)).status).toBe(204);
+    expect((await call(BEN, circleRoute.GET)).body.circle.isInCharge).toBe(true);
+    expect(await call(ANA, meRoute.PATCH, { name: 'Ana' })).toEqual({ body: DENIED, status: 403 });
+  });
+
+  it('passes a refreshed session on, also with a refusal', async () => {
+    mocks.resolveAuthTokensWithClient.mockResolvedValue({
+      refreshedSession: { accessToken: 'new-access', refreshToken: 'new-refresh' },
+      shouldClearCookies: false,
+      user: { id: ANA },
+    });
+    mocks.createSupabaseFriendsRepository.mockReturnValue(world.repositoryFor(ANA));
+    const response = await send(inviteRoute.POST, { cookie: COOKIES });
+
+    expect(response.status).toBe(403);
+    expect(response.headers.get('set-cookie')).toContain('new-access');
+  });
+});

@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 
 import { CopyInviteLink } from '../../../open-invite-in-app';
 import { Card, PageHeader } from '../../../ui';
+import { WhatFriendsSee } from '../../what-friends-see';
 
 export const metadata: Metadata = {
   title: 'Friends circle invite',
@@ -17,21 +18,6 @@ const STEPS = [
   'In the MovieCal app, go to Friends and tap Join a Circle.',
   'Paste the link. You’ll see who is in the circle before you join.',
 ];
-
-// The same words as the app's own join screen (CircleForms.swift).
-const WILL_SEE = ['Your name', 'Movies you want to see that they do too'];
-const WONT_SEE = ['The rest of your movies', 'What you’ve watched', 'Your email or your lists'];
-
-function SeenList({ title, items }: { title: string; items: string[] }) {
-  return (
-    <div>
-      <h3 className="text-sm font-semibold text-ink">{title}</h3>
-      <ul className="mt-2 flex list-disc flex-col gap-1 pl-5 text-sm text-muted">
-        {items.map((item) => <li key={item}>{item}</li>)}
-      </ul>
-    </div>
-  );
-}
 
 /**
  * Where a circle's invite link leads in a browser. Circles are only in the app,
@@ -64,14 +50,7 @@ export default async function FriendsInvitePage(
       />
 
       <Card as="section" title="What friends see" description="You can leave a circle at any time.">
-        <div className="flex flex-col gap-4">
-          <SeenList title="They’ll see" items={WILL_SEE} />
-          <p className="text-sm text-muted">
-            Movies you want to see are the ones on My Watchlist, plus any shared list you choose to
-            count.
-          </p>
-          <SeenList title="They won’t see" items={WONT_SEE} />
-        </div>
+        <WhatFriendsSee />
       </Card>
     </div>
   );
