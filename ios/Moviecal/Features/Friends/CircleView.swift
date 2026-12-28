@@ -151,14 +151,14 @@ struct CircleContentView: View {
         Section {
             Button(action: onLists) {
                 HStack {
-                    Text("Lists That Count").foregroundStyle(Color.primary)
+                    Text("Lists to Compare").foregroundStyle(Color.primary)
                     Spacer()
                     RowChevron()
                 }
             }
             .accessibilityIdentifier("circle.lists")
         } footer: {
-            Text("Choose which of your lists have movies you want to see.")
+            Text("Choose which of your lists to compare with your circle’s.")
         }
     }
 

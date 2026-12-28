@@ -103,7 +103,7 @@ Apple allows an app ten App Shortcuts, and all ten are now in use. A new action 
 - **Questions about friends** (`SiriFriendsService`) say other people's names, so they always need an unlocked phone, and the names are never logged, saved or donated.
   - Both read the shared movies and then the circle from the server each time. An answer is dropped if another account signed in while it was being read.
   - "What do my friends want to see" matches the Friends tab, so it leaves out movies the server calls `alreadyKnown`: everyone named is on a shared list with it that the person counts too.
-  - "Who wants to see …" looks on the lists that count for the person, which are their own watchlist and the shared lists they chose in Lists That Count, and names everyone. A movie that isn't there gets the same answer whether or not a friend has it. One they have watched says so, because the server no longer compares it.
+  - "Who wants to see …" looks on the lists that count for the person, which are their own watchlist and the shared lists they chose in Lists to Compare, and names everyone. A movie that isn't there gets the same answer whether or not a friend has it. One they have watched says so, because the server no longer compares it.
   - Several movies that fit a title each get an answer, up to four, so nothing is asked.
   - The words speak of wanting to see a movie, never of going.
   - **Not opened to Siri:** starting or joining a circle, inviting, renaming, removing someone, leaving, and choosing which lists count. They change things for other people or what those people see about the person, and an invite link is a secret: it never goes to Siri, a donation or a log. Friends and circles don't go into Spotlight either.
@@ -172,4 +172,4 @@ The checks compile the iOS 27.3 code but never run it, because the hosted Mac is
 - [ ] Friends: "What do my friends want to see in MovieCal?" and "Who wants to see Dune: Part Three in MovieCal?" give the names the app shows, by voice and from Shortcuts. With the phone locked, both ask to unlock first. "Open Friends in MovieCal" opens the tab.
 - [ ] Plans: "When are we seeing Dune: Part Three in MovieCal?" gives the app's day, time and theater. "I'm in for Friday at 7 for Dune in MovieCal" asks first, reads 7 as 7 PM, and never says you're going. No changes nothing.
 - [ ] Plans: a day with several times brings up a list, and tapping one leads to the question. "Not this time for Dune in MovieCal" asks first.
-- [ ] Friends: asking who wants to see a movie that isn't on your watchlist or a list you count says only that it isn't there. For one that is only on a shared list you count, the names match the app's.
+- [ ] Friends: asking who wants to see a movie that isn't on your watchlist or a list you compare says only that it isn't there. For one that is only on a shared list you compare, the names match the app's.

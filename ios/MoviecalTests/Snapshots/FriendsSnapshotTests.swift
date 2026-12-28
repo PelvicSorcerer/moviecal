@@ -99,7 +99,7 @@ extension AppShellSnapshotTests {
 
         func screen(_ content: ListsThatCountContentView) -> some View {
             NavigationStack {
-                content.navigationTitle("Lists That Count").navigationBarTitleDisplayMode(.inline)
+                content.navigationTitle("Lists to Compare").navigationBarTitleDisplayMode(.inline)
             }
         }
         let several = screen(ListsThatCountContentView(lists: [

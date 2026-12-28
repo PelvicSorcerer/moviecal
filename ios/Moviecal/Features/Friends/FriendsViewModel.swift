@@ -24,6 +24,7 @@ final class FriendsViewModel {
 
     static let refreshFailedMessage = "We couldn’t check for changes. Try again."
     static let alreadyInCircleMessage = "You’re already in a circle. To start or join another, leave that one first."
+    private static let goneMessage = "You’re no longer in this circle."
     static let deadLinkNote = " The link you had may no longer work."
 
     /// What the app knows of a circle's invite link.
@@ -346,7 +347,7 @@ final class FriendsViewModel {
         case APIClientError.accessDenied:
             await refresh()
             let isGone = id.map { circle($0) == nil } ?? circles.isEmpty
-            return isGone ? "You’re no longer in this circle." : "Only the person in charge can do this."
+            return isGone ? Self.goneMessage : "Only the person in charge can do this."
         case APIClientError.invalidRequest(let message):
             return message
         default:
