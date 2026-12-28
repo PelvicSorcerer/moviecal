@@ -240,39 +240,50 @@ public final class APIClient {
         )
     }
 
-    // MARK: - Friends circle
+    // MARK: - Friends circles
 
     // Every reply here has friends' names or a link in it, so none is saved.
 
-    /// The caller's circle, or nil when they are in none.
-    func fetchCircle() async throws -> FriendCircle? {
-        try await sendForCircle(path: "/api/v1/friends", method: "GET")
+    /// The caller's circles, the one they joined first at the top.
+    func fetchCircles() async throws -> [FriendCircle] {
+        let request = try await makeRequest(path: "/api/v1/friends/circles", method: "GET")
+        let body: CirclesResponseBody = try await send(request, savingReply: false)
+        return body.circles
     }
 
-    /// Starts a circle with the caller in charge.
-    func startCircle(name: String, memberName: String) async throws -> FriendCircle? {
+    /// The first of the caller's circles, or nil when they are in none.
+    func fetchCircle() async throws -> FriendCircle? {
+        let body: FirstCircleResponseBody = try await send(
+            makeRequest(path: "/api/v1/friends", method: "GET"), savingReply: false
+        )
+        return body.circle
+    }
+
+    /// Starts a circle with the caller in charge. Refused while in any other.
+    func startCircle(name: String, memberName: String) async throws -> FriendCircle {
         try await sendForCircle(
             path: "/api/v1/friends", method: "POST", body: ["name": name, "memberName": memberName]
         )
     }
 
     /// Only the person in charge may. Anyone else gets a `403`.
-    func renameCircle(_ name: String) async throws -> FriendCircle? {
-        try await sendForCircle(path: "/api/v1/friends", method: "PATCH", body: ["name": name])
+    func renameCircle(_ id: FriendCircle.ID, to name: String) async throws -> FriendCircle {
+        try await sendForCircle(path: "/api/v1/friends/circles/\(id)", method: "PATCH", body: ["name": name])
     }
 
-    func changeOwnCircleName(_ name: String) async throws -> FriendCircle? {
-        try await sendForCircle(path: "/api/v1/friends/me", method: "PATCH", body: ["name": name])
+    /// Changes the caller's name in this circle only.
+    func changeOwnName(in id: FriendCircle.ID, to name: String) async throws -> FriendCircle {
+        try await sendForCircle(path: "/api/v1/friends/circles/\(id)/me", method: "PATCH", body: ["name": name])
     }
 
-    /// Safe to repeat, also when in no circle.
-    func leaveCircle() async throws {
-        try await sendExpectingNoContent(makeRequest(path: "/api/v1/friends/me", method: "DELETE"))
+    /// Safe to repeat, also when no longer in it.
+    func leaveCircle(_ id: FriendCircle.ID) async throws {
+        try await sendExpectingNoContent(makeRequest(path: "/api/v1/friends/circles/\(id)/me", method: "DELETE"))
     }
 
     /// Makes the circle's one link, turning off any earlier one. Never log it.
-    func makeCircleInvite() async throws -> CircleInvite {
-        try await send(makeRequest(path: "/api/v1/friends/invite", method: "POST"), savingReply: false)
+    func makeInvite(to id: FriendCircle.ID) async throws -> CircleInvite {
+        try await send(makeRequest(path: "/api/v1/friends/circles/\(id)/invite", method: "POST"), savingReply: false)
     }
 
     /// What the caller would join. Changes nothing. A `404` covers every link
@@ -283,8 +294,8 @@ public final class APIClient {
         return try await send(request, savingReply: false)
     }
 
-    /// Safe to repeat.
-    func joinCircle(_ token: InviteToken, memberName: String) async throws -> FriendCircle? {
+    /// Safe to repeat. Refused while in any other circle.
+    func joinCircle(_ token: InviteToken, memberName: String) async throws -> FriendCircle {
         try await sendForCircle(
             path: "/api/v1/friends/join", method: "POST", body: ["token": token.value, "memberName": memberName]
         )
@@ -292,8 +303,8 @@ public final class APIClient {
 
     /// Takes someone out and replaces the link. Returns the new link, or nil
     /// when there was none to replace.
-    func removeFromCircle(memberId: String) async throws -> CircleInvite? {
-        let request = try await makeRequest(path: "/api/v1/friends/members/\(memberId)", method: "DELETE")
+    func remove(memberId: String, from id: FriendCircle.ID) async throws -> CircleInvite? {
+        let request = try await makeRequest(path: "/api/v1/friends/circles/\(id)/members/\(memberId)", method: "DELETE")
         let body: RemovedFriendResponseBody = try await send(request, savingReply: false)
         return body.invite
     }
@@ -395,10 +406,10 @@ public final class APIClient {
     }
 
     private func sendForCircle(
-        path: String, method: String, body: [String: String]? = nil
-    ) async throws -> FriendCircle? {
+        path: String, method: String, body: [String: String]
+    ) async throws -> FriendCircle {
         var request = try await makeRequest(path: path, method: method)
-        request.httpBody = try body.map(encoder.encode)
+        request.httpBody = try encoder.encode(body)
         let reply: CircleResponseBody = try await send(request, savingReply: false)
         return reply.circle
     }
@@ -700,7 +711,15 @@ private struct MembersResponseBody: Decodable {
     let members: [WatchlistMember]
 }
 
+private struct CirclesResponseBody: Decodable {
+    let circles: [FriendCircle]
+}
+
 private struct CircleResponseBody: Decodable {
+    let circle: FriendCircle
+}
+
+private struct FirstCircleResponseBody: Decodable {
     let circle: FriendCircle?
 }
 

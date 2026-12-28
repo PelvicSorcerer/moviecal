@@ -3,7 +3,7 @@ import XCTest
 
 final class CircleQuestionTests: XCTestCase {
     private func circle(_ names: [String], you: String) -> FriendCircle {
-        FriendCircle(name: "Friday Crew", isInCharge: names[0] == you, members: names.map {
+        FriendCircle(id: "c1", name: "Friday Crew", isInCharge: names[0] == you, members: names.map {
             .init(id: $0, name: $0, isYou: $0 == you)
         })
     }
