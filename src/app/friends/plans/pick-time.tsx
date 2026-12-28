@@ -4,7 +4,7 @@ import { useState } from 'react';
 
 import type { PlanView } from '../../../lib/friends/plan-types';
 import { Button } from '../../ui';
-import { describePick, isPickable, writePickedMessage, type PlanTime } from './plan-words';
+import { describePick, isPickable } from './plan-words';
 import { PlanDays } from './plan-days';
 
 /** Picking the time, or changing it, for the person who runs the plan. */
@@ -51,10 +51,9 @@ export function PickTime({ plan, isBusy, onPick, onCancel }: {
   );
 }
 
-/** What to send to the group chat once the time is picked. */
-export function PickedMessage({ plan, time }: { plan: PlanView; time: PlanTime }) {
+/** What to send to the group chat once a plan is started or its time is picked. */
+export function GroupChatMessage({ message }: { message: string }) {
   const [feedback, setFeedback] = useState('');
-  const message = writePickedMessage(plan, time);
 
   async function copy() {
     try {

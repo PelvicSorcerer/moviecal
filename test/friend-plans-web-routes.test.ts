@@ -36,6 +36,7 @@ import * as goingRoute from '../src/app/api/friends/plans/[planId]/going/route';
 import * as pickRoute from '../src/app/api/friends/plans/[planId]/pick/route';
 import * as planRoute from '../src/app/api/friends/plans/[planId]/route';
 import * as timesRoute from '../src/app/api/friends/plans/[planId]/times/route';
+import * as plansRoute from '../src/app/api/friends/plans/route';
 
 const [ANA, BEN, CAT] = ['account-ana', 'account-ben', 'account-cat'];
 const PLAN = '11111111-1111-4111-8111-111111111111';
@@ -81,6 +82,15 @@ const news = () => mocks.sendPlanNews.mock.calls.splice(0).map(([{ kind, recipie
 const typed = (startsAt: string) => ({ startsAt, theaterName: 'Malco' });
 const addTimes = (who: string, times: unknown[]) =>
   call(who, timesRoute.POST, { timeZone: 'America/Chicago', times });
+const NEW_PLAN = '22222222-2222-4222-8222-222222222222';
+const start = (who: string, change: object = {}) => call(who, plansRoute.POST, {
+  id: NEW_PLAN,
+  memberIds: [friends.memberIdOf(BEN)],
+  timeZone: 'America/Chicago',
+  times: [typed('2027-01-10T20:30')],
+  tmdbId: 603,
+  ...change,
+});
 
 const EVERY_ROUTE: Array<[string, Handler, unknown]> = [
   ['GET', planRoute.GET, undefined],
@@ -125,6 +135,38 @@ describe('the website’s movie plan routes', () => {
     }));
     expect((await send(handler, { authorization: 'Bearer valid-token' }, body)).status).toBe(401);
     expect(mocks.createSupabaseFriendPlansRepository).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['GET plans', plansRoute.GET],
+    ['POST plans', plansRoute.POST],
+  ])('%s needs the session cookies too', async (_name, handler) => {
+    expect((await call(null, handler, {})).status).toBe(401);
+    expect(mocks.createSupabaseFriendPlansRepository).not.toHaveBeenCalled();
+  });
+
+  it('starts one plan however often it is asked to, and tells phones once', async () => {
+    const started = await start(ANA);
+    expect(started).toMatchObject({
+      body: { plan: { canManage: true, id: NEW_PLAN, times: [{ startsAt: '2027-01-10T20:30', theaterName: 'Malco' }] } },
+      status: 201,
+    });
+    expect((await start(ANA)).body).toEqual(started.body);
+    expect(news()).toEqual([['started', friends.memberIdOf(BEN)]]);
+
+    const idsFor = async (who: string) =>
+      (await call(who, plansRoute.GET)).body.plans.map(({ id }: { id: string }) => id);
+    expect(await idsFor(BEN)).toEqual([PLAN, NEW_PLAN]);
+    expect(await idsFor(CAT)).toEqual([]);
+  });
+
+  it('refuses a plan with a past time, with nobody, or with a stranger, and tells no phone', async () => {
+    expect((await start(ANA, { times: [typed('2027-01-05T11:59')] })).body.code).toBe('time_past');
+    expect((await start(ANA, { memberIds: [] })).body.code).toBe('invalid_input');
+    expect((await start(ANA, { memberIds: [PLAN] })).body.code).toBe('member_not_found');
+    await friends.repositoryFor(CAT).leaveCircle();
+    expect(await start(CAT)).toMatchObject({ body: { code: 'access_denied' }, status: 403 });
+    expect(news()).toEqual([]);
   });
 
   it('lets anyone in the plan add times, also after a pick, up to 50', async () => {

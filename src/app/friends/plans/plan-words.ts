@@ -14,7 +14,7 @@ export interface PlanAnswerInput extends Record<string, unknown> {
 export const findYou = ({ people }: PlanView) => people.find(({ isYou }) => isYou);
 export const findPicked = ({ pickedTimeId, times }: PlanView) =>
   times.find(({ id }) => id === pickedTimeId);
-const friendsIn = ({ people }: PlanView) => people.filter(({ isYou }) => !isYou);
+export const friendsIn = ({ people }: PlanView) => people.filter(({ isYou }) => !isYou);
 
 export const canAnswer = (plan: PlanView) =>
   findYou(plan) !== undefined && plan.pickedTimeId === null && !plan.isOver;
@@ -85,7 +85,7 @@ export const showPlace = ({ format, theaterName }: Pick<PlanTime, 'format' | 'th
   [theaterName, format].filter(Boolean).join(', ');
 
 /** "Sam, Priya, and Nina" */
-const inWords = (names: string[]) => (names.length > 2
+export const inWords = (names: string[]) => (names.length > 2
   ? `${names.slice(0, -1).join(', ')}, and ${names[names.length - 1]}` : names.join(' and '));
 const shownName = ({ isYou, name }: PlanPerson) => (isYou ? 'You' : name);
 const namesOf = (people: PlanPerson[]) => inWords(people.map(shownName));
@@ -166,6 +166,8 @@ export function describePick(plan: PlanView, time: PlanTime): string {
   ].filter(Boolean).join(' ');
 }
 
+const NOTIFIES = 'MovieCal notifies friends who turned on notifications in the iPhone app.';
+
 /**
  * Who hears that a time is picked or changed, or that the plan is cancelled, as the
  * server decides it (`plan-news.ts`). Read it before the change: someone going to
@@ -181,8 +183,7 @@ export function describeNotified(plan: PlanView): string {
 
   if (leftOut.length === friends.length) return `MovieCal won’t notify ${names}`;
 
-  return `MovieCal notifies friends who turned on notifications in the iPhone app${
-    leftOut.length > 0 ? `, except ${names}` : '.'}`;
+  return leftOut.length > 0 ? `${NOTIFIES.slice(0, -1)}, except ${names}` : NOTIFIES;
 }
 
 export function describeCancelling(plan: PlanView): string {
@@ -200,3 +201,8 @@ export function describeCancelling(plan: PlanView): string {
 export const writePickedMessage = ({ movie }: PlanView, time: PlanTime) =>
   `The time for ${movie.title} is ${showDay(time)} at ${showHour(time)}, at ${showPlace(time)}. `
   + 'If you can’t make it, that’s fine. You can say so on the Friends page in MovieCal.';
+
+/** The same for a plan that was just started. */
+export const writeAskedMessage = ({ movie }: PlanView) =>
+  `Want to see ${movie.title} together? I picked some times to choose from. `
+  + 'Open Friends in MovieCal to see them.';
