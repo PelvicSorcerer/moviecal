@@ -141,7 +141,7 @@ export function FriendsPageClient({ initialCircle, notice }: {
           <Card
             as="section"
             title="Join a friend’s circle"
-            description="Ask your friend for their circle’s invite link, and open it. It says how to join."
+            description="Ask your friend for their circle’s invite link, and open it to join."
           />
         </>
       )}
