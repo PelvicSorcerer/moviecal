@@ -34,6 +34,7 @@ const createState = (): E2EFriendsState => ({
     name: 'Film club',
   }],
   plans: [{
+    circleId: 'circle-1',
     id: PLAN,
     movie: { id: 1, overview: null, posterPath: null, releaseDate: '2090-01-01', title: 'The Matrix', tmdbId: 603 },
     people: [ANA, BEN].map((memberId) => ({ answer: 'none', going: null, markedTimeIds: [], memberId })),

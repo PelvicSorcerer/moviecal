@@ -10,7 +10,7 @@ import { createSupabaseWatchlistRepository } from './watchlist';
 
 /** One request, so that a plan's parts are all from the same moment. */
 const PLAN_COLUMNS = `
-  id, picked_time_id, started_by,
+  id, circle_id, picked_time_id, started_by,
   movie:movies(id, tmdb_id, title, release_date, raw_json, updated_at),
   people:friend_plan_people(member_id, answer, going, marks:friend_plan_marks(time_id)),
   times:friend_plan_times!friend_plan_times_plan_id_fkey(
@@ -21,6 +21,7 @@ const PLAN_COLUMNS = `
 type TimeRow = Database['public']['Tables']['friend_plan_times']['Row'];
 
 interface PlanRow {
+  circle_id: string;
   id: string;
   movie: WatchlistMovieRow;
   people: Array<{
@@ -36,6 +37,7 @@ interface PlanRow {
 
 function toPlan(row: PlanRow): StoredPlan {
   return {
+    circleId: row.circle_id,
     id: row.id,
     movie: mapWatchlistMovieRow(row.movie),
     people: row.people.map((person) => ({
