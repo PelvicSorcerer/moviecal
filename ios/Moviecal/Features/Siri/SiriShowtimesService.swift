@@ -59,6 +59,8 @@ struct SiriShowtimes: Equatable {
 /// which movies to look up, because one source has a small weekly limit.
 @MainActor
 final class SiriShowtimesService {
+    static let checksAtOnce = 4
+
     private let apiClient: APIClient
     private let watchlist: SiriWatchlistService
     private let savedZip: SavedZipCode
@@ -116,16 +118,24 @@ final class SiriShowtimesService {
 
     /// Search results don't say which movies are in theaters, so each one's details
     /// are read, however old it is: some come back. That uses up no showtimes lookup.
+    ///
     /// Fails if any movie can't be checked, because leaving one out could make
     /// another with the same title look like the one that is meant.
     private func idsWithShowtimes(among ids: [Int], today: String) async throws -> Set<Int> {
         try await withThrowingTaskGroup(of: Int?.self) { group in
-            for id in Set(ids) {
+            var waiting = Set(ids).makeIterator()
+            func checkNext() {
+                guard let id = waiting.next() else { return }
                 group.addTask { @MainActor in try await self.hasShowtimes(tmdbId: id, today: today) ? id : nil }
             }
-            return try await group.reduce(into: []) { found, id in
+            // A few at a time, because each can be a TMDb request, which it limits.
+            for _ in 0..<Self.checksAtOnce { checkNext() }
+            var found: Set<Int> = []
+            while let id = try await group.next() {
                 if let id { found.insert(id) }
+                checkNext()
             }
+            return found
         }
     }
 

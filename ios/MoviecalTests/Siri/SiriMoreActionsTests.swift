@@ -349,6 +349,14 @@ final class SiriMoreActionsTests: XCTestCase {
         await assertThrows(.tooManyLookups) { _ = try await self.showtimes.movies(titled: "The Debut", year: nil) }
     }
 
+    /// Every result is read, but a few at a time, so a limit stops the rest.
+    func testATMDbLimitStopsTheChecksAndIsNotTakenForNoShowtimes() async {
+        stubSearch((1...16).map { (id: $0, title: "Halloween", date: "1998-08-05") })
+        for id in 1...16 { replies["GET movies/\(id)"] = (503, #"{"error":"No.","code":"rate_limited"}"#) }
+        await assertThrows(.tooManyLookups) { _ = try await self.showtimes.movies(titled: "Halloween", year: nil) }
+        XCTAssertLessThanOrEqual(requests.count, 1 + SiriShowtimesService.checksAtOnce)
+    }
+
     func testWithoutAZipCodeItSaysToSetOne() async {
         savedZip.clear()
 
