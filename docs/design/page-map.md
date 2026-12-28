@@ -62,5 +62,9 @@ Key pages and API routes in the current web app. The shared-list operations belo
 - `/api/friends/invite` — in-charge-only `POST` that makes the invite link, replacing any earlier one.
 - `/api/friends/join` — `POST` that joins the circle behind an invite link, with the token and the visitor's name in the body.
 - `/api/friends/members/[memberId]` — in-charge-only `DELETE` that removes someone and replaces a live invite link.
+- `/api/friends/plans/[planId]` — `GET` one movie plan, `DELETE` to cancel it (only whoever runs it).
+- `/api/friends/plans/[planId]/answer` — `PUT` the visitor's whole answer: the times they marked, or not this time.
+- `/api/friends/plans/[planId]/pick` — `PUT` the time, or another one (only whoever runs the plan).
+- `/api/friends/plans/[planId]/going` — `PUT` whether the visitor is going to the picked time.
 - `/api/calendar/[token]` — public tokenized calendar feed endpoint returning `text/calendar`.
 - `/api/cron/refresh-releases` — protected scheduled release-date refresh endpoint.
