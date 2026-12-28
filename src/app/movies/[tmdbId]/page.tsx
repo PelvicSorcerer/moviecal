@@ -28,6 +28,7 @@ import {
 } from '../../../lib/tmdb/client';
 import { parseMovieId } from '../../../lib/tmdb/movie-id';
 import { getMovieListState, listUserWatchlists } from '../../../lib/watchlist';
+import { getMoviePosterUrl } from '../../movie-poster';
 import { Alert, PageHeader } from '../../ui';
 import { MovieFriends } from './movie-friends';
 import { MoviePageClient, type MovieStanding } from './movie-page-client';
@@ -118,7 +119,24 @@ export async function generateMetadata({ params }: MoviePageProps): Promise<Meta
     return { title: movie === 'missing' ? 'Page not found' : 'Movie' };
   }
 
-  return { title: movie.title, description: movie.overview ?? `Details about ${movie.title}.` };
+  const description = movie.overview || `Details about ${movie.title}.`;
+  const poster = getMoviePosterUrl(movie.posterPath, 'large');
+
+  return {
+    title: movie.title,
+    description,
+    // Without a poster, a shared link shows the site's own preview.
+    ...(poster ? {
+      openGraph: {
+        title: movie.title,
+        description,
+        images: [{ url: poster, alt: `Poster for ${movie.title}` }],
+        siteName: 'MovieCal',
+        type: 'website',
+      },
+      twitter: { card: 'summary' },
+    } : {}),
+  };
 }
 
 export default async function MoviePage({ params, searchParams }: MoviePageProps) {

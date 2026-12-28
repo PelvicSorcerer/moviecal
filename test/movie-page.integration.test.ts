@@ -93,6 +93,19 @@ describe('movie page', () => {
     expect((await generateMetadata(propsFor(String(MATRIX)))).title).toBe('The Matrix');
   });
 
+  it.each([
+    ['its poster', '/matrix.jpg', 'https://image.tmdb.org/t/p/w500/matrix.jpg'],
+    ['the site’s own preview without one', null, undefined],
+  ])('gives a shared link %s', async (_label, posterPath, expected) => {
+    fetchMock.mockImplementation(async () => Response.json({
+      id: MATRIX, title: 'The Matrix', poster_path: posterPath, credits: { cast: [], crew: [] },
+    }));
+    const { openGraph } = await generateMetadata(propsFor(String(MATRIX)));
+
+    expect(openGraph?.images).toEqual(expected && [{ alt: 'Poster for The Matrix', url: expected }]);
+    expect(openGraph?.title).toBe(expected && 'The Matrix');
+  });
+
   it('shows someone signed in their lists and mark, and the way back to a list', async () => {
     signIn();
     const markup = await renderPage(undefined, `/watchlist/${SHARED}?show=watched`);
