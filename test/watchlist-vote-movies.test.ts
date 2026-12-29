@@ -1,7 +1,7 @@
-/** MOV-715: which movies a vote offers. */
+/** MOV-715: which movies a vote offers. MOV-745: how its result is ranked. */
 import { describe, expect, it } from 'vitest';
 
-import { chooseMovies, toOfferedMovie } from '../src/lib/watchlist-vote/movies';
+import { chooseMovies, rankMovies, toOfferedMovie } from '../src/lib/watchlist-vote/movies';
 import type { WatchlistMovieRow } from '../src/lib/watchlist';
 import { daysAgo, votableMovie } from './support/mocks/votes-world';
 
@@ -62,5 +62,26 @@ describe('choosing movies for a vote', () => {
     });
     expect(toOfferedMovie({ ...votableMovie(1), raw_json: null }))
       .toMatchObject({ genres: [], runtimeMinutes: null });
+  });
+});
+
+describe('ranking a vote', () => {
+  const rank = (...totals: Array<[yes: number, fine: number, no: number]>) => {
+    const { movies, nothingSuitsEveryone } = rankMovies(
+      totals.map(([yes, fine, no], index) => ({ fine, no, tmdbId: index + 1, yes })),
+    );
+    return [movies.map(({ tmdbId }) => tmdbId), nothingSuitsEveryone];
+  };
+
+  it('with two people, puts what nobody turned down first, then most yes, then as offered', () => {
+    expect(rank([1, 0, 1], [0, 2, 0], [1, 1, 0], [2, 0, 0], [1, 1, 0])).toEqual([[4, 3, 5, 2, 1], false]);
+  });
+
+  it('with four people, never puts three yes and a no above four times fine', () => {
+    expect(rank([3, 0, 1], [0, 4, 0], [2, 0, 2], [2, 2, 0])).toEqual([[4, 2, 1, 3], false]);
+  });
+
+  it('says when someone turned down every movie, and still ranks them', () => {
+    expect(rank([0, 1, 1], [1, 0, 1])).toEqual([[2, 1], true]);
   });
 });

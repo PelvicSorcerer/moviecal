@@ -4,13 +4,16 @@ import {
   WatchlistAccessError,
   WatchlistNotFoundError,
   WatchlistOrderChangedError,
+  type ListPlace,
+  type OrderTarget,
+  type WatchlistRepository,
 } from '../../watchlist';
 import { retryWhenBusy } from '../retry-busy';
 import type { ServerSupabaseClient } from '../server';
 import { throwSupabaseError } from './shared';
 
-/** Makes one change, and turns the database's refusals into the domain's. */
-async function changeOrder<T>(
+/** Makes one call, and turns the database's refusals into the domain's. */
+async function callOrderFunction<T>(
   query: () => PromiseLike<PostgrestSingleResponse<T>>,
 ): Promise<T> {
   const { data, error } = await retryWhenBusy(query);
@@ -31,8 +34,24 @@ async function changeOrder<T>(
   }
 }
 
+/** The same functions, for the list's own order and for the person's. */
+const FUNCTIONS = {
+  list: {
+    clear: 'clear_list_order',
+    place: 'place_watchlist_item',
+    placeLast: 'place_watchlist_items_last',
+    unplace: 'unplace_watchlist_item',
+  },
+  own: {
+    clear: 'clear_own_list_order',
+    place: 'place_own_watchlist_item',
+    placeLast: 'place_own_watchlist_items_last',
+    unplace: 'unplace_own_watchlist_item',
+  },
+} as const;
+
 /**
- * The list's own order. Only the signed-in person's client is used: the database
+ * The list's own order, the person's, and everyone's. Only the signed-in person's client is used: the database
  * functions go by who that is, and refuse the service role.
  */
 export function createListOrderAggregate({ userClient }: { userClient: ServerSupabaseClient }) {
@@ -49,13 +68,44 @@ export function createListOrderAggregate({ userClient }: { userClient: ServerSup
       return data;
     },
 
-    async placeItemInListOrder(args: {
+    async listOwnPlaces(userId: string, watchlistId: string): Promise<Record<string, ListPlace>> {
+      // Row level security gives nobody another person's rows. The filter only says so here too.
+      const { data, error } = await userClient
+        .from('watchlist_own_places')
+        .select('item_id, position, placed_at, placed_roughly')
+        .eq('user_id', userId)
+        .eq('watchlist_id', watchlistId)
+        .order('position');
+
+      if (error) {
+        throwSupabaseError(error);
+      }
+
+      return Object.fromEntries(data.map((row) => [row.item_id, {
+        placedAt: row.placed_at, position: row.position, roughly: row.placed_roughly,
+      }]));
+    },
+
+    async readEveryonesOrder(
+      watchlistId: string,
+    ): ReturnType<WatchlistRepository['readEveryonesOrder']> {
+      const everyones = await callOrderFunction(() => userClient.rpc('read_everyones_list_order', {
+        target_watchlist_id: watchlistId,
+      }));
+
+      return everyones && {
+        itemIds: everyones.item_ids,
+        orderCount: everyones.order_count,
+        peopleCount: everyones.people_count,
+      };
+    },
+
+    async placeItemInListOrder(args: OrderTarget & {
       afterItemId: string | null;
       itemId: string;
       roughly: boolean;
-      watchlistId: string;
     }): Promise<void> {
-      await changeOrder(() => userClient.rpc('place_watchlist_item', {
+      await callOrderFunction(() => userClient.rpc(FUNCTIONS[args.order].place, {
         after_item_id: args.afterItemId,
         roughly: args.roughly,
         target_item_id: args.itemId,
@@ -63,22 +113,24 @@ export function createListOrderAggregate({ userClient }: { userClient: ServerSup
       }));
     },
 
-    async placeItemsLastInListOrder(watchlistId: string, itemIds: string[]): Promise<number> {
-      return changeOrder(() => userClient.rpc('place_watchlist_items_last', {
-        target_item_ids: itemIds,
-        target_watchlist_id: watchlistId,
+    async placeItemsLastInListOrder(args: OrderTarget & { itemIds: string[] }): Promise<number> {
+      return callOrderFunction(() => userClient.rpc(FUNCTIONS[args.order].placeLast, {
+        target_item_ids: args.itemIds,
+        target_watchlist_id: args.watchlistId,
       }));
     },
 
-    async unplaceItemInListOrder(watchlistId: string, itemId: string): Promise<void> {
-      await changeOrder(() => userClient.rpc('unplace_watchlist_item', {
-        target_item_id: itemId,
-        target_watchlist_id: watchlistId,
+    async unplaceItemInListOrder(args: OrderTarget & { itemId: string }): Promise<void> {
+      await callOrderFunction(() => userClient.rpc(FUNCTIONS[args.order].unplace, {
+        target_item_id: args.itemId,
+        target_watchlist_id: args.watchlistId,
       }));
     },
 
-    async clearListOrder(watchlistId: string): Promise<void> {
-      await changeOrder(() => userClient.rpc('clear_list_order', { target_watchlist_id: watchlistId }));
+    async clearListOrder(args: OrderTarget): Promise<void> {
+      await callOrderFunction(() => userClient.rpc(FUNCTIONS[args.order].clear, {
+        target_watchlist_id: args.watchlistId,
+      }));
     },
   };
 }

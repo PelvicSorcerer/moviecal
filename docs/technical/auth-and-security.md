@@ -122,9 +122,10 @@ The question about a new account, and creating or connecting one, are the same c
 - A person's answers in tonight's vote (MOV-714) are private from everyone else on the list, its owner and the server: no API role can read `watchlist_vote_people.answers`. Never log answers or pass on anything finer than the totals from `read_watchlist_vote()`.
 - People on a list see each other's membership id and chosen name, never an account id or email. The rules are in `docs/technical/data-model.md`.
 - `/api/v1/watchlists/{id}/people`, `/one-phone-vote` and `/pick` (MOV-715), and the website's routes of the same name under `/api/watchlist/shared/[watchlistId]`, are one set of handlers (`src/lib/api/vote-routes.ts`). The first take the person from the bearer token only, and the others from the session cookies only.
-  - Names and picks are read and changed with the person's own client, so the database decides. The service role is used only once the person was found to be on the list: for its movies, and for which of them anyone voting has watched.
+  - `/vote` and what is under it (MOV-745) are more of the same handlers.
+  - Names, votes and picks are read and changed with the person's own client, so the database decides. The service role is used only once the person was found to be on the list: for its movies, and for which of them anyone voting has watched.
   - Which movies were watched, and by whom, is never returned. Leaving them out of what is offered can still tell others on the list, who choose who is asked. The privacy page says so.
-  - Database errors there are not logged, because they can contain a name.
+  - Database errors there are not logged, because they can contain a name. Answers are sent in a body only, never in a path or query string.
 
 ### The order of a list
 
@@ -132,6 +133,7 @@ The question about a new account, and creating or connecting one, are the same c
 - The server does so in `src/lib/supabase/watchlist/list-order.ts` (MOV-707). It makes no check of its own before a change, and looks up whether the person is on the list only after a refusal, to answer `403` to a member and the same `404` to an outsider as for an unknown list. The `/api/v1` routes take only a bearer token and the website's only its session cookie.
 - Everyone who can open a list can read its order. Nothing says who placed a movie.
 - A person's own order of a shared list (MOV-728) is private from everyone else on it, its owner and the server: row level security on `watchlist_own_places` gives people only their own rows, and the service role has no access. Never log places or say who has made an order. One exception is accepted: everyone's order is hidden while someone who has an order is unaccepted, so an owner who unaccepts a member can learn that they have one, never what is in it. Pass on only what `read_everyones_list_order()` returns. With two people, everyone's order can often be used to guess the other's; that is accepted.
+- The server reads and changes own orders in `src/lib/supabase/watchlist/list-order.ts` too (MOV-729), only with the signed-in person's client. The routes refuse as those for the list order do. An answer holds the caller's own places, each movie's place in everyone's order and two counts.
 
 ## Invite links
 
