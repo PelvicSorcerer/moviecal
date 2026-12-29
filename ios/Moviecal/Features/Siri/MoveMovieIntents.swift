@@ -135,12 +135,11 @@ struct MoveMovieByTitleIntent {
     static let description = IntentDescription(
         """
         Moves a saved movie to the top or bottom of the person's own MovieCal watchlist, or of a \
-        shared list they name, such as "Move Dune to the top of my MovieCal watchlist". The movie \
-        has to be on that list already. It can't put a movie anywhere else in the order. It asks \
-        them to confirm when that changes the list for other people or starts its order. If no \
-        saved movie clearly fits the title, it moves nothing and shows the ones it could be. Then \
-        wait for the person to choose. Never choose for them. If they answer in words, run this \
-        again with that movie's exact title and year, and the same place and list.
+        shared list they name, such as "Move Dune to the top of my MovieCal watchlist". It asks \
+        them to confirm when needed. If no saved movie clearly fits the title, it moves nothing \
+        and shows the ones it could be. Then wait for the person to choose. Never choose for them. \
+        If they answer in words, run this again with that movie's exact title and year, and the \
+        same place and list.
         """,
         searchKeywords: [
             "film", "reorder", "prioritize", "priority", "put first", "watch first", "put last", "rank",
