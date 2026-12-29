@@ -160,6 +160,58 @@ for (const viewport of [{ width: 1280, height: 900 }, { width: 375, height: 667 
   });
 }
 
+for (const viewport of [{ width: 1280, height: 900 }, { width: 375, height: 667 }]) {
+  test(`two people vote, cross movies out and pick the one left at ${viewport.width} wide`, async ({
+    baseURL, context, page, seedAuthenticatedSession,
+  }) => {
+    await page.setViewportSize(viewport);
+    await seedAuthenticatedSession(session);
+    await seed(context, baseURL!, state(['Ana', 'Ben']));
+    const sent: string[] = [];
+    page.on('request', (request) => {
+      if (request.method() !== 'GET') sent.push(new URL(request.url()).pathname.split('/').at(-1)!);
+    });
+    const crossOut = (title: string) => page.getByRole('button', { name: `Cross out ${title}` });
+    const whoseTurn = async () => (await heading(page, /cross one out/).textContent())!.split(',')[0];
+
+    await page.goto(`${LIST_PATH}/tonight`);
+    await page.getByRole('radio', { name: 'Pass one phone around' }).check();
+    await press(page, 'Start');
+    for (const name of ['Ana', 'Ben']) {
+      await press(page, `I’m ${name}`);
+      await answer(page, ['Yes, tonight', 'Yes, tonight', 'Yes, tonight']);
+    }
+    await page.getByRole('button', { name: /^Cross them out/ }).click();
+    await expect(heading(page, /cross one out ?\. Left: Alpha, Bravo, and Charlie$/)).toBeFocused();
+    const first = await whoseTurn();
+    const second = first === 'Ana' ? 'Ben' : 'Ana';
+    const secondsTurn = heading(page, new RegExp(`^${second}, cross one out ?\\. Left: Bravo and Charlie$`));
+    expect(await fitsTheScreen(page)).toBe(true);
+    await crossOut('Alpha').click();
+    await expect(secondsTurn).toBeFocused();
+
+    // By keyboard, with one taken back.
+    await crossOut('Bravo').focus();
+    await page.keyboard.press('Enter');
+    await expect(heading(page, 'Charlie is the one left')).toBeFocused();
+    await page.getByRole('button', { name: /^Undo/ }).focus();
+    await page.keyboard.press('Enter');
+    await expect(secondsTurn).toBeFocused();
+    await crossOut('Charlie').focus();
+    await page.keyboard.press('Space');
+    await expect(heading(page, 'Bravo is the one left')).toBeFocused();
+    await expect(page.getByRole('button', { name: 'Watch this one' })).toBeInViewport({ ratio: 1 });
+    expect(await fitsTheScreen(page)).toBe(true);
+    expect(sent).toEqual(['one-phone-vote']);
+
+    await press(page, 'Watch this one');
+    await expect(heading(page, 'Best for tonight')).toBeFocused();
+    await expect(page.getByRole('radio', { name: /^Bravo/ })).toBeChecked();
+    await expect(page.getByRole('button', { name: 'Tonight’s pick' })).toBeVisible();
+    expect(sent).toEqual(['one-phone-vote', 'pick']);
+  });
+}
+
 test('a list with nobody else has no vote', async ({ baseURL, context, page, seedAuthenticatedSession }) => {
   await seedAuthenticatedSession({ sharedWatchlists: session.sharedWatchlists });
   await seed(context, baseURL!, null);

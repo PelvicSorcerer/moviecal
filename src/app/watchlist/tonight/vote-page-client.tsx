@@ -1,16 +1,19 @@
 'use client';
 
-import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { useState, type FormEvent } from 'react';
 
 import { formatRuntime } from '../../../lib/movie-page';
 import { describeTotals, namesOf, type Ballot } from '../../../lib/watchlist-vote/ballot';
+import { startCrossingOut, type CrossingOut } from '../../../lib/watchlist-vote/crossing-out';
 import type { ListPerson, MoviePlace, VoteAnswer } from '../../../lib/watchlist-vote/types';
 import { NAME_LIMITS, findNameProblem, tidyName } from '../../friends/friends-requests';
 import { MoviePoster, getMoviePosterUrl } from '../../movie-poster';
 import { Alert, Badge, Button, Card, EmptyState, PageHeader, TextField } from '../../ui';
 import { once, toOrdinal } from '../help-me-order';
+import { CrossOut } from './cross-out';
 import type { TonightsVote, VoteStep } from './tonights-vote';
 import { useFollowing, useTonightsVote } from './use-tonights-vote';
+import { Actions, Heading, useHeadingFocus } from './vote-parts';
 
 const ANSWERS: Array<[VoteAnswer, string]> = [
   ['yes', 'Yes, tonight'], ['fine', 'I’d be fine with it'], ['no', 'Not tonight'],
@@ -19,24 +22,6 @@ const CHOICE = '-mx-2 flex min-h-11 cursor-pointer items-center gap-3 rounded-lg
 const nameOf = ({ name }: ListPerson) => name ?? 'Someone with no name yet';
 const describePlace = ({ order, position }: MoviePlace) =>
   `${toOrdinal(position)} in ${order === 'everyone' ? 'everyone’s order' : 'the list order'}`;
-
-/** Buttons that stay in sight below what they are about. */
-function Actions({ children }: { children: ReactNode }) {
-  return (
-    <div className="sticky bottom-0 rounded-b-xl border-t border-line bg-surface p-4 sm:px-6">
-      <div className="mx-auto flex max-w-md flex-col gap-2">{children}</div>
-    </div>
-  );
-}
-
-function Heading({ children, detail }: { children: ReactNode; detail: string }) {
-  return (
-    <div className="flex flex-col gap-1">
-      <h2 className="text-xl font-semibold text-ink [overflow-wrap:anywhere]">{children}</h2>
-      <p className="text-sm text-muted">{detail}</p>
-    </div>
-  );
-}
 
 function NameForm({ tonight }: { tonight: TonightsVote }) {
   const [name, setName] = useState('');
@@ -217,9 +202,24 @@ function Waiting({ tonight }: { tonight: TonightsVote }) {
   );
 }
 
-function Result({ result, tonight }: {
-  result: Extract<VoteStep, { kind: 'result' }>['result'];
-  tonight: TonightsVote;
+type ResultProps = { result: Extract<VoteStep, { kind: 'result' }>['result']; tonight: TonightsVote };
+
+/** The result, or people crossing its best movies out, which only this page knows about. */
+function Result({ result, tonight }: ResultProps) {
+  const [crossing, setCrossing] = useState<CrossingOut | null>(null);
+  const ref = useHeadingFocus(crossing ? `${crossing.crossedOut.length} crossed out` : 'result');
+
+  return (
+    <div ref={ref} className="scroll-mt-4">
+      {crossing
+        ? <CrossOut crossing={crossing} tonight={tonight} onChange={setCrossing} onClose={() => setCrossing(null)} />
+        : <BestMatches result={result} tonight={tonight} onCrossOut={setCrossing} />}
+    </div>
+  );
+}
+
+function BestMatches({ onCrossOut, result, tonight }: ResultProps & {
+  onCrossOut: (crossing: CrossingOut) => void;
 }) {
   /** The movie the person chose here. Otherwise the pick, or the best one. */
   const [chosenId, setChosenId] = useState<number | null>(null);
@@ -283,6 +283,17 @@ function Result({ result, tonight }: {
             onClick={() => { if (!isPicked) void tonight.choose(shownId); }}
           >
             {isPicked ? '✓ Tonight’s pick' : 'Watch this one'}
+          </Button>
+        ) : null}
+        {suitable.length > 1 ? (
+          <Button
+            onClick={once(() => {
+              const crossing = startCrossingOut(tonight.voters, tonight.movies, result.movies);
+              if (crossing) onCrossOut(crossing);
+            })}
+          >
+            Cross them out
+            <span className="sr-only">, taking turns on this device until one movie is left</span>
           </Button>
         ) : null}
         <Button
@@ -353,7 +364,7 @@ function Step({ step, tonight }: { step: VoteStep; tonight: TonightsVote }) {
     case 'waiting':
       return <Waiting tonight={tonight} />;
     case 'result':
-      return <Result key={tonight.vote?.id} result={step.result} tonight={tonight} />;
+      return <Result key={tonight.onePhone ? 'this device' : tonight.vote?.id} result={step.result} tonight={tonight} />;
   }
 }
 
@@ -373,28 +384,13 @@ function keyOf(step: VoteStep): string {
 export function VotePageClient({ accountId, listId }: { accountId: string; listId: string }) {
   const tonight = useTonightsVote(accountId, listId);
   const [endingId, setEndingId] = useState<string | null>(null);
-  const stepRef = useRef<HTMLDivElement>(null);
-  const lastKeyRef = useRef('loading');
   const { canStartOver, notice, step } = tonight;
   const key = keyOf(step);
+  const stepRef = useHeadingFocus(key);
   // The question is about one vote, so it goes when another vote takes its place.
   const voteId = tonight.onePhone ? 'this device' : tonight.vote?.id ?? null;
   const isStartingOver = voteId !== null && endingId === voteId;
   useFollowing(tonight);
-
-  // What was pressed is gone, so the focus goes to the new heading, which is read out.
-  useEffect(() => {
-    const lastKey = lastKeyRef.current;
-    lastKeyRef.current = key;
-    const heading = stepRef.current?.querySelector('h2');
-
-    if (!heading || lastKey === 'loading' || lastKey === key) return;
-
-    heading.tabIndex = -1;
-    heading.focus({ preventScroll: true });
-    const { bottom, top } = stepRef.current!.getBoundingClientRect();
-    if (top < 0 || bottom > window.innerHeight) stepRef.current!.scrollIntoView?.({ block: 'start' });
-  }, [key]);
 
   return (
     <div className="mx-auto flex w-full max-w-2xl flex-col gap-6">
