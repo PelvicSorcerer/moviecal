@@ -245,6 +245,8 @@ Use it in place of a list that has nothing in it. `headingLevel` defaults to 2.
   sites to that page.
 - `overview` is clamped to three lines. Leave it out rather than passing
   filler text when there is none.
+- `details` goes under it and is never clamped, for short lines that must all
+  show.
 - `actions` sit beside the text from 640px up and under it on phones.
 - `children` is a line of status or error text under everything else.
 - `as`: `article` (default), `li`, `div`. `headingLevel` defaults to 3.
