@@ -8,6 +8,7 @@ export {
   WatchlistDataError,
   WatchlistInputError,
   WatchlistNotFoundError,
+  WatchlistOrderChangedError,
 } from './errors';
 export {
   addPersonalWatchlistItem,
@@ -22,6 +23,14 @@ export {
   removeWatchlistItem,
   toUtcIsoString,
 } from './items';
+export {
+  MAX_ITEMS_PLACED_AT_ONCE,
+  clearListOrder,
+  placeItemInListOrder,
+  placeItemsLastInListOrder,
+  sortByListOrder,
+  unplaceItemInListOrder,
+} from './list-order';
 export {
   DEFAULT_PAGE_LIMIT,
   MAX_PAGE_LIMIT,
@@ -75,6 +84,9 @@ export type {
   CalendarWatchlistItemCandidate,
   CreatedWatchlistInviteLinkResult,
   DeletedSharedWatchlistResult,
+  ListedWatchlistItem,
+  ListOrderState,
+  ListPlace,
   MovieListState,
   ResolvedWatchlistInvite,
   SavedMovies,

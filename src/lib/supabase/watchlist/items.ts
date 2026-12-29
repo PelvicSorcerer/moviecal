@@ -36,12 +36,20 @@ export function assertWatchlistRow(data: unknown): WatchlistRow {
     throw new Error('Supabase returned an invalid watchlist row.');
   }
 
-  const movieValue = (data as { movie?: unknown }).movie;
+  const { movie: movieValue, placed_at, placed_roughly, position } = data as {
+    movie?: unknown;
+    placed_at?: string | null;
+    placed_roughly?: boolean;
+    position?: number | null;
+  };
 
   return {
     id: (data as { id: string }).id,
     added_at: (data as { added_at: string }).added_at,
     movie: movieValue as WatchlistMovieRow | null,
+    placed_at,
+    placed_roughly,
+    position,
   };
 }
 

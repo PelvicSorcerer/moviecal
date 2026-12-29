@@ -12,6 +12,9 @@ export const watchlistSelect = `
 export const watchlistItemSelect = `
   id,
   added_at,
+  position,
+  placed_at,
+  placed_roughly,
   movie:movies!watchlist_items_movie_id_fkey (
     id,
     tmdb_id,
