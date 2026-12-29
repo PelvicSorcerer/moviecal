@@ -15,6 +15,8 @@ final class TappedCircleInviteTests: XCTestCase {
     }
 
     override func tearDown() async throws {
+        // Lets the loads that joining begins end here, not in the next test.
+        await friends.load()
         MockURLProtocol.requestHandler = nil
     }
 
@@ -48,7 +50,7 @@ final class TappedCircleInviteTests: XCTestCase {
         await viewModel.linkCheck?.value
         XCTAssertEqual(circle.step, .invited(preview))
         XCTAssertEqual(circle.name, "", "No name is suggested.")
-        XCTAssertFalse(server.requests.contains("POST /join"))
+        XCTAssertFalse(server.requests.contains("POST /circles/join"))
 
         circle.name = "Ana"
         let joined = await circle.join()
@@ -110,19 +112,41 @@ final class TappedCircleInviteTests: XCTestCase {
         XCTAssertEqual(server.bodies.last { $0["token"] != nil }, ["token": "another-made-up-token"])
     }
 
-    func testSomeoneInAnotherCircleIsToldBeforeTyping() async {
+    func testSomeoneInAnotherCircleJoinsBesideIt() async throws {
         server.members = ["Ana", "Leo"]
         server.name = "Book Club"
         await tap()
-        XCTAssertEqual(viewModel.circle?.step, .inAnotherCircle("Book Club", invitedTo: "Friday Crew"))
-        XCTAssertFalse(server.requests.contains("POST /join"))
+        let circle = try XCTUnwrap(viewModel.circle)
+        XCTAssertEqual(circle.step, .invited(preview))
+        XCTAssertEqual(circle.name, "", "No name is suggested, also not the one in the other circle.")
+
+        // The tab hasn't loaded, so the app doesn't know the other circle yet.
+        XCTAssertEqual(friends.state, .loading)
+        circle.name = "Anna"
+        let joined = await circle.join()
+        XCTAssertTrue(joined)
+        XCTAssertNil(circle.circleToOpen)
+        XCTAssertEqual(friends.circles.map(\.name), ["Book Club", "Friday Crew"])
+        XCTAssertEqual(friends.circles.map { $0.you?.name }, ["Ana", "Anna"])
+        XCTAssertEqual(friends.notice, "You’re in Friday Crew.")
     }
 
-    func testSomeoneAlreadyInTheCircle() async {
-        server.members = ["Sam", "Ana"]
+    func testALinkToTheirOwnCircleOpensIt() async throws {
+        server.circles = [
+            .init(id: "c1", name: "Book Club", you: "Ana", members: ["Ana", "Leo"]),
+            .init(id: "c2", name: "Friday Crew", you: "Anna", members: ["Sam", "Anna"]),
+        ]
         server.alreadyJoined = true
         await tap()
-        XCTAssertEqual(viewModel.circle?.step, .invited(preview))
+        let circle = try XCTUnwrap(viewModel.circle)
+        XCTAssertEqual(
+            circle.step, .invited(.init(alreadyJoined: true, circle: .init(name: "Friday Crew", memberNames: ["Sam", "Anna"])))
+        )
+        let done = await circle.join()
+        XCTAssertTrue(done)
+        XCTAssertEqual(circle.circleToOpen, "c2")
+        XCTAssertNil(friends.notice)
+        XCTAssertFalse(server.requests.contains("POST /circles/join"))
     }
 
     func testAMalformedLinkAsksTheServerNothing() async {

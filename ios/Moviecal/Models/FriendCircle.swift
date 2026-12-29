@@ -49,6 +49,6 @@ struct CircleInvite: Decodable, Equatable, CustomStringConvertible, CustomDebugS
 
 /// The refusals that share a status code, by the `code` in the reply.
 enum CircleRefusal: String, Error {
-    case alreadyInCircle = "already_in_circle"
+    case tooMany = "too_many_circles"
     case full = "circle_full"
 }

@@ -120,7 +120,7 @@ final class FakeCircleServer {
 
     private func answer(_ key: String, _ body: [String: String]) -> String {
         let path = key.split(separator: "/", omittingEmptySubsequences: false).map(String.init)
-        if path.count > 2, path[1] == "circles" { return answer(path, body) }
+        if path.count > 2, path[1] == "circles", key != "POST /circles/join" { return answer(path, body) }
         switch key {
         case "GET ":
             break
@@ -130,17 +130,25 @@ final class FakeCircleServer {
             return #"{ "plans": [] }"#
         case "GET /movies-by-circle":
             return moviesByCircle
-        case "POST ":
-            (members, you, name) = ([body["memberName"]!], body["memberName"]!, body["name"]!)
+        case "POST /circles":
+            return add(name: body["name"]!, you: body["memberName"]!, members: [body["memberName"]!])
         case "POST /preview":
-            let names = #"["Sam", "Priya", "Leo", "Nina"]"#
+            let inIt = alreadyJoined ? circles.first { $0.name == invitedTo }?.members : nil
+            let names = "[\((inIt ?? ["Sam", "Priya", "Leo", "Nina"]).map { "\"\($0)\"" }.joined(separator: ","))]"
             return #"{ "alreadyJoined": \#(alreadyJoined), "circle": { "name": "\#(invitedTo)", "memberNames": \#(names) } }"#
-        case "POST /join":
-            (members, you) = (["Sam", body["memberName"]!], body["memberName"]!)
+        case "POST /circles/join":
+            return add(name: invitedTo, you: body["memberName"]!, members: ["Sam", body["memberName"]!])
         default:
             break
         }
         return #"{ "joined": true, "circle": \#(circles.first.map(json) ?? "null") }"#
+    }
+
+    /// The circle joined last comes last.
+    private func add(name: String, you: String, members: [String]) -> String {
+        let circle = Circle(id: "c\(circles.count + 1)", name: name, you: you, members: members)
+        circles.append(circle)
+        return #"{ "joined": true, "circle": \#(json(circle)) }"#
     }
 
     /// A request that names a circle, as `["PATCH ", "circles", "c1", "me"]`.

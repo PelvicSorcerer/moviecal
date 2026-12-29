@@ -171,9 +171,14 @@ extension AppShellSnapshotTests {
     func testTappedLinkInAnotherCircleSnapshot() async {
         let server = FakeCircleServer(members: ["Ana", "Leo"])
         server.name = "Book Club"
-        let viewModel = JoinCircleViewModel(friends: server.makeViewModel(), tapped: FakeCircleServer.link)
+        let friends = server.makeViewModel()
         defer { MockURLProtocol.requestHandler = nil }
-        await viewModel.checkTapped()
-        assertSnapshot(of: JoinCircleSheet(viewModel: viewModel, onClose: {}), named: "Circle-InAnother")
+        await friends.load()
+        let another = JoinCircleViewModel(friends: friends, tapped: FakeCircleServer.link)
+        await another.checkTapped()
+        assertSnapshot(
+            of: JoinCircleSheet(viewModel: another, onClose: {}), named: "Circle-InAnother",
+            size: CGSize(width: 390, height: 1100)
+        )
     }
 }

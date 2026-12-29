@@ -14,8 +14,6 @@ final class JoinCircleViewModel {
         case unavailable
         /// Only for a tapped link, which is kept while the person signs in.
         case needsSignIn
-        /// Only for a tapped link. A link is pasted where there is no circle yet.
-        case inAnotherCircle(String, invitedTo: String)
     }
 
     static let malformedMessage = "That isn’t a friends circle link. Paste the whole link you were sent."
@@ -30,6 +28,9 @@ final class JoinCircleViewModel {
     private(set) var step = Step.paste
     private(set) var isJoining = false
     private(set) var errorMessage: String?
+    /// The circle to open after closing: the one that the person was already in.
+    /// A new one is named on the Friends tab instead.
+    private(set) var circleToOpen: FriendCircle.ID?
 
     private let friends: FriendsViewModel
     private let isTapped: Bool
@@ -73,17 +74,7 @@ final class JoinCircleViewModel {
         step = .checking
         errorMessage = nil
         do {
-            let preview = try await friends.preview(token)
-            if isTapped, !preview.alreadyJoined {
-                // The Friends tab may not have loaded yet. If this fails, the
-                // server still says so when they join.
-                await friends.refresh()
-                if let circle = friends.circle {
-                    step = .inAnotherCircle(circle.name, invitedTo: preview.circle.name)
-                    return
-                }
-            }
-            step = .invited(preview)
+            step = .invited(try await friends.preview(token))
             self.token = token
         } catch APIClientError.notFound {
             step = .unavailable
@@ -103,13 +94,15 @@ final class JoinCircleViewModel {
         isJoining = true
         defer { isJoining = false }
         if preview.alreadyJoined {
-            await friends.load()
+            // The circle may be new to this phone.
+            await friends.refresh()
+            circleToOpen = friends.circle(matching: preview)?.id
             return true
         }
         guard CircleNameLimit.person.allows(name) else { return false }
         errorMessage = nil
         do {
-            try await friends.join(token, memberName: name)
+            try await friends.join(token, to: preview.circle, memberName: name)
             return true
         } catch APIClientError.notFound {
             step = .unavailable

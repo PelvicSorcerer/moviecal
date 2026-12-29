@@ -283,10 +283,11 @@ public final class APIClient {
         return body.circle
     }
 
-    /// Starts a circle with the caller in charge. Refused while in any other.
+    /// Starts a circle with the caller in charge, beside any others. Doing it again
+    /// starts another.
     func startCircle(name: String, memberName: String) async throws -> FriendCircle {
         try await sendForCircle(
-            path: "/api/v1/friends", method: "POST", body: ["name": name, "memberName": memberName]
+            path: "/api/v1/friends/circles", method: "POST", body: ["name": name, "memberName": memberName]
         )
     }
 
@@ -318,10 +319,10 @@ public final class APIClient {
         return try await send(request, savingReply: false)
     }
 
-    /// Safe to repeat. Refused while in any other circle.
+    /// Joins beside any other circles. Safe to repeat.
     func joinCircle(_ token: InviteToken, memberName: String) async throws -> FriendCircle {
         try await sendForCircle(
-            path: "/api/v1/friends/join", method: "POST", body: ["token": token.value, "memberName": memberName]
+            path: "/api/v1/friends/circles/join", method: "POST", body: ["token": token.value, "memberName": memberName]
         )
     }
 
