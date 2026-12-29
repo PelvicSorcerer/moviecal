@@ -169,7 +169,7 @@ final class SiriOrderService {
             throw SiriWatchlistService.siriError(for: error)
         }
         // With no other movie in the order, the bottom is also the top.
-        let isFirst = if case .place(_, after: nil) = change { true } else { false }
+        let isFirst = if case .place(_, after: nil, _) = change { true } else { false }
         return Self.answer(for: step.item.movie.title, at: isFirst ? .top : .bottom, on: list, moved: true)
     }
 

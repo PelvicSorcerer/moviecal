@@ -49,8 +49,9 @@ struct EveryonesOrder: Decodable, Equatable {
 /// One change to a list's own order, or to a person's. It names the movie to go after, never the
 /// whole order, so people who move different movies don't undo each other.
 enum ListOrderChange: Equatable {
-    /// Right after that item, or at the top when there is none.
-    case place(String, after: String?)
+    /// Right after that item, or at the top when there is none. `roughly` marks a
+    /// close call, or a spot that Help Me Order didn't settle.
+    case place(String, after: String?, roughly: Bool = false)
     case unplace(String)
     /// Below the last placed movie, in this order.
     case placeLast([String])
@@ -87,7 +88,7 @@ extension Array where Element == WatchlistItem {
         var placed = filter { $0.isPlaced(in: order) }
             .sorted { WatchlistItem.isEarlier($0, $1, in: order) }.map(\.id)
         switch change {
-        case .place(let id, let after):
+        case .place(let id, let after, _):
             guard known.contains(id), id != after else { return self }
             // The movie to go after is gone, which the server will say too.
             if let after, !placed.contains(after) { return self }
@@ -195,9 +196,9 @@ struct ListOrderRows {
     func announcement(for change: ListOrderChange) -> String? {
         func title(_ id: String) -> String? { (placed + waiting).first { $0.id == id }?.movie.title }
         switch change {
-        case .place(let id, nil):
+        case .place(let id, nil, _):
             return title(id).map { "Moved \($0) to the top" }
-        case .place(let id, let after?):
+        case .place(let id, let after?, _):
             guard let moved = title(id), let above = title(after) else { return nil }
             let isLast = placed.last { $0.id != id }?.id == after
             return isLast ? "Moved \(moved) to the bottom, below \(above)" : "Moved \(moved) below \(above)"
