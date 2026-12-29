@@ -66,6 +66,17 @@ final class SiriOpenService {
         navigator.open(try await lists.list(id: listID))
     }
 
+    /// Opens Help Me Order on a list, or on the person's own without an id.
+    func helpOrder(listID: String?) async throws {
+        guard isSignedIn else { return }
+        if let listID, let list = library?.list(id: listID) { return navigator.openHelpMeOrder(on: list) }
+        if let listID { return navigator.openHelpMeOrder(on: try await lists.list(id: listID)) }
+        guard let own = try await lists.editableLists().first(where: { $0.kind == .personal }) else {
+            throw SiriError.serverTrouble
+        }
+        navigator.openHelpMeOrder(on: own)
+    }
+
     func openLists() {
         if isSignedIn { navigator.open(nil as WatchlistSummary?) }
     }

@@ -6,6 +6,8 @@ struct WatchlistArrangementMenu: View {
     let detail: WatchlistDetail
     let onArrangeList: (ListOrderKind) -> Void
     let onNewOrder: () -> Void
+    /// Help Me Order, for this order or, with nil, for one the person chooses.
+    let onHelp: (ListOrderKind?) -> Void
     let onChange: (WatchlistArrangement) -> Void
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -24,11 +26,17 @@ struct WatchlistArrangementMenu: View {
             layout {
                 menu
                 if let changeableOrder {
-                    Button("Arrange") { onArrangeList(changeableOrder) }
-                        .font(.subheadline.weight(.semibold))
-                        .frame(minHeight: 44)
-                        .disabled(arrangement.filter != .all)
-                        .accessibilityIdentifier("arrange-list-button")
+                    Group {
+                        if detail.canHelp(with: changeableOrder) {
+                            Button("Help Me Order") { onHelp(changeableOrder) }
+                                .accessibilityIdentifier("help-me-order-button")
+                        }
+                        Button("Arrange") { onArrangeList(changeableOrder) }
+                            .accessibilityIdentifier("arrange-list-button")
+                    }
+                    .font(.subheadline.weight(.semibold))
+                    .frame(minHeight: 44)
+                    .disabled(arrangement.filter != .all)
                 }
             }
 
@@ -96,6 +104,10 @@ struct WatchlistArrangementMenu: View {
                     Button(asks ? "Arrange This List…" : "Make My Order", action: onNewOrder)
                         .accessibilityIdentifier("new-order-button")
                 }
+                if changeableOrder == nil, !detail.changeableOrders.isEmpty {
+                    Button(detail.changeableOrders.count > 1 ? "Help Me Order…" : "Help Me Order") { onHelp(nil) }
+                        .accessibilityIdentifier("help-me-order-menu-button")
+                }
             }
             Section {
                 ForEach(detail.offeredSorts.filter { $0.order == nil }, id: \.self, content: choice)
@@ -150,26 +162,35 @@ struct OrderAudienceView: View {
 
     var body: some View {
         NavigationStack {
-            ScrollView {
-                VStack(spacing: 12) {
-                    Text("Who is this order for?")
-                        .font(.title3.bold())
-                        .multilineTextAlignment(.center)
-                        .accessibilityAddTraits(.isHeader)
-                        .padding(.bottom, 4)
-                    choice(.list, "Everyone on the list", "You all see it, and anyone can change it.")
-                    choice(.own, "Just me", "Only you see it. It counts toward everyone’s order.")
+            OrderAudienceChoices(onChoose: onChoose)
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button("Cancel") { dismiss() }
+                    }
                 }
-                .padding([.horizontal, .bottom])
-            }
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }
-                }
-            }
         }
         // At half height the largest text would hide the second answer.
         .presentationDetents(dynamicTypeSize.isAccessibilitySize ? [.large] : [.medium, .large])
+    }
+}
+
+/// The question alone, which Help Me Order asks too.
+struct OrderAudienceChoices: View {
+    let onChoose: (ListOrderKind) -> Void
+
+    var body: some View {
+        ScrollView {
+            VStack(spacing: 12) {
+                Text("Who is this order for?")
+                    .font(.title3.bold())
+                    .multilineTextAlignment(.center)
+                    .accessibilityAddTraits(.isHeader)
+                    .padding(.bottom, 4)
+                choice(.list, "Everyone on the list", "You all see it, and anyone can change it.")
+                choice(.own, "Just me", "Only you see it. It counts toward everyone’s order.")
+            }
+            .padding([.horizontal, .bottom])
+        }
     }
 
     private func choice(_ order: ListOrderKind, _ title: String, _ detail: String) -> some View {

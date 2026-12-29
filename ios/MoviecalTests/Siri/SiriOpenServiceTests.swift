@@ -247,6 +247,33 @@ final class SiriOpenServiceTests: XCTestCase {
         } catch { XCTAssertEqual(error as? SiriError, .listUnavailable) }
     }
 
+    func testHelpMeOrderOpensOverTheNamedListOrThePersonsOwn() async throws {
+        stub(listed: [], found: [])
+        try await opener.helpOrder(listID: nil)
+        XCTAssertEqual(navigator.tab, .watchlist)
+        XCTAssertEqual(navigator.watchlistPath.count, 1)
+        XCTAssertEqual(navigator.listToOrder, "p")
+
+        opener.openLists()
+        XCTAssertNil(navigator.listToOrder, "Something else was opened since")
+        try await opener.helpOrder(listID: "p")
+        XCTAssertEqual(navigator.listToOrder, "p")
+        navigator.reset()
+        XCTAssertNil(navigator.listToOrder)
+        do {
+            try await opener.helpOrder(listID: "gone")
+            XCTFail("Expected an error")
+        } catch { XCTAssertEqual(error as? SiriError, .listUnavailable) }
+
+        authClient.emit(.signedOut, session: nil)
+        try await opener.helpOrder(listID: "p")
+        XCTAssertNil(navigator.listToOrder)
+    }
+
+    func testNothingOpensForSiriOnALockedPhone() {
+        XCTAssertEqual(HelpMeOrderIntent.authenticationPolicy, .requiresLocalDeviceAuthentication)
+    }
+
     func testSearchingFillsTheSearchTabInPlaceOfAPage() {
         navigator.open(MovieSearchResult(tmdbId: 1, title: "Heat", releaseDate: nil, posterPath: nil, overview: nil))
         opener.search(for: "Dune")

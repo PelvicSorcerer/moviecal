@@ -129,6 +129,11 @@ public struct WatchlistDetail: Equatable {
     /// The orders this person can make or change.
     var changeableOrders: [ListOrderKind] { ListOrderKind.allCases.filter(canChange) }
 
+    /// Whether Help Me Order has a movie to place.
+    func canHelp(with order: ListOrderKind) -> Bool {
+        canChange(order) && items.shown(.toWatch).contains { !$0.isPlaced(in: order) }
+    }
+
     /// Whether the menu needs a way to start an order that isn't in it yet.
     var offersNewOrder: Bool {
         canChangeOwnOrder && !changeableOrders.allSatisfy(isArranged)

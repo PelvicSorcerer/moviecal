@@ -2,13 +2,14 @@ import XCTest
 @testable import Moviecal
 
 /// Opening and arranging a list against a server that keeps its order.
+/// `HelpMeOrderTests.swift` goes on with it.
 @MainActor
 final class ListOrderViewModelTests: XCTestCase {
     private struct Stub: AuthTokenProviding {
         func currentAccessToken() async throws -> String { "test-access-token" }
     }
 
-    private struct Movie {
+    struct Movie {
         let id: String
         var position: Int?
         var ownPosition: Int?
@@ -19,15 +20,15 @@ final class ListOrderViewModelTests: XCTestCase {
     }
 
     /// Oldest addition first.
-    private var movies: [Movie] = []
-    private var canChange = true
+    var movies: [Movie] = []
+    var canChange = true
     /// Nil for a server that doesn't know these orders.
-    private var canChangeOwn: Bool?
+    var canChangeOwn: Bool?
     private var everyonesOrder = "null"
     private var knowsOrders = true
-    private var requests: [String] = []
+    var requests: [String] = []
     /// Answers the change with this number, counted from 1, with a status (0 for no connection).
-    private var failures: [Int: Int] = [:]
+    var failures: [Int: Int] = [:]
     private var isOffline = false
 
     override func setUp() {
@@ -94,7 +95,7 @@ final class ListOrderViewModelTests: XCTestCase {
         return #"{"watchlist":{"id":"s1","kind":"shared","name":"Movie Night","ownerUserId":"u2","role":"editor","canEdit":true},"items":[\#(items)],"page":{"limit":50,"nextCursor":null}\#(order)\#(others)}"#
     }
 
-    private func opened(_ movies: [Movie]) async -> WatchlistDetailViewModel {
+    func opened(_ movies: [Movie]) async -> WatchlistDetailViewModel {
         self.movies = movies
         let client = APIClient(
             environment: APIEnvironment(baseURL: URL(string: "https://api.moviecal.test")!),
@@ -105,13 +106,13 @@ final class ListOrderViewModelTests: XCTestCase {
         return viewModel
     }
 
-    private var arranged: [Movie] {
+    var arranged: [Movie] {
         [Movie(id: "a", position: 1), Movie(id: "b", position: 2), Movie(id: "c", position: 3), Movie(id: "d")]
     }
 
     private var unarranged: [Movie] { ["a", "b", "c"].map { Movie(id: $0) } }
 
-    private func order(_ viewModel: WatchlistDetailViewModel, _ kind: ListOrderKind = .list) -> String {
+    func order(_ viewModel: WatchlistDetailViewModel, _ kind: ListOrderKind = .list) -> String {
         guard case .loaded(let detail) = viewModel.state else { return "not loaded" }
         let rows = ListOrderRows(detail.items.shown(.toWatch), in: kind)
         return rows.placed.map(\.id).joined() + "|" + rows.waiting.map(\.id).joined()

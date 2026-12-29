@@ -174,10 +174,9 @@ public final class APIClient {
         let own = order == .own ? "own-" : ""
         var request: URLRequest
         switch change {
-        case .place(let itemId, let after):
+        case .place(let itemId, let after, let roughly):
             request = try await makeRequest(path: "\(list)/items/\(itemId)/\(own)place", method: "PUT")
-            // The server needs the null that means the top.
-            request.httpBody = try encoder.encode(["afterItemId": after] as [String: String?])
+            request.httpBody = try encoder.encode(PlaceRequestBody(afterItemId: after, roughly: roughly))
         case .unplace(let itemId):
             request = try await makeRequest(path: "\(list)/items/\(itemId)/\(own)place", method: "DELETE")
         case .placeLast(let itemIds):
@@ -800,6 +799,22 @@ public final class APIClient {
 }
 
 // MARK: - Request/response envelopes
+
+private struct PlaceRequestBody: Encodable {
+    let afterItemId: String?
+    let roughly: Bool
+
+    private enum CodingKeys: CodingKey {
+        case afterItemId, roughly
+    }
+
+    func encode(to encoder: any Encoder) throws {
+        var body = encoder.container(keyedBy: CodingKeys.self)
+        // The server needs the null that means the top.
+        try body.encode(afterItemId, forKey: .afterItemId)
+        if roughly { try body.encode(true, forKey: .roughly) }
+    }
+}
 
 private struct AddWatchlistItemRequestBody: Encodable {
     let tmdbId: Int
