@@ -3,77 +3,100 @@ import SwiftUI
 /// "Friends want to see these too" on the Friends tab. The words speak of
 /// wanting to see a movie, never of going.
 struct SharedMoviesSection: View {
-    let circle: FriendCircle
+    let circles: [FriendCircle]
     /// Nil while loading.
-    let movies: [SharedMovie]?
+    let movies: [MovieInCommon]?
     var newIds: Set<Int> = []
     var loadFailed = false
-    /// Whether the person has shared lists that don't count yet.
-    var offersLists = false
+    /// Where the person has shared lists that don't count yet.
+    var circlesWithListsOff: Set<FriendCircle.ID> = []
     var today = WatchlistArrangement.day()
-    var onInvite: () -> Void = {}
-    var onLists: () -> Void = {}
+    var onInvite: (FriendCircle.ID) -> Void = { _ in }
+    var onLists: (FriendCircle.ID) -> Void = { _ in }
     var onOpen: (Movie) -> Void = { _ in }
     var onRetry: () async -> Void = {}
 
+    private var isInSeveral: Bool { circles.count > 1 }
+
     var body: some View {
-        if circle.members.count == 1 {
+        let withFriends = circles.filter { $0.members.count > 1 }
+        if !withFriends.isEmpty { moviesSection(withFriends) }
+        ForEach(circles.filter { $0.members.count == 1 }) { circle in
             Section {
-                Text("It’s only you here so far. Invite your friends to see which movies you all want to see.")
+                Text("It’s only you \(isInSeveral ? "in \(circle.name)" : "here") so far. Invite your friends to see which movies you all want to see.")
                     .foregroundStyle(.secondary)
-                Button("Invite a Friend", action: onInvite)
+                Button("Invite a Friend") { onInvite(circle.id) }
+                    .accessibilityLabel(isInSeveral ? "Invite a Friend to \(circle.name)" : "Invite a Friend")
                     .accessibilityIdentifier("friends.invite")
             }
-        } else {
-            Section {
-                if loadFailed {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text("Couldn’t load the movies your friends want to see too.")
-                        Button("Retry") { Task { await onRetry() } }
-                            .buttonStyle(.borderless)
-                            .frame(minWidth: 44, minHeight: 44, alignment: .leading)
-                            .accessibilityIdentifier("friends.movies-retry")
-                    }
+        }
+    }
+
+    private func moviesSection(_ withFriends: [FriendCircle]) -> some View {
+        Section {
+            if loadFailed {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Couldn’t load the movies your friends want to see too.")
+                    Button("Retry") { Task { await onRetry() } }
+                        .buttonStyle(.borderless)
+                        .frame(minWidth: 44, minHeight: 44, alignment: .leading)
+                        .accessibilityIdentifier("friends.movies-retry")
                 }
-                if let movies {
-                    let rows = SharedMovieRow.rows(for: movies.filter(\.isNews), in: circle, new: newIds, today: today)
-                    if rows.isEmpty, !loadFailed {
-                        Text(
-                            movies.allSatisfy(\.isNews)
-                                ? "When a friend wants to see a movie that you want to see too, it shows up here."
-                                : "The movies you have in common so far are all on lists you share. Others show up here."
-                        )
-                        .foregroundStyle(.secondary)
-                        if offersLists {
-                            Button("Choose Lists to Compare", action: onLists)
-                                .accessibilityIdentifier("friends.lists")
-                        }
-                    }
-                    ForEach(rows) { row in
-                        Button { onOpen(row.movie) } label: { SharedMovieRowView(row: row, circle: circle) }
-                            .accessibilityIdentifier("friends.movie-\(row.id)")
-                    }
-                } else if !loadFailed {
-                    ProgressView().frame(maxWidth: .infinity)
-                }
-            } header: {
-                Text("Friends want to see these too")
-                    .font(.title3.bold())
-                    .foregroundStyle(Color.primary)
-                    .textCase(nil)
             }
+            if let movies {
+                let rows = MovieInCommonRow.rows(for: movies, in: circles, new: newIds, today: today)
+                if rows.isEmpty, !loadFailed {
+                    Text(
+                        movies.flatMap(\.circles).contains(where: \.alreadyKnown)
+                            ? "The movies you have in common so far are all on lists you share. Others show up here."
+                            : "When a friend wants to see a movie that you want to see too, it shows up here."
+                    )
+                    .foregroundStyle(.secondary)
+                    ForEach(withFriends.filter { circlesWithListsOff.contains($0.id) }) { circle in
+                        Button(isInSeveral ? "Choose Lists to Compare in \(circle.name)" : "Choose Lists to Compare") {
+                            onLists(circle.id)
+                        }
+                        .accessibilityIdentifier("friends.lists")
+                    }
+                }
+                ForEach(rows) { row in
+                    Button { onOpen(row.movie) } label: { MovieInCommonRowView(row: row) }
+                        .accessibilityIdentifier("friends.movie-\(row.id)")
+                }
+            } else if !loadFailed {
+                ProgressView().frame(maxWidth: .infinity)
+            }
+        } header: {
+            Text("Friends want to see these too")
+                .font(.title3.bold())
+                .foregroundStyle(Color.primary)
+                .textCase(nil)
         }
     }
 }
 
-private struct SharedMovieRowView: View {
-    let row: SharedMovieRow
-    let circle: FriendCircle
+private struct MovieInCommonRowView: View {
+    let row: MovieInCommonRow
 
     var body: some View {
         MovieRow(movie: row.movie, date: date) {
-            FriendNames(names: row.names, people: circle.initials(of: row.people.map { ($0.id, $0.name) }), size: .small)
+            if row.namesCircles {
+                VStack(alignment: .leading, spacing: 2) {
+                    ForEach(row.lines) { line in
+                        Text("\(Text(verbatim: "\(line.circle.name):").bold().foregroundStyle(Color.primary)) \(Text(verbatim: line.names))")
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+            } else {
+                let line = row.lines[0]
+                FriendNames(
+                    names: line.row.names, people: line.circle.initials(of: line.row.people.map { ($0.id, $0.name) }),
+                    size: .small
+                )
                 .padding(.top, 3)
+            }
         } control: {
             RowChevron()
         }
@@ -84,8 +107,8 @@ private struct SharedMovieRowView: View {
     }
 
     private var date: Text {
-        guard row.isNew else { return Text(row.date) }
-        return Text("\(Text("New").bold().foregroundStyle(Color.accentColor)) · \(row.date)")
+        guard row.first.isNew else { return Text(row.first.date) }
+        return Text("\(Text("New").bold().foregroundStyle(Color.accentColor)) · \(row.first.date)")
     }
 }
 

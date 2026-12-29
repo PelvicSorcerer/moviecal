@@ -309,7 +309,7 @@ public final class APIClient {
         return body.invite
     }
 
-    /// The movies the caller and someone in their circle both want to see.
+    /// The movies the caller and someone in their first circle both want to see.
     /// Empty when they are in no circle.
     func fetchSharedMovies() async throws -> [SharedMovie] {
         let request = try await makeRequest(path: "/api/v1/friends/movies", method: "GET")
@@ -317,17 +317,33 @@ public final class APIClient {
         return body.movies
     }
 
-    /// The caller's shared lists, by name. Someone in no circle gets a `403`.
+    /// The movies the caller and someone in any of their circles both want to see,
+    /// each once. Empty when they are in no circle.
+    func fetchMoviesInCommon() async throws -> [MovieInCommon] {
+        let request = try await makeRequest(path: "/api/v1/friends/movies-by-circle", method: "GET")
+        let body: MoviesInCommonResponseBody = try await send(request, savingReply: false)
+        return body.movies
+    }
+
+    /// The caller's shared lists, by name, with what counts in this circle. Someone
+    /// who isn't in it gets a `403`.
+    func fetchCountableLists(in id: FriendCircle.ID) async throws -> [CountableList] {
+        let request = try await makeRequest(path: "/api/v1/friends/circles/\(id)/lists", method: "GET")
+        let body: CountableListsResponseBody = try await send(request, savingReply: false)
+        return body.lists
+    }
+
+    /// The same for the first circle. Someone in no circle gets a `403`.
     func fetchCountableLists() async throws -> [CountableList] {
         let request = try await makeRequest(path: "/api/v1/friends/lists", method: "GET")
         let body: CountableListsResponseBody = try await send(request, savingReply: false)
         return body.lists
     }
 
-    /// Safe to repeat. Throws `ListChoiceUnconfirmed` when the server may or may
-    /// not have saved it.
-    func setListCounts(id: String, counts: Bool) async throws {
-        var request = try await makeRequest(path: "/api/v1/friends/lists/\(id)", method: "PUT")
+    /// For this circle only. Safe to repeat. Throws `ListChoiceUnconfirmed` when the
+    /// server may or may not have saved it.
+    func setListCounts(_ counts: Bool, for id: CountableList.ID, in circle: FriendCircle.ID) async throws {
+        var request = try await makeRequest(path: "/api/v1/friends/circles/\(circle)/lists/\(id)", method: "PUT")
         request.httpBody = try encoder.encode(["counts": counts])
         let data: Data
         let response: URLResponse
@@ -729,6 +745,10 @@ private struct RemovedFriendResponseBody: Decodable {
 
 private struct SharedMoviesResponseBody: Decodable {
     let movies: [SharedMovie]
+}
+
+private struct MoviesInCommonResponseBody: Decodable {
+    let movies: [MovieInCommon]
 }
 
 private struct CountableListsResponseBody: Decodable {

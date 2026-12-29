@@ -29,8 +29,10 @@ final class CountedListsTests: XCTestCase {
         return viewModel
     }
 
+    private func lists(_ viewModel: FriendsViewModel) -> CountedLists { viewModel.lists["c1"]! }
+
     private func isOn(_ viewModel: FriendsViewModel, _ name: String = "Ours") -> Bool? {
-        viewModel.lists.lists?.first { $0.name == name }.map(viewModel.lists.isOn)
+        lists(viewModel).lists?.first { $0.name == name }.map(lists(viewModel).isOn)
     }
     private func ids(_ viewModel: FriendsViewModel) -> [Int]? { viewModel.shared.movies?.map(\.movie.tmdbId) }
 
@@ -38,65 +40,65 @@ final class CountedListsTests: XCTestCase {
 
     func testAsksUntilTheyAnswerAndThenNeverAgain() async {
         var viewModel = await launch()
-        XCTAssertTrue(viewModel.lists.shouldAsk)
+        XCTAssertTrue(lists(viewModel).shouldAsk)
         viewModel = await launch()
-        XCTAssertTrue(viewModel.lists.shouldAsk, "Not answered yet")
+        XCTAssertTrue(lists(viewModel).shouldAsk, "Not answered yet")
 
-        viewModel.lists.answer()
-        XCTAssertFalse(viewModel.lists.shouldAsk)
-        XCTAssertTrue(viewModel.lists.hasListsOff)
+        lists(viewModel).answer()
+        XCTAssertFalse(lists(viewModel).shouldAsk)
+        XCTAssertTrue(lists(viewModel).hasListsOff)
         viewModel = await launch()
-        XCTAssertFalse(viewModel.lists.shouldAsk)
+        XCTAssertFalse(lists(viewModel).shouldAsk)
 
         // Turning a list on and off again is an answer too.
-        viewModel.lists.forget()
+        CountedLists.forget(in: defaults)
         viewModel = await launch()
-        await viewModel.setCounts(true, for: "id-Ours")
-        await viewModel.setCounts(false, for: "id-Ours")
-        XCTAssertFalse(viewModel.lists.shouldAsk)
+        await viewModel.setCounts(true, for: "id-Ours", in: "c1")
+        await viewModel.setCounts(false, for: "id-Ours", in: "c1")
+        XCTAssertFalse(lists(viewModel).shouldAsk)
         viewModel = await launch()
-        XCTAssertFalse(viewModel.lists.shouldAsk)
+        XCTAssertFalse(lists(viewModel).shouldAsk)
     }
 
     func testDoesNotAskWithoutSharedListsWithOneOnOrWhenTheyAreNotKnown() async {
         server.lists = []
         var viewModel = await launch()
-        XCTAssertFalse(viewModel.lists.shouldAsk)
-        XCTAssertFalse(viewModel.lists.hasListsOff)
+        XCTAssertFalse(lists(viewModel).shouldAsk)
+        XCTAssertFalse(lists(viewModel).hasListsOff)
 
         server.lists = [("Ours", true)]
         viewModel = await launch()
-        XCTAssertFalse(viewModel.lists.shouldAsk)
+        XCTAssertFalse(lists(viewModel).shouldAsk)
 
-        viewModel.lists.forget()
+        CountedLists.forget(in: defaults)
         server.lists = [("Ours", false)]
-        server.refusals["GET /lists"] = (500, "{}")
+        server.refusals["GET /circles/c1/lists"] = (500, "{}")
         viewModel = await launch()
-        XCTAssertFalse(viewModel.lists.shouldAsk)
+        XCTAssertFalse(lists(viewModel).shouldAsk)
         XCTAssertNil(viewModel.errorMessage, "The rest of the tab still works")
         XCTAssertEqual(ids(viewModel), [1])
     }
 
     func testAnotherAccountAndAnotherCircleAskAgain() async {
         let viewModel = await launch()
-        viewModel.lists.answer()
+        lists(viewModel).answer()
 
         viewModel.clear()
-        XCTAssertNil(viewModel.lists.lists)
+        XCTAssertTrue(viewModel.lists.isEmpty)
         server.you = "Sam"
         await viewModel.load()
-        XCTAssertTrue(viewModel.lists.shouldAsk)
+        XCTAssertTrue(lists(viewModel).shouldAsk)
 
         viewModel.clear()
         server.you = "Ana"
         await viewModel.load()
-        XCTAssertFalse(viewModel.lists.shouldAsk, "They answered before signing out")
+        XCTAssertFalse(lists(viewModel).shouldAsk, "They answered before signing out")
 
         await viewModel.leave("c1")
-        XCTAssertNil(viewModel.lists.lists)
+        XCTAssertTrue(viewModel.lists.isEmpty)
         server.members = ["Ana", "Sam"]
         await viewModel.load()
-        XCTAssertTrue(viewModel.lists.shouldAsk, "Leaving forgets the answer")
+        XCTAssertTrue(lists(viewModel).shouldAsk, "Leaving forgets the answer")
     }
 
     // MARK: - Turning a list on and off
@@ -104,7 +106,7 @@ final class CountedListsTests: XCTestCase {
     func testMoviesFollowTheSwitchWithoutBeingMarkedNew() async {
         let viewModel = await launch()
         viewModel.shared.setLooking(true)
-        await viewModel.setCounts(true, for: "id-Ours")
+        await viewModel.setCounts(true, for: "id-Ours", in: "c1")
         XCTAssertEqual(server.bodies.first { $0["counts"] != nil }, ["counts": "true"])
         XCTAssertEqual(isOn(viewModel), true)
         XCTAssertEqual(isOn(viewModel, "Horror"), false)
@@ -115,7 +117,7 @@ final class CountedListsTests: XCTestCase {
         await viewModel.load()
         XCTAssertEqual(viewModel.shared.newIds, [3], "A friend’s doing is still new")
 
-        await viewModel.setCounts(false, for: "id-Ours")
+        await viewModel.setCounts(false, for: "id-Ours", in: "c1")
         XCTAssertEqual(ids(viewModel), [1, 3])
         viewModel.shared.setLooking(false)
         XCTAssertFalse(viewModel.shared.hasNew)
@@ -124,8 +126,8 @@ final class CountedListsTests: XCTestCase {
     func testMoviesAreNotNewWhenTheyOnlyLoadLater() async {
         let viewModel = await launch()
         viewModel.shared.setLooking(true)
-        server.refusals["GET /movies"] = (500, "{}")
-        await viewModel.setCounts(true, for: "id-Ours")
+        server.refusals["GET /movies-by-circle"] = (500, "{}")
+        await viewModel.setCounts(true, for: "id-Ours", in: "c1")
         XCTAssertEqual(isOn(viewModel), true)
 
         server.refusals = [:]
@@ -136,71 +138,71 @@ final class CountedListsTests: XCTestCase {
 
     func testAFailedSaveGoesBackAndSaysSo() async {
         let viewModel = await launch()
-        server.refusals["PUT /lists/id-Ours"] = (503, FakeCircleServer.refusal("try_again"))
-        await viewModel.setCounts(true, for: "id-Ours")
+        server.refusals["PUT /circles/c1/lists/id-Ours"] = (503, FakeCircleServer.refusal("try_again"))
+        await viewModel.setCounts(true, for: "id-Ours", in: "c1")
         XCTAssertEqual(isOn(viewModel), false)
-        XCTAssertEqual(viewModel.lists.errorMessage, CountedLists.saveFailedMessage)
-        XCTAssertTrue(viewModel.lists.shouldAsk, "Nothing was chosen")
+        XCTAssertEqual(lists(viewModel).errorMessage, CountedLists.saveFailedMessage)
+        XCTAssertTrue(lists(viewModel).shouldAsk, "Nothing was chosen")
 
         server.refusals = [:]
-        await viewModel.setCounts(true, for: "id-Ours")
+        await viewModel.setCounts(true, for: "id-Ours", in: "c1")
         XCTAssertEqual(isOn(viewModel), true)
-        XCTAssertNil(viewModel.lists.errorMessage)
+        XCTAssertNil(lists(viewModel).errorMessage)
     }
 
     func testOfflineGoesBackEvenWhenNothingCanBeRead() async {
         let viewModel = await launch()
         MockURLProtocol.requestHandler = { _ in throw URLError(.notConnectedToInternet) }
-        await viewModel.setCounts(true, for: "id-Ours")
+        await viewModel.setCounts(true, for: "id-Ours", in: "c1")
         XCTAssertEqual(isOn(viewModel), false)
-        XCTAssertEqual(viewModel.lists.errorMessage, CountedLists.saveFailedMessage)
+        XCTAssertEqual(lists(viewModel).errorMessage, CountedLists.saveFailedMessage)
     }
 
     func testALostReplyShowsWhatTheServerHas() async {
         let viewModel = await launch()
-        server.lostReplies = ["PUT /lists/id-Ours"]
-        await viewModel.setCounts(true, for: "id-Ours")
+        server.lostReplies = ["PUT /circles/c1/lists/id-Ours"]
+        await viewModel.setCounts(true, for: "id-Ours", in: "c1")
         XCTAssertEqual(isOn(viewModel), true, "It worked after all")
-        XCTAssertNil(viewModel.lists.errorMessage)
+        XCTAssertNil(lists(viewModel).errorMessage)
 
-        server.refusals["GET /lists"] = (500, "{}")
-        await viewModel.setCounts(false, for: "id-Ours")
-        XCTAssertNil(viewModel.lists.lists, "Either could be true, so no switch shows")
-        XCTAssertTrue(viewModel.lists.loadFailed)
+        server.refusals["GET /circles/c1/lists"] = (500, "{}")
+        await viewModel.setCounts(false, for: "id-Ours", in: "c1")
+        XCTAssertNil(lists(viewModel).lists, "Either could be true, so no switch shows")
+        XCTAssertTrue(lists(viewModel).loadFailed)
 
         server.refusals = [:]
-        await viewModel.lists.load()
+        await lists(viewModel).load()
         XCTAssertEqual(isOn(viewModel), false)
-        XCTAssertFalse(viewModel.lists.loadFailed)
+        XCTAssertFalse(lists(viewModel).loadFailed)
 
-        server.refusals["GET /lists"] = (500, "{}")
-        await viewModel.lists.load()
-        XCTAssertNil(viewModel.lists.lists, "A failed reload shows no switches either")
+        server.refusals["GET /circles/c1/lists"] = (500, "{}")
+        await lists(viewModel).load()
+        XCTAssertNil(lists(viewModel).lists, "A failed reload shows no switches either")
     }
 
     func testAListTheyLeftElsewhereGoes() async {
         let viewModel = await launch()
-        server.refusals["PUT /lists/id-Ours"] = (404, FakeCircleServer.refusal("list_not_found"))
+        server.refusals["PUT /circles/c1/lists/id-Ours"] = (404, FakeCircleServer.refusal("list_not_found"))
         server.lists = [("Horror", false)]
-        await viewModel.setCounts(true, for: "id-Ours")
+        await viewModel.setCounts(true, for: "id-Ours", in: "c1")
         XCTAssertNil(isOn(viewModel))
-        XCTAssertEqual(viewModel.lists.errorMessage, "You’re no longer on Ours.")
+        XCTAssertEqual(lists(viewModel).errorMessage, "You’re no longer on Ours.")
     }
 
     func testBeingOutOfTheCircleClosesTheScreen() async {
         let viewModel = await launch()
-        server.refusals["PUT /lists/id-Ours"] = (403, FakeCircleServer.refusal("access_denied"))
+        server.refusals["PUT /circles/c1/lists/id-Ours"] = (403, FakeCircleServer.refusal("access_denied"))
         server.members = nil
-        await viewModel.setCounts(true, for: "id-Ours")
+        await viewModel.setCounts(true, for: "id-Ours", in: "c1")
         XCTAssertEqual(viewModel.state, .noCircle)
-        XCTAssertNil(viewModel.lists.lists)
+        XCTAssertTrue(viewModel.lists.isEmpty)
     }
 
     func testTheLastOfSeveralQuickTapsWins() async {
         let viewModel = await launch()
-        async let first: Void = viewModel.setCounts(true, for: "id-Ours")
-        async let second: Void = viewModel.setCounts(true, for: "id-Horror")
-        async let third: Void = viewModel.setCounts(false, for: "id-Ours")
+        async let first: Void = viewModel.setCounts(true, for: "id-Ours", in: "c1")
+        async let second: Void = viewModel.setCounts(true, for: "id-Horror", in: "c1")
+        async let third: Void = viewModel.setCounts(false, for: "id-Ours", in: "c1")
         _ = await (first, second, third)
         while server.lists.map(\.counts) != [true, false] { await Task.yield() }
         await viewModel.load()
@@ -228,13 +230,5 @@ final class CountedListsTests: XCTestCase {
         server.known = []
         await viewModel.load()
         XCTAssertEqual(viewModel.shared.newIds, [5])
-    }
-
-    func testAMissingFieldMeansNotKnown() async {
-        let viewModel = await launch()
-        XCTAssertEqual(viewModel.shared.movies?.map(\.isNews), [true])
-        server.known = [1]
-        await viewModel.load()
-        XCTAssertEqual(viewModel.shared.movies?.map(\.isNews), [false])
     }
 }
