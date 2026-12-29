@@ -131,6 +131,18 @@ it('says when nothing suits everyone, and starts over only after asking', async 
   expect(heading().textContent).toBe('Who’s watching?');
 });
 
+it('stops asking about a vote that another one replaced', async () => {
+  await open();
+  await press('Start', 'Yes, tonight', 'Yes, tonight', 'Yes, tonight', 'Start over');
+  const { vote } = await asBen('GET', 'vote');
+  await asBen('DELETE', `vote/${vote.id}`);
+  await asBen('POST', 'vote', { memberIds: [server.world.idOf('ana')] });
+  await pass(5_000);
+  expect(heading().textContent).toBe('Movie 1 Movie 1 of 3');
+  expect(screen.queryByRole('button', { name: 'Yes, start over' })).toBeNull();
+  expect(button('Start over')).toBeTruthy();
+});
+
 it('says when the vote can’t load, is someone else’s or the list is gone', async () => {
   server.fail = () => new Response('Oops', { status: 500 });
   await open();

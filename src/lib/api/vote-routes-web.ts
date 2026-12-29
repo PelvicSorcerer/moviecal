@@ -6,7 +6,7 @@ import { authenticateApiRequest } from '../auth/session';
 import { hasE2EAuthenticatedSession } from '../e2e/fixtures';
 import { createE2EVotes } from '../e2e/watchlist-votes';
 import { createServerSupabaseClient } from '../supabase/server';
-import { listPeople, type ListPerson, type VoteRepository } from '../watchlist-vote';
+import { VoteError, listPeople, type ListPerson, type VoteRepository } from '../watchlist-vote';
 import { answerVotes, createVoteRoutes, openVotes } from './vote-routes';
 
 interface Person {
@@ -57,8 +57,10 @@ export async function listPeopleForPage(person: Person, watchlistId: string): Pr
 export async function canVoteOnList(person: Person, watchlistId: string): Promise<boolean> {
   try {
     return (await listPeopleForPage(person, watchlistId)).length > 1;
-  } catch {
-    console.error('[votes] Could not read who is on a shared list.');
+  } catch (error) {
+    if (!(error instanceof VoteError && error.code === 'list_not_found')) {
+      console.error('[votes] Could not read who is on a shared list.');
+    }
 
     return false;
   }

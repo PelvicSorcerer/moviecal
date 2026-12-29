@@ -372,11 +372,14 @@ function keyOf(step: VoteStep): string {
 /** Choosing a movie for tonight on a shared list, with the words of the app (`VoteScreen.swift`). */
 export function VotePageClient({ accountId, listId }: { accountId: string; listId: string }) {
   const tonight = useTonightsVote(accountId, listId);
-  const [isStartingOver, setIsStartingOver] = useState(false);
+  const [endingId, setEndingId] = useState<string | null>(null);
   const stepRef = useRef<HTMLDivElement>(null);
   const lastKeyRef = useRef('loading');
   const { canStartOver, notice, step } = tonight;
   const key = keyOf(step);
+  // The question is about one vote, so it goes when another vote takes its place.
+  const voteId = tonight.onePhone ? 'this device' : tonight.vote?.id ?? null;
+  const isStartingOver = voteId !== null && endingId === voteId;
   useFollowing(tonight);
 
   // What was pressed is gone, so the focus goes to the new heading, which is read out.
@@ -399,7 +402,7 @@ export function VotePageClient({ accountId, listId }: { accountId: string; listI
         title="Pick for tonight"
         back={{ href: `/watchlist/${listId}`, label: 'Back to the list' }}
         actions={canStartOver && !isStartingOver
-          ? <Button variant="quiet" className="-ml-4 sm:ml-0" onClick={() => setIsStartingOver(true)}>Start over</Button> : null}
+          ? <Button variant="quiet" className="-ml-4 sm:ml-0" onClick={() => setEndingId(voteId)}>Start over</Button> : null}
       />
       {canStartOver && isStartingOver ? (
         <Alert
@@ -411,11 +414,11 @@ export function VotePageClient({ accountId, listId }: { accountId: string; listI
               <Button
                 variant="danger"
                 aria-disabled={tonight.isBusy || undefined}
-                onClick={() => { setIsStartingOver(false); void tonight.startOver(); }}
+                onClick={() => { setEndingId(null); void tonight.startOver(); }}
               >
                 Yes, start over
               </Button>
-              <Button autoFocus onClick={() => setIsStartingOver(false)}>Cancel</Button>
+              <Button autoFocus onClick={() => setEndingId(null)}>Cancel</Button>
             </>
           )}
         >
