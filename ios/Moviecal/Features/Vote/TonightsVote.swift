@@ -175,7 +175,7 @@ final class TonightsVote {
         let start = latest
         if onePhone?.isOver(at: now()) == true {
             onePhone = nil
-            message = "That vote is over."
+            message = Self.overText
         }
         do {
             async let people = apiClient.fetchVotePeople(on: listId)
@@ -204,12 +204,15 @@ final class TonightsVote {
         }
     }
 
+    private static let overText = "That vote is over."
     private static let replacedText = "That vote is over, and there’s a new one."
 
     private func show(_ new: Vote?) {
         if new?.id != vote?.id {
             if vote?.youAreInIt == true {
-                message = new == nil ? "That vote is over." : Self.replacedText
+                message = new == nil ? Self.overText : Self.replacedText
+            } else if new != nil, message == Self.overText {
+                message = Self.replacedText
             }
             unsaved = [:]
             cantSave = false

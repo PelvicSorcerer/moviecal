@@ -151,6 +151,7 @@ final class PlanNotificationOpenerTests: XCTestCase {
         let list = WatchlistSummary(id: server.listId, kind: .shared, name: "s", ownerUserId: "u", role: .owner, canEdit: true)
         let arriving = PlanNotice(["voteId": UUID().uuidString, "watchlistId": server.listId])
         XCTAssertTrue(opener.arrived(arriving), "No screen has used it")
+        await opener.lastRead?.value
 
         let tonight = votes.vote(on: list)!
         await tonight.load()

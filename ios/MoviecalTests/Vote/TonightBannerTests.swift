@@ -225,6 +225,18 @@ final class TonightBannerTests: XCTestCase {
         XCTAssertEqual(server.answers["me"] ?? [:], [:], "The old answer isn't put in the new vote")
     }
 
+    func testANewVoteDoesNotLookLikeTheOneThatIsOver() async {
+        server.open()
+        let tonight = server.makeVote()
+        await tonight.load()
+        server.end()
+        await tonight.load()
+        XCTAssertEqual(tonight.message, "That vote is over.")
+        server.open()
+        await tonight.load()
+        XCTAssertEqual(tonight.message, "That vote is over, and there’s a new one.")
+    }
+
     func testAMissingNameDoesNotBlameTheConnection() async {
         let tonight = server.makeVote()
         await tonight.load()
