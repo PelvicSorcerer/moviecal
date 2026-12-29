@@ -146,6 +146,7 @@ struct WatchlistArrangementMenu: View {
 struct OrderAudienceView: View {
     let onChoose: (ListOrderKind) -> Void
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
         NavigationStack {
@@ -167,7 +168,8 @@ struct OrderAudienceView: View {
                 }
             }
         }
-        .presentationDetents([.medium, .large])
+        // At half height the largest text would hide the second answer.
+        .presentationDetents(dynamicTypeSize.isAccessibilitySize ? [.large] : [.medium, .large])
     }
 
     private func choice(_ order: ListOrderKind, _ title: String, _ detail: String) -> some View {
