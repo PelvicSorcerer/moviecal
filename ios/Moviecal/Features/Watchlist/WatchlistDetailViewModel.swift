@@ -167,24 +167,40 @@ final class WatchlistDetailViewModel {
     func finishHelping() -> Task<Void, Never>? {
         guard let helper else { return nil }
         self.helper = nil
-        showOrder(from: helper)
-        return Task {
-            // The last movie's place may still be on its way.
-            await helper.task?.value
-            showOrder(from: helper)
-            if !isArranging { await fetch(keepingListOnFailure: true) }
+        helper.stop()
+        // While earlier moves are still being saved, nothing was placed yet.
+        guard helper.task != nil, orderTask == nil else { return orderTask }
+        let hadPlaced = !helper.placedIds.isEmpty
+        if hadPlaced {
+            takeOrder(from: helper)
+            showOrder(helper.order)
         }
+        // The last movie's place may still be on its way. Moves made meanwhile, and
+        // Help Me Order when it is opened again, wait for it.
+        orderTask = Task {
+            await helper.task?.value
+            if !helper.placedIds.isEmpty {
+                takeOrder(from: helper)
+                if !hadPlaced, !isArranging { showOrder(helper.order) }
+            }
+            await savePendingChanges()
+        }
+        return orderTask
     }
 
-    private func showOrder(from helper: HelpMeOrder) {
-        guard !helper.placedIds.isEmpty, serverDetail != nil else { return }
-        isArranging = false
+    private func takeOrder(from helper: HelpMeOrder) {
+        guard serverDetail != nil else { return }
         // Discards any load that may have read the list before the last place.
         latestLoad += 1
         serverDetail = helper.detail
+        publish()
+    }
+
+    private func showOrder(_ order: ListOrderKind) {
+        isArranging = false
         recentChanges = [:]
         show = .toWatch
-        arrangement = WatchlistArrangement(sort: helper.order.sort)
+        arrangement = WatchlistArrangement(sort: order.sort)
         publish()
     }
 

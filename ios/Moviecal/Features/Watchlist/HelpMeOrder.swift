@@ -44,6 +44,7 @@ final class HelpMeOrder: Identifiable {
     private var queue: [String] = []
     /// The movie placed last, to go back into its questions.
     private var previous: PlacingQuestions?
+    private var isStopped = false
     private let apiClient: APIClient
     private let earlierSaves: Task<Void, Never>?
 
@@ -143,6 +144,11 @@ final class HelpMeOrder: Identifiable {
         run(showing: questions) { await self.place(questions) }
     }
 
+    /// A place that is being saved is kept. Nothing is asked or saved after it.
+    func stop() {
+        isStopped = true
+    }
+
     // MARK: - Saving
 
     private func run(showing questions: PlacingQuestions?, _ work: @escaping () async -> Void) {
@@ -154,6 +160,7 @@ final class HelpMeOrder: Identifiable {
     /// gone, watched or placed by now are passed over.
     private func askAboutNext() async {
         await earlierSaves?.value
+        guard !isStopped else { return }
         _ = await refresh()
         guard !hasEnded else { return }
         while !queue.isEmpty {
@@ -173,6 +180,7 @@ final class HelpMeOrder: Identifiable {
 
     /// The first movie of an order has its place without a question.
     private func ask(_ questions: PlacingQuestions) async {
+        guard !isStopped else { return }
         if questions.change == nil { step = .asking(questions) } else { await place(questions) }
     }
 

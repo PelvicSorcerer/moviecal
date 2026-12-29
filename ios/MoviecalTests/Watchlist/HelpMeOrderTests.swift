@@ -169,14 +169,53 @@ extension ListOrderViewModelTests {
     }
 
     func testStoppingWhileAPlaceIsBeingSavedKeepsIt() async throws {
+        let (viewModel, helper) = try await opened(arranged + waiting("e"))
+        await start(helper, with: "de")
+        await answer(helper, .movie)
+        helper.answer(.movie)
+
+        await viewModel.finishHelping()?.value
+
+        XCTAssertEqual(order(viewModel), "dabc|e")
+        XCTAssertEqual(viewModel.arrangement.sort, .custom)
+    }
+
+    func testStoppingBeforeTheFirstQuestionSavesNothing() async throws {
         let (viewModel, helper) = try await opened(waiting("ab"))
         ["a", "b"].forEach(helper.toggle)
         helper.start()
 
         await viewModel.finishHelping()?.value
 
-        XCTAssertEqual(order(viewModel), "a|b")
-        XCTAssertEqual(viewModel.arrangement.sort, .custom)
+        XCTAssertEqual(requests, [])
+        XCTAssertNotEqual(viewModel.arrangement.sort, .custom)
+    }
+
+    func testMovesAndHelpRightAfterStoppingWaitForTheLastPlace() async throws {
+        let (viewModel, helper) = try await opened(arranged + waiting("e"))
+        await start(helper, with: "d")
+        await answer(helper, .movie)
+        helper.answer(.movie)
+        let rest = viewModel.finishHelping()
+        viewModel.startArranging(.list)
+        viewModel.changeOrder(.place("c", after: nil))
+        await rest?.value
+
+        XCTAssertTrue(viewModel.isArranging)
+        XCTAssertEqual(order(viewModel), "cdab|e")
+        XCTAssertEqual(requests.count, 2)
+
+        viewModel.startHelping(with: .list)
+        let second = try XCTUnwrap(viewModel.helper)
+        await start(second, with: "e")
+        await answer(second, .movie, .movie)
+        second.answer(.movie)
+        viewModel.finishHelping()
+        viewModel.startHelping(with: .list)
+        let third = try XCTUnwrap(viewModel.helper)
+        await start(third, with: "e")
+        XCTAssertEqual(third.step, .finished, "It has its place by now")
+        XCTAssertEqual(requests.count, 3)
     }
 
     func testAtMostFiveArePicked() async throws {
