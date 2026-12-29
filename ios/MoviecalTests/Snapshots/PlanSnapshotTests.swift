@@ -120,6 +120,32 @@ extension AppShellSnapshotTests {
         assertSnapshot(of: tab.dynamicTypeSize(.accessibility5), named: "Friends-Plans-LargeText", size: CGSize(width: 390, height: 1500))
     }
 
+    /// For someone in two circles, every plan says which one it is with.
+    func testPlansInTwoCirclesSnapshots() {
+        let family = FriendCircle(id: "c2", name: "Family", isInCharge: false, members: [
+            .init(id: "Jo", name: "Jo", isYou: false), .init(id: "Me", name: "Adam", isYou: true),
+        ])
+        var going = Self.picked(PlanAnswer(timeIds: ["1"]))
+        going = MoviePlan(
+            id: "p2", circle: .init(id: "c2", name: "Family"), movie: going.movie, people: going.people, times: going.times,
+            credits: [], canManage: true, pickedTimeId: "1"
+        )
+        let tab = NavigationStack {
+            FriendsContentView(
+                state: .inCircles([Self.planCircle, family]), shared: [], plans: [Self.plan, going],
+                planNews: { $0.id == "p" ? .new : nil }, today: "2026-12-26"
+            )
+                .mainTabTitle("Friends")
+        }
+        assertSnapshot(of: tab, named: "Friends-Plans-TwoCircles")
+        assertSnapshot(
+            of: tab.dynamicTypeSize(.accessibility5), named: "Friends-Plans-TwoCircles-LargeText",
+            size: CGSize(width: 390, height: 2500)
+        )
+        let named = PlanContentView(plan: Self.plan, circle: Self.planCircle, namesCircle: true)
+        assertSnapshot(of: named, named: "Plan-Answers-NamesCircle")
+    }
+
     func testPlanAnsweringSnapshots() {
         let marked = screen(Self.plan.answered(PlanAnswer(timeIds: ["1"])))
         assertSnapshot(of: marked, named: "Plan-Answers")

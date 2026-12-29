@@ -140,7 +140,8 @@ final class MoviePlans {
             return visit != current
         }
         if let circle = (now ?? plan(id))?.circle.id {
-            guard let membership = memberships[circle] else { return false }
+            // Gone if they left meanwhile, and otherwise not known here yet.
+            guard let membership = memberships[circle] else { return before[circle] != nil }
             // They left and joined again meanwhile.
             guard membership == before[circle] else { return true }
         }

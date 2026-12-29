@@ -193,7 +193,11 @@ struct FriendsContentView: View {
                     NotificationsOfferSection(onTurnOn: onTurnOnNotifications, onNotNow: onNoNotifications)
                 }
                 PlansSection(
-                    plans: plans ?? [], news: planNews, loadFailed: plansFailed, onOpen: onPlan, onRetry: onRetry
+                    plans: plans ?? [], news: planNews,
+                    circleName: { plan in
+                        circles.count > 1 ? circles.first { $0.id == plan.circle.id }?.name ?? plan.circle.name : nil
+                    },
+                    loadFailed: plansFailed, onOpen: onPlan, onRetry: onRetry
                 )
                 // Still only the first circle's (MOV-699).
                 if let first = circles.first {
