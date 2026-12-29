@@ -3,7 +3,7 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 
-import { TonightRow } from '../src/app/watchlist/tonight/tonight-row';
+import { TonightButton, TonightRow } from '../src/app/watchlist/tonight/tonight-row';
 import { VotePageClient } from '../src/app/watchlist/tonight/vote-page-client';
 import { createVotesServer } from './support/mocks/votes-server';
 import { LIST } from './support/mocks/votes-world';
@@ -161,10 +161,12 @@ it('says when the vote can’t load, is someone else’s or the list is gone', a
 });
 
 it('shows on the list what is going on tonight, also after coming back to the page', async () => {
-  await open(<TonightRow accountId={`ana-${accounts}`} listId={LIST} />);
+  const list = { accountId: `ana-${accounts}`, listId: LIST };
+  await open(<><TonightRow {...list} /><TonightButton {...list} /></>);
+  // One of the two at a time: the button until there is something to say.
   const row = () => screen.queryByRole('link')?.textContent;
   expect(screen.getByRole('link').getAttribute('href')).toBe(`/watchlist/${LIST}/tonight`);
-  expect(row()).toContain('Pick for tonight Vote on what to watch');
+  expect(row()).toBe('Pick for tonight');
   await asBen('POST', 'vote', { memberIds: [server.world.idOf('ana')] });
   await benFinishes('yes');
   act(() => { document.dispatchEvent(new Event('visibilitychange')); });

@@ -2,24 +2,28 @@
 
 import Link from 'next/link';
 
-import { cx } from '../../ui/cx';
+import { ButtonLink } from '../../ui/button';
 import { OpeningIndicator } from '../../ui/opening-indicator';
-import { useTonightsVote } from './use-tonights-vote';
+import { useReadTonightsVote, useTonightsVote } from './use-tonights-vote';
 
-/** On a shared list's page: what it says about tonight, and the way to the vote. */
-export function TonightRow({ accountId, listId }: { accountId: string; listId: string }) {
+interface VoteOnList {
+  accountId: string;
+  listId: string;
+}
+
+const voteHref = (listId: string) => `/watchlist/${listId}/tonight`;
+
+/** At the top of a shared list's page while a vote is open or a movie is picked: what it is about. */
+export function TonightRow({ accountId, listId }: VoteOnList) {
   const { summary } = useTonightsVote(accountId, listId);
 
-  if (!summary) return null;
+  if (!summary?.isOn) return null;
 
   return (
     <Link
-      href={`/watchlist/${listId}/tonight`}
+      href={voteHref(listId)}
       prefetch={false}
-      className={cx(
-        'flex min-h-11 items-center justify-between gap-4 rounded-xl border p-4 shadow-sm sm:px-6',
-        summary.isOn ? 'border-accent/30 bg-accent-soft' : 'border-line bg-surface hover:bg-subtle',
-      )}
+      className="relative flex min-h-11 items-center justify-between gap-4 rounded-xl border border-accent/30 bg-accent-soft p-4 shadow-sm sm:px-6"
     >
       <span className="min-w-0 [overflow-wrap:anywhere]">
         <span className="block font-semibold text-ink">
@@ -31,5 +35,19 @@ export function TonightRow({ accountId, listId }: { accountId: string; listId: s
       </span>
       <span aria-hidden="true" className="text-xl text-muted">›</span>
     </Link>
+  );
+}
+
+/** The way to the vote the rest of the time, beside the sort menu. `TonightRow` reads the vote for both. */
+export function TonightButton({ accountId, listId }: VoteOnList) {
+  const { summary } = useReadTonightsVote(accountId, listId);
+
+  if (!summary || summary.isOn) return null;
+
+  return (
+    <ButtonLink href={voteHref(listId)} prefetch={false} variant="quiet" className="relative -mx-4 overflow-hidden">
+      {summary.title}
+      <OpeningIndicator label="Opening the vote…" />
+    </ButtonLink>
   );
 }

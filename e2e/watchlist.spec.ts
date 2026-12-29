@@ -1,3 +1,4 @@
+import { chooseFromMenu } from './menus';
 import { expect, test } from './test-fixtures';
 import {
   createE2ESharedWatchlist,
@@ -543,7 +544,7 @@ test('an accepted editor can rename the shared watchlist and the owner sees it a
   });
   await page.goto(`/watchlist/${sharedWatchlist.id}`);
 
-  await page.getByRole('button', { name: 'Rename' }).click();
+  await chooseFromMenu(page, 'Rename', page.getByRole('button', { name: 'More' }));
   await page.getByLabel('List name').fill('Saturday movie night');
   await page.getByRole('button', { name: 'Save name' }).click();
 
@@ -585,7 +586,7 @@ test('a blank rename is rejected and leaves the shared watchlist name unchanged'
   });
   await page.goto(`/watchlist/${sharedWatchlist.id}`);
 
-  await page.getByRole('button', { name: 'Rename' }).click();
+  await chooseFromMenu(page, 'Rename', page.getByRole('button', { name: 'More' }));
   await page.getByLabel('List name').fill('   ');
   await page.getByRole('button', { name: 'Save name' }).click();
 

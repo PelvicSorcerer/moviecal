@@ -189,5 +189,7 @@ it('lets a view-only member mark movies, and says the marks are private', () => 
 
   expect(screen.getAllByRole('button', { name: 'Mark as watched' })).toHaveLength(2);
   expect(screen.queryByRole('button', { name: 'Remove' })).toBeNull();
+  expect(screen.queryByText('Only you can see what you’ve watched.')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: /^Watched/ }));
   expect(screen.getByText('Only you can see what you’ve watched.')).toBeTruthy();
 });

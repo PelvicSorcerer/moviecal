@@ -1,7 +1,7 @@
 'use client';
 
 import { useRouter } from 'next/navigation';
-import { useState, type ReactNode } from 'react';
+import { useState } from 'react';
 
 import type {
   EveryonesOrderState,
@@ -18,9 +18,12 @@ import {
   ButtonLink,
   Card,
   EmptyState,
+  Menu,
+  MenuItem,
   PageHeader,
   TextField,
 } from '../ui';
+import { TonightButton, TonightRow } from './tonight/tonight-row';
 import { useListOrder } from './use-list-order';
 import { useWatchedMovies } from './use-watched-movies';
 import { useWatchlistView } from './use-watchlist-view';
@@ -43,7 +46,7 @@ export function WatchlistDetailClient({
   inviteHref,
   onlyOwnerCanChangeOrder = false,
   showtimesEnabled,
-  tonight,
+  voterId,
   watchlist,
 }: {
   /** Whether this person can change the list's own order. */
@@ -59,8 +62,8 @@ export function WatchlistDetailClient({
   /** The owner's choice of who can change the list's own order. */
   onlyOwnerCanChangeOrder?: boolean;
   showtimesEnabled?: boolean;
-  /** The way to tonight's vote, for a list with someone to vote with. */
-  tonight?: ReactNode;
+  /** The person's account, on a list with someone to vote with about tonight. */
+  voterId?: string;
   watchlist: WatchlistSummary;
 }) {
   const router = useRouter();
@@ -193,6 +196,9 @@ export function WatchlistDetailClient({
     }
   }
 
+  // Watched is about other movies than tonight's.
+  const votes = voterId && view.show === 'to-watch' ? { accountId: voterId, listId: watchlist.id } : null;
+  const offersRename = canRename && !isEditingName;
   const movieCount = `${items.length} ${items.length === 1 ? 'movie' : 'movies'}`;
 
   return (
@@ -203,17 +209,21 @@ export function WatchlistDetailClient({
         back={{ href: '/watchlist', label: 'Watchlists' }}
         actions={
           <>
-            {canRename && !isEditingName ? (
-              <Button onClick={() => setIsEditingName(true)}>Rename</Button>
-            ) : null}
-            {inviteHref ? <ButtonLink href={inviteHref}>Invite people</ButtonLink> : null}
-            {watchlist.canEdit ? (
-              <ButtonLink href={`/watchlist/import?list=${encodeURIComponent(watchlist.id)}`}>
-                Import a list
-              </ButtonLink>
-            ) : null}
             {watchlist.canEdit && items.length > 0 ? (
               <ButtonLink href={searchHref} variant="primary">Add movies</ButtonLink>
+            ) : null}
+            {offersRename || inviteHref || watchlist.canEdit ? (
+              <Menu label="More">
+                <div className="py-1">
+                  {offersRename ? <MenuItem onSelect={() => setIsEditingName(true)}>Rename</MenuItem> : null}
+                  {inviteHref ? <MenuItem href={inviteHref}>Invite people</MenuItem> : null}
+                  {watchlist.canEdit ? (
+                    <MenuItem href={`/watchlist/import?list=${encodeURIComponent(watchlist.id)}`}>
+                      Import a list
+                    </MenuItem>
+                  ) : null}
+                </div>
+              </Menu>
             ) : null}
           </>
         }
@@ -269,7 +279,7 @@ export function WatchlistDetailClient({
         </Alert>
       ) : null}
 
-      {items.length > 0 ? tonight : null}
+      {votes && items.length > 0 ? <TonightRow {...votes} /> : null}
 
       {items.length === 0 ? (
         <EmptyState
@@ -284,17 +294,11 @@ export function WatchlistDetailClient({
           }
         />
       ) : (
-        <Card
-          as="section"
-          flush
-          title="Movies"
-          description={
-            watchlist.kind === 'shared' ? 'Only you can see what you’ve watched.' : undefined
-          }
-          actions={
+        <Card as="section" flush>
+          <h2 className="sr-only">Movies</h2>
+          <div className="p-4 sm:px-6">
             <WatchedSwitch counts={watched.counts} show={view.show} onChange={showMovies} />
-          }
-        >
+          </div>
           <WatchlistBrowser
             arranging={arranging}
             everyonesOrder={everyonesOrder}
@@ -312,6 +316,7 @@ export function WatchlistDetailClient({
             order={order}
             orders={orders}
             showtimesEnabled={showtimesEnabled}
+            tonightButton={votes ? <TonightButton {...votes} /> : undefined}
             view={view}
             watched={watched}
           />
