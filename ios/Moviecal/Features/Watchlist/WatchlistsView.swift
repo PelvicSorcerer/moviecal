@@ -87,6 +87,9 @@ struct WatchlistsIndexScreen: View {
                 VoteScreen(tonight: tonight).id([opening.list.id, "\(account ?? 0)"])
             }
         }
+        .navigationDestination(for: VoteNoticeOpening.self) { opening in
+            VoteNoticeScreen(notice: opening.notice, apiClient: apiClient).id(opening)
+        }
         .task(id: joinList?.joined) {
             guard let joined = joinList?.joined else { return }
             await load()

@@ -60,6 +60,11 @@ struct MainTabView: View {
         .sheet(isPresented: $navigator.isShowingSettings) {
             SettingsView(apiClient: apiClient, authStore: authStore, links: siteLinks)
         }
+        .alert("That Vote Is Over", isPresented: $navigator.isShowingVoteOver) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text("This is the list it was for.")
+        }
         // Someone who had to sign in again starts on their opening page. All lists
         // have to show for the joined one to open.
         .onChange(of: joinList?.joined) { _, joined in

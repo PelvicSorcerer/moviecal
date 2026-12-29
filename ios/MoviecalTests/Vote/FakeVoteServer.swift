@@ -10,6 +10,8 @@ final class FakeVoteServer {
     var batch = 2
     var place = "null"
     var isGone = false
+    /// Well-formed, for what comes from a notification. Requests about "s1" work too.
+    let listId = "22222222-2222-4222-8222-222222222222"
     /// Answers the change with this number, counted from 1, with a status and a code. Status 0 is no connection.
     var failures: [Int: (status: Int, code: String)] = [:]
     /// Runs before the change with this number is answered, as if someone else was faster.
@@ -30,9 +32,9 @@ final class FakeVoteServer {
         MockURLProtocol.requestHandler = { [unowned self] in try self.answer($0) }
     }
 
-    @MainActor func makeVote(retryDelay: Duration = .milliseconds(5)) -> TonightsVote {
+    @MainActor func makeVote(retryDelay: Duration = .milliseconds(5), now: @escaping () -> Date = { .now }) -> TonightsVote {
         start()
-        return TonightsVote(listId: "s1", apiClient: FakeImportServer.makeClient(), retryDelay: retryDelay)
+        return TonightsVote(listId: "s1", apiClient: FakeImportServer.makeClient(), retryDelay: retryDelay, now: now)
     }
 
     // MARK: - What the others do
@@ -70,7 +72,8 @@ final class FakeVoteServer {
         func refuse(_ status: Int, _ code: String) -> (HTTPURLResponse, Data) {
             respond(status, #"{"error":"No.","code":"\#(code)"}"#)
         }
-        let path = request.url!.path.replacingOccurrences(of: "/api/v1/watchlists/s1/", with: "")
+        let path = request.url!.path
+            .replacingOccurrences(of: listId, with: "s1").replacingOccurrences(of: "/api/v1/watchlists/s1/", with: "")
         let data = FakeImportServer.body(of: request)
         let body = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] ?? [:]
         if request.httpMethod != "GET" {
@@ -81,6 +84,10 @@ final class FakeVoteServer {
                 if failure.status == 0 { throw URLError(.notConnectedToInternet) }
                 return refuse(failure.status, failure.code)
             }
+        }
+        if path == "/api/v1/watchlists" {
+            let list = #"{"id":"\#(listId)","kind":"shared","name":"Movie Night","ownerUserId":"u","role":"editor","canEdit":true}"#
+            return respond(200, #"{"watchlists":[\#(isGone ? "" : list)],"page":{"limit":50,"nextCursor":null}}"#)
         }
         if isGone { return refuse(404, "list_not_found") }
 

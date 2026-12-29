@@ -22,6 +22,8 @@ final class AppNavigator {
     var planToOpen: MoviePlan.ID?
     /// The same for a circle's own screen.
     var circleToOpen: FriendCircle.ID?
+    /// The vote of a tapped notification is over, so its list opened instead.
+    var isShowingVoteOver = false
     /// Whether Settings is open, over whichever tab is showing.
     var isShowingSettings = false
     /// Whether Settings has to stay when something is opened behind it, as while
@@ -99,6 +101,13 @@ final class AppNavigator {
         arrive()
     }
 
+    /// For a tapped notification: a page that finds the vote, and then opens it.
+    func openVote(from notice: VoteNotice) {
+        watchlistPath = NavigationPath([VoteNoticeOpening(notice: notice, number: arrivals)])
+        tab = .watchlist
+        arrive()
+    }
+
     /// Goes to the plan or the circle, or to the tab's first page.
     func openFriends(plan: MoviePlan.ID? = nil, circle: FriendCircle.ID? = nil) {
         planToOpen = plan
@@ -129,6 +138,7 @@ final class AppNavigator {
     func reset() {
         hasArrived = false
         isShowingSettings = false
+        isShowingVoteOver = false
         tab = .watchlist
         searchPath = []
         searchTerm = nil
