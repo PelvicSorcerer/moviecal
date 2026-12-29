@@ -1,9 +1,10 @@
 import { NextResponse, type NextRequest } from 'next/server';
 
 import { createAccessTokenCookieOptions, type CookieValueReader } from '../auth/cookies';
-import { apiError } from '../api/response';
+import { apiError, handleDomainError } from '../api/response';
 import type { ChangeableOrder, WatchlistDetail, WatchlistItem, WatchlistSummary } from '../watchlist';
 import { changePlacedIds, type OrderChange } from '../watchlist/arrange';
+import { WatchlistOrderOwnerOnlyError } from '../watchlist/errors';
 import {
   E2E_COOKIE_MAX_AGE_SECONDS,
   E2E_LIST_ORDERS_COOKIE,
@@ -24,6 +25,13 @@ export function readE2EListOrders(reader: CookieValueReader): Record<string, str
     return {};
   }
 }
+
+/** Kept beside the orders: the lists whose order only the owner can change. */
+const ONLY_OWNER_KEY = 'only-owner';
+
+const isOnlyOwner = (reader: CookieValueReader, watchlistId: string) => (
+  (readE2EListOrders(reader)[ONLY_OWNER_KEY] ?? []).includes(watchlistId)
+);
 
 const ownOrderKey = (watchlistId: string, userId: string) => `${watchlistId}:${userId}`;
 
@@ -57,6 +65,7 @@ export function readE2EWatchlistDetail(
   userId: string,
 ): WatchlistDetail {
   const isShared = watchlist.kind === 'shared';
+  const onlyOwnerCanChange = isOnlyOwner(reader, watchlist.id);
   const items = readE2EWatchlistItemsForWatchlist(reader, watchlist.id);
   const placedIds = readPlacedIds(reader, watchlist.id, watchlist.id);
   const readOwn = (id: string) => (
@@ -80,7 +89,11 @@ export function readE2EWatchlistDetail(
       listPlace: placeIn(placedIds, item),
       ownPlace: placeIn(ownIds, item),
     })),
-    listOrder: { arranged: placedIds.length > 0, canChange: watchlist.canEdit, onlyOwnerCanChange: false },
+    listOrder: {
+      arranged: placedIds.length > 0,
+      canChange: watchlist.canEdit && (!onlyOwnerCanChange || watchlist.ownerUserId === userId),
+      onlyOwnerCanChange,
+    },
     ownOrder: { arranged: ownIds.length > 0, canChange: isShared },
     watchlist,
   };
@@ -105,12 +118,32 @@ async function readChange(
     };
   }
 
-  if (!isOrder || request.method === 'PATCH') return null;
+  if (!isOrder) return null;
 
   return {
     change: isRemoval ? { kind: 'clear' } : { itemIds: (await request.json()).itemIds, kind: 'place-last' },
     order,
   };
+}
+
+function answerWithOrders(orders: Record<string, string[]>): NextResponse {
+  const response = new NextResponse(null, { status: 204 });
+
+  response.cookies.set(
+    E2E_LIST_ORDERS_COOKIE, JSON.stringify(orders), createAccessTokenCookieOptions(E2E_COOKIE_MAX_AGE_SECONDS),
+  );
+
+  return response;
+}
+
+async function answerOwnerChoice(request: NextRequest, watchlistId: string): Promise<NextResponse> {
+  const { onlyOwnerCanChange } = await request.json();
+  const orders = readE2EListOrders(request.cookies);
+  const others = (orders[ONLY_OWNER_KEY] ?? []).filter((id) => id !== watchlistId);
+
+  return answerWithOrders({
+    ...orders, [ONLY_OWNER_KEY]: onlyOwnerCanChange ? [...others, watchlistId] : others,
+  });
 }
 
 /** Answers for a list's orders in browser tests, which keep them in a cookie. */
@@ -119,9 +152,20 @@ export async function answerE2EListOrder(
   watchlistId: string,
 ): Promise<NextResponse> {
   const watchlist = findE2EWatchlist(request.cookies, watchlistId);
+
+  if (!watchlist) return apiError('Watchlist not found.', 404);
+
+  const userId = readE2EUser(request.cookies).id;
+  const isOwner = watchlist.ownerUserId === userId;
+
+  if (request.method === 'PATCH') {
+    return isOwner && watchlist.kind === 'shared'
+      ? answerOwnerChoice(request, watchlistId) : apiError('Watchlist access denied.', 403);
+  }
+
   const requested = await readChange(request);
 
-  if (!watchlist || !requested) return apiError('Watchlist not found.', 404);
+  if (!requested) return apiError('Watchlist not found.', 404);
 
   const { change, order } = requested;
 
@@ -129,18 +173,15 @@ export async function answerE2EListOrder(
     return apiError('Watchlist access denied.', 403);
   }
 
-  const key = order === 'own' ? ownOrderKey(watchlistId, readE2EUser(request.cookies).id) : watchlistId;
+  if (order === 'list' && !isOwner && isOnlyOwner(request.cookies, watchlistId)) {
+    return handleDomainError(new WatchlistOrderOwnerOnlyError());
+  }
+
+  const key = order === 'own' ? ownOrderKey(watchlistId, userId) : watchlistId;
   const itemIds = readE2EWatchlistItemsForWatchlist(request.cookies, watchlistId)
     .map((item) => item.id);
   const { [key]: _previous, ...others } = readE2EListOrders(request.cookies);
   const placedIds = changePlacedIds(readPlacedIds(request.cookies, watchlistId, key), change, itemIds);
-  const response = new NextResponse(null, { status: 204 });
 
-  response.cookies.set(
-    E2E_LIST_ORDERS_COOKIE,
-    JSON.stringify(placedIds.length > 0 ? { ...others, [key]: placedIds } : others),
-    createAccessTokenCookieOptions(E2E_COOKIE_MAX_AGE_SECONDS),
-  );
-
-  return response;
+  return answerWithOrders(placedIds.length > 0 ? { ...others, [key]: placedIds } : others);
 }

@@ -232,6 +232,9 @@ export function WatchlistBrowser({
               ) : null}
             </div>
           ) : null}
+          {shownOrder === 'list' && onlyOwnerCanChangeOrder && !orders.list.canChange ? (
+            <p className="text-sm text-muted">The same for everyone. Only the list’s owner can change it.</p>
+          ) : null}
           {shownOrder === 'everyones' && everyonesOrder ? (
             <p className="text-sm text-muted">
               {`Made from ${everyonesOrder.orderCount} of ${everyonesOrder.peopleCount} people’s orders`}

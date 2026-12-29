@@ -22,6 +22,9 @@ export function useWatchlistView(orders: OrderStates) {
   const [wantsToArrange, setWantsToArrange] = useState<ChangeableOrder | null>(null);
   const pagePath = useRef<string | null>(null);
 
+  // Otherwise the rows would open again by themselves if the owner allows it later.
+  if (wantsToArrange && !orders[wantsToArrange].canChange) setWantsToArrange(null);
+
   const { filter, show, sort } = chosen ?? { ...DEFAULT_WATCHLIST_VIEW, sort: defaultSort };
   const order = orderShownBy(sort);
   const arranging = wantsToArrange && wantsToArrange === order && orders[order].canChange
