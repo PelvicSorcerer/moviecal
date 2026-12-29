@@ -1,0 +1,329 @@
+import Foundation
+import Observation
+
+/// Tonight's vote on each shared list. The list's screen and the vote's share
+/// one, so an answer still being saved survives leaving the vote.
+@MainActor
+final class TonightsVotes {
+    private let apiClient: APIClient
+    private var votes: [WatchlistSummary.ID: TonightsVote] = [:]
+
+    init(apiClient: APIClient) {
+        self.apiClient = apiClient
+    }
+
+    /// Nil for My Watchlist, which has no vote.
+    func vote(on list: WatchlistSummary) -> TonightsVote? {
+        guard list.kind == .shared else { return nil }
+        if let vote = votes[list.id] { return vote }
+        let vote = TonightsVote(listId: list.id, apiClient: apiClient)
+        votes[list.id] = vote
+        return vote
+    }
+}
+
+/// Choosing a movie for tonight on one shared list: who is watching, the
+/// person's own answers, the result and the pick.
+@Observable
+@MainActor
+final class TonightsVote {
+    enum Step: Equatable {
+        case loading, failed, gone
+        case name, setUp, notAsked
+        case handOver(VotePerson)
+        case movie(VoteBallot)
+        case waiting
+        case result(VoteResult)
+    }
+
+    private enum LoadState { case loading, loaded, failed, gone }
+
+    private(set) var people: [VotePerson] = []
+    private(set) var vote: Vote?
+    private(set) var pick: VotePick?
+    private(set) var onePhone: OnePhoneVote?
+    /// Something the person should know, until they do the next thing.
+    private(set) var message: String?
+    /// Something other than an answer is being sent.
+    private(set) var isBusy = false
+    /// The last try to save answers failed. It is tried again until it works.
+    private(set) var cantSave = false
+
+    private var loadState = LoadState.loading
+    /// Answers the server doesn't have yet, by TMDb id.
+    private var unsaved: [Int: VoteAnswer] = [:]
+    private var showing: Int?
+    /// Sends them, one request at a time: with two at once, an older answer could
+    /// be saved last. Exposed so tests can await it.
+    @ObservationIgnored private(set) var saving: Task<Void, Never>?
+    /// Counts reads and changes. What a read says only holds if nothing came after it.
+    @ObservationIgnored private var latest = 0
+
+    private let listId: String
+    private let apiClient: APIClient
+    private let retryDelay: Duration
+
+    init(listId: String, apiClient: APIClient, retryDelay: Duration = .seconds(3)) {
+        self.listId = listId
+        self.apiClient = apiClient
+        self.retryDelay = retryDelay
+    }
+
+    var step: Step {
+        if let onePhone {
+            guard let person = onePhone.person else { return .result(onePhone.result) }
+            return onePhone.isHandingOver ? .handOver(person) : .movie(onePhone.ballot)
+        }
+        switch loadState {
+        case .loading: return .loading
+        case .failed: return .failed
+        case .gone: return .gone
+        case .loaded: break
+        }
+        if let vote, !vote.youAreInIt { return .notAsked }
+        if people.contains(where: { $0.isYou && $0.name == nil }) { return .name }
+        guard let vote else { return .setUp }
+        if let result = vote.result { return .result(result) }
+        return ballot.current == nil ? .waiting : .movie(ballot)
+    }
+
+    /// The movies of the vote on screen.
+    var movies: [OfferedMovie] { onePhone?.movies ?? vote?.movies ?? [] }
+
+    /// Everyone in the vote on screen.
+    var voters: [VotePerson] { onePhone?.people ?? vote?.people ?? [] }
+
+    /// Whether others can change what is on screen.
+    var isFollowing: Bool {
+        guard onePhone == nil else { return false }
+        switch step {
+        case .waiting, .result, .notAsked: return true
+        default: return false
+        }
+    }
+
+    var canStartOver: Bool { onePhone != nil || vote?.youAreInIt == true }
+
+    private var ballot: VoteBallot {
+        let saved = (vote?.movies ?? []).compactMap { movie in movie.yourAnswer.map { (movie.id, $0) } }
+        return VoteBallot(
+            movies: vote?.movies ?? [],
+            answers: Dictionary(saved, uniquingKeysWith: { $1 }).merging(unsaved) { $1 },
+            showing: showing
+        )
+    }
+
+    // MARK: - Reading
+
+    func load() async {
+        await read()
+        // The app may have been closed before all of it was sent.
+        if needsFinish || !unsaved.isEmpty { save() }
+    }
+
+    /// Reads the vote again every few seconds, until canceled.
+    func follow(every interval: Duration = .seconds(5)) async {
+        while (try? await Task.sleep(for: interval)) != nil { await read() }
+    }
+
+    /// A failed read keeps what is on screen.
+    private func read() async {
+        latest += 1
+        let start = latest
+        do {
+            async let people = apiClient.fetchVotePeople(on: listId)
+            async let vote = apiClient.fetchVote(on: listId)
+            async let pick = apiClient.fetchPick(on: listId)
+            let new = try await (people: people, vote: vote, pick: pick)
+            guard start == latest else { return }
+            self.people = new.people
+            self.pick = new.pick
+            if let old = self.vote, old.youAreInIt, old.id != new.vote?.id {
+                message = new.vote == nil ? "That vote is over." : "That vote is over, and there’s a new one."
+            }
+            show(new.vote)
+            loadState = .loaded
+        } catch VoteRefusal.listNotFound {
+            guard start == latest else { return }
+            show(nil)
+            onePhone = nil
+            loadState = .gone
+        } catch {
+            guard start == latest, !Task.isCancelled else { return }
+            if loadState != .loaded { loadState = .failed }
+        }
+    }
+
+    private func show(_ new: Vote?) {
+        if new?.id != vote?.id {
+            unsaved = [:]
+            cantSave = false
+            showing = nil
+        }
+        vote = new
+    }
+
+    // MARK: - Answering
+
+    func takePhone() {
+        onePhone?.takePhone()
+    }
+
+    func answer(_ answer: VoteAnswer) {
+        message = nil
+        guard onePhone == nil else {
+            onePhone?.answer(answer)
+            return
+        }
+        guard case .movie(let ballot) = step, let movie = ballot.current else { return }
+        showing = nil
+        // The same answer again needs no saving.
+        guard ballot.answers[movie.id] != answer else { return }
+        unsaved[movie.id] = answer
+        save()
+    }
+
+    /// To the movie before, or from waiting to the last one.
+    func goBack() {
+        message = nil
+        if onePhone != nil { onePhone?.goBack() } else { showing = ballot.previous?.id ?? showing }
+    }
+
+    /// The person has answered everything, and the server doesn't know that yet.
+    private var needsFinish: Bool {
+        guard let vote, vote.youAreInIt, !vote.hasFinished else { return false }
+        return vote.movies.allSatisfy { $0.yourAnswer != nil }
+    }
+
+    private func save() {
+        guard saving == nil else { return }
+        saving = Task { [weak self] in
+            while let wait = await self?.saveNext() {
+                if wait > .zero { try? await Task.sleep(for: wait) }
+            }
+        }
+    }
+
+    /// Sends the answers so far, or that the person has finished. Returns how long
+    /// to wait before the next, or nil when there is nothing left.
+    private func saveNext() async -> Duration? {
+        let sent = unsaved
+        guard let vote, !sent.isEmpty || needsFinish else {
+            saving = nil
+            return nil
+        }
+        latest += 1
+        do {
+            let new = sent.isEmpty
+                ? try await apiClient.finishVote(vote.id, on: listId)
+                : try await apiClient.saveAnswers(sent, in: vote.id, on: listId)
+            latest += 1
+            guard self.vote?.id == vote.id else { return .zero }
+            // An answer changed meanwhile goes next.
+            unsaved = unsaved.filter { sent[$0.key] != $0.value }
+            cantSave = false
+            show(new)
+            return .zero
+        } catch let refusal as VoteRefusal where refusal != .tryAgain {
+            latest += 1
+            guard self.vote?.id == vote.id else { return .zero }
+            let lostAnswer = !unsaved.isEmpty
+            unsaved = [:]
+            cantSave = false
+            saving = nil
+            await read()
+            if lostAnswer {
+                message = switch refusal {
+                case .answersClosed: "Everyone had finished already, so your last change wasn’t saved."
+                case .voteOver, .notInVote: "That vote is over, so your last answer wasn’t saved."
+                default: "Your last answer wasn’t saved. Please answer again."
+                }
+            }
+            return nil
+        } catch {
+            latest += 1
+            guard self.vote?.id == vote.id else { return .zero }
+            cantSave = true
+            return retryDelay
+        }
+    }
+
+    // MARK: - Everything else
+
+    func setName(_ name: String) async {
+        await change { people = try await apiClient.setVoteName(name, on: listId) }
+    }
+
+    /// `others` are who else is watching.
+    func start(with others: [VotePerson], onOnePhone: Bool) async {
+        await change {
+            let ids = others.map(\.id)
+            if onOnePhone {
+                let movies = try await apiClient.fetchMoviesForOnePhone(with: ids, offered: [], on: listId)
+                onePhone = OnePhoneVote(people: people.filter(\.isYou) + others, movies: movies)
+            } else {
+                let reply = try await apiClient.startVote(with: ids, on: listId)
+                show(reply.vote)
+                if reply.started { pick = nil } else { message = "A vote was already open. This is it." }
+            }
+        }
+    }
+
+    func addMore() async {
+        await change {
+            if let current = onePhone {
+                let movies = try await apiClient.fetchMoviesForOnePhone(
+                    with: current.people.filter { !$0.isYou }.map(\.id), offered: current.movies.map(\.id), on: listId
+                )
+                onePhone?.add(movies)
+            } else if let vote {
+                // Someone else may have asked first, which leaves the same vote to go on with.
+                show(try await apiClient.addMoreMovies(to: vote.id, on: listId))
+                showing = nil
+            }
+        }
+    }
+
+    func choose(_ tmdbId: Int) async {
+        await change { pick = try await apiClient.setPick(tmdbId, on: listId) }
+    }
+
+    /// Ends the vote for everyone in it, or the one on this phone.
+    func startOver() async {
+        guard onePhone == nil else {
+            onePhone = nil
+            message = nil
+            return await load()
+        }
+        await change {
+            if let vote { try await apiClient.endVote(vote.id, on: listId) }
+            show(nil)
+        }
+    }
+
+    private func change(_ work: () async throws -> Void) async {
+        guard !isBusy else { return }
+        isBusy = true
+        defer { isBusy = false }
+        message = nil
+        latest += 1
+        do {
+            try await work()
+            latest += 1
+        } catch {
+            latest += 1
+            let refusal = error as? VoteRefusal
+            if let refusal, refusal != .tryAgain, refusal != .noMovies { await read() }
+            message = switch refusal {
+            case .noMovies: movies.isEmpty
+                ? "There’s nothing here to vote on yet. A movie counts once it has left theaters, "
+                    + "if nobody who’s watching has seen it."
+                : "There are no more movies on this list to vote on."
+            case .memberNotFound: "Someone has left this list. Check who’s watching, then try again."
+            case .movieNotFound: "That movie isn’t on the list any more."
+            case .voteOver, .notInVote: "That vote is over."
+            default: "That didn’t work. Check your connection, then try again."
+            }
+        }
+    }
+}

@@ -432,6 +432,92 @@ public final class APIClient {
         return reply.circle
     }
 
+    // MARK: - Tonight's vote
+
+    // Every reply here has people's names or answers in it, so none is saved.
+
+    /// Everyone who can be asked to a vote on a shared list.
+    func fetchVotePeople(on listId: String) async throws -> [VotePerson] {
+        let body: VotePeopleResponseBody = try await sendForVote("GET", listId, "people")
+        return body.people
+    }
+
+    /// Sets the caller's own name on this list, which the others see.
+    func setVoteName(_ name: String, on listId: String) async throws -> [VotePerson] {
+        let body: VotePeopleResponseBody = try await sendForVote("PUT", listId, "people/me", ["name": name])
+        return body.people
+    }
+
+    /// Nil when none is open.
+    func fetchVote(on listId: String) async throws -> Vote? {
+        let body: VoteResponseBody = try await sendForVote("GET", listId, "vote")
+        return body.vote
+    }
+
+    /// Starts a vote, or returns the one that was open already.
+    func startVote(with memberIds: [String], on listId: String) async throws -> (started: Bool, vote: Vote) {
+        let body: StartedVoteResponseBody = try await sendForVote("POST", listId, "vote", ["memberIds": memberIds])
+        return (body.started, body.vote)
+    }
+
+    /// Send one person's answers one request after another, never two at once.
+    func saveAnswers(_ answers: [Int: VoteAnswer], in voteId: Vote.ID, on listId: String) async throws -> Vote? {
+        let named = Dictionary(uniqueKeysWithValues: answers.map { (String($0.key), $0.value) })
+        let body: VoteResponseBody = try await sendForVote("PUT", listId, "vote/\(voteId)/answers", ["answers": named])
+        return body.vote
+    }
+
+    func finishVote(_ voteId: Vote.ID, on listId: String) async throws -> Vote? {
+        let body: VoteResponseBody = try await sendForVote("PUT", listId, "vote/\(voteId)/finish")
+        return body.vote
+    }
+
+    /// Offers more movies once everyone has finished, and otherwise changes nothing.
+    func addMoreMovies(to voteId: Vote.ID, on listId: String) async throws -> Vote? {
+        let body: VoteResponseBody = try await sendForVote("POST", listId, "vote/\(voteId)/more")
+        return body.vote
+    }
+
+    /// Ends the vote for everyone and deletes the answers.
+    func endVote(_ voteId: Vote.ID, on listId: String) async throws {
+        try await sendExpectingNoContent(
+            makeRequest(path: "/api/v1/watchlists/\(listId)/vote/\(voteId)", method: "DELETE")
+        )
+    }
+
+    /// The next movies for people who pass one phone around. `offered` has the ones shown so far.
+    func fetchMoviesForOnePhone(
+        with memberIds: [String], offered: [Int], on listId: String
+    ) async throws -> [OfferedMovie] {
+        let body: OnePhoneVoteResponseBody = try await sendForVote(
+            "POST", listId, "one-phone-vote", OnePhoneVoteRequestBody(memberIds: memberIds, offered: offered)
+        )
+        return body.movies
+    }
+
+    /// What people on the list are watching tonight.
+    func fetchPick(on listId: String) async throws -> VotePick? {
+        let body: PickResponseBody = try await sendForVote("GET", listId, "pick")
+        return body.pick
+    }
+
+    func setPick(_ tmdbId: Int, on listId: String) async throws -> VotePick? {
+        let body: PickResponseBody = try await sendForVote("PUT", listId, "pick", ["tmdbId": tmdbId])
+        return body.pick
+    }
+
+    private func sendForVote<Reply: Decodable>(
+        _ method: String, _ listId: String, _ part: String, _ body: (some Encodable)? = String?.none
+    ) async throws -> Reply {
+        var request = try await makeRequest(path: "/api/v1/watchlists/\(listId)/\(part)", method: method)
+        if let body { request.httpBody = try encoder.encode(body) }
+        return try await send(request, savingReply: false)
+    }
+
+    private static func isAboutVote(_ path: String) -> Bool {
+        path.contains(/\/watchlists\/[^\/]+\/(people|vote|one-phone-vote|pick)(\/|$)/)
+    }
+
     // MARK: - Movie search
 
     public func searchMovies(query: String) async throws -> [MovieSearchResult] {
@@ -652,14 +738,14 @@ public final class APIClient {
         }
     }
 
-    /// Marking a movie watched, making an invite link and changing a list's order
-    /// change neither.
+    /// Marking a movie watched, making an invite link, changing a list's order and
+    /// voting change neither.
     static func changesLists(_ request: URLRequest, _ response: URLResponse) -> Bool {
         guard let path = request.url?.path, request.httpMethod != "GET",
               let status = (response as? HTTPURLResponse)?.statusCode, 200..<300 ~= status
         else { return false }
         if ["/watched", "/invite", "/place", "/order"].contains(where: path.hasSuffix) { return false }
-        if path.contains("/members/") { return false }
+        if path.contains("/members/") || isAboutVote(path) { return false }
         return path.contains("/v1/watchlist") || path.hasSuffix("/invites/accept")
     }
 
@@ -678,6 +764,8 @@ public final class APIClient {
             if let refusal = body?.code.flatMap(CircleRefusal.init) { throw refusal }
             if response.url?.path.contains("/friends/plans") == true,
                let refusal = body?.code.flatMap(PlanRefusal.init) { throw refusal }
+            if let path = response.url?.path, Self.isAboutVote(path),
+               let refusal = body?.code.flatMap(VoteRefusal.init) { throw refusal }
             if httpResponse.statusCode == 503, body?.code == "rate_limited" { throw APIClientError.rateLimited }
             throw mapErrorStatus(httpResponse.statusCode, message: body?.error)
         }
@@ -767,6 +855,32 @@ private struct PlansResponseBody: Decodable {
 
 private struct PlanResponseBody: Decodable {
     let plan: MoviePlan
+}
+
+private struct VotePeopleResponseBody: Decodable {
+    let people: [VotePerson]
+}
+
+private struct VoteResponseBody: Decodable {
+    let vote: Vote?
+}
+
+private struct StartedVoteResponseBody: Decodable {
+    let started: Bool
+    let vote: Vote
+}
+
+private struct OnePhoneVoteRequestBody: Encodable {
+    let memberIds: [String]
+    let offered: [Int]
+}
+
+private struct OnePhoneVoteResponseBody: Decodable {
+    let movies: [OfferedMovie]
+}
+
+private struct PickResponseBody: Decodable {
+    let pick: VotePick?
 }
 
 private struct WatchedResponseBody: Decodable {
