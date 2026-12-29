@@ -15,6 +15,8 @@ final class TappedCircleInviteTests: XCTestCase {
     }
 
     override func tearDown() async throws {
+        // Lets the loads that joining begins end here, not in the next test.
+        await friends.load()
         MockURLProtocol.requestHandler = nil
     }
 
