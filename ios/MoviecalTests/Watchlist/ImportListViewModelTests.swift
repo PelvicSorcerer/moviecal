@@ -89,6 +89,7 @@ final class ImportListViewModelTests: XCTestCase {
 
         XCTAssertEqual(server.added, ["Alien", "Arrival", "Heat"].map(FakeImportServer.id))
         XCTAssertEqual(viewModel.saveResult, .init(added: 2, existing: 1, listName: "My Watchlist"))
+        XCTAssertNil(viewModel.orderedList, "Nobody has ordered this list")
         XCTAssertTrue(viewModel.isDone)
     }
 
@@ -100,6 +101,15 @@ final class ImportListViewModelTests: XCTestCase {
         await viewModel.save()
 
         XCTAssertEqual(server.added, ["Heat", "Arrival", "Alien"].map(FakeImportServer.id))
+        XCTAssertEqual(
+            viewModel.saveResultText, "Added 3 movies to My Watchlist. They’re at the bottom until you place them."
+        )
+        XCTAssertNil(viewModel.helper, "Importing asks nothing by itself")
+        viewModel.startHelping()
+        XCTAssertEqual(viewModel.helper?.step, .picking)
+        XCTAssertEqual(viewModel.helper?.rows.waiting.count, 3)
+        viewModel.finishHelping()
+        XCTAssertNotNil(viewModel.orderedList, "Nothing was placed, so the offer stays")
     }
 
     func testFailedSaveStaysAndCanBeSavedAgain() async {

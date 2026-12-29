@@ -212,7 +212,17 @@ struct ImportListContentView: View {
         } actions: {
             Button("Done", action: onDone)
                 .buttonStyle(.borderedProminent)
+            if viewModel.orderedList != nil {
+                Button("Help Me Order", action: viewModel.startHelping)
+                    .accessibilityIdentifier("import-help-order")
+            }
             Button("Import Another List") { viewModel.startOver() }
+        }
+        .sheet(item: Binding(
+            get: { viewModel.helper },
+            set: { if $0 == nil { viewModel.finishHelping() } }
+        )) { helper in
+            HelpMeOrderView(helper: helper).closesWhenNavigating()
         }
     }
 }

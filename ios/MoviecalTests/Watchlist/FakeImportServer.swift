@@ -58,11 +58,17 @@ final class FakeImportServer {
               "confidentId": \(confident) }
             """)
         case let path where request.httpMethod == "GET" && path.hasPrefix("/api/v1/watchlists/"):
+            let waiting = added.map { id in
+                """
+                , { "id": "i\(id)", "addedAt": "2026-07-13T05:00:00.000Z", "movie":
+                  { "id": \(id), "tmdbId": \(id), "title": "Added", "releaseDate": null, "posterPath": null, "overview": null } }
+                """
+            }.joined()
             return respond(request, 200, """
             { "watchlist": { "id": "p1", "kind": "personal", "name": "Watchlist", "ownerUserId": "u1", "role": "owner", "canEdit": true },
               "items": [{ "id": "i1", "addedAt": "2026-06-13T05:00:00.000Z", "watchedAt": null,
                 "listPlace": \(isArranged ? #"{ "position": 1 }"# : "null"),
-                "movie": { "id": 1, "tmdbId": 1, "title": "First", "releaseDate": null, "posterPath": null, "overview": null } }],
+                "movie": { "id": 1, "tmdbId": 1, "title": "First", "releaseDate": null, "posterPath": null, "overview": null } }\(waiting)],
               "page": { "limit": 50, "nextCursor": null }, "listOrder": { "arranged": \(isArranged), "canChange": true } }
             """)
         default:

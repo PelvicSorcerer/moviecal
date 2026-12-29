@@ -9,6 +9,8 @@ struct OrderQuestionView: View {
     var notice: String?
     /// The answer that gave the movie its place is being saved.
     var isWorking = false
+    /// Whether the person can stop with the answers so far.
+    var offersCloseEnough = false
     let onAnswer: (PlacingQuestions.Answer) -> Void
 
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -53,6 +55,13 @@ struct OrderQuestionView: View {
                 .frame(minHeight: 44)
                 .accessibilityHint("Puts \(movie.title) right after \(other.title)")
                 .accessibilityIdentifier("order.cant-choose")
+            if offersCloseEnough {
+                Button("That’s Close Enough") { onAnswer(.closeEnough) }
+                    .font(.headline)
+                    .frame(minHeight: 44)
+                    .accessibilityHint("Places \(movie.title) with the answers so far")
+                    .accessibilityIdentifier("order.close-enough")
+            }
             if let progress {
                 Text(progress).font(.subheadline).foregroundStyle(.secondary)
             }
