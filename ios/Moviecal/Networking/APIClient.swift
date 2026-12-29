@@ -93,6 +93,8 @@ public final class APIClient {
     public func fetchWatchlistDetail(id: String) async throws -> WatchlistDetail {
         var summary: WatchlistSummary?
         var canChangeOrder = false
+        var canChangeOwnOrder = false
+        var everyonesOrder: EveryonesOrder?
         var items: [WatchlistItem] = []
         var cursor: String?
         var seenCursors: Set<String> = []
@@ -105,6 +107,8 @@ public final class APIClient {
             let body: WatchlistDetailResponseBody = try await send(request)
             summary = body.watchlist
             canChangeOrder = body.listOrder?.canChange ?? false
+            canChangeOwnOrder = body.ownOrder?.canChange ?? false
+            everyonesOrder = body.everyonesOrder
             items.append(contentsOf: body.items)
             cursor = body.page.nextCursor
             // A repeated cursor would otherwise page forever.
@@ -112,7 +116,10 @@ public final class APIClient {
         guard let summary else {
             throw APIClientError.decodingFailed(message: "Missing watchlist.")
         }
-        return WatchlistDetail(watchlist: summary, items: items, canChangeOrder: canChangeOrder)
+        return WatchlistDetail(
+            watchlist: summary, items: items, canChangeOrder: canChangeOrder,
+            canChangeOwnOrder: canChangeOwnOrder, everyonesOrder: everyonesOrder
+        )
     }
 
     /// Which of the caller's lists each movie is on: TMDb ID, then list ID,
@@ -157,24 +164,27 @@ public final class APIClient {
         return body.watchedAt
     }
 
-    /// Changes the list's own order, for everyone on it. Safe to repeat. Send one
+    /// Changes the list's own order, for everyone on it, or this person's. Safe to repeat. Send one
     /// person's changes one at a time, in order. A `409` means the movie to go
     /// after has no place any more.
-    func changeOrder(_ change: ListOrderChange, ofWatchlist watchlistId: String) async throws {
+    func changeOrder(
+        _ change: ListOrderChange, in order: ListOrderKind = .list, ofWatchlist watchlistId: String
+    ) async throws {
         let list = "/api/v1/watchlists/\(watchlistId)"
+        let own = order == .own ? "own-" : ""
         var request: URLRequest
         switch change {
         case .place(let itemId, let after):
-            request = try await makeRequest(path: "\(list)/items/\(itemId)/place", method: "PUT")
+            request = try await makeRequest(path: "\(list)/items/\(itemId)/\(own)place", method: "PUT")
             // The server needs the null that means the top.
             request.httpBody = try encoder.encode(["afterItemId": after] as [String: String?])
         case .unplace(let itemId):
-            request = try await makeRequest(path: "\(list)/items/\(itemId)/place", method: "DELETE")
+            request = try await makeRequest(path: "\(list)/items/\(itemId)/\(own)place", method: "DELETE")
         case .placeLast(let itemIds):
-            request = try await makeRequest(path: "\(list)/order", method: "POST")
+            request = try await makeRequest(path: "\(list)/\(own)order", method: "POST")
             request.httpBody = try encoder.encode(["itemIds": itemIds])
         case .clear:
-            request = try await makeRequest(path: "\(list)/order", method: "DELETE")
+            request = try await makeRequest(path: "\(list)/\(own)order", method: "DELETE")
         }
         try await sendExpectingNoContent(request)
     }
@@ -914,8 +924,10 @@ private struct WatchlistDetailResponseBody: Decodable {
     }
 
     let watchlist: WatchlistSummary
-    /// Missing from a reply saved on the phone before lists had an order.
+    /// These three are missing from a reply saved on the phone before lists had them.
     let listOrder: ListOrder?
+    let ownOrder: ListOrder?
+    let everyonesOrder: EveryonesOrder?
     let items: [WatchlistItem]
     let page: WatchlistPage
 }

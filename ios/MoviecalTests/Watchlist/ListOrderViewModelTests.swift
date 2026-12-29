@@ -11,6 +11,9 @@ final class ListOrderViewModelTests: XCTestCase {
     private struct Movie {
         let id: String
         var position: Int?
+        var ownPosition: Int?
+        /// In everyone's order, which the server works out.
+        var everyones: Int?
         var watched = false
         var release = "null"
     }
@@ -18,6 +21,9 @@ final class ListOrderViewModelTests: XCTestCase {
     /// Oldest addition first.
     private var movies: [Movie] = []
     private var canChange = true
+    /// Nil for a server that doesn't know these orders.
+    private var canChangeOwn: Bool?
+    private var everyonesOrder = "null"
     private var knowsOrders = true
     private var requests: [String] = []
     /// Answers the change with this number, counted from 1, with a status (0 for no connection).
@@ -50,8 +56,11 @@ final class ListOrderViewModelTests: XCTestCase {
 
         let id = path.split(separator: "/").dropFirst().first.map(String.init) ?? ""
         let sent = (try? JSONSerialization.jsonObject(with: Data(body.utf8))) as? [String: Any]
-        var order = movies.filter { $0.position != nil }.sorted { $0.position! < $1.position! }.map(\.id)
-        switch (request.httpMethod!, path.hasSuffix("/order")) {
+        let isOwn = path.contains("own-")
+        let position = isOwn ? \Movie.ownPosition : \Movie.position
+        var order = movies.filter { $0[keyPath: position] != nil }
+            .sorted { $0[keyPath: position]! < $1[keyPath: position]! }.map(\.id)
+        switch (request.httpMethod!, path.hasSuffix("order")) {
         case ("PUT", _):
             order.removeAll { $0 == id }
             order.insert(id, at: (sent?["afterItemId"] as? String).map { order.firstIndex(of: $0)! + 1 } ?? 0)
@@ -61,23 +70,28 @@ final class ListOrderViewModelTests: XCTestCase {
         }
         for index in movies.indices {
             // With gaps, as the server has them.
-            movies[index].position = order.firstIndex(of: movies[index].id).map { $0 * 10 + 5 }
+            movies[index][keyPath: position] = order.firstIndex(of: movies[index].id).map { $0 * 10 + 5 }
         }
         return request.httpMethod == "POST" ? respond(200, #"{"placedCount":1}"#) : respond(204)
     }
 
     private var listBody: String {
         let items = movies.enumerated().reversed().map { index, movie in
-            let place = movie.position.map {
-                #"{"position":\#($0),"placedAt":"2026-06-20T00:00:00.000Z","roughly":false}"#
-            } ?? "null"
+            func json(_ position: Int?) -> String {
+                position.map { #"{"position":\#($0),"placedAt":"2026-06-20T00:00:00.000Z","roughly":false}"# } ?? "null"
+            }
             return #"{"id":"\#(movie.id)","addedAt":"2026-06-1\#(index)T05:00:00.000Z","watchedAt":\#(movie.watched ? #""2026-06-20T00:00:00.000Z""# : "null")"#
-                + (knowsOrders ? #","listPlace":\#(place)"# : "")
+                + (knowsOrders ? #","listPlace":\#(json(movie.position))"# : "")
+                + (canChangeOwn == nil ? "" : #","ownPlace":\#(json(movie.ownPosition)),"everyonesPlace":\#(movie.everyones.map(String.init) ?? "null")"#)
                 + #","movie":{"id":1,"tmdbId":603,"title":"\#(movie.id)","releaseDate":\#(movie.release),"posterPath":null,"overview":null}}"#
         }.joined(separator: ",")
         let isArranged = movies.contains { $0.position != nil }
         let order = knowsOrders ? #","listOrder":{"arranged":\#(isArranged),"canChange":\#(canChange)}"# : ""
-        return #"{"watchlist":{"id":"s1","kind":"shared","name":"Movie Night","ownerUserId":"u2","role":"editor","canEdit":true},"items":[\#(items)],"page":{"limit":50,"nextCursor":null}\#(order)}"#
+        let isOwnArranged = movies.contains { $0.ownPosition != nil }
+        let others = canChangeOwn.map {
+            #","ownOrder":{"arranged":\#(isOwnArranged),"canChange":\#($0)},"everyonesOrder":\#(everyonesOrder)"#
+        } ?? ""
+        return #"{"watchlist":{"id":"s1","kind":"shared","name":"Movie Night","ownerUserId":"u2","role":"editor","canEdit":true},"items":[\#(items)],"page":{"limit":50,"nextCursor":null}\#(order)\#(others)}"#
     }
 
     private func opened(_ movies: [Movie]) async -> WatchlistDetailViewModel {
@@ -97,9 +111,9 @@ final class ListOrderViewModelTests: XCTestCase {
 
     private var unarranged: [Movie] { ["a", "b", "c"].map { Movie(id: $0) } }
 
-    private func order(_ viewModel: WatchlistDetailViewModel) -> String {
+    private func order(_ viewModel: WatchlistDetailViewModel, _ kind: ListOrderKind = .list) -> String {
         guard case .loaded(let detail) = viewModel.state else { return "not loaded" }
-        let rows = ListOrderRows(detail.items.shown(.toWatch))
+        let rows = ListOrderRows(detail.items.shown(.toWatch), in: kind)
         return rows.placed.map(\.id).joined() + "|" + rows.waiting.map(\.id).joined()
     }
 
@@ -174,12 +188,12 @@ final class ListOrderViewModelTests: XCTestCase {
     func testArrangingNeedsTheServersLeaveAndEveryMovieOnScreen() async {
         let viewModel = await opened(arranged)
         viewModel.arrange(WatchlistArrangement(sort: .custom, filter: .upcoming))
-        viewModel.startArranging()
+        viewModel.startArranging(.list)
         XCTAssertFalse(viewModel.isArranging)
 
         canChange = false
         let reader = await opened(arranged)
-        reader.startArranging()
+        reader.startArranging(.list)
         reader.changeOrder(.place("c", after: nil))
         XCTAssertFalse(reader.isArranging)
         XCTAssertNil(reader.orderTask)
@@ -219,7 +233,7 @@ final class ListOrderViewModelTests: XCTestCase {
 
     func testARefreshWhileArrangingLosesNoMove() async {
         let viewModel = await opened(arranged)
-        viewModel.startArranging()
+        viewModel.startArranging(.list)
 
         viewModel.changeOrder(.place("c", after: nil))
         viewModel.changeOrder(.place("d", after: "c"))
@@ -321,5 +335,116 @@ final class ListOrderViewModelTests: XCTestCase {
         XCTAssertEqual(order(viewModel), "ac|d")
         await viewModel.setWatched(false, item: b)
         XCTAssertEqual(order(viewModel), "abc|d")
+    }
+
+    // MARK: - My order and everyone's order
+
+    func testAListOpensOnTheListOrderThenOnesOwnAndNeverOnEveryones() async {
+        canChangeOwn = true
+        let own = await opened([Movie(id: "a"), Movie(id: "b", ownPosition: 5)])
+        XCTAssertEqual(own.arrangement.sort, .own)
+        XCTAssertEqual(order(own, .own), "b|a")
+
+        let both = await opened([Movie(id: "a", position: 1), Movie(id: "b", ownPosition: 5)])
+        XCTAssertEqual(both.arrangement.sort, .custom)
+
+        everyonesOrder = #"{"orderCount":2,"peopleCount":3}"#
+        let everyones = await opened([Movie(id: "a", everyones: 2), Movie(id: "b", everyones: 1), Movie(id: "c")])
+        XCTAssertEqual(everyones.arrangement.sort, .releaseSoonest)
+        everyones.arrange(WatchlistArrangement(sort: .everyones))
+        XCTAssertEqual(order(everyones, .everyones), "ba|c")
+        everyones.changeOrder(.place("c", after: nil), in: .everyones)
+        XCTAssertNil(everyones.orderTask, "Nobody can move movies in it")
+
+        everyonesOrder = "null"
+        await everyones.load()
+        XCTAssertEqual(everyones.arrangement.sort, .releaseSoonest, "It went away")
+    }
+
+    func testStartingToArrangeASharedListAsksWhoItIsFor() async {
+        canChangeOwn = true
+        let viewModel = await opened(unarranged)
+        viewModel.arrange(WatchlistArrangement(sort: .title, filter: .upcoming))
+
+        viewModel.startNewOrder()
+        XCTAssertTrue(viewModel.isAskingWhoFor)
+        XCTAssertFalse(viewModel.isArranging)
+        viewModel.stopAskingWhoFor()
+        XCTAssertEqual(viewModel.arrangement, WatchlistArrangement(sort: .title, filter: .upcoming))
+
+        viewModel.startNewOrder()
+        viewModel.startArranging(.own)
+        XCTAssertFalse(viewModel.isAskingWhoFor)
+        XCTAssertTrue(viewModel.isArranging)
+        XCTAssertEqual(viewModel.arrangement, WatchlistArrangement(sort: .own, filter: .all))
+    }
+
+    func testOnlyOnesOwnOrderIsStartedWithoutAskingWhenTheListsCannotBeChanged() async {
+        canChangeOwn = true
+        canChange = false
+        let viewModel = await opened(arranged)
+
+        viewModel.startNewOrder()
+
+        XCTAssertFalse(viewModel.isAskingWhoFor)
+        XCTAssertTrue(viewModel.isArranging)
+        XCTAssertEqual(viewModel.arrangement.sort, .own)
+        await viewModel.finishArranging()
+        XCTAssertEqual(viewModel.arrangement.sort, .custom, "Nothing was placed, so back to what the list opens on")
+    }
+
+    func testTheTwoOrdersDoNotChangeEachOther() async {
+        canChangeOwn = true
+        let viewModel = await opened(arranged)
+        viewModel.startArranging(.own)
+
+        viewModel.changeOrder(.place("d", after: nil), in: .own)
+        viewModel.changeOrder(.place("b", after: "d"), in: .own)
+        viewModel.changeOrder(.place("c", after: nil), in: .list)
+        viewModel.changeOrder(.unplace("d"), in: .own)
+        XCTAssertEqual(order(viewModel, .own), "b|acd")
+        XCTAssertEqual(order(viewModel), "cab|d")
+        await viewModel.load()
+        XCTAssertEqual(order(viewModel, .own), "b|acd", "A refresh loses no move")
+        await viewModel.orderTask?.value
+        await viewModel.finishArranging()
+
+        XCTAssertEqual(requests, [
+            #"PUT /items/d/own-place {"afterItemId":null}"#, #"PUT /items/b/own-place {"afterItemId":"d"}"#,
+            #"PUT /items/c/place {"afterItemId":null}"#, "DELETE /items/d/own-place",
+        ])
+        XCTAssertEqual(order(viewModel, .own), "b|acd")
+        XCTAssertEqual(order(viewModel), "cab|d")
+    }
+
+    func testStartWithAllAndClearInOnesOwnOrder() async {
+        canChangeOwn = true
+        let viewModel = await opened([Movie(id: "a", position: 1), Movie(id: "b")])
+        viewModel.startArranging(.own)
+
+        viewModel.placeAllSoonestFirst(today: "2026-06-20")
+        await viewModel.orderTask?.value
+        await viewModel.finishArranging()
+        XCTAssertEqual(order(viewModel, .own), "ab|")
+        viewModel.changeOrder(.clear, in: .own)
+        await viewModel.orderTask?.value
+
+        XCTAssertEqual(requests, [#"POST /own-order {"itemIds":["a","b"]}"#, "DELETE /own-order"])
+        XCTAssertEqual(order(viewModel, .own), "|ab")
+        XCTAssertEqual(order(viewModel), "a|b")
+        XCTAssertEqual(viewModel.arrangement.sort, .custom)
+    }
+
+    func testAFailedMoveInOnesOwnOrderGoesBack() async {
+        canChangeOwn = true
+        failures = [1: 409]
+        let viewModel = await opened([Movie(id: "a", ownPosition: 1), Movie(id: "b")])
+
+        viewModel.changeOrder(.place("b", after: nil), in: .own)
+        XCTAssertEqual(order(viewModel, .own), "ba|")
+        await viewModel.orderTask?.value
+
+        XCTAssertEqual(order(viewModel, .own), "a|b")
+        XCTAssertNotNil(viewModel.orderErrorMessage)
     }
 }
