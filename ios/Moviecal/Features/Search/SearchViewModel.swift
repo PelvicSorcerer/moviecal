@@ -35,6 +35,16 @@ final class SearchViewModel {
     /// Why the last change to a movie failed, by TMDb ID.
     private(set) var changeErrors: [Int: String] = [:]
 
+    /// Asks the questions about the movie that was just added, while they are open.
+    private(set) var placing: HelpMeOrder?
+    /// Where that movie went.
+    private(set) var placedText: String?
+    /// Works out the offer, or where the movie went. Exposed so tests can await it.
+    private(set) var placingTask: Task<Void, Never>?
+    private var latestOffer: PlacingOffer?
+    /// The lists each movie was added to since the last search.
+    private var addedTo: [Int: Set<String>] = [:]
+
     /// Counts changes, so a reload that started before one can't undo it.
     private var revision = 0
     private var changedAt: [Placement: Int] = [:]
@@ -98,6 +108,8 @@ final class SearchViewModel {
     private func performSearch(query: String) async {
         state = .loading
         changeErrors = [:]
+        addedTo = [:]
+        leaveLast()
         // Together, so results appear already saying which lists they are on.
         async let lists: Void = refreshLists()
         do {
@@ -169,6 +181,7 @@ final class SearchViewModel {
             if onList {
                 let item = try await apiClient.addItem(tmdbId: tmdbId, toWatchlist: list.id)
                 record(item.id, at: placement)
+                offerPlacing(item.id, at: placement)
                 // Siri's action adds only to the person's own list.
                 if list.kind == .personal {
                     siriDonations.added(tmdbId: tmdbId, title: item.movie.title)
@@ -199,6 +212,52 @@ final class SearchViewModel {
             let message = error.tooManyLookupsText.map { "Couldn't add to \(list.name). \($0)" } ?? failure
             changeErrors[tmdbId] = message
             return message
+        }
+    }
+
+    // MARK: - Placing the movie that was just added
+
+    /// Goes away when the movie does.
+    var offer: PlacingOffer? {
+        latestOffer.flatMap { offer in
+            savedMovies.values.contains { $0[offer.detail.watchlist.id] == offer.item.id } ? offer : nil
+        }
+    }
+
+    /// The movie is on the list by now, whatever comes of this. One added to several
+    /// lists brings no offer.
+    private func offerPlacing(_ itemId: String, at placement: Placement) {
+        leaveLast()
+        addedTo[placement.tmdbId, default: []].insert(placement.listId)
+        guard addedTo[placement.tmdbId]?.count == 1 else { return }
+        placingTask = Task {
+            guard let detail = try? await apiClient.fetchWatchlistDetail(id: placement.listId),
+                  !Task.isCancelled else { return }
+            latestOffer = PlacingOffer(itemId: itemId, detail: detail)
+        }
+    }
+
+    func leaveLast() {
+        placingTask?.cancel()
+        latestOffer = nil
+        placedText = nil
+    }
+
+    func startPlacing() {
+        guard placing == nil, let offer else { return }
+        placing = HelpMeOrder(placing: offer.item, in: offer.order, of: offer.detail, apiClient: apiClient)
+    }
+
+    /// The questions closed, with or without a place for the movie.
+    func finishPlacing() {
+        guard let helper = placing else { return }
+        placing = nil
+        leaveLast()
+        helper.stop()
+        placingTask = Task {
+            // Its place may still be on its way.
+            await helper.task?.value
+            if !Task.isCancelled { placedText = helper.quickPlaceText }
         }
     }
 

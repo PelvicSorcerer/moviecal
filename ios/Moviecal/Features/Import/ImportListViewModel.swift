@@ -56,6 +56,10 @@ final class ImportListViewModel {
     private(set) var savingDone: Int?
     private(set) var savingTotal = 0
     private(set) var saveResult: SaveResult?
+    /// The list as it was saved, when its new movies wait below ones that have a place.
+    private(set) var orderedList: WatchlistDetail?
+    /// Help Me Order, while it is open.
+    private(set) var helper: HelpMeOrder?
 
     /// Exposed so tests can await matching.
     private(set) var matchTask: Task<Void, Never>?
@@ -120,6 +124,10 @@ final class ImportListViewModel {
         guard let saveResult else { return "" }
         var text = "Added \(Self.count(saveResult.added, "movie")) to \(saveResult.listName)."
         if saveResult.existing > 0 { text += " \(saveResult.existing) already on the list." }
+        if orderedList != nil {
+            text += saveResult.added == 1
+                ? " It’s at the bottom until you place it." : " They’re at the bottom until you place them."
+        }
         if rows?.contains(where: \.saveFailed) == true {
             text += " Some could not be saved. \(saveResult.tooManyLookupsText ?? "Try saving again.")"
         }
@@ -180,6 +188,7 @@ final class ImportListViewModel {
         if rows?.isEmpty == true { text = "" }
         rows = nil
         saveResult = nil
+        orderedList = nil
     }
 
     // MARK: - Matching
@@ -276,12 +285,13 @@ final class ImportListViewModel {
         savingTotal = ids.count
         savingDone = 0
         saveResult = nil
+        orderedList = nil
 
         // One at a time, last line first: lists show the newest addition on
         // top, so the saved list then reads in the pasted order. An arranged
         // list has its new movies at the bottom, oldest addition first.
-        let isArranged = (try? await apiClient.fetchWatchlistDetail(id: listId))?.isArranged ?? false
-        for tmdbId in isArranged ? ids : ids.reversed() {
+        let list = try? await apiClient.fetchWatchlistDetail(id: listId)
+        for tmdbId in list?.isArranged == true ? ids : ids.reversed() {
             do {
                 if try await apiClient.importItem(tmdbId: tmdbId, toWatchlist: listId) { added += 1 }
                 saved.insert(tmdbId)
@@ -297,9 +307,26 @@ final class ImportListViewModel {
         for row in matched {
             update(row.id) { $0.saveFailed = true }
         }
+        if added > 0, list?.placingOrder != nil {
+            orderedList = try? await apiClient.fetchWatchlistDetail(id: listId)
+        }
         saveResult = SaveResult(
             added: added, existing: saved.count - added, listName: name, tooManyLookupsText: tooManyLookupsText
         )
         savingDone = nil
+    }
+    // MARK: - Help Me Order
+
+    /// Several movies at once never bring questions by themselves.
+    func startHelping() {
+        guard helper == nil, let orderedList, let order = orderedList.placingOrder else { return }
+        helper = HelpMeOrder(detail: orderedList, orders: [order], apiClient: apiClient)
+    }
+
+    func finishHelping() {
+        guard let helper else { return }
+        self.helper = nil
+        helper.stop()
+        if !helper.placedIds.isEmpty { orderedList = nil }
     }
 }

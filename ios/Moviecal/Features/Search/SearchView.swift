@@ -44,14 +44,30 @@ struct SearchView: View {
                 saving: viewModel.saving,
                 changeErrors: viewModel.changeErrors,
                 target: target,
+                offer: viewModel.offer,
+                placedText: viewModel.placedText,
                 onRetry: { await viewModel.retry() },
                 onRetryLists: { await viewModel.refreshLists() },
                 onSetOnList: { tmdbId, list, onList in
                     if let message = await viewModel.setOnList(tmdbId, list, onList: onList) {
                         AccessibilityNotification.Announcement(message).post()
                     }
-                }
+                },
+                onPlace: viewModel.startPlacing,
+                onLeaveLast: viewModel.leaveLast
             )
+            .onChange(of: viewModel.offer) { _, offer in
+                if let offer { AccessibilityNotification.Announcement("\(offer.title). \(offer.explanation)").post() }
+            }
+            .onChange(of: viewModel.placedText) { _, text in
+                if let text { AccessibilityNotification.Announcement(text).post() }
+            }
+            .sheet(item: Binding(
+                get: { viewModel.placing },
+                set: { if $0 == nil { viewModel.finishPlacing() } }
+            )) { helper in
+                HelpMeOrderView(helper: helper).closesWhenNavigating()
+            }
             .navigationDestination(for: MovieOpening.self) { opening in
                 MoviePageScreen(
                     opening: opening, apiClient: apiClient, onChange: { await viewModel.refreshLists() }
@@ -157,9 +173,13 @@ struct SearchContentView: View {
     var changeErrors: [Int: String] = [:]
     /// The one list to add to, named as the app shows it, or `nil` for any list.
     var target: WatchlistSummary?
+    var offer: PlacingOffer?
+    var placedText: String?
     let onRetry: () async -> Void
     var onRetryLists: () async -> Void = {}
     var onSetOnList: (Int, WatchlistSummary, Bool) async -> Void = { _, _, _ in }
+    var onPlace: () -> Void = {}
+    var onLeaveLast: () -> Void = {}
 
     private var lists: [WatchlistSummary] {
         if case .loaded(let lists) = listsState { lists } else { [] }
@@ -201,6 +221,13 @@ struct SearchContentView: View {
                         .padding(.horizontal)
                         .padding(.vertical, 8)
                         .background(.bar)
+                }
+            }
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                if let offer {
+                    PlacingOfferBar(offer: offer, onPlace: onPlace, onLeaveLast: onLeaveLast)
+                } else if let placedText {
+                    PlacedNote(text: placedText)
                 }
             }
     }
