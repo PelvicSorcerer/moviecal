@@ -89,6 +89,16 @@ final class AppNavigator {
         arrive()
     }
 
+    /// Opens tonight's vote on a shared list, with the list behind it. The vote's
+    /// screen reads whether one is open, and says so if the list is gone.
+    func openVote(on list: WatchlistSummary) {
+        var path = NavigationPath([list])
+        path.append(VoteOpening(list: list))
+        watchlistPath = path
+        tab = .watchlist
+        arrive()
+    }
+
     /// Goes to the plan or the circle, or to the tab's first page.
     func openFriends(plan: MoviePlan.ID? = nil, circle: FriendCircle.ID? = nil) {
         planToOpen = plan

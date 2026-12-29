@@ -31,9 +31,11 @@ struct WatchlistsIndexScreen: View {
     @Environment(AppNavigator.self) private var navigator: AppNavigator?
     @Environment(FirstSteps.self) private var firstSteps: FirstSteps?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var votes: TonightsVotes
     private let apiClient: APIClient
 
     init(apiClient: APIClient, path: Binding<NavigationPath>) {
+        _votes = State(initialValue: TonightsVotes(apiClient: apiClient))
         _path = path
         self.apiClient = apiClient
         _viewModel = State(initialValue: WatchlistsViewModel(apiClient: apiClient))
@@ -80,6 +82,11 @@ struct WatchlistsIndexScreen: View {
         }
         // Siri can put another list in this one's place.
         .navigationDestination(for: WatchlistSummary.self) { detail($0).id($0.id) }
+        .navigationDestination(for: VoteOpening.self) { opening in
+            if let tonight = votes.vote(on: opening.list) {
+                VoteScreen(tonight: tonight).id(opening.list.id)
+            }
+        }
         .task(id: joinList?.joined) {
             guard let joined = joinList?.joined else { return }
             await load()
@@ -130,6 +137,7 @@ struct WatchlistsIndexScreen: View {
         WatchlistDetailScreen(
             summary: summary,
             apiClient: apiClient,
+            tonight: votes.vote(on: summary),
             onListChanged: { await load() }
         )
     }
