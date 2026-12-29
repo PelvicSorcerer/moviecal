@@ -6,8 +6,8 @@ const WIDE = 3;
 const HOME = [4, 5, 6]; // Digital, physical and TV
 
 /**
- * Wider than the run "soonest first" assumes (THEATRICAL_RUN_DAYS): asking about
- * a movie that has left costs nothing, and hits stay for months.
+ * Long, because hits stay for months. These days only decide while it is not known
+ * whether the movie is playing (`readTheaterStatus`).
  */
 const DAYS_AFTER_RELEASE = 90;
 const DAYS_BEFORE_RELEASE = 30;

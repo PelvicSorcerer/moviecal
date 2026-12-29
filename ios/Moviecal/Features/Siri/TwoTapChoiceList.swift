@@ -106,7 +106,8 @@ struct MoveChoiceList: View {
 
     var body: some View {
         let arrow = target.end == .top ? "arrow.up" : "arrow.down"
-        let everyone = isShared ? " for everyone" : ""
+        let isOwn = isShared && target.whose == .mine
+        let everyone = isShared && !isOwn ? " for everyone" : ""
         TwoTapChoiceList(
             movies: movies, chosen: chosen, outcomes: outcomes, posters: posters,
             wording: .init(
@@ -114,7 +115,7 @@ struct MoveChoiceList: View {
                 pickedNote: "Tap again to move\(everyone)", pickedColor: .accentColor,
                 doneNote: "Moved",
                 firstHint: "Picks it. Another tap moves it\(everyone).",
-                secondHint: "Moves it to the \(target.end.rawValue) of the list\(everyone)"
+                secondHint: "Moves it to the \(target.end.rawValue) of \(isOwn ? "your order" : "the list\(everyone)")"
             ),
             first: { ChooseMovieToMoveIntent(movieID: $0, target: target) },
             second: { MoveChosenMovieIntent(movieID: $0, target: target) }

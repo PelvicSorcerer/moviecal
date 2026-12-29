@@ -1,7 +1,6 @@
-import { mayHaveShowtimes } from '../showtimes/shared';
+import { mayHaveShowtimes } from '../showtimes/theater-status';
 import { readGenres, readRuntimeMinutes } from '../tmdb/client';
 import { mapWatchlistMovieRow, type WatchlistMovieRow, type WatchlistRow } from '../watchlist';
-import { hasLeftTheaters } from '../watchlist-view';
 import type { MoviePlaces, OfferedMovie, RankedMovie } from './types';
 
 /** How many movies a vote offers at a time. */
@@ -14,13 +13,12 @@ interface ListedMovie {
 }
 
 /**
- * Whether a movie is out and no longer in theaters, as far as its dates tell: its run
- * is probably over, or it can't have showtimes now, like one that went straight to
- * streaming. MOV-686 replaces this estimate with what is really playing.
+ * Whether a movie is out and has no showtimes ahead. While no check can tell, its
+ * dates decide, as they do for the Showtimes button.
  */
 function canBeWatchedAtHome(movie: ListedMovie['movie'], today: string): boolean {
   return movie.releaseDate !== null && movie.releaseDate <= today
-    && (hasLeftTheaters({ movie }, today) || !mayHaveShowtimes(movie, today));
+    && !mayHaveShowtimes(movie, today);
 }
 
 /**
@@ -37,7 +35,7 @@ function compareForVote(places: MoviePlaces, left: ListedMovie, right: ListedMov
 }
 
 /**
- * The next movies to vote on, best first: out, probably not in theaters any more,
+ * The next movies to vote on, best first: out, not in theaters any more,
  * watched by none of the people voting, and not offered before. Empty when none are left.
  */
 export function chooseMovies({ items, offeredTmdbIds, places, watchedMovieIds }: {

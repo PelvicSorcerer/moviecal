@@ -5,6 +5,7 @@ import { VoteError, listNotFound, tryAgain, voteOver } from '../watchlist-vote/e
 import type { VoteRepository } from '../watchlist-vote/types';
 import { retryWhenBusy } from './retry-busy';
 import type { ServerSupabaseClient } from './server';
+import { loadTheaterCheck } from './theater-checks';
 import { createSupabaseWatchlistRepository } from './watchlist';
 import { assertWatchlistMovieRow } from './watchlist/items';
 
@@ -86,10 +87,13 @@ export function createSupabaseVoteRepository(clients: {
     async listMovies(movieIds) {
       if (movieIds.length === 0) return [];
 
-      const rows = await run(() => adminClient.from('movies')
-        .select('id, tmdb_id, title, release_date, raw_json, updated_at').in('id', movieIds));
+      const [rows, theaterCheck] = await Promise.all([
+        run(() => adminClient.from('movies')
+          .select('id, tmdb_id, title, release_date, raw_json, updated_at').in('id', movieIds)),
+        loadTheaterCheck(adminClient),
+      ]);
 
-      return rows.map(assertWatchlistMovieRow);
+      return rows.map((row) => ({ ...assertWatchlistMovieRow(row), theater_check: theaterCheck }));
     },
 
     async listPeople(listId) {

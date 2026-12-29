@@ -52,11 +52,17 @@ describe('choosing movies for a vote', () => {
     }).map(({ id }) => id)).toEqual([1, 2]);
   });
 
-  it('leaves out movies probably still playing, not out yet, or without a release date', () => {
+  it('leaves out movies that are playing, not out yet, or without a release date', () => {
+    const theaterCheck = {
+      checkedAt: new Date().toISOString(), playingTmdbIds: new Set([601]), unmatchedTitles: new Set<string>(),
+    };
     expect(choose([
-      votableMovie(1, daysAgo(10)), votableMovie(2, '2999-01-01'), votableMovie(3, null),
-      votableMovie(4, daysAgo(60)),
-    ])).toEqual([4]);
+      votableMovie(1), votableMovie(2, '2999-01-01'), votableMovie(3, null), votableMovie(4, daysAgo(10)),
+    ].map((movie) => ({ ...movie, theater_check: theaterCheck })))).toEqual([4]);
+  });
+
+  it('goes by a movie’s dates while no check can tell', () => {
+    expect(choose([votableMovie(1, daysAgo(60)), votableMovie(2, daysAgo(100))])).toEqual([2]);
   });
 
   it('offers a new movie that only came out for watching at home', () => {

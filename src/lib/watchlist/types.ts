@@ -1,4 +1,5 @@
-import type { ShowtimesDates } from '../showtimes/shared';
+import type { ShowtimesDates, TheaterStatus } from '../showtimes/shared';
+import type { TheaterCheck } from '../showtimes/theater-status';
 import type { Json } from '../supabase/database';
 import type { NormalizedMovieDetail } from '../tmdb/client';
 
@@ -11,6 +12,7 @@ export interface WatchlistMovie {
   releaseDate: string | null;
   /** Left out when it has none to expect, such as a movie that is only streaming. */
   showtimesDates?: ShowtimesDates;
+  theaterStatus: TheaterStatus;
   title: string;
   tmdbId: number;
 }
@@ -146,6 +148,8 @@ export interface WatchlistMovieRow {
   id: number;
   raw_json: Json;
   release_date: string | null;
+  /** Added by the repository, not a column. */
+  theater_check?: TheaterCheck | null;
   title: string;
   tmdb_id: number;
   updated_at: string;
