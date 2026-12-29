@@ -13,6 +13,8 @@ interface RecentChange {
 }
 
 export interface WatchedMoviesState {
+  /** The whole list, watched or not. */
+  allItems: ItemInList[];
   /** What just changed for this item, if its row is now a confirmation. */
   changeFor(item: WatchlistItem): 'watched' | 'unwatched' | null;
   counts: Record<WatchlistShow, number>;
@@ -123,6 +125,7 @@ export function useWatchedMovies({
   const watchedCount = items.filter(watchedAt).length;
 
   return {
+    allItems: items,
     changeFor(item) {
       const change = recent[item.id];
 

@@ -288,7 +288,8 @@ test('an order is worked out two movies at a time, with the keyboard, and stays'
   await seedMovies(page, baseURL!, ['Alpha', 'Bravo', 'Charlie', 'Delta', 'Echo']);
   await page.goto(LIST_PATH);
   await untilPageAnswers(() => help.click(), page.getByRole('heading', { name: 'Pick up to 5 movies' }));
-  for (const title of [...wanted].sort()) {
+  // All five are suggested. Picked again, they are asked about in this order.
+  for (const title of ['Alpha', 'Bravo', 'Charlie', 'Delta', 'Echo', ...[...wanted].sort()]) {
     await page.getByRole('button', { name: title, exact: true }).press('Enter');
   }
   expect(await fits()).toBe(true);
@@ -301,8 +302,12 @@ test('an order is worked out two movies at a time, with the keyboard, and stays'
     `/api/watchlist/item-bravo?watchlist_id=${E2E_PERSONAL_WATCHLIST_ID}`, { headers: { origin: baseURL! } },
   );
   expect(removal.ok()).toBe(true);
-  await answerUntil(async () => await help.count() > 0);
+  const enough = page.getByRole('button', { name: 'That’s enough for now' });
+  await answerUntil(async () => await enough.count() > 0);
+  await expect(page.getByRole('heading', { name: 'The order so far 3 of 4 placed' })).toBeFocused();
+  expect(await fits()).toBe(true);
   expect(asked.filter((pair) => pair.startsWith('Echo'))).toEqual(['Echo Alpha', 'Echo Delta']);
+  await enough.press('Enter');
 
   await expect(page.getByLabel('Sort movies')).toHaveValue('custom');
   await expect(movieTitles(page)).toHaveText(['Delta', 'Echo', 'Alpha', 'Not placed yet']);
@@ -315,6 +320,53 @@ test('an order is worked out two movies at a time, with the keyboard, and stays'
   );
   await drag(page, 'Delta', 'Echo');
   await expect(rowTitles(page)).toHaveText(['Echo', 'Delta', 'Alpha', 'Not placed yet', 'Charlie']);
+});
+
+test('a big list is ordered a round at a time, and goes on after a reload', async ({
+  baseURL, page, seedAuthenticatedSession,
+}) => {
+  const titles = ['Alpha', 'Bravo', 'Charlie', 'Delta', 'Echo', 'Foxtrot', 'Golf'];
+  const help = page.getByRole('button', { name: 'Help me order' });
+  const picked = page.getByRole('listitem').getByRole('button', { pressed: true });
+  const pick = page.getByRole('heading', { name: 'Pick up to 5 movies' });
+  const enough = page.getByRole('button', { name: 'That’s enough for now' });
+  const cantChoose = page.getByRole('button', { name: 'I can’t choose', disabled: false });
+  const answerAll = async () => {
+    while (true) {
+      await expect(cantChoose.or(enough)).toBeVisible();
+      if (await enough.isVisible()) return;
+      // It can go away at any moment, once the last answer is saved.
+      await cantChoose.click({ timeout: 2_000 }).catch(() => {});
+    }
+  };
+
+  await seedAuthenticatedSession();
+  await seedMovies(page, baseURL!, titles);
+  await page.goto(LIST_PATH);
+  await untilPageAnswers(() => help.click(), pick);
+  await expect(picked).toHaveCount(5);
+  await page.getByRole('button', { name: 'Start with these 5' }).click();
+  await answerAll();
+  await expect(page.getByRole('heading', { name: 'The order so far 5 of 7 placed' })).toBeFocused();
+  await expect(page.getByRole('listitem').filter({ hasText: 'New' })).toHaveCount(5);
+  await enough.click();
+  await expect(movieTitles(page)).toHaveCount(6);
+  const placed = await movieTitles(page).allTextContents();
+  expect(placed[5]).toBe('Not placed yet');
+
+  await page.reload();
+  await untilPageAnswers(() => help.click(), pick);
+  await expect(picked).toHaveCount(2);
+  for (const title of titles.filter((entry) => !placed.includes(entry))) await expect(picked.filter({ hasText: title })).toHaveCount(1);
+  await page.getByRole('button', { name: 'Start with these 2' }).click();
+  await answerAll();
+  await expect(page.getByRole('heading', { name: 'The order so far 7 of 7 placed' })).toBeFocused();
+
+  // Every movie has a place now, so the next round is a check.
+  await page.getByRole('button', { name: 'Check the order' }).click();
+  await expect(page.getByRole('heading', { name: /^Still the right way round\?/ })).toBeFocused();
+  await page.getByRole('button', { name: 'Swap them' }).click();
+  await expect(page.getByText('Pair 2 of 5')).toBeVisible();
 });
 
 test('a finger drags a movie past the edge of the screen, which scrolls only then', async ({
