@@ -1,3 +1,4 @@
+import SwiftUI
 import XCTest
 @testable import Moviecal
 
@@ -74,6 +75,107 @@ final class TonightBannerTests: XCTestCase {
         XCTAssertFalse(navigator.isShowingSettings)
     }
 
+    // MARK: - From a notification
+
+    func testATappedNotificationOpensTheVoteOrSaysWhyNot() async {
+        server.start()
+        let votes = TonightsVotes(apiClient: FakeImportServer.makeClient())
+        let navigator = AppNavigator()
+        let list = WatchlistSummary(
+            id: server.listId, kind: .shared, name: "Movie Night", ownerUserId: "u", role: .editor, canEdit: true
+        )
+        func open(_ id: String = "v1") async -> VoteNotice.Problem? {
+            let notice = VoteNotice(voteId: id, listId: server.listId)
+            navigator.openVote(from: notice)
+            return await notice.open(apiClient: FakeImportServer.makeClient(), votes: votes, navigator: navigator)
+        }
+
+        server.open()
+        var problem = await open()
+        XCTAssertNil(problem)
+        XCTAssertEqual(navigator.watchlistPath.count, 2, "The vote, over its list")
+        XCTAssertNil(votes.vote(on: list)?.message)
+        XCTAssertFalse(navigator.isShowingVoteOver)
+
+        server.open()
+        problem = await open()
+        XCTAssertNil(problem)
+        XCTAssertEqual(navigator.watchlistPath.count, 2)
+        XCTAssertEqual(votes.vote(on: list)?.message, "That vote is over, and there’s a new one.")
+
+        for voters in [nil, ["sam", "jo"]] {
+            if let voters { server.open(voters) } else { server.end() }
+            navigator.isShowingVoteOver = false
+            problem = await open()
+            XCTAssertNil(problem)
+            XCTAssertEqual(navigator.watchlistPath, NavigationPath([list]))
+            XCTAssertTrue(navigator.isShowingVoteOver)
+        }
+
+        server.isGone = true
+        problem = await open()
+        XCTAssertEqual(problem, .listGone)
+        MockURLProtocol.requestHandler = { _ in throw URLError(.notConnectedToInternet) }
+        problem = await open()
+        XCTAssertEqual(problem, .failed)
+        XCTAssertEqual(navigator.watchlistPath.count, 1, "The page that says so")
+    }
+
+    // MARK: - A vote on one phone
+
+    private var now = Date(timeIntervalSince1970: 0)
+
+    /// One where everyone but the last has answered, or everyone.
+    private func passAround(isFinished: Bool) async -> TonightsVote {
+        let tonight = server.makeVote(now: { [unowned self] in now })
+        await tonight.load()
+        await tonight.start(with: tonight.people.filter { !$0.isYou }, onOnePhone: true)
+        for _ in 0..<(isFinished ? 2 : 1) {
+            tonight.takePhone()
+            tonight.answer(.yes)
+            tonight.answer(.yes)
+        }
+        return tonight
+    }
+
+    func testAFinishedVoteOnOnePhoneShowsThePickAndGivesWayToANewVote() async {
+        let tonight = await passAround(isFinished: true)
+        XCTAssertEqual(tonight.banner?.detail, "Everyone has voted. See the result.")
+        await tonight.choose(0)
+        await tonight.load()
+        XCTAssertEqual(tonight.banner, TonightBanner(pick: tonight.pick?.movie, detail: "You picked it"))
+        XCTAssertNotNil(tonight.onePhone, "The result stays until something replaces it")
+
+        server.open()
+        await tonight.load()
+        XCTAssertNil(tonight.onePhone)
+        XCTAssertEqual(tonight.banner?.detail, "A vote is open")
+        XCTAssertEqual(tonight.message, "That vote is over, and there’s a new one.")
+    }
+
+    func testAVoteStillGoingAroundGivesWayOnlyToATapOnANotification() async {
+        let tonight = await passAround(isFinished: false)
+        server.open()
+        await tonight.load()
+        XCTAssertEqual(tonight.banner?.detail, "You’re voting on this phone")
+        tonight.openedFromNotice(isAnother: false)
+        XCTAssertEqual(tonight.banner?.detail, "A vote is open")
+    }
+
+    func testAVoteOnOnePhoneIsOverAfterTwelveHours() async {
+        for isFinished in [true, false] {
+            let tonight = await passAround(isFinished: isFinished)
+            now += 12 * 60 * 60 - 1
+            await tonight.load()
+            XCTAssertNotNil(tonight.onePhone)
+            now += 1
+            await tonight.load()
+            XCTAssertNil(tonight.onePhone)
+            XCTAssertEqual(tonight.step, .setUp)
+            XCTAssertEqual(tonight.message, "That vote is over.")
+        }
+    }
+
     // MARK: - Another account, and a vote replaced meanwhile
 
     func testAnswersNeverGoOutAsTheNextPerson() async {
@@ -121,6 +223,18 @@ final class TonightBannerTests: XCTestCase {
         XCTAssertEqual(tonight.message, "That vote is over, and there’s a new one.")
         XCTAssertEqual(tonight.vote?.id, "v2")
         XCTAssertEqual(server.answers["me"] ?? [:], [:], "The old answer isn't put in the new vote")
+    }
+
+    func testANewVoteDoesNotLookLikeTheOneThatIsOver() async {
+        server.open()
+        let tonight = server.makeVote()
+        await tonight.load()
+        server.end()
+        await tonight.load()
+        XCTAssertEqual(tonight.message, "That vote is over.")
+        server.open()
+        await tonight.load()
+        XCTAssertEqual(tonight.message, "That vote is over, and there’s a new one.")
     }
 
     func testAMissingNameDoesNotBlameTheConnection() async {

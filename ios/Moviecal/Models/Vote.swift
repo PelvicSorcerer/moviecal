@@ -142,6 +142,7 @@ struct VoteBallot: Equatable {
 /// A vote where people pass one phone around. Its answers are only ever here.
 struct OnePhoneVote: Equatable {
     let people: [VotePerson]
+    let startedAt: Date
     private(set) var movies: [OfferedMovie]
     private var answers: [[Int: VoteAnswer]]
     private var turn = 0
@@ -149,11 +150,17 @@ struct OnePhoneVote: Equatable {
     /// The next person has yet to say that they have the phone.
     private(set) var isHandingOver = true
 
-    init(people: [VotePerson], movies: [OfferedMovie]) {
+    init(people: [VotePerson], movies: [OfferedMovie], startedAt: Date = .now) {
         self.people = people
+        self.startedAt = startedAt
         self.movies = movies
         answers = people.map { _ in [:] }
     }
+
+    var isFinished: Bool { person == nil }
+
+    /// Like any vote, it's only for tonight.
+    func isOver(at now: Date) -> Bool { now.timeIntervalSince(startedAt) >= 12 * 60 * 60 }
 
     /// Nil when everyone has answered.
     var person: VotePerson? { people.indices.contains(turn) ? people[turn] : nil }

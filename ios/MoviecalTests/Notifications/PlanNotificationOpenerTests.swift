@@ -10,7 +10,10 @@ final class PlanNotificationOpenerTests: XCTestCase {
     private var defaults: UserDefaults!
     private var server: FakeCircleServer!
     private var friends: FriendsViewModel!
+    private var votes: TonightsVotes!
     private var navigator: AppNavigator!
+    /// Who the phone last got notifications for.
+    private var recipient: UUID?
     private var opener: PlanNotificationOpener!
     /// A form is open, with something typed in it.
     private var isCovered = false
@@ -21,7 +24,11 @@ final class PlanNotificationOpenerTests: XCTestCase {
         server = FakeCircleServer(members: ["Ana", "Sam"])
         friends = server.makeViewModel(defaults: defaults)
         navigator = AppNavigator()
-        opener = PlanNotificationOpener(friends: friends, navigator: navigator) { [unowned self] in isCovered }
+        votes = TonightsVotes(apiClient: FakeImportServer.makeClient())
+        opener = PlanNotificationOpener(
+            friends: friends, votes: votes, navigator: navigator, recipient: { [unowned self] in recipient },
+            isCovered: { [unowned self] in isCovered }
+        )
         serve(title: "Heat")
     }
 
@@ -76,6 +83,101 @@ final class PlanNotificationOpenerTests: XCTestCase {
         let malformed: [Any?] = [nil, "", "heat", "../me", "\(Self.planId)/cancel", " \(Self.planId)", 7, [Self.planId]]
         for id in malformed { XCTAssertNil(notice(planId: id).planId, "\(String(describing: id))") }
         XCTAssertNil(PlanNotice([:]).planId)
+    }
+
+    func testTakesOnlyWellFormedIDsOfAVote() {
+        let (vote, list) = (UUID().uuidString, UUID().uuidString)
+        func notice(_ payload: [AnyHashable: Any]) -> VoteNotice? { PlanNotice(payload).vote }
+        for kind in ["vote-started", "vote-more", "vote-finished", "something-new"] {
+            XCTAssertEqual(
+                notice(["kind": kind, "voteId": vote, "watchlistId": list]),
+                VoteNotice(voteId: vote.lowercased(), listId: list.lowercased())
+            )
+        }
+        XCTAssertNil(notice(["voteId": vote]))
+        XCTAssertNil(notice(["voteId": vote, "watchlistId": "../me"]))
+        XCTAssertNil(notice(["voteId": 7, "watchlistId": list]))
+        XCTAssertNil(notice(["voteId": vote, "watchlistId": list, "planId": Self.planId]), "About a plan")
+        XCTAssertNil(self.notice().vote)
+    }
+
+    // MARK: - Votes
+
+    private var voteNotice: PlanNotice {
+        PlanNotice(["kind": "vote-started", "voteId": UUID().uuidString, "watchlistId": UUID().uuidString])
+    }
+
+    func testATapOnAVoteOpensItOnTheWatchlistsTab() async {
+        await signIn()
+        navigator.tab = .search
+        opener.tapped(voteNotice)
+        XCTAssertEqual(navigator.tab, .watchlist)
+        XCTAssertEqual(navigator.watchlistPath.count, 1)
+        XCTAssertEqual(navigator.friendsOpenings, 0)
+    }
+
+    func testATapOnAVoteThatStartsTheAppWaitsForTheAccount() {
+        opener.tapped(voteNotice)
+        XCTAssertEqual(navigator.watchlistPath.count, 0)
+        opener.accountChanged(to: UUID())
+        XCTAssertEqual(navigator.watchlistPath.count, 1)
+    }
+
+    func testATapOnAVoteWhileSignedOutOpensItOnlyForTheSamePerson() {
+        let ana = UUID()
+        for (last, isStarting, opens) in [(ana, true, true), (ana, false, true), (UUID(), true, false), (nil, false, false)] {
+            opener = PlanNotificationOpener(
+                friends: friends, votes: votes, navigator: navigator, recipient: { last }, isCovered: { false }
+            )
+            navigator.reset()
+            if isStarting { opener.tapped(voteNotice) }
+            opener.accountChanged(to: nil)
+            if !isStarting { opener.tapped(voteNotice) }
+            opener.accountChanged(to: ana)
+            XCTAssertEqual(navigator.watchlistPath.count, opens ? 1 : 0)
+
+            // It's gone after that, whoever comes next.
+            navigator.reset()
+            opener.accountChanged(to: nil)
+            opener.accountChanged(to: ana)
+            XCTAssertEqual(navigator.watchlistPath.count, 0)
+        }
+    }
+
+    func testAVoteThatArrivesUpdatesItsScreenAndShowsOnlyElsewhere() async {
+        await signIn()
+        let server = FakeVoteServer()
+        server.start()
+        let list = WatchlistSummary(id: server.listId, kind: .shared, name: "s", ownerUserId: "u", role: .owner, canEdit: true)
+        let arriving = PlanNotice(["voteId": UUID().uuidString, "watchlistId": server.listId])
+        XCTAssertTrue(opener.arrived(arriving), "No screen has used it")
+        await opener.lastRead?.value
+
+        let tonight = votes.vote(on: list)!
+        await tonight.load()
+        XCTAssertEqual(tonight.step, .setUp)
+        tonight.appeared()
+        server.open()
+        XCTAssertFalse(opener.arrived(arriving))
+        await opener.lastRead?.value
+        XCTAssertEqual(tonight.vote?.id, "v1", "Who’s watching? gave way to the vote")
+
+        tonight.appeared()
+        tonight.disappeared()
+        XCTAssertFalse(opener.arrived(arriving))
+        tonight.disappeared()
+        XCTAssertTrue(opener.arrived(arriving))
+        await opener.lastRead?.value
+
+        // Passing this phone around is another vote.
+        server.end()
+        await tonight.load()
+        await tonight.start(with: tonight.people.filter { !$0.isYou }, onOnePhone: true)
+        tonight.appeared()
+        XCTAssertTrue(opener.arrived(arriving))
+        await opener.lastRead?.value
+        XCTAssertNotNil(tonight.onePhone)
+        XCTAssertEqual(navigator.watchlistPath.count, 0)
     }
 
     // MARK: - Tapping

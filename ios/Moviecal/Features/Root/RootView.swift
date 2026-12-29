@@ -17,7 +17,7 @@ struct RootView: View {
     /// Kept here, above the sign-in screen, so an invite survives signing in.
     @State private var joinList: JoinListViewModel
     /// Cleared with `friends`, so answers never go out as someone else's.
-    @State private var votes: TonightsVotes
+    let votes: TonightsVotes
     /// Signing out clears it.
     let friends: FriendsViewModel
     @Environment(PlanNotifications.self) private var notifications: PlanNotifications?
@@ -31,7 +31,8 @@ struct RootView: View {
         navigator: AppNavigator,
         openingPage: OpeningPageSetting,
         firstSteps: FirstSteps,
-        friends: FriendsViewModel
+        friends: FriendsViewModel,
+        votes: TonightsVotes
     ) {
         self.authStore = authStore
         self.apiClient = apiClient
@@ -41,7 +42,7 @@ struct RootView: View {
         self.openingPage = openingPage
         self.firstSteps = firstSteps
         self.friends = friends
-        _votes = State(initialValue: TonightsVotes(apiClient: apiClient))
+        self.votes = votes
         _joinList = State(initialValue: JoinListViewModel(apiClient: apiClient, friends: friends))
     }
 

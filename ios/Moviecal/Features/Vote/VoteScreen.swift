@@ -6,6 +6,13 @@ struct VoteScreen: View {
 
     @State private var isStartingOver = false
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(AppNavigator.self) private var navigator: AppNavigator?
+
+    private struct Visit: Equatable {
+        let isActive: Bool
+        /// Opening the vote while it is on screen changes nothing else.
+        let arrivals: Int?
+    }
 
     var body: some View {
         VoteContentView(tonight: tonight)
@@ -28,7 +35,9 @@ struct VoteScreen: View {
                     ? "This ends the vote for everyone in it and deletes the answers."
                     : "This deletes the answers on this phone.")
             }
-            .task(id: scenePhase) {
+            .onAppear { tonight.appeared() }
+            .onDisappear { tonight.disappeared() }
+            .task(id: Visit(isActive: scenePhase == .active, arrivals: navigator?.arrivals)) {
                 if scenePhase == .active { await tonight.load() }
             }
             .task(id: scenePhase == .active && tonight.isFollowing) {
@@ -368,9 +377,29 @@ private struct VoteWaitingView: View {
                     .accessibilityElement(children: .combine)
                 }
             }
+            VoteNotificationsOffer(tonight: tonight)
         } actions: {
             VoteButton(title: "Change My Answers", action: tonight.goBack)
                 .accessibilityIdentifier("vote.change")
+        }
+    }
+}
+
+/// Only for someone who has just answered everything, and until they choose.
+private struct VoteNotificationsOffer: View {
+    let tonight: TonightsVote
+
+    @Environment(PlanNotifications.self) private var notifications: PlanNotifications?
+
+    var body: some View {
+        if let notifications, notifications.shouldOffer, tonight.onePhone == nil {
+            NotificationsOfferSection(
+                title: "Know when it’s time to vote",
+                detail: "Get a notification when someone starts a vote on a shared list, or the result is ready.",
+                place: "vote",
+                onTurnOn: { Task { await notifications.turnOn() } },
+                onNotNow: { notifications.turnOff() }
+            )
         }
     }
 }
@@ -412,6 +441,7 @@ private struct VoteResultView: View {
                     }
                 }
             }
+            VoteNotificationsOffer(tonight: tonight)
         } actions: {
             if let chosen {
                 let isPicked = chosen == pickedId

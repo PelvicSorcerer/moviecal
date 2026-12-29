@@ -28,7 +28,8 @@ final class MoviecalTests: XCTestCase {
             navigator: navigator,
             openingPage: OpeningPageSetting(navigator: navigator, apiClient: apiClient),
             firstSteps: FirstSteps(),
-            friends: FriendsViewModel(apiClient: apiClient)
+            friends: FriendsViewModel(apiClient: apiClient),
+            votes: TonightsVotes(apiClient: apiClient)
         )
         XCTAssertNotNil(view.body)
     }

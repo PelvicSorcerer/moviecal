@@ -21,16 +21,20 @@ extension TonightsVote {
     }
 
     private var bannerDetail: String {
-        if onePhone != nil { return "You’re voting on this phone" }
+        if let onePhone {
+            return onePhone.isFinished ? pickedText ?? Self.finishedText : "You’re voting on this phone"
+        }
         guard let vote, vote.result == nil || pick == nil else { return pickedText ?? "Vote on what to watch" }
         if !vote.youAreInIt { return "\(vote.people.names) are voting" }
-        if vote.result != nil { return "Everyone has voted. See the result." }
+        if vote.result != nil { return Self.finishedText }
         let others = vote.unfinished.filter { !$0.isYou }
         if vote.hasFinished { return "Waiting for \(others.names)" }
         guard others.isEmpty else { return "A vote is open" }
         let waiting = vote.people.filter { !$0.isYou }
         return "\(waiting.names) \(waiting.count == 1 ? "is" : "are") waiting for you"
     }
+
+    private static let finishedText = "Everyone has voted. See the result."
 
     private var pickedText: String? {
         guard let pick else { return nil }

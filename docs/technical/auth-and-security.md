@@ -208,11 +208,12 @@ The question about a new account, and creating or connecting one, are the same c
 
 ## Notifications in the iOS app
 
-- The app (MOV-663) registers a phone only for someone who is signed in, turned movie plan notifications on, and allowed them in iOS. Apple's question appears only after a tap on Turn On or the switch in Settings.
+- The app (MOV-663) registers a phone only for someone who is signed in, turned notifications on, and allowed them in iOS. Apple's question appears only after a tap on Turn On, on the Friends tab or in a vote (MOV-722), or the switch in Settings.
 - Apple's device token is only in memory. The app asks Apple for it at every start, and never saves or logs it. The phone keeps each account's choice by account ID, and the account the server last confirmed the phone for.
 - **Every way of being signed out unregisters the phone with Apple, on the phone itself**, so it works offline and when the server still has the phone. The switch and Sign Out also tell the server, which signing out waits for at most two seconds.
 - If registering fails for an account that the server hasn't confirmed on this phone, the app unregisters again. The server could still have the phone under the previous person.
 - **What is in a notification is untrusted** (MOV-664). The app takes only a well-formed plan ID from it, asks the server for that plan as the signed-in person, and never shows the notification's text in its own screens. A tap while signed out opens nothing, also after someone signs in.
+- **Tonight's vote** (MOV-722) works the same way, with the well-formed IDs of the vote and its list. One difference: a tap while signed out waits in memory, and opens the vote only if the account that the phone last got notifications for signs in again.
 - With previews hidden in iOS, the lock screen shows only "Movie plan".
 - Debug builds don't register: the server sends only through Apple's production service. A signed build needs Push Notifications turned on for the app's ID at Apple.
 
