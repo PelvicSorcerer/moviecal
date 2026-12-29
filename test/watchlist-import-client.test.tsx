@@ -25,12 +25,15 @@ let saves: { tmdb_id: number; watchlist_id: string }[];
 let failSaves: Set<number>;
 let failMatches: Set<string>;
 let limited: boolean;
+/** Which orders the list has. */
+let arrangedOrders: Record<'listOrder' | 'ownOrder', boolean>;
 
 beforeEach(() => {
   saves = [];
   failSaves = new Set();
   failMatches = new Set();
   limited = false;
+  arrangedOrders = { listOrder: false, ownOrder: false };
   vi.stubGlobal('fetch', vi.fn(async (input: string, init?: RequestInit) => {
     const url = new URL(input, 'http://localhost');
     if (limited) return Response.json({ error: 'no', code: 'rate_limited' }, { status: 503 });
@@ -42,7 +45,15 @@ beforeEach(() => {
       if (title === 'Dune') {
         return Response.json({ candidates: [DUNE_NEW, DUNE_OLD], confidentId: null });
       }
+      if (title === 'Alien') return Response.json({ candidates: [ALIEN], confidentId: 4 });
       return Response.json({ candidates: [], confidentId: null });
+    }
+
+    if (url.pathname === '/api/watchlist/order') {
+      return Response.json({
+        listOrder: { arranged: arrangedOrders.listOrder, canChange: true },
+        ownOrder: { arranged: arrangedOrders.ownOrder, canChange: true },
+      });
     }
 
     if (url.pathname === '/api/movies/search') return Response.json({ results: [ALIEN] });
@@ -115,6 +126,20 @@ describe('ImportClient', () => {
     click('Save 2 movies');
     await screen.findByText(/Added 1 movie\./);
     expect(saves.map((saved) => saved.tmdb_id)).toEqual([1, 2]);
+  });
+
+  it.each([
+    ['one movie', 'Dune', { listOrder: true, ownOrder: false }, /^Added 1 movie\. It’s at the bottom until you place it\.$/, 'list'],
+    ['several', 'Dune\nAlien', { listOrder: false, ownOrder: true }, /^Added 2 movies\. They’re at the bottom until you place them\.$/, 'own'],
+    ['a list without an order', 'Dune', { listOrder: false, ownOrder: false }, /^Added 1 movie\.$/, null],
+  ])('asks nothing, and leads to Help me order from an ordered list: %s', async (_name, text, arranged, line, order) => {
+    arrangedOrders = arranged;
+    await importLines(text, 'friday');
+    click(/^Choose Dune, .*1984/);
+    click(/^Save/);
+    expect(await screen.findByText(line)).toBeTruthy();
+    expect(screen.queryByRole('link', { name: 'Help me order' })?.getAttribute('href') ?? null)
+      .toBe(order && `/watchlist/friday?help=${order}`);
   });
 
   it('settles an unsure line from its own search', async () => {

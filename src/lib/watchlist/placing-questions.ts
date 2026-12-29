@@ -1,8 +1,11 @@
 import type { OrderChange } from './arrange';
 import type { ItemInList } from './types';
 
-/** `movie` is the one being placed, `other` the one that has a place. */
-export type PlacingAnswer = 'cantChoose' | 'movie' | 'other';
+/**
+ * `movie` is the one being placed, `other` the one that has a place. `closeEnough` goes
+ * with the answers so far, in the middle of what is left.
+ */
+export type PlacingAnswer = 'cantChoose' | 'closeEnough' | 'movie' | 'other';
 
 export const MOST_QUESTIONS_FOR_ONE_MOVIE = 3;
 
@@ -31,6 +34,11 @@ export const withoutLastAnswer = (questions: PlacingQuestions): PlacingQuestions
   { ...questions, answers: questions.answers.slice(0, -1) }
 );
 
+/** How many questions it can take from the start. Each one halves the places that are left. */
+export const mostQuestionsFor = ({ placed }: PlacingQuestions): number => (
+  Math.min(MOST_QUESTIONS_FOR_ONE_MOVIE, Math.ceil(Math.log2(placed.length + 1)))
+);
+
 /** Which movie to ask about next, or the change that puts this one in its place. */
 export function nextInPlacing(
   { answers, movie, placed }: PlacingQuestions,
@@ -46,6 +54,7 @@ export function nextInPlacing(
     const middle = Math.floor((fewest + most) / 2);
 
     if (answer === 'cantChoose') return below(middle + 1, true);
+    if (answer === 'closeEnough') return below(middle, true);
     if (answer === 'movie') most = middle;
     else fewest = middle + 1;
   }

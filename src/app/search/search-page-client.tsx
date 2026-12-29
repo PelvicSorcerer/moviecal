@@ -21,6 +21,8 @@ import {
   TextLink,
 } from '../ui';
 import { SearchResult } from './search-result';
+import { PlaceMovie } from './place-movie';
+import { usePlacingOffer } from './use-placing-offer';
 import { useMovieLists } from './use-movie-lists';
 
 type SearchStatus = 'idle' | 'loading' | 'success' | 'error';
@@ -103,7 +105,8 @@ export function SearchPageClient({
   // A list the person cannot change, or does not have, is ignored.
   const targetWatchlist = editableWatchlists.find((watchlist) => watchlist.id === listId);
   const readOnlyWatchlists = availableWatchlists.filter((watchlist) => !watchlist.canEdit);
-  const lists = useMovieLists(savedMovies);
+  const placing = usePlacingOffer();
+  const lists = useMovieLists(savedMovies, placing.onListChange);
   const [choosingMovieId, setChoosingMovieId] = useState<number | null>(null);
 
   useEffect(() => {
@@ -265,6 +268,7 @@ export function SearchPageClient({
           const typed = new FormData(event.currentTarget).get('q');
           const nextQuery = (typeof typed === 'string' ? typed : query).trim();
 
+          placing.startOver();
           startTransition(() => {
             router.replace(getSearchHref(pathname, nextQuery, listId));
             setSubmittedQuery(nextQuery);
@@ -404,7 +408,9 @@ export function SearchPageClient({
             ) : null}
 
             {/* The badges show a change; this says it. */}
-            <p role="status" className="sr-only">{lists.announcement}</p>
+            <p role="status" className="sr-only">
+              {lists.announcement}{placing.offer ? ' You can place it in the order.' : ''}
+            </p>
 
             <ul className="grid gap-4">
               {results.map((movie) => (
@@ -416,6 +422,9 @@ export function SearchPageClient({
                   onChoosingChange={(isChoosing) => {
                     setChoosingMovieId(isChoosing ? movie.tmdbId : null);
                   }}
+                  placing={placing.offer?.item.movie.tmdbId === movie.tmdbId ? (
+                    <PlaceMovie key={placing.offer.item.id} offer={placing.offer} onClose={placing.close} />
+                  ) : null}
                   searchHref={getSearchHref(pathname, submittedQuery, listId)}
                   signInHref={isAuthenticated ? null : signInHref}
                   targetWatchlist={targetWatchlist}

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useEffectEvent, useRef, useState } from 'react';
 
 import type {
   ChangeableOrder,
@@ -116,6 +116,19 @@ export function WatchlistBrowser({
     if (arranging) onStopArranging();
     setHelping(next);
   }
+
+  /** `?help=` names the order, as in the link after an import. Going back or reloading doesn't open it again. */
+  const openHelpFromAddress = useEffectEvent(() => {
+    const url = new URL(window.location.href);
+    const wanted = changeable.find((candidate) => candidate === url.searchParams.get('help'));
+    if (!url.searchParams.has('help')) return;
+
+    url.searchParams.delete('help');
+    window.history.replaceState(null, '', url);
+    if (wanted) startHelping(wanted);
+  });
+
+  useEffect(() => openHelpFromAddress(), []);
 
   function chooseSort(value: string) {
     if (value !== NEW_ORDER) {

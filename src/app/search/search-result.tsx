@@ -1,6 +1,6 @@
 'use client';
 
-import { useId } from 'react';
+import { useId, type ReactNode } from 'react';
 
 import { formatReleaseDate } from '../../lib/format-release-date';
 import { moviePageHref } from '../../lib/movie-page';
@@ -16,6 +16,7 @@ export function SearchResult({
   lists,
   movie,
   onChoosingChange,
+  placing,
   searchHref,
   signInHref,
   targetWatchlist,
@@ -26,6 +27,8 @@ export function SearchResult({
   lists: MovieListsState;
   movie: NormalizedMovieSummary;
   onChoosingChange(isChoosing: boolean): void;
+  /** Offers to give the movie its place, right after it was added. */
+  placing?: ReactNode;
   /** The address of this search, for the way back from a movie. */
   searchHref: string;
   /** Set for visitors who are not signed in. */
@@ -89,12 +92,13 @@ export function SearchResult({
       ))}
       actions={renderActions()}
     >
-      {isListOpen || error ? (
+      {isListOpen || error || placing ? (
         <>
           {isListOpen ? (
             <ListChoices id={choicesId} lists={lists} movie={movie} watchlists={choices} />
           ) : null}
           {error ? <p role="alert" className="mt-2 font-medium text-danger">{error}</p> : null}
+          {placing}
         </>
       ) : null}
     </MovieCard>

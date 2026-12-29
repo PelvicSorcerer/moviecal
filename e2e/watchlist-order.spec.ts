@@ -8,6 +8,7 @@ import {
   E2E_WATCHLIST_COOKIE,
 } from '../src/lib/e2e/fixtures';
 import { TEST_TMDB_IDS } from '../src/lib/test-data/catalog';
+import { buildNormalizedMovieSummaries } from '../test/support/factories/movies';
 import { expect, test } from './test-fixtures';
 
 const LIST_PATH = `/watchlist/${E2E_PERSONAL_WATCHLIST_ID}`;
@@ -421,7 +422,51 @@ test('a list imported into an arranged one keeps the pasted order below it', asy
   await page.getByLabel('Movie titles').fill('Inception (2010)');
   await page.getByRole('button', { name: 'Find matches' }).click();
   await page.getByRole('button', { name: 'Save 1 movie' }).click();
-  await page.getByRole('link', { name: 'View list' }).click();
+  await expect(page.getByText('It’s at the bottom until you place it.')).toBeVisible();
+  await page.getByRole('link', { name: 'Help me order' }).click();
+  await expect(page.getByRole('heading', { name: 'Pick up to 5 movies' })).toBeFocused({ timeout: 20_000 });
+  await expect(page).toHaveURL(LIST_PATH);
+  await page.getByRole('button', { name: 'Cancel' }).click();
   await expect(movieTitles(page)).toHaveText(['The Matrix', 'Not placed yet'], { timeout: 20_000 });
   await expect(page.getByRole('list', { name: 'Not placed yet' })).toContainText('Inception');
+});
+
+test('a movie is placed right after it is added, and the next one is left last', async ({
+  baseURL, page, seedAuthenticatedSession,
+}) => {
+  await page.route('**/api/movies/search**', (route) => route.fulfill({ json: {
+    page: 1, results: buildNormalizedMovieSummaries([TEST_TMDB_IDS.MATRIX, TEST_TMDB_IDS.INCEPTION]), totalPages: 1,
+  } }));
+  await page.setViewportSize({ width: 320, height: 700 });
+  await seedAuthenticatedSession();
+  await seedMovies(page, baseURL!, ['Alpha', 'Bravo', 'Charlie']);
+  await page.goto(LIST_PATH);
+  await untilPageAnswers(
+    () => page.getByLabel('Sort movies').selectOption('custom'),
+    page.getByRole('button', { name: 'Start with all, soonest first' }),
+  );
+  await page.getByRole('button', { name: 'Start with all, soonest first' }).click();
+  await expect(page.getByText('Saving…')).toHaveCount(0);
+
+  await page.goto(`/search?list=${E2E_PERSONAL_WATCHLIST_ID}&q=a`);
+  const result = (title: string) => page.getByRole('listitem').filter({ has: page.getByRole('heading', { name: title }) });
+  const question = page.getByRole('heading', { name: /^Which would you rather watch\?/ });
+  await result('The Matrix').getByRole('button', { name: 'Add to My watchlist' }).click();
+  await result('The Matrix').getByRole('button', { name: 'Place it' }).press('Enter');
+  await expect(question).toHaveText('Which would you rather watch? The Matrix or Bravo?');
+  await expect(question).toBeFocused();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Enter');
+  await expect(question).toHaveText('Which would you rather watch? The Matrix or Alpha?');
+  await page.getByRole('button', { name: 'Alpha', exact: true }).press('Enter');
+  await expect(page.getByRole('heading', { name: 'The Matrix is now after Alpha' })).toBeFocused();
+
+  await result('Inception').getByRole('button', { name: 'Add to My watchlist' }).click();
+  await expect(result('Inception').getByRole('button', { name: 'Place it' })).toBeVisible();
+  await page.goto(LIST_PATH);
+  await page.reload();
+  await expect(movieTitles(page))
+    .toHaveText(['Alpha', 'The Matrix', 'Bravo', 'Charlie', 'Not placed yet'], { timeout: 20_000 });
+  await expect(page.getByRole('list', { name: 'Not placed yet' }).getByRole('heading')).toHaveText(['Inception']);
 });
