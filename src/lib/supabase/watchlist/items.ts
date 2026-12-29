@@ -1,5 +1,6 @@
 import type { NormalizedMovieDetail } from '../../tmdb/client';
 import type { ServerSupabaseClient } from '../server';
+import { loadTheaterCheck } from '../theater-checks';
 import type { WatchlistMovieRow, WatchlistRow } from '../../watchlist';
 import {
   throwSupabaseError,
@@ -90,6 +91,12 @@ export function createItemsAggregate(args: {
   adminClient: ServerSupabaseClient;
   userClient: ServerSupabaseClient;
 }) {
+  async function withTheaterCheck(row: WatchlistRow): Promise<WatchlistRow> {
+    return row.movie
+      ? { ...row, movie: { ...row.movie, theater_check: await loadTheaterCheck(args.adminClient) } }
+      : row;
+  }
+
   return {
     async deleteItemByIdForWatchlist(
       watchlistId: string,
@@ -125,7 +132,7 @@ export function createItemsAggregate(args: {
         throwSupabaseError(error);
       }
 
-      return data ? assertWatchlistRow(data) : null;
+      return data ? withTheaterCheck(assertWatchlistRow(data)) : null;
     },
 
     async insertItemForWatchlist(
@@ -149,7 +156,7 @@ export function createItemsAggregate(args: {
       }
 
       return {
-        row: assertWatchlistRow(data),
+        row: await withTheaterCheck(assertWatchlistRow(data)),
         errorCode: null,
       };
     },
@@ -165,7 +172,7 @@ export function createItemsAggregate(args: {
         throwSupabaseError(error);
       }
 
-      return assertWatchlistRows(data);
+      return Promise.all(assertWatchlistRows(data).map(withTheaterCheck));
     },
 
     async listSavedMovies(

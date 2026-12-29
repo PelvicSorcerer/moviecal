@@ -186,7 +186,7 @@ describe.each<Surface>(['v1', 'web'])('voting together on the %s routes', (curre
       genres: ['Drama'],
       movie: {
         id: 1, overview: null, posterPath: '/1.jpg', releaseDate: '2020-05-14',
-        showtimesDates: expect.any(Object), title: 'Movie 1', tmdbId: 601,
+        showtimesDates: expect.any(Object), theaterStatus: 'unknown', title: 'Movie 1', tmdbId: 601,
       },
       place: null,
       runtimeMinutes: 91,
@@ -379,7 +379,7 @@ describe.each<Surface>(['v1', 'web'])('voting together on the %s routes', (curre
       genres: ['Drama'],
       movie: {
         id: 2, overview: null, posterPath: '/2.jpg', releaseDate: '2020-05-14',
-        showtimesDates: expect.any(Object), title: 'Movie 2', tmdbId: 602,
+        showtimesDates: expect.any(Object), theaterStatus: 'unknown', title: 'Movie 2', tmdbId: 602,
       },
       place: null,
       runtimeMinutes: 92,

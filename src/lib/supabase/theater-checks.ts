@@ -1,6 +1,9 @@
 import type { TheaterCheck } from '../showtimes/theater-status';
 import type { ServerSupabaseClient } from './server';
 
+/** Each request makes its own client, so this reads the check once per request. */
+const checks = new WeakMap<ServerSupabaseClient, Promise<TheaterCheck | null>>();
+
 /** Null when there has been no check. Throws when it can't be read. */
 export async function readTheaterCheck(adminClient: ServerSupabaseClient): Promise<TheaterCheck | null> {
   const { data, error } = await adminClient
@@ -15,6 +18,18 @@ export async function readTheaterCheck(adminClient: ServerSupabaseClient): Promi
     playingTmdbIds: new Set(data.playing_tmdb_ids),
     unmatchedTitles: new Set(data.unmatched_titles),
   };
+}
+
+/** Null when there is none or it can't be read: a list still works without it. */
+export function loadTheaterCheck(adminClient: ServerSupabaseClient): Promise<TheaterCheck | null> {
+  const check = checks.get(adminClient) ?? readTheaterCheck(adminClient).catch(() => {
+    console.error('[showtimes] Could not read which movies are playing.');
+
+    return null;
+  });
+  checks.set(adminClient, check);
+
+  return check;
 }
 
 /** Replaces the stored check. */

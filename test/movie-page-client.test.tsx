@@ -6,7 +6,6 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { MoviePageClient, type MovieStanding } from '../src/app/movies/[tmdbId]/movie-page-client';
 import { toLocalDate } from '../src/lib/local-date';
 import { readShowtimesDates } from '../src/lib/showtimes/dates';
-import type { MoviePageDetails } from '../src/lib/tmdb/client';
 import { buildWatchlistSummary } from './support';
 
 const refresh = vi.fn();
@@ -17,7 +16,9 @@ const shared = buildWatchlistSummary({ id: 'friday', kind: 'shared', name: 'Frid
 const viewOnly = buildWatchlistSummary({ canEdit: false, id: 'picks', kind: 'shared', name: 'Picks' });
 const WATCHED_AT = '2026-12-23T18:00:00.000Z';
 
-const oldMovie: MoviePageDetails = {
+type PageMovie = Parameters<typeof MoviePageClient>[0]['movie'];
+
+const oldMovie: PageMovie = {
   cast: [
     { character: 'Neo', name: 'Keanu Reeves', profilePath: '/keanu.jpg' },
     { character: null, name: 'Carrie-Anne Moss', profilePath: null },
@@ -30,19 +31,23 @@ const oldMovie: MoviePageDetails = {
   releaseDate: '1999-03-31',
   runtimeMinutes: 136,
   showtimesDates: { from: '1999-03-01', until: '1999-06-29' },
+  theaterStatus: 'left',
   title: 'The Matrix',
   tmdbId: 603,
   trailerUrl: 'https://www.youtube.com/watch?v=vKQi3bBA1y8',
 };
 const outToday = toLocalDate(new Date());
-const newMovie = {
-  ...oldMovie, releaseDate: outToday, showtimesDates: readShowtimesDates(outToday, null),
+const newMovie: PageMovie = {
+  ...oldMovie,
+  releaseDate: outToday,
+  showtimesDates: readShowtimesDates(outToday, null),
+  theaterStatus: 'unknown',
 };
 const streamingMovie = { ...newMovie, showtimesDates: null };
 
 function show(
   standing: Partial<MovieStanding> | 'unavailable' | null,
-  movie: MoviePageDetails = oldMovie,
+  movie: PageMovie = oldMovie,
   showtimesEnabled = true,
 ) {
   render(

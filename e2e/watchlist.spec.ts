@@ -125,9 +125,10 @@ test('a list opened from the index can be sorted and filtered, and stays that wa
 
   const titles = page.getByRole('heading', { level: 3 });
   await expect(page.getByLabel('Sort movies')).toHaveValue('release-soonest');
-  // Both came out years ago, so they are together at the end, most recent first.
+  // Inception is playing, whatever its age.
+  await expect(titles).toHaveText(['Inception', 'Left theaters']);
   await expect(page.getByRole('list', { name: 'Left theaters' }).getByRole('heading'))
-    .toHaveText(['Inception', 'The Matrix']);
+    .toHaveText(['The Matrix']);
   await page.getByLabel('Sort movies').selectOption('added-newest');
   await expect(page).toHaveURL('/watchlist/e2e-shared-watchlist-1?sort=added-newest');
   await page.reload();
@@ -135,7 +136,7 @@ test('a list opened from the index can be sorted and filtered, and stays that wa
   await expect(titles).toHaveCount(2);
   await page.getByLabel('Sort movies').selectOption('release-soonest');
   await expect(page).toHaveURL('/watchlist/e2e-shared-watchlist-1');
-  await expect(titles).toHaveText(['Left theaters']);
+  await expect(titles).toHaveText(['Inception', 'Left theaters']);
   await page.getByLabel('Sort movies').selectOption('title');
   await page.getByLabel('Filter movies').selectOption('released');
   await expect(page).toHaveURL('/watchlist/e2e-shared-watchlist-1?sort=title&filter=released');

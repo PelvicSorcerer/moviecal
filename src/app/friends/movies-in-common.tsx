@@ -6,8 +6,6 @@ import { useEffect, useState, useTransition } from 'react';
 import { formatReleaseDate } from '../../lib/format-release-date';
 import type { CircleView, SharedMovie } from '../../lib/friends';
 import { moviePageHref } from '../../lib/movie-page';
-import { mayHaveShowtimes } from '../../lib/showtimes/shared';
-import { hasLeftTheaters } from '../../lib/watchlist-view';
 import { Alert, Badge, Button, ButtonLink, Card, MovieCard } from '../ui';
 import { useLocalToday } from '../watchlist/use-local-today';
 import { circleHref, circleListsHref } from './circle-href';
@@ -17,14 +15,11 @@ const GROUPS = ['in-theaters', 'coming', 'released', 'undated'] as const;
 
 /** In theaters, then coming ones by date, then the rest, newest first, as in the app. */
 function sortForToday(movies: SharedMovie[], today: string) {
-  const groupOf = (shared: SharedMovie): typeof GROUPS[number] => {
-    const { movie } = shared;
-
+  const groupOf = ({ movie }: SharedMovie): typeof GROUPS[number] => {
     if (!movie.releaseDate) return 'undated';
     if (movie.releaseDate > today) return 'coming';
 
-    return !hasLeftTheaters(shared, today) && mayHaveShowtimes(movie, today)
-      ? 'in-theaters' : 'released';
+    return movie.theaterStatus === 'playing' ? 'in-theaters' : 'released';
   };
 
   return movies.map((shared) => ({ ...shared, group: groupOf(shared) })).sort((left, right) => {

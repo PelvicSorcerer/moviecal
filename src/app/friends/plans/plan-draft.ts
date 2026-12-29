@@ -5,7 +5,7 @@ import { useState } from 'react';
 import type { NewPlanTime } from '../../../lib/friends/plan-types';
 import { toLocalDate } from '../../../lib/local-date';
 import { addDays } from '../../../lib/showtimes/dates';
-import { mayHaveShowtimes } from '../../../lib/showtimes/shared';
+import { mayHaveShowtimes } from '../../../lib/showtimes/theater-status';
 import type { WatchlistMovie } from '../../../lib/watchlist';
 import type { PlanTime } from './plan-words';
 

@@ -8,22 +8,31 @@ The Showtimes button on a list shows when a movie plays nearby, with links to th
 - A service's limit has its own status, so a screen never passes it off as "no showtimes" or an outage: `limit-reached` for a long one, with `resetsAt`, and `busy` for one that passes within minutes. A source throws `ShowtimesBusyError` for the second.
 - With no source configured, the button is hidden and both routes answer 503.
 - The ZIP code stays in the browser's local storage, or in the app's preferences until sign-out. It is sent with each search and is not saved on the server beyond the cached lookup of its coordinates.
-- The button shows between two days that the server works out and sends with each movie as `showtimesDates` (`readShowtimesDates` in `src/lib/showtimes/dates.ts`). Nothing is looked up before it is pressed. See below.
+- The website shows the button for movies that are playing, by the server's own check. Showing a list or a movie looks nothing up. See below.
 - The app keeps each day's answer while its screen is open, so going back to a day asks nothing. Try Again asks again.
 
 ## Which movies are playing
 
-The server keeps the latest answer to which movies have showtimes ahead anywhere in the US (MOV-685). Nothing on the website or in the app uses it yet.
+Each movie is sent with a `theaterStatus` (`readTheaterStatus` in `src/lib/showtimes/theater-status.ts`, MOV-685). The website offers Showtimes, and puts movies under "Left theaters", by it alone. On the Friends page, "In theaters now" is for `playing` movies that are out:
 
-- `GET /api/cron/refresh-theaters` asks API Cinéma for every such movie (`/v1/movies?playing=true`) and replaces the one row in `theater_checks`. That takes a request for each 200 movies, an estimated 10 in December 2026. TMDb's "now playing" is no use here: it goes by release dates.
+| Status | Meaning | Showtimes | "Left theaters" |
+| --- | --- | --- | --- |
+| `playing` | showtimes ahead somewhere in the US, advance sales included | yes | no |
+| `upcoming` | not out yet or undated, and nothing on sale | no | no |
+| `left` | out, and a check since then found no showtimes | no | yes |
+| `unknown` | out, but no check can tell | by `showtimesDates`, below | no |
+
+- The answer covers the whole US, because a list has no ZIP code. A movie can be `playing` with no theater near the person.
+- `GET /api/cron/refresh-theaters` asks API Cinéma for every movie with showtimes ahead (`/v1/movies?playing=true`) and replaces the one row in `theater_checks`. That takes a request for each 200 movies, an estimated 10 in December 2026. TMDb's "now playing" is no use here: it goes by release dates.
 - Vercel calls it daily at 06:00 UTC, on production only. It asks when there has been no check since the last Monday or Thursday, so a failed check is tried again the next day.
-- It gives up, and keeps the last answer, when a page is missing or short, or when fewer than 40 of the week's 100 requests would be left for people.
-- A few movies at the source have no TMDb id yet, so their titles are kept instead.
+- It gives up, and keeps the last answer, when a page is missing or short, when the total is missing or changes between pages, or when fewer than 40 of the week's 100 requests would be left for people.
+- After eight days without a check, `playing` becomes `unknown`. `left` stays, because movies rarely come back.
+- A few movies at the source have no TMDb id yet. A released movie with the same title is `unknown`, not `left`.
 - On the free plan, theaters are read again every one to three days, so the answer can lag by about that long, plus the time since the check.
 
 ## Which movies may have showtimes
 
-The days run from 30 before the release date to 90 after it, cut short by what TMDb says about the movie's US releases (MOV-671):
+`showtimesDates` is an estimate, used while the status is `unknown` and by versions of the iOS app that don't know the status. The days run from 30 before the release date to 90 after it, cut short by what TMDb says about the movie's US releases (MOV-671):
 
 - **Only home releases** (digital, disc or TV): never.
 - **Only a limited run in theaters, and a home release:** until the home release, or for two weeks from the last limited date if that is later. Ray Gunn opened in a few theaters on 2026-12-04 and on Netflix on 2026-12-18, so its last day is 2026-12-17.

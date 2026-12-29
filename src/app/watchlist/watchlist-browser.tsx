@@ -52,7 +52,7 @@ export function WatchlistBrowser({
   const visibleItems = selectWatchlistItems(shownItems, view, today);
   // Soonest first puts these at the end, so they get a heading of their own.
   const olderItems = view.sort === 'release-soonest'
-    ? visibleItems.filter((item) => hasLeftTheaters(item, today))
+    ? visibleItems.filter(hasLeftTheaters)
     : [];
   const currentItems = visibleItems.slice(0, visibleItems.length - olderItems.length);
   const movieListProps = { isRemoving, listHref, onRemove, showtimesEnabled, watched };
