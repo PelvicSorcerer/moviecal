@@ -43,6 +43,44 @@ struct OpenListIntent: AppIntent {
 @available(iOS 27.3, *)
 extension OpenListIntent: ToolIntent {}
 
+/// Opens Help Me Order on a list. The questions are answered in the app, not by voice.
+struct HelpMeOrderIntent: AppIntent {
+    static let title: LocalizedStringResource = "Help Me Order a Movie Watchlist"
+    static let description = IntentDescription(
+        """
+        Brings up the MovieCal app to help the person decide which order to watch their movies in, as \
+        in "Help me order my MovieCal watchlist". The app then asks which of two movies they would \
+        rather watch. This doesn't change anything by itself. To move one movie, use Move a Movie \
+        in a List instead.
+        """,
+        searchKeywords: ["sort", "rank", "arrange", "prioritize", "decide", "what to watch first", "film", "list"]
+    )
+    static let openAppWhenRun = true
+    static let authenticationPolicy: IntentAuthenticationPolicy = .requiresLocalDeviceAuthentication
+
+    @Parameter(
+        title: "List",
+        description: "The MovieCal list to put in order. Leave empty for the person's own watchlist."
+    )
+    var list: WatchlistEntity?
+
+    static var parameterSummary: some ParameterSummary {
+        Summary("Help me order \(\.$list)")
+    }
+
+    @Dependency private var opener: SiriOpenService
+
+    @MainActor
+    func perform() async throws -> some IntentResult & ProvidesDialog {
+        guard opener.isSignedIn else { return .result(dialog: OpenMoviePageIntent.signInFirst) }
+        try await opener.helpOrder(listID: list?.id)
+        return .result(dialog: "Pick the movies to start with.")
+    }
+}
+
+@available(iOS 27.3, *)
+extension HelpMeOrderIntent: ToolIntent {}
+
 /// What Spotlight runs when someone taps a list it found. Hiding it could keep
 /// Spotlight from using it, so Shortcuts shows it too.
 struct OpenFoundListIntent: OpenIntent {
