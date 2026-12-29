@@ -8,7 +8,7 @@ import { applyOrderChange, type OrderChange } from '../../lib/watchlist/arrange'
 import { MAX_ITEMS_PLACED_AT_ONCE } from '../../lib/watchlist/list-order';
 import { selectWatchlistItems } from '../../lib/watchlist-view';
 
-type SaveResult = 'forbidden' | 'refused' | 'saved' | 'unreachable';
+type SaveResult = 'forbidden' | 'kept-by-owner' | 'refused' | 'saved' | 'unreachable';
 
 /** Each order is saved on its own, and none changes another. */
 interface QueuedChange {
@@ -21,6 +21,7 @@ const FORBIDDEN_MESSAGES: Record<ChangeableOrder, string> = {
   own: 'You can’t keep your own order of this list any more, so your last change wasn’t saved.',
 };
 const ERROR_MESSAGES: Record<Exclude<SaveResult, 'forbidden' | 'saved'>, string> = {
+  'kept-by-owner': 'The last change wasn’t saved. Only the list’s owner can change the list order now. You can still make an order of your own.',
   refused: 'We couldn’t save your last change, so the list is back in its saved order. Try again.',
   unreachable: 'We couldn’t save your last change, so the list is back in its saved order. Check your connection and try again.',
 };
@@ -54,7 +55,11 @@ async function save(queued: QueuedChange, watchlistId: string): Promise<SaveResu
 
     if (response.ok) return 'saved';
 
-    return response.status === 403 ? 'forbidden' : 'refused';
+    if (response.status !== 403) return 'refused';
+
+    const answer: { code?: string } | null = await response.json().catch(() => null);
+
+    return answer?.code === 'only_owner_can_change' ? 'kept-by-owner' : 'forbidden';
   } catch {
     return 'unreachable';
   }

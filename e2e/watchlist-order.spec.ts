@@ -1,4 +1,4 @@
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 
 import {
   createE2ESharedWatchlist,
@@ -159,6 +159,99 @@ test('people on a shared list keep their own order beside the list order', async
   await page.getByRole('button', { name: 'Clear my order' }).click();
   await expect(sort).toHaveValue('custom');
   await expect(sort.getByRole('option', { name: /^(My|Everyone’s) order/ })).toHaveCount(0);
+});
+
+/** Until a page has started, what is done on it is lost, so this tries again. */
+async function untilPageAnswers(act: () => Promise<unknown>, answer: Locator) {
+  await expect(async () => {
+    if (!await answer.isVisible()) await act();
+    await expect(answer).toBeVisible({ timeout: 1_000 });
+  }).toPass({ timeout: 20_000 });
+}
+
+test('the owner of a shared list keeps its order to themselves, and gives it back', async ({
+  baseURL, page, seedAuthenticatedSession, switchAuthenticatedUser,
+}) => {
+  const list = createE2ESharedWatchlist('Movie night');
+  const path = `/watchlist/${list.id}`;
+  const sort = page.getByLabel('Sort movies');
+  const change = page.getByRole('button', { name: 'Change order' });
+  const ownerLine = page.getByText('The same for everyone. Only the list’s owner can change it.');
+  const everyone = page.getByRole('radio', { name: /^Everyone on the list/ });
+  const onlyMe = page.getByRole('radio', { name: /^Only me/ });
+  const saved = () => expect(page.getByText('Saving…')).toHaveCount(0);
+
+  await page.setViewportSize({ width: 382, height: 844 });
+  await seedAuthenticatedSession({
+    sharedState: {
+      inviteLinks: [],
+      memberships: [createE2EWatchlistMember({ userId: E2E_COLLABORATOR_USER.id, watchlistId: list.id })],
+    },
+    watchlists: [list],
+  });
+  await seedMovies(page, baseURL!, ['Alpha', 'Bravo', 'Charlie'], list.id);
+  await page.goto(path);
+  await untilPageAnswers(
+    () => sort.selectOption({ label: 'Arrange this list…' }), page.getByText('Who is this order for?'),
+  );
+  await page.getByRole('button', { name: /^Everyone on the list/ }).click();
+  await page.getByRole('button', { name: 'Move Charlie to the top' }).click();
+  await saved();
+  await page.getByRole('button', { name: 'Done' }).click();
+  await expect(everyone).toBeChecked();
+
+  // The other person is arranging when the owner chooses "Only me".
+  await switchAuthenticatedUser('collaborator');
+  await page.goto(path);
+  await expect(onlyMe).toHaveCount(0);
+  await untilPageAnswers(() => change.click(), page.getByRole('button', { name: 'Done' }));
+  await switchAuthenticatedUser('owner');
+  const ownerPage = await page.context().newPage();
+  await ownerPage.setViewportSize({ width: 382, height: 844 });
+  await ownerPage.goto(path);
+  const ownersOnlyMe = ownerPage.getByRole('radio', { name: /^Only me/ });
+  await expect(ownersOnlyMe).not.toBeChecked({ timeout: 20_000 });
+  await ownerPage.waitForLoadState('networkidle');
+  const choiceSaved = ownerPage.waitForResponse((response) => response.request().method() === 'PATCH');
+  await ownersOnlyMe.check();
+  expect((await choiceSaved).status()).toBe(204);
+  await expect(ownerPage.getByText('Saving…')).toHaveCount(0);
+  await expect(ownersOnlyMe).toBeChecked();
+  await expect(ownersOnlyMe).toBeFocused();
+  expect(await ownerPage.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  await expect(ownerPage.getByRole('button', { name: 'Change order' })).toBeVisible();
+  await ownerPage.close();
+
+  await switchAuthenticatedUser('collaborator');
+  await page.getByRole('button', { name: 'Move Alpha to the top' }).click();
+  await expect(page.getByRole('main').getByRole('alert'))
+    .toContainText('Only the list’s owner can change the list order now.');
+  await expect(ownerLine).toBeVisible();
+  await expect(change).toHaveCount(0);
+  await expect(movieTitles(page)).toHaveText(['Charlie', 'Not placed yet']);
+
+  // Their own order is still theirs to make, without a question.
+  await page.reload();
+  await untilPageAnswers(
+    () => sort.selectOption({ label: 'Make my order' }), page.getByRole('button', { name: 'Done' }),
+  );
+  await page.getByRole('button', { name: 'Move Bravo to the top' }).click();
+  await saved();
+  await page.getByRole('button', { name: 'Done' }).click();
+  await expect(sort).toHaveValue('own');
+
+  await switchAuthenticatedUser('owner');
+  await page.goto(path);
+  await expect(onlyMe).toBeChecked({ timeout: 20_000 });
+  await page.waitForLoadState('networkidle');
+  await everyone.check();
+  await saved();
+
+  await switchAuthenticatedUser('collaborator');
+  await page.goto(path);
+  await expect(change).toBeVisible({ timeout: 20_000 });
+  await expect(ownerLine).toHaveCount(0);
+  await expect(movieTitles(page)).toHaveText(['Charlie', 'Not placed yet']);
 });
 
 test('a finger drags a movie past the edge of the screen, which scrolls only then', async ({

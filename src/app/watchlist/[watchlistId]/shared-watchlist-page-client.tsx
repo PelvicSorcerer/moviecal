@@ -8,6 +8,7 @@ import type {
   WatchlistSummary,
 } from '../../../lib/watchlist';
 import { Alert, Badge, Button, Card, TextField } from '../../ui';
+import { WhoCanOrder } from './who-can-order';
 
 interface MemberEntry {
   acceptedAt: string | null;
@@ -33,6 +34,8 @@ export interface SharedWatchlistPageClientProps {
   activeInviteLinkExists: boolean;
   canLeave?: boolean;
   initialMembers: MemberEntry[];
+  /** The owner's choice of who can change the list's own order. */
+  onlyOwnerCanChangeOrder?: boolean;
   ownerCanManage: boolean;
   watchlist: WatchlistSummary;
 }
@@ -59,6 +62,7 @@ export function SharedWatchlistPageClient({
   activeInviteLinkExists,
   canLeave = false,
   initialMembers,
+  onlyOwnerCanChangeOrder = false,
   ownerCanManage,
   watchlist,
 }: SharedWatchlistPageClientProps) {
@@ -343,6 +347,10 @@ export function SharedWatchlistPageClient({
           ) : null}
         </Card>
       )}
+
+      {ownerCanManage ? (
+        <WhoCanOrder onlyOwner={onlyOwnerCanChangeOrder} watchlistId={watchlist.id} />
+      ) : null}
 
       {ownerCanManage ? (
         <Card

@@ -217,6 +217,7 @@ export default async function WatchlistDetailPage({
           activeInviteLinkExists={activeInviteLinkExists}
           canLeave={!ownerCanManage}
           initialMembers={memberEntries}
+          onlyOwnerCanChangeOrder={detail.listOrder.onlyOwnerCanChange}
           ownerCanManage={ownerCanManage}
           watchlist={detail.watchlist}
         />

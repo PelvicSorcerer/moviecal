@@ -11,7 +11,7 @@ const refresh = vi.fn();
 vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh }) }));
 
 /** Requests the page made and hasn't had an answer to yet. */
-let requests: Array<{ answer(status: number): void; body: unknown; fail(): void; line: string }>;
+let requests: Array<{ answer(status: number, body?: object): void; body: unknown; fail(): void; line: string }>;
 
 beforeEach(() => {
   requests = [];
@@ -19,7 +19,7 @@ beforeEach(() => {
   window.history.replaceState(null, '', '/watchlist/list-1');
   vi.stubGlobal('fetch', vi.fn((url: string, init: RequestInit) => new Promise((resolve, reject) => {
     requests.push({
-      answer: (status) => resolve(new Response(null, { status })),
+      answer: (status, answer) => resolve(new Response(answer ? JSON.stringify(answer) : null, { status })),
       body: init.body ? JSON.parse(String(init.body)) : undefined,
       fail: () => reject(new TypeError('Failed to fetch')),
       line: `${init.method} ${url}`,
@@ -63,7 +63,8 @@ function page(props: Props) {
 
 const sort = () => screen.getByLabelText<HTMLSelectElement>('Sort movies');
 const press = (name: string) => fireEvent.click(screen.getByRole('button', { name }));
-const answer = (status: number) => act(async () => requests[requests.length - 1].answer(status));
+const answer = (status: number, body?: object) =>
+  act(async () => requests[requests.length - 1].answer(status, body));
 /** The movies and headings on screen, from the first movie row on. */
 const shown = () => screen.getAllByRole('listitem')
   .map((row) => row.querySelector('p,h3,h4')?.textContent).join(' ');
@@ -385,6 +386,50 @@ describe('on a shared list', () => {
     expect(options()).toEqual(['List order (same for everyone)', 'Make my order']);
     choose('new-order');
     expect(document.activeElement?.textContent).toBe('Change my order');
+  });
+
+  const OWNER_LINE = 'The same for everyone. Only the list’s owner can change it.';
+
+  it('says why others can’t change the list order, only where it is shown', () => {
+    const props = { initialItems: buildShared('AB', 'BA', 'AB'), onlyOwnerCanChangeOrder: true };
+    const { rerender } = render(sharedPage({ ...props, canChangeOrder: false }));
+    expect(screen.getByText(OWNER_LINE)).toBeTruthy();
+    choose('own');
+    expect(screen.queryByText(OWNER_LINE)).toBeNull();
+    expect(screen.getByRole('button', { name: 'Change order' })).toBeTruthy();
+
+    choose('custom');
+    // The owner, and then someone who can't change this list at all.
+    rerender(sharedPage(props));
+    expect(screen.queryByText(OWNER_LINE)).toBeNull();
+    rerender(sharedPage({ ...props, canChangeOrder: false, onlyOwnerCanChangeOrder: false }));
+    expect(screen.queryByText(OWNER_LINE)).toBeNull();
+  });
+
+  it('says so when the owner has just kept the order to themselves, and shows the saved one', async () => {
+    const { rerender } = render(sharedPage({ initialItems: buildShared('ABC', 'ABC') }));
+    press('Change order');
+    press('Move B up');
+    press('Move C up');
+    await answer(403, { code: 'only_owner_can_change', error: 'Only the list’s owner can change its order.' });
+
+    expect(requests).toHaveLength(1);
+    expect(shown()).toBe('A B C');
+    expect(refresh).toHaveBeenCalledOnce();
+    // What the refresh brings: the owner had moved C too.
+    rerender(sharedPage({
+      canChangeOrder: false, initialItems: buildShared('ABC', 'CAB'), onlyOwnerCanChangeOrder: true,
+    }));
+    expect(screen.getByRole('alert').textContent).toBe(
+      'The last change wasn’t saved. Only the list’s owner can change the list order now. '
+      + 'You can still make an order of your own.',
+    );
+    expect(headings()).toBe('C A B');
+    expect(screen.getByText(OWNER_LINE)).toBeTruthy();
+
+    // Allowed again later, the rows stay closed until asked for.
+    rerender(sharedPage({ initialItems: buildShared('ABC', 'CAB') }));
+    expect(screen.getByRole('button', { name: 'Change order' })).toBeTruthy();
   });
 
   it('tells the owner who can change the list order when only they can', () => {
