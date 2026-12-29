@@ -457,6 +457,7 @@ export interface Database {
           id: string;
           kind: string;
           name: string;
+          only_owner_orders: boolean;
           owner_user_id: string;
           updated_at: string;
         };
@@ -465,6 +466,7 @@ export interface Database {
           id?: string;
           kind: string;
           name: string;
+          only_owner_orders?: boolean;
           owner_user_id: string;
           updated_at?: string;
         };
@@ -473,6 +475,7 @@ export interface Database {
           id?: string;
           kind?: string;
           name?: string;
+          only_owner_orders?: boolean;
           owner_user_id?: string;
           updated_at?: string;
         };
@@ -487,6 +490,10 @@ export interface Database {
       };
       clear_list_order: {
         Args: { target_watchlist_id: string };
+        Returns: undefined;
+      };
+      set_only_owner_orders: {
+        Args: { only_owner: boolean; target_watchlist_id: string };
         Returns: undefined;
       };
       place_watchlist_item: {
