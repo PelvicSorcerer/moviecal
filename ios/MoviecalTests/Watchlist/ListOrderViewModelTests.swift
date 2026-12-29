@@ -60,6 +60,11 @@ final class ListOrderViewModelTests: XCTestCase {
             return respond(status, #"{"error":"No.","code":"\#(refusalCode)"}"#)
         }
 
+        if path == "/items" {
+            let added = movies.last!.id
+            return respond(201, #"{"item":{"id":"\#(added)","addedAt":"","movie":{"id":1,"tmdbId":603,"title":"\#(added)","releaseDate":null,"posterPath":null,"overview":null}}}"#)
+        }
+
         let id = path.split(separator: "/").dropFirst().first.map(String.init) ?? ""
         let sent = (try? JSONSerialization.jsonObject(with: Data(body.utf8))) as? [String: Any]
         if request.httpMethod == "PATCH" {

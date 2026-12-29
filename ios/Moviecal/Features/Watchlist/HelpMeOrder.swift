@@ -37,6 +37,9 @@ final class HelpMeOrder: Identifiable {
     /// got its place keeps it. Exposed to wait for.
     private(set) var task: Task<Void, Never>?
 
+    /// The movie, when it is here to place one that was just added.
+    private(set) var quickMovie: WatchlistItem?
+
     /// Picked movies whose turn is still to come.
     private var queue: [String] = []
     /// The movie placed last, to go back into its questions.
@@ -57,13 +60,30 @@ final class HelpMeOrder: Identifiable {
         self.earlierSaves = earlierSaves
     }
 
+    /// Goes straight to the questions about one movie.
+    convenience init(placing movie: WatchlistItem, in order: ListOrderKind, of detail: WatchlistDetail, apiClient: APIClient) {
+        self.init(detail: detail, orders: [order], apiClient: apiClient)
+        quickMovie = movie
+        picked = [movie.id]
+        start()
+    }
+
     var rows: ListOrderRows { ListOrderRows(detail.items.shown(.toWatch), in: order) }
 
     /// Why it ended, for `readOnly`.
     var readOnlyExplanation: String {
-        let kept = placedIds.isEmpty ? nil : "Movies you already placed keep their place."
-        return [detail.isKeptByOwner(order) ? ListOrderText.keptByOwner : nil, kept]
+        let outcome = quickMovie != nil ? "The movie is on the list, and last for now."
+            : placedIds.isEmpty ? nil : "Movies you already placed keep their place."
+        return [detail.isKeptByOwner(order) ? ListOrderText.keptByOwner : nil, outcome]
             .compactMap(\.self).joined(separator: " ")
+    }
+
+    /// Where the movie that was just added went, or nil if it has no place.
+    var quickPlaceText: String? {
+        guard let quickMovie, placedIds.contains(quickMovie.id),
+              let index = rows.placed.firstIndex(where: { $0.id == quickMovie.id }) else { return nil }
+        let title = quickMovie.movie.title
+        return index == 0 ? "“\(title)” is now first." : "“\(title)” is now after “\(rows.placed[index - 1].movie.title)”."
     }
 
     // MARK: - Choosing the movies

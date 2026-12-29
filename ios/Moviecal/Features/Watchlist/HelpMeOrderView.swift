@@ -1,6 +1,7 @@
 import SwiftUI
 
-/// The steps of Help Me Order, in a sheet over the list.
+/// The steps of Help Me Order, in a sheet over the list. Also the questions about one
+/// movie that was just added.
 struct HelpMeOrderView: View {
     let helper: HelpMeOrder
 
@@ -9,7 +10,7 @@ struct HelpMeOrderView: View {
     var body: some View {
         NavigationStack {
             content
-                .navigationTitle("Help Me Order")
+                .navigationTitle(helper.quickMovie.map { "Place \($0.movie.title)" } ?? "Help Me Order")
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) {
@@ -26,7 +27,7 @@ struct HelpMeOrderView: View {
         .onChange(of: helper.step) { _, step in
             guard step == .finished else { return }
             let count = helper.placedIds.count
-            if count > 0 {
+            if count > 0, helper.quickMovie == nil {
                 AccessibilityNotification.Announcement("Placed \(count) \(count == 1 ? "movie" : "movies")").post()
             }
             dismiss()
@@ -39,7 +40,7 @@ struct HelpMeOrderView: View {
     private var closeLabel: String {
         switch helper.step {
         case .whoFor, .picking: "Cancel"
-        case .asking, .working, .notSaved: "Stop"
+        case .asking, .working, .notSaved: helper.quickMovie == nil ? "Stop" : "Cancel"
         case .finished, .unavailable, .readOnly: "Close"
         }
     }
@@ -56,7 +57,9 @@ struct HelpMeOrderView: View {
             ContentUnavailableView {
                 Label("Couldn’t Save the Place", systemImage: "exclamationmark.triangle")
             } description: {
-                Text("The new place of \(questions.movie.movie.title) isn’t saved yet. Movies you placed before it are.")
+                Text(helper.quickMovie == nil
+                    ? "The new place of \(questions.movie.movie.title) isn’t saved yet. Movies you placed before it are."
+                    : "\(questions.movie.movie.title) is on the list, and last for now.")
             } actions: {
                 Button("Try Again", action: helper.tryAgain).buttonStyle(.borderedProminent)
             }
@@ -75,10 +78,18 @@ struct HelpMeOrderView: View {
 
     private func question(_ questions: PlacingQuestions, isWorking: Bool) -> some View {
         OrderQuestionView(
-            questions: questions,
-            progress: helper.picked.count > 1 ? "Movie \(helper.number) of \(helper.picked.count)" : nil,
-            notice: helper.notice, isWorking: isWorking, onAnswer: helper.answer
+            questions: questions, progress: progress(questions, isWorking: isWorking),
+            notice: helper.notice, isWorking: isWorking,
+            offersCloseEnough: helper.quickMovie != nil, onAnswer: helper.answer
         )
+    }
+
+    private func progress(_ questions: PlacingQuestions, isWorking: Bool) -> String? {
+        guard helper.quickMovie != nil else {
+            return helper.picked.count > 1 ? "Movie \(helper.number) of \(helper.picked.count)" : nil
+        }
+        // While the last answer is being saved, its question is still on screen.
+        return "Question \(questions.answers.count + (isWorking ? 0 : 1)) of \(questions.mostQuestions)"
     }
 }
 

@@ -11,6 +11,8 @@ struct PlacingQuestions: Equatable {
         /// The one that has a place.
         case other
         case cantChoose
+        /// Goes with the answers so far, in the middle of what is left.
+        case closeEnough
     }
 
     static let mostForOneMovie = 3
@@ -23,6 +25,12 @@ struct PlacingQuestions: Equatable {
     init(movie: WatchlistItem, placed: [WatchlistItem]) {
         self.movie = movie
         self.placed = placed.filter { $0.id != movie.id }
+    }
+
+    /// How many questions it can take from the start.
+    var mostQuestions: Int {
+        // Each one halves the places left, and there is one more place than movies.
+        min(Self.mostForOneMovie, Int.bitWidth - placed.count.leadingZeroBitCount)
     }
 
     /// What to ask about next, or nil once the movie has a place.
@@ -59,6 +67,7 @@ struct PlacingQuestions: Equatable {
             case .movie: most = middle
             case .other: fewest = middle + 1
             case .cantChoose: return .settled(middle + 1, roughly: true)
+            case .closeEnough: return .settled(middle, roughly: true)
             }
         }
         if fewest == most { return .settled(fewest, roughly: false) }
