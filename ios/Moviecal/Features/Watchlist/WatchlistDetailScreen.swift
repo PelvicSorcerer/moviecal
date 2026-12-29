@@ -17,12 +17,16 @@ struct WatchlistDetailScreen: View {
     @State private var isShowingMembers = false
     @State private var isConfirmingDelete: Bool
     @State private var isConfirmingLeave: Bool
+    @State private var clearingOrder: ListOrderKind?
     @State private var currentName: String?
     private let apiClient: APIClient
+    /// Tonight's vote, or nil where there is none to offer.
+    private let tonight: TonightsVote?
 
     init(
         summary: WatchlistSummary,
         apiClient: APIClient,
+        tonight: TonightsVote? = nil,
         isConfirmingDelete: Bool = false,
         isConfirmingLeave: Bool = false,
         onListChanged: @escaping () async -> Void
@@ -30,6 +34,7 @@ struct WatchlistDetailScreen: View {
         self.summary = summary
         self.onListChanged = onListChanged
         self.apiClient = apiClient
+        self.tonight = tonight
         _isConfirmingDelete = State(initialValue: isConfirmingDelete)
         _isConfirmingLeave = State(initialValue: isConfirmingLeave)
         _viewModel = State(
@@ -40,7 +45,10 @@ struct WatchlistDetailScreen: View {
     var body: some View {
         WatchlistDetailContentView(
             state: viewModel.state,
-            onRetry: { await viewModel.load() },
+            onRetry: {
+                await viewModel.load()
+                await tonight?.load()
+            },
             onRemove: { item in await viewModel.remove(item: item) },
             show: viewModel.show,
             recentChanges: viewModel.recentChanges,
@@ -56,7 +64,16 @@ struct WatchlistDetailScreen: View {
             arrangement: viewModel.arrangement,
             onArrange: { viewModel.arrange($0) },
             onShowtimes: { showtimesMovie = $0 },
-            onAdd: canAdd ? { isAdding = true } : nil
+            onAdd: canAdd ? { isAdding = true } : nil,
+            isArranging: viewModel.isArranging,
+            onArrangeList: { viewModel.startArranging($0) },
+            onNewOrder: { viewModel.startNewOrder() },
+            onChangeOrder: { change, order, announcement in
+                if let announcement { AccessibilityNotification.Announcement(announcement).post() }
+                viewModel.changeOrder(change, in: order)
+            },
+            onPlaceAll: { viewModel.placeAllSoonestFirst() },
+            tonight: tonight?.banner
         )
         .navigationDestination(for: WatchlistItem.self) { item in
             let placement = MoviePlacement(watchlistId: summary.id, name: displayName, itemId: item.id)
@@ -70,8 +87,17 @@ struct WatchlistDetailScreen: View {
         }
         .navigationTitle(displayName)
         .navigationBarTitleDisplayMode(.inline)
+        .navigationBarBackButtonHidden(viewModel.isArranging)
         .toolbar {
-            if canAdd {
+            if viewModel.isArranging {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") {
+                        Task { await viewModel.finishArranging() }
+                    }
+                    .accessibilityIdentifier("done-arranging-button")
+                }
+            }
+            if canAdd && !viewModel.isArranging {
                 ToolbarItem(placement: .primaryAction) {
                     Button {
                         isAdding = true
@@ -82,7 +108,7 @@ struct WatchlistDetailScreen: View {
                     .disabled(isEnding)
                 }
             }
-            if summary.kind == .shared && summary.canEdit && viewModel.state != .unavailable {
+            if summary.kind == .shared && summary.canEdit && offersListActions {
                 // In the More menu, so that the list's name fits beside Add.
                 ToolbarItem(placement: .secondaryAction) {
                     Button {
@@ -94,7 +120,7 @@ struct WatchlistDetailScreen: View {
                     .disabled(isEnding)
                 }
             }
-            if summary.canInvite && viewModel.state != .unavailable {
+            if summary.canInvite && offersListActions {
                 ToolbarItem(placement: .secondaryAction) {
                     Button {
                         isInviting = true
@@ -105,7 +131,7 @@ struct WatchlistDetailScreen: View {
                     .disabled(isEnding)
                 }
             }
-            if summary.canManageMembers && viewModel.state != .unavailable {
+            if summary.canManageMembers && offersListActions {
                 ToolbarItem(placement: .secondaryAction) {
                     Button {
                         isShowingMembers = true
@@ -116,7 +142,17 @@ struct WatchlistDetailScreen: View {
                     .disabled(isEnding)
                 }
             }
-            if summary.canLeave && viewModel.state != .unavailable {
+            if canClear(.list) && offersListActions {
+                ToolbarItem(placement: .secondaryAction) {
+                    clearButton(.list).accessibilityIdentifier("clear-list-order-button")
+                }
+            }
+            if canClear(.own) && offersListActions {
+                ToolbarItem(placement: .secondaryAction) {
+                    clearButton(.own).accessibilityIdentifier("clear-my-order-button")
+                }
+            }
+            if summary.canLeave && offersListActions {
                 ToolbarItem(placement: .secondaryAction) {
                     Button(role: .destructive) {
                         isConfirmingLeave = true
@@ -127,7 +163,7 @@ struct WatchlistDetailScreen: View {
                     .disabled(isEnding)
                 }
             }
-            if summary.canDelete && viewModel.state != .unavailable {
+            if summary.canDelete && offersListActions {
                 // Last in the More menu, away from Rename.
                 ToolbarItem(placement: .secondaryAction) {
                     Button(role: .destructive) {
@@ -141,6 +177,7 @@ struct WatchlistDetailScreen: View {
             }
         }
         .disabled(isEnding)
+        .listOrderAlerts(kind: summary.kind, clearing: $clearingOrder, viewModel: viewModel)
         .overlay {
             if isEnding {
                 ProgressView(viewModel.isLeavingList ? "Leaving…" : "Deleting…")
@@ -195,6 +232,13 @@ struct WatchlistDetailScreen: View {
         }
         .sheet(isPresented: $isAdding, onDismiss: { Task { await viewModel.load() } }) {
             AddMoviesView(list: summary.named(displayName), apiClient: apiClient)
+                .closesWhenNavigating()
+        }
+        .sheet(isPresented: Binding(
+            get: { viewModel.isAskingWhoFor },
+            set: { if !$0 { viewModel.stopAskingWhoFor() } }
+        )) {
+            OrderAudienceView { viewModel.startArranging($0) }
                 .closesWhenNavigating()
         }
         .sheet(isPresented: $isShowingMembers) {
@@ -258,6 +302,10 @@ struct WatchlistDetailScreen: View {
                 await viewModel.load()
             }
         }
+        // Also on the way back from the vote.
+        .task(id: scenePhase) {
+            if scenePhase == .active { await tonight?.load() }
+        }
         .onChange(of: viewModel.state) { _, newState in
             // The screen stays, to say why the list is gone.
             if newState == .unavailable {
@@ -269,6 +317,23 @@ struct WatchlistDetailScreen: View {
     }
 
     private var canAdd: Bool { viewModel.state.canAdd(to: summary) }
+
+    /// The More menu's actions, which wait while the list is being arranged.
+    private var offersListActions: Bool { viewModel.state != .unavailable && !viewModel.isArranging }
+
+    private func canClear(_ order: ListOrderKind) -> Bool {
+        guard case .loaded(let detail) = viewModel.state else { return false }
+        return detail.canChange(order) && detail.isArranged(order)
+    }
+
+    private func clearButton(_ order: ListOrderKind) -> some View {
+        Button {
+            clearingOrder = order
+        } label: {
+            Label(ListOrderText.clear(summary.kind, order), systemImage: "arrow.uturn.backward")
+        }
+        .disabled(isEnding)
+    }
 
     /// The list is being deleted or left.
     private var isEnding: Bool { viewModel.isDeletingList || viewModel.isLeavingList }
@@ -298,6 +363,14 @@ struct WatchlistDetailContentView: View {
     var onShowtimes: (Movie) -> Void = { _ in }
     /// Opens the add screen, or `nil` for someone who can't add.
     var onAdd: (() -> Void)?
+    var isArranging = false
+    var onArrangeList: (ListOrderKind) -> Void = { _ in }
+    /// Starts an order that isn't in the sort menu yet.
+    var onNewOrder: () -> Void = {}
+    /// A change to one of the orders, and what VoiceOver says about it.
+    var onChangeOrder: (ListOrderChange, ListOrderKind, String?) -> Void = { _, _, _ in }
+    var onPlaceAll: () -> Void = {}
+    var tonight: TonightBanner?
     var today = WatchlistArrangement.day()
 
     var body: some View {
@@ -330,6 +403,16 @@ struct WatchlistDetailContentView: View {
                             .padding(.top, 8)
                     }
                 }
+            case .loaded(let detail) where isArranging:
+                let order = arrangement.sort.order ?? .list
+                let rows = ListOrderRows(detail.items.shown(.toWatch), in: order)
+                ArrangeListView(
+                    rows: rows,
+                    isArranged: detail.isArranged(order),
+                    kind: detail.watchlist.kind,
+                    onChange: { onChangeOrder($0, order, rows.announcement(for: $0)) },
+                    onPlaceAll: onPlaceAll
+                )
             case .loaded(let detail):
                 list(detail)
             case .failed(let message):
@@ -352,11 +435,17 @@ struct WatchlistDetailContentView: View {
         let shownItems = detail.items.shown(show, recent: recentChanges)
         // Watched keeps its own order, most recently watched first.
         let arranges = show == .toWatch && !shownItems.isEmpty
-        let (items, leftTheaters) = arranges
+        let (items, leftTheaters, notPlaced) = arranges
             ? arrangement.groups(of: shownItems, today: today)
-            : (current: shownItems, leftTheaters: [])
+            : (current: shownItems, leftTheaters: [], notPlaced: [])
+        // Movies move only while all of them are on screen.
+        let movingOrder = arranges && arrangement.filter == .all ? arrangement.sort.order : nil
+        let orderRows = movingOrder.flatMap { detail.canChange($0) ? ListOrderRows(shownItems, in: $0) : nil }
         return List {
             Section {
+                if let tonight, show == .toWatch {
+                    TonightRow(banner: tonight, list: detail.watchlist)
+                }
                 Picker("Movies to show", selection: Binding(get: { show }, set: onShow)) {
                     ForEach(WatchlistShow.allCases, id: \.self) { value in
                         Text("\(value.label) (\(detail.items.count(of: value)))").tag(value)
@@ -365,12 +454,18 @@ struct WatchlistDetailContentView: View {
                 .pickerStyle(.segmented)
                 .listRowSeparator(.hidden)
                 if arranges {
-                    WatchlistArrangementMenu(arrangement: arrangement, onChange: onArrange)
+                    WatchlistArrangementMenu(
+                        arrangement: arrangement,
+                        detail: detail,
+                        onArrangeList: onArrangeList,
+                        onNewOrder: onNewOrder,
+                        onChange: onArrange
+                    )
                 }
                 ForEach(items) { item in
-                    row(item, canEdit: detail.watchlist.canEdit)
+                    row(item, canEdit: detail.watchlist.canEdit, orderRows: orderRows)
                 }
-                if arranges && items.isEmpty && leftTheaters.isEmpty {
+                if arranges && items.isEmpty && leftTheaters.isEmpty && notPlaced.isEmpty {
                     ArrangementEmptyRow { onArrange(WatchlistArrangement(sort: arrangement.sort)) }
                 }
             } header: {
@@ -381,7 +476,14 @@ struct WatchlistDetailContentView: View {
             if !leftTheaters.isEmpty {
                 Section("Left theaters") {
                     ForEach(leftTheaters) { item in
-                        row(item, canEdit: detail.watchlist.canEdit)
+                        row(item, canEdit: detail.watchlist.canEdit, orderRows: orderRows)
+                    }
+                }
+            }
+            if !notPlaced.isEmpty {
+                Section("Not placed yet") {
+                    ForEach(notPlaced) { item in
+                        row(item, canEdit: detail.watchlist.canEdit, orderRows: orderRows)
                     }
                 }
             }
@@ -405,7 +507,7 @@ struct WatchlistDetailContentView: View {
     }
 
     @ViewBuilder
-    private func row(_ item: WatchlistItem, canEdit: Bool) -> some View {
+    private func row(_ item: WatchlistItem, canEdit: Bool, orderRows: ListOrderRows?) -> some View {
         if let change = recentChanges[item.id] {
             WatchedConfirmationRow(
                 movie: item.movie,
@@ -414,12 +516,12 @@ struct WatchlistDetailContentView: View {
                 onUndo: { Task { await onSetWatched(item, false) } }
             )
         } else {
-            movieRow(item, canEdit: canEdit)
+            movieRow(item, canEdit: canEdit, orderRows: orderRows)
         }
     }
 
     @ViewBuilder
-    private func movieRow(_ item: WatchlistItem, canEdit: Bool) -> some View {
+    private func movieRow(_ item: WatchlistItem, canEdit: Bool, orderRows: ListOrderRows?) -> some View {
         // Any list the person can see can be marked, since marks are their own.
         let hasShowtimes = item.watchedAt == nil
             && item.movie.mayHaveShowtimes(on: today)
@@ -434,11 +536,20 @@ struct WatchlistDetailContentView: View {
             onShowtimes: hasShowtimes ? { onShowtimes(item.movie) } : nil
         )
         .opensPage(for: item)
+        let moves = orderRows.map { rows in
+            ListOrderMoveButtons(item: item, rows: rows) { onChangeOrder($0, rows.order, rows.announcement(for: $0)) }
+        }
         if canEdit {
             // VoiceOver offers the swipe action as a custom action on the row.
             row
                 .swipeActions { removeButton(item) }
-                .contextMenu { removeButton(item) }
+                .contextMenu {
+                    moves
+                    removeButton(item)
+                }
+                .accessibilityActions { moves }
+        } else if let moves {
+            row.contextMenu { moves }.accessibilityActions { moves }
         } else {
             row
         }

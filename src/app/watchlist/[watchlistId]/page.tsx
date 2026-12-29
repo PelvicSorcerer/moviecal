@@ -96,7 +96,11 @@ export default async function WatchlistDetailPage({
 
       detail = {
         watchlist,
-        items: readE2EWatchlistItemsForWatchlist(cookieStore, watchlistId),
+        items: readE2EWatchlistItemsForWatchlist(cookieStore, watchlistId)
+          .map((item) => ({ ...item, everyonesPlace: null, listPlace: null, ownPlace: null })),
+        everyonesOrder: null,
+        listOrder: { arranged: false, canChange: watchlist.canEdit, onlyOwnerCanChange: false },
+        ownOrder: { arranged: false, canChange: watchlist.kind === 'shared' },
       };
 
       watched = readE2EWatchedMovies(cookieStore);

@@ -1,0 +1,65 @@
+import SwiftUI
+
+/// Where to go for a list's vote. Navigate to it, or use `AppNavigator.openVote(on:)`.
+struct VoteOpening: Hashable {
+    let list: WatchlistSummary
+}
+
+/// What a shared list says about tonight.
+struct TonightBanner: Equatable {
+    var pick: Movie?
+    let detail: String
+
+    var title: String { pick.map { "Tonight: \($0.title)" } ?? "Pick for Tonight" }
+}
+
+extension TonightsVote {
+    /// Nil until it's known that someone else is on the list to vote with.
+    var banner: TonightBanner? {
+        guard people.count > 1, step != .gone else { return nil }
+        return TonightBanner(pick: pick?.movie, detail: bannerDetail)
+    }
+
+    private var bannerDetail: String {
+        if let onePhone {
+            return onePhone.isFinished ? pickedText ?? Self.finishedText : "You’re voting on this phone"
+        }
+        guard let vote, vote.result == nil || pick == nil else { return pickedText ?? "Vote on what to watch" }
+        if !vote.youAreInIt { return "\(vote.people.names) are voting" }
+        if vote.result != nil { return Self.finishedText }
+        let others = vote.unfinished.filter { !$0.isYou }
+        if vote.hasFinished { return "Waiting for \(others.names)" }
+        guard others.isEmpty else { return "A vote is open" }
+        let waiting = vote.people.filter { !$0.isYou }
+        return "\(waiting.names) \(waiting.count == 1 ? "is" : "are") waiting for you"
+    }
+
+    private static let finishedText = "Everyone has voted. See the result."
+
+    private var pickedText: String? {
+        guard let pick else { return nil }
+        guard let person = people.first(where: { $0.id == pick.pickedBy }) else { return "Tonight’s pick" }
+        return person.isYou ? "You picked it" : "Picked by \([person].names)"
+    }
+}
+
+/// The row at the top of a shared list that opens the vote.
+struct TonightRow: View {
+    let banner: TonightBanner
+    let list: WatchlistSummary
+
+    var body: some View {
+        NavigationLink(value: VoteOpening(list: list)) {
+            Label {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(verbatim: banner.title).font(.headline)
+                    Text(verbatim: banner.detail).font(.subheadline).foregroundStyle(.secondary)
+                }
+            } icon: {
+                Image(systemName: "popcorn").foregroundStyle(.tint)
+            }
+            .padding(.vertical, 4)
+        }
+        .accessibilityIdentifier("pick-for-tonight")
+    }
+}

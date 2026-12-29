@@ -107,7 +107,8 @@ describe('friends invite page', () => {
     await world.repositoryFor('cal').joinCircle(HASH, 'Cal');
     await open();
     expect(heading()).toBe('You’re already in Film club');
-    expect(screen.getByRole('link', { name: 'Open your circle' }).getAttribute('href')).toBe('/friends/circle');
+    expect(screen.getByRole('link', { name: 'Open your circle' }).getAttribute('href'))
+      .toBe(`/friends/circles/${world.circleIdOf('cal')}`);
 
     await world.repositoryFor('ben').createCircle('Sunday matinee', 'Ben');
     mocks.getActor.mockResolvedValue(actorFor('ben'));
@@ -142,11 +143,11 @@ describe('joining from the page', () => {
   });
 
   it('sends the token in the body only, and opens the circle', async () => {
-    fetchMock.mockResolvedValueOnce(answer(200, { circle: {}, joined: true }));
+    fetchMock.mockResolvedValueOnce(answer(200, { circle: { id: 'film-club' }, joined: true }));
     await open();
     join();
 
-    await vi.waitFor(() => expect(router.push).toHaveBeenCalledWith('/friends/circle'));
+    await vi.waitFor(() => expect(router.push).toHaveBeenCalledWith('/friends/circles/film-club'));
     const [url, init] = fetchMock.mock.calls[0];
     expect(url).toBe('/api/friends/join');
     expect(JSON.parse(init.body)).toEqual({ memberName: 'Cal', token: TOKEN });

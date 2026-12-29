@@ -1,30 +1,37 @@
 import SwiftUI
 
-/// Which of the person's lists count as movies they want to see. Opened from
-/// the circle's own screen and from the Friends tab.
+/// Which of the person's lists count in one circle as movies they want to see.
+/// Opened from the circle's own screen and from the Friends tab.
 struct ListsThatCountView: View {
+    let id: FriendCircle.ID
     let viewModel: FriendsViewModel
 
     var body: some View {
-        ListsThatCountContentView(
-            lists: viewModel.lists.lists,
-            isOn: viewModel.lists.isOn,
-            loadFailed: viewModel.lists.loadFailed,
-            errorMessage: viewModel.lists.errorMessage,
-            onChange: { counts, list in Task { await viewModel.setCounts(counts, for: list.id) } },
-            onRetry: { await viewModel.lists.load() }
-        )
-        .navigationTitle("Lists That Count")
-        .navigationBarTitleDisplayMode(.inline)
-        .task { await viewModel.lists.load() }
-        .onChange(of: viewModel.lists.errorMessage) { _, message in
-            if let message { AccessibilityNotification.Announcement(message).post() }
+        // Empty for a moment while the screen closes, once the circle is gone.
+        if let lists = viewModel.lists[id] {
+            ListsThatCountContentView(
+                circleName: viewModel.isInSeveral ? viewModel.circle(id)?.name : nil,
+                lists: lists.lists,
+                isOn: lists.isOn,
+                loadFailed: lists.loadFailed,
+                errorMessage: lists.errorMessage,
+                onChange: { counts, list in Task { await viewModel.setCounts(counts, for: list.id, in: id) } },
+                onRetry: { await lists.load() }
+            )
+            .navigationTitle("Lists to Compare")
+            .navigationBarTitleDisplayMode(.inline)
+            .task { await lists.load() }
+            .onChange(of: lists.errorMessage) { _, message in
+                if let message { AccessibilityNotification.Announcement(message).post() }
+            }
         }
     }
 }
 
 /// The screen's content, apart from it so each state can be snapshot-tested.
 struct ListsThatCountContentView: View {
+    /// Only for someone in several circles.
+    var circleName: String?
     /// Nil while loading, and after that failed.
     let lists: [CountableList]?
     var isOn: (CountableList) -> Bool = \.counts
@@ -36,25 +43,31 @@ struct ListsThatCountContentView: View {
     var body: some View {
         List {
             CircleMessages(notice: nil, errorMessage: errorMessage)
+            if let circleName {
+                Section {
+                    Label { Text(verbatim: circleName) } icon: { Image(systemName: "person.2") }
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityLabel("For \(circleName)")
+                        .accessibilityIdentifier("lists-that-count.circle")
+                } footer: {
+                    Text("What you choose here is only for this circle.")
+                }
+            }
             Section {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("My Watchlist")
-                    Text("Always counts")
+                    Text("Always compared")
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                 }
                 .accessibilityElement(children: .combine)
-            } footer: {
-                Text("Movies on lists that count are the ones you want to see, until you mark them watched.")
             }
             Section {
                 sharedLists
             } header: {
                 Text("Shared Lists")
             } footer: {
-                if lists?.isEmpty == false {
-                    Text("Everything on a list you turn on counts, whoever added it. Friends see only the movies you have in common, never the list.")
-                }
+                Text("MovieCal compares these lists with your friends’ lists to find movies you both want to see. Friends see only the movies you have in common, not the whole list. Movies you’ve watched are left out.")
             }
         }
         .refreshable { await onRetry() }
@@ -63,7 +76,7 @@ struct ListsThatCountContentView: View {
     @ViewBuilder private var sharedLists: some View {
         if let lists {
             if lists.isEmpty {
-                Text("You’re not on any shared lists. When you are, you can choose here whether they count.")
+                Text("You’re not on any shared lists. When you are, you can choose here whether to compare them.")
                     .foregroundStyle(.secondary)
             }
             ForEach(lists) { list in
@@ -82,18 +95,21 @@ struct ListsThatCountContentView: View {
     }
 }
 
-/// Asks once, on the Friends tab, which lists count.
+/// Asks once for each circle, on the Friends tab, which lists count.
 struct ListsQuestionSection: View {
+    /// Only for someone in several circles.
+    var circleName: String?
     let onChoose: () -> Void
     let onDismiss: () -> Void
 
     var body: some View {
         Section {
             VStack(alignment: .leading, spacing: 6) {
-                Text("Which lists have movies you want to see?")
+                Text(circleName.map { "Which lists do you want to compare in \($0)?" }
+                    ?? "Which lists do you want to compare with your circle’s?")
                     .font(.headline)
                     .accessibilityAddTraits(.isHeader)
-                Text("My Watchlist always counts. You can count shared lists too, so friends can find more in common with you.")
+                Text("My Watchlist is always compared. You can compare shared lists too, to find more movies you have in common.")
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
             }

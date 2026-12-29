@@ -209,6 +209,7 @@ test.describe('browser page titles', () => {
       '/watchlist',
       '/friends',
       '/friends/circle',
+      '/friends/circles/00000000-0000-4000-8000-000000000694',
       '/settings/calendar',
       '/watchlist/e2e-title-watchlist',
       '/watchlist/invite/invalid-invite',

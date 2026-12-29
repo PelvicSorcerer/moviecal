@@ -8,7 +8,7 @@ extension AppShellSnapshotTests {
     private typealias Make = ShowtimesFixtures
 
     private static let planCircle = FriendCircle(
-        name: "Friday Crew", isInCharge: true,
+        id: "c1", name: "Friday Crew", isInCharge: true,
         members: ["Adam", "Sam", "Priya", "Leo", "Nina"].map { .init(id: $0, name: $0, isYou: $0 == "Adam") }
     )
 
@@ -27,7 +27,8 @@ extension AppShellSnapshotTests {
         let draft = PlanDraft(
             movie: Movie(id: 1, tmdbId: 603, title: "The Matrix", releaseDate: releaseDate, posterPath: nil, overview: nil,
                          showtimesDates: Make.dates(releaseDate)),
-            people: ["Sam", "Priya", "Leo", "Nina"].map { MovieFriend(id: $0, name: $0) }, wanting: ["Sam", "Priya"],
+            circleId: "c1", people: ["Sam", "Priya", "Leo", "Nina"].map { MovieFriend(id: $0, name: $0) },
+            wanting: ["Sam", "Priya"],
             apiClient: FakeImportServer.makeClient(), savedZip: SavedZipCode(defaults: defaults), today: "2026-12-26",
             now: { TheaterClock.read("2026-12-26T12:00")! }
         )
@@ -64,11 +65,11 @@ extension AppShellSnapshotTests {
         let draft = PlanDraft(
             movie: Movie(id: 1, tmdbId: 603, title: "The Matrix", releaseDate: "2027-03-19", posterPath: nil, overview: nil,
                          showtimesDates: Make.dates("2027-03-19")),
-            people: [], wanting: [], addingTo: Self.plan, apiClient: FakeImportServer.makeClient(),
+            circleId: "c1", people: [], wanting: [], addingTo: Self.plan, apiClient: FakeImportServer.makeClient(),
             today: "2026-12-26", now: { TheaterClock.read("2026-12-26T12:00")! }
         )
         draft.add(theater: "Paradiso", at: TheaterClock.read("2027-03-20T19:30")!)
-        let adding = NavigationStack { PlanTimesView(draft: draft, circle: Self.planCircle) }
+        let adding = NavigationStack { PlanTimesView(draft: draft, friends: FriendsViewModel(apiClient: FakeImportServer.makeClient())) }
         assertSnapshot(of: adding, named: "Plan-AddTimes")
     }
 
@@ -80,7 +81,7 @@ extension AppShellSnapshotTests {
     }
 
     private static let plan = MoviePlan(
-        id: "p", movie: Make.movie,
+        id: "p", circle: .init(id: "c1", name: "Friday Crew"), movie: Make.movie,
         people: zip(
             ["Adam", "Sam", "Priya", "Leo", "Nina"],
             [.none, .times, .times, .none, .notThisTime] as [MoviePlan.Person.Answer]
@@ -111,12 +112,38 @@ extension AppShellSnapshotTests {
     func testPlansSnapshots() {
         let tab = NavigationStack {
             FriendsContentView(
-                state: .inCircle(Self.planCircle), shared: [], plans: [Self.plan], planNews: { _ in .new }, today: "2026-12-26"
+                state: .inCircles([Self.planCircle]), shared: [], plans: [Self.plan], planNews: { _ in .new }, today: "2026-12-26"
             )
                 .mainTabTitle("Friends")
         }
         assertSnapshot(of: tab, named: "Friends-Plans")
         assertSnapshot(of: tab.dynamicTypeSize(.accessibility5), named: "Friends-Plans-LargeText", size: CGSize(width: 390, height: 1500))
+    }
+
+    /// For someone in two circles, every plan says which one it is with.
+    func testPlansInTwoCirclesSnapshots() {
+        let family = FriendCircle(id: "c2", name: "Family", isInCharge: false, members: [
+            .init(id: "Jo", name: "Jo", isYou: false), .init(id: "Me", name: "Adam", isYou: true),
+        ])
+        var going = Self.picked(PlanAnswer(timeIds: ["1"]))
+        going = MoviePlan(
+            id: "p2", circle: .init(id: "c2", name: "Family"), movie: going.movie, people: going.people, times: going.times,
+            credits: [], canManage: true, pickedTimeId: "1"
+        )
+        let tab = NavigationStack {
+            FriendsContentView(
+                state: .inCircles([Self.planCircle, family]), shared: [], plans: [Self.plan, going],
+                planNews: { $0.id == "p" ? .new : nil }, today: "2026-12-26"
+            )
+                .mainTabTitle("Friends")
+        }
+        assertSnapshot(of: tab, named: "Friends-Plans-TwoCircles")
+        assertSnapshot(
+            of: tab.dynamicTypeSize(.accessibility5), named: "Friends-Plans-TwoCircles-LargeText",
+            size: CGSize(width: 390, height: 2500)
+        )
+        let named = PlanContentView(plan: Self.plan, circle: Self.planCircle, namesCircle: true)
+        assertSnapshot(of: named, named: "Plan-Answers-NamesCircle")
     }
 
     func testPlanAnsweringSnapshots() {
@@ -148,7 +175,7 @@ extension AppShellSnapshotTests {
         let friends = FriendsViewModel(apiClient: FakeImportServer.makeClient())
         FakePlanServer().start()
         defer { MockURLProtocol.requestHandler = nil }
-        friends.plans.circleChanged(to: "Ana")
+        friends.plans.circlesChanged(to: ["c1": "Ana"])
         await friends.plans.firstLoad?.value
         assertSnapshot(of: NavigationStack { PlanScreen(id: "p", friends: friends) }, named: "Plan-Gone")
     }

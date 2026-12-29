@@ -340,6 +340,11 @@ export function readRuntimeMinutes(details: unknown): number | null {
   return typeof runtime === 'number' && Number.isInteger(runtime) && runtime > 0 ? runtime : null;
 }
 
+/** The names of the genres in a movie's TMDb details, none when they are unknown. */
+export function readGenres(details: unknown): string[] {
+  return isJsonRecord(details) ? readNames(readRecords(details.genres)) : [];
+}
+
 /** The first YouTube trailer, preferring those TMDb marks as official. */
 function readTrailerUrl(videos: Record<string, unknown>[]): string | null {
   const trailers = videos.filter(({ key, site, type }) => (
@@ -366,7 +371,7 @@ function normalizeMoviePageResponse(payload: unknown): MoviePageDetails {
     imdbId: readImdbId(payload.imdb_id) ?? null,
     runtimeMinutes: readRuntimeMinutes(payload),
     showtimesDates: readShowtimesDates(movie.releaseDate, payload),
-    genres: readNames(readRecords(payload.genres)),
+    genres: readGenres(payload),
     directors: readNames(readRecords(credits.crew).filter(({ job }) => job === 'Director')),
     cast: readRecords(credits.cast).flatMap((member): MovieCastMember[] => {
       const name = normalizeOptionalString(member.name);

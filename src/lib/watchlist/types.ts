@@ -23,6 +23,62 @@ export interface WatchlistItem {
   movie: WatchlistMovie;
 }
 
+/**
+ * The orders people can change: the list's own, the same for everyone on it, and on a
+ * shared list the signed-in person's, which nobody else may learn of.
+ */
+export type ChangeableOrder = 'list' | 'own';
+
+export interface OrderTarget {
+  order: ChangeableOrder;
+  watchlistId: string;
+}
+
+/** Where someone put a movie in one of those orders. */
+export interface ListPlace {
+  /** When it was last placed. Being shifted by another movie's move doesn't count. */
+  placedAt: string;
+  /** Lowest first. For comparing only: there are gaps, and it can change when others move. */
+  position: number;
+  /** Whether that was a close call. */
+  roughly: boolean;
+}
+
+/** An item as the list itself shows it. */
+export interface ListedWatchlistItem extends WatchlistItem {
+  /**
+   * Counted from 1 in everyone's order. Null when there is none, and for a movie
+   * nobody placed.
+   */
+  everyonesPlace: number | null;
+  /** Null until someone places it. */
+  listPlace: ListPlace | null;
+  /** Null until the signed-in person places it in their own order. */
+  ownPlace: ListPlace | null;
+}
+
+export interface ListOrderState {
+  /** Whether anyone has placed a movie. */
+  arranged: boolean;
+  /** Whether this person can change the order. */
+  canChange: boolean;
+}
+
+/** The list's own order, whose owner decides who can change it. */
+export interface OwnerControlledOrderState extends ListOrderState {
+  /** The owner's choice. False is everyone who can edit the list, and always so on a personal list. */
+  onlyOwnerCanChange: boolean;
+}
+
+/**
+ * How many people's orders everyone's order is made from, and how many people are on
+ * the list. Never who.
+ */
+export interface EveryonesOrderState {
+  orderCount: number;
+  peopleCount: number;
+}
+
 /** When the signed-in person watched each movie, keyed by movie id. */
 export type WatchedMovies = Record<number, string>;
 
@@ -103,6 +159,10 @@ export interface WatchlistRow {
   added_at: string;
   id: string;
   movie: WatchlistMovieRow | null;
+  /** These three are left out where the order doesn't matter. */
+  placed_at?: string | null;
+  placed_roughly?: boolean;
+  position?: number | null;
 }
 
 export interface AuthorizedWatchlistAccess {
@@ -253,6 +313,43 @@ export interface WatchlistRepository {
     name: string;
     watchlistId: string;
   }): Promise<WatchlistSummary | null>;
+  /**
+   * Whether the signed-in person can change the list's order. Like everything below
+   * about orders, implementations must act as that person, never with a service-role
+   * client: the database decides who may.
+   */
+  canChangeListOrder(watchlistId: string): Promise<boolean>;
+  /** Whether the owner keeps changes to the list's order to themselves. False when the person can't see the list. */
+  isListOrderOwnerOnly(watchlistId: string): Promise<boolean>;
+  /**
+   * Throws `WatchlistAccessError` for anyone but the owner, also when there is no such
+   * list, and `WatchlistInputError` for a list that isn't shared.
+   */
+  setListOrderOwnerOnly(args: { onlyOwner: boolean; watchlistId: string }): Promise<void>;
+  /** The user's own places on a list, keyed by item id. */
+  listOwnPlaces(userId: string, watchlistId: string): Promise<Record<string, ListPlace>>;
+  /**
+   * Everyone's order of a shared list, or null while fewer than two people have one.
+   * Throws `WatchlistAccessError` for a list that isn't shared.
+   */
+  readEveryonesOrder(
+    watchlistId: string,
+  ): Promise<(EveryonesOrderState & { itemIds: string[] }) | null>;
+  /**
+   * The four that change an order throw `WatchlistAccessError` for someone who can't
+   * change it, also when there is no such list. It is a `WatchlistOrderOwnerOnlyError`
+   * when the owner's choice is why. Placing and unplacing throw
+   * `WatchlistNotFoundError` for a movie that isn't on the list.
+   */
+  clearListOrder(target: OrderTarget): Promise<void>;
+  /** Throws `WatchlistOrderChangedError` when the movie to go after has no place. */
+  placeItemInListOrder(args: OrderTarget & {
+    afterItemId: string | null;
+    itemId: string;
+    roughly: boolean;
+  }): Promise<void>;
+  placeItemsLastInListOrder(args: OrderTarget & { itemIds: string[] }): Promise<number>;
+  unplaceItemInListOrder(args: OrderTarget & { itemId: string }): Promise<void>;
   /** Clears the user's mark. Does nothing when there is none. */
   unmarkMovieWatched(userId: string, movieId: number): Promise<void>;
   upsertMovie(detail: NormalizedMovieDetail): Promise<{ id: number }>;
@@ -265,7 +362,12 @@ export interface AddWatchlistItemResult {
 }
 
 export interface WatchlistDetail {
-  items: WatchlistItem[];
+  /** Null while fewer than two people on the list have an order of their own. */
+  everyonesOrder: EveryonesOrderState | null;
+  items: ListedWatchlistItem[];
+  listOrder: OwnerControlledOrderState;
+  /** The signed-in person's. They can keep one only on a shared list. */
+  ownOrder: ListOrderState;
   watchlist: WatchlistSummary;
 }
 

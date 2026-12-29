@@ -1,35 +1,40 @@
 import Foundation
 import Observation
 
-/// The movies the person and their friends all want to see, and which of them
-/// are new since the person last looked at the Friends tab.
+/// The movies the person and their friends in each circle want to see, and which
+/// of them are new since the person last looked at the Friends tab.
 ///
-/// The phone keeps only movie ids, under the person's id in the circle. That id
-/// belongs to one account in one circle, so nobody else sees these marks.
+/// The phone keeps only movie ids, under the person's id in each circle. That id
+/// belongs to one account in one circle, so nobody else sees these marks, and
+/// leaving a circle forgets only its own.
 @Observable
 @MainActor
 final class SharedMovies {
     private static let key = "friends-movies-seen"
 
     /// Nil until loaded.
-    private(set) var movies: [SharedMovie]?
+    private(set) var movies: [MovieInCommon]?
     private(set) var loadFailed = false
-    /// Marked until the person leaves the tab.
-    private(set) var newIds: Set<Int> = []
+    /// New in any circle. Marked until the person leaves the tab.
+    var newIds: Set<Int> { marks.values.reduce(into: []) { $0.formUnion($1) } }
+    /// By the person's id in the circle.
+    private var marks: [String: Set<Int>] = [:]
     /// Whether the tab gets a dot.
     private(set) var hasNew = false
-    /// The person's id in their circle, or nil in no circle.
-    private(set) var membership: String?
+    /// The person's id in each of their circles.
+    private(set) var memberships: [FriendCircle.ID: String] = [:]
+    /// The person's ids in the circles that `movies` covers.
+    @ObservationIgnored private var covered: Set<String> = []
     /// The load that joining a circle starts.
     @ObservationIgnored private(set) var firstLoad: Task<Void, Never>?
 
     private let apiClient: APIClient
     private let defaults: UserDefaults
     @ObservationIgnored private var isLooking = false
-    /// The person is changing which lists count.
-    @ObservationIgnored private var isChangingLists = false
-    /// Movies that appear are the person's own doing, so they aren't new.
-    @ObservationIgnored private var expectsOwnMovies = false
+    /// Circles in which the person is changing which lists count.
+    @ObservationIgnored private var changing: Set<FriendCircle.ID> = []
+    /// Movies that appear in these are the person's own doing, so they aren't new.
+    @ObservationIgnored private var expecting: Set<FriendCircle.ID> = []
     /// Answers that were asked for before a newer load are ignored.
     @ObservationIgnored private var latestLoad = 0
 
@@ -38,38 +43,52 @@ final class SharedMovies {
         self.defaults = defaults
     }
 
-    func circleChanged(to new: String?) {
-        guard new != membership else { return }
-        // They left, or joined again under another id.
-        if let membership { save(nil, for: membership) }
-        clear()
-        membership = new
-        if new != nil { firstLoad = Task { await load() } }
+    func circlesChanged(to new: [FriendCircle.ID: String]) {
+        guard new != memberships else { return }
+        for (circle, membership) in memberships where new[circle] != membership {
+            // They left, or joined again under another id.
+            save(nil, for: membership)
+            marks[membership] = nil
+            covered.remove(membership)
+            changing.remove(circle)
+            expecting.remove(circle)
+        }
+        let isNew = !Set(new.values).isSubset(of: memberships.values)
+        // They are still in none of the circles on screen.
+        if Set(new.values).isDisjoint(with: memberships.values) { clear() }
+        memberships = new
+        if isNew {
+            // An answer on its way may not have the new circle.
+            latestLoad += 1
+            firstLoad = Task { await load() }
+        }
+        compare()
     }
 
     /// For the next person. What this one has seen stays, for when they return.
     func clear() {
         latestLoad += 1
         firstLoad = nil
-        membership = nil
+        memberships = [:]
+        covered = []
         movies = nil
         loadFailed = false
-        newIds = []
+        marks = [:]
         hasNew = false
-        isChangingLists = false
-        expectsOwnMovies = false
+        changing = []
+        expecting = []
     }
 
-    /// Call before changing which lists count, and `listsChanged` after.
-    func listsWillChange() {
-        isChangingLists = true
-        expectsOwnMovies = true
+    /// Call before changing which lists count in a circle, and `listsChanged` after.
+    func listsWillChange(in circle: FriendCircle.ID) {
+        changing.insert(circle)
+        expecting.insert(circle)
     }
 
-    func listsChanged() async {
-        isChangingLists = false
+    func listsChanged(in circle: FriendCircle.ID) async {
+        changing.remove(circle)
         // An earlier change's load may have used it up.
-        expectsOwnMovies = true
+        if memberships[circle] != nil { expecting.insert(circle) }
         await load()
     }
 
@@ -80,17 +99,18 @@ final class SharedMovies {
 
     /// A failed reload keeps the movies already shown.
     func load() async {
-        guard membership != nil else { return }
+        guard !memberships.isEmpty else { return }
         latestLoad += 1
         let load = latestLoad
         if movies == nil { loadFailed = false }
         do {
-            let loaded = try await apiClient.fetchSharedMovies()
+            let loaded = try await apiClient.fetchMoviesInCommon()
             guard load == latestLoad else { return }
-            if expectsOwnMovies { expect(loaded) }
+            for circle in expecting { expect(loaded, in: circle) }
             // The change may have reached the server after this was read.
-            if !isChangingLists { expectsOwnMovies = false }
+            expecting.formIntersection(changing)
             movies = loaded
+            covered = Set(memberships.values)
             loadFailed = false
             compare()
         } catch {
@@ -102,31 +122,37 @@ final class SharedMovies {
     /// The person opened the Friends tab, or left it.
     func setLooking(_ looking: Bool) {
         isLooking = looking
-        if !looking { newIds = [] }
+        if !looking { marks = [:] }
         compare()
     }
 
-    /// Counts the movies that weren't there before as seen.
-    private func expect(_ loaded: [SharedMovie]) {
-        guard let membership, let seen = seen[membership] else { return }
-        save(Set(seen).union(news(in: loaded).subtracting(news(in: movies ?? []))), for: membership)
+    /// Counts the movies that weren't in the circle before as seen there.
+    private func expect(_ loaded: [MovieInCommon], in circle: FriendCircle.ID) {
+        guard let membership = memberships[circle], let seen = seen[membership] else { return }
+        let appeared = news(in: circle, of: loaded).subtracting(news(in: circle, of: movies ?? []))
+        save(Set(seen).union(appeared), for: membership)
     }
 
-    /// Movies that everyone already knows about are never new.
-    private func news(in movies: [SharedMovie]) -> Set<Int> {
-        Set(movies.filter(\.isNews).map(\.movie.tmdbId))
+    /// Movies that everyone named in the circle already knows about are never new.
+    private func news(in circle: FriendCircle.ID, of movies: [MovieInCommon]) -> Set<Int> {
+        Set(movies.filter { $0.shared(in: circle)?.isNews == true }.map(\.movie.tmdbId))
     }
 
-    /// Compares with the last look. The first one in a circle marks nothing.
+    /// Compares each circle with the last look. The first one marks nothing there.
     private func compare() {
-        guard let membership, let movies else { return }
-        let ids = news(in: movies)
-        let unseen = seen[membership].map { ids.subtracting($0) } ?? []
-        if isLooking {
-            newIds = newIds.intersection(ids).union(unseen)
-            save(ids, for: membership)
+        guard let movies else { return }
+        var hasUnseen = false
+        // One joined since the movies were loaded would seem to have none.
+        for (circle, membership) in memberships where covered.contains(membership) {
+            let ids = news(in: circle, of: movies)
+            let unseen = seen[membership].map { ids.subtracting($0) } ?? []
+            if isLooking {
+                marks[membership] = (marks[membership] ?? []).intersection(ids).union(unseen)
+                save(ids, for: membership)
+            }
+            if !unseen.isEmpty { hasUnseen = true }
         }
-        hasNew = !isLooking && !unseen.isEmpty
+        hasNew = !isLooking && hasUnseen
     }
 
     private var seen: [String: [Int]] {

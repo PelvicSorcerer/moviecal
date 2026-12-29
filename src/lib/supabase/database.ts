@@ -16,6 +16,35 @@ export type FriendPlanTimeInput = {
   time_zone: string;
 };
 
+/** What read_watchlist_vote returns. */
+export type WatchlistVote = {
+  id: string;
+  started_at: string;
+  you_are_in_it: boolean;
+  everyone_finished: boolean;
+  people: { membership_id: string; display_name: string | null; is_you: boolean; finished: boolean }[];
+  /** Empty for someone who wasn't asked. */
+  movies: {
+    movie_id: number;
+    your_answer: WatchlistVoteAnswer | null;
+    /** Null until everyone has finished. */
+    totals: Record<WatchlistVoteAnswer, number> | null;
+  }[];
+};
+export type WatchlistVoteAnswer = 'yes' | 'fine' | 'no';
+
+/** What read_everyones_list_order returns. */
+export type EveryonesListOrder = {
+  /** The movies at least one person placed, in everyone's order. */
+  item_ids: string[];
+  /** The rest, which come after them. Longest on the list first. */
+  not_placed_item_ids: string[];
+  /** How many people's orders it is made from. */
+  order_count: number;
+  /** How many people are on the list. */
+  people_count: number;
+};
+
 export interface Database {
   public: {
     Tables: {
@@ -315,9 +344,13 @@ export interface Database {
           added_at: string;
           id: string;
           movie_id: number;
+          placed_at: string | null;
+          placed_roughly: boolean;
+          position: number | null;
           user_id: string | null;
           watchlist_id: string;
         };
+        // The three about the order are left out below: only functions change them.
         Insert: {
           added_at?: string;
           id?: string;
@@ -379,12 +412,52 @@ export interface Database {
         };
         Relationships: [];
       };
+      watchlist_member_names: {
+        Row: { display_name: string; membership_id: string; user_id: string; watchlist_id: string };
+        Insert: never;
+        Update: never;
+        Relationships: [];
+      };
+      watchlist_own_places: {
+        // Private: row level security gives a person only their own.
+        Row: {
+          item_id: string;
+          placed_at: string;
+          placed_roughly: boolean;
+          position: number;
+          user_id: string;
+          watchlist_id: string;
+        };
+        Insert: never;
+        Update: never;
+        Relationships: [];
+      };
+      watchlist_picks: {
+        Row: { item_id: string; picked_at: string; picked_by: string | null; watchlist_id: string };
+        Insert: never;
+        Update: never;
+        Relationships: [];
+      };
+      watchlist_vote_people: {
+        // `answers` is left out on purpose: no API role can read it.
+        Row: { finished_at: string | null; membership_id: string; user_id: string; vote_id: string };
+        Insert: never;
+        Update: never;
+        Relationships: [];
+      };
+      watchlist_votes: {
+        Row: { id: string; item_ids: string[]; started_at: string; watchlist_id: string };
+        Insert: never;
+        Update: never;
+        Relationships: [];
+      };
       watchlists: {
         Row: {
           created_at: string;
           id: string;
           kind: string;
           name: string;
+          only_owner_orders: boolean;
           owner_user_id: string;
           updated_at: string;
         };
@@ -393,6 +466,7 @@ export interface Database {
           id?: string;
           kind: string;
           name: string;
+          only_owner_orders?: boolean;
           owner_user_id: string;
           updated_at?: string;
         };
@@ -401,6 +475,7 @@ export interface Database {
           id?: string;
           kind?: string;
           name?: string;
+          only_owner_orders?: boolean;
           owner_user_id?: string;
           updated_at?: string;
         };
@@ -409,6 +484,112 @@ export interface Database {
     };
     Views: Record<string, never>;
     Functions: {
+      can_change_list_order: {
+        Args: { target_watchlist_id: string };
+        Returns: boolean;
+      };
+      clear_list_order: {
+        Args: { target_watchlist_id: string };
+        Returns: undefined;
+      };
+      set_only_owner_orders: {
+        Args: { only_owner: boolean; target_watchlist_id: string };
+        Returns: undefined;
+      };
+      place_watchlist_item: {
+        Args: {
+          after_item_id: string | null;
+          roughly?: boolean;
+          target_item_id: string;
+          target_watchlist_id: string;
+        };
+        Returns: undefined;
+      };
+      place_watchlist_items_last: {
+        Args: {
+          target_item_ids: string[];
+          target_watchlist_id: string;
+        };
+        Returns: number;
+      };
+      unplace_watchlist_item: {
+        Args: {
+          target_item_id: string;
+          target_watchlist_id: string;
+        };
+        Returns: undefined;
+      };
+      place_own_watchlist_item: {
+        Args: {
+          after_item_id: string | null;
+          roughly?: boolean;
+          target_item_id: string;
+          target_watchlist_id: string;
+        };
+        Returns: undefined;
+      };
+      place_own_watchlist_items_last: {
+        Args: {
+          target_item_ids: string[];
+          target_watchlist_id: string;
+        };
+        Returns: number;
+      };
+      unplace_own_watchlist_item: {
+        Args: {
+          target_item_id: string;
+          target_watchlist_id: string;
+        };
+        Returns: undefined;
+      };
+      clear_own_list_order: {
+        Args: { target_watchlist_id: string };
+        Returns: undefined;
+      };
+      read_everyones_list_order: {
+        Args: { target_watchlist_id: string };
+        Returns: EveryonesListOrder | null;
+      };
+      set_watchlist_member_name: {
+        Args: { member_name: string; target_watchlist_id: string };
+        Returns: undefined;
+      };
+      shared_list_people: {
+        Args: { target_watchlist_id: string };
+        Returns: { display_name: string | null; is_you: boolean; membership_id: string }[];
+      };
+      start_watchlist_vote: {
+        Args: { asked_membership_ids: string[]; target_movie_ids: number[]; target_watchlist_id: string };
+        Returns: { started: boolean; vote_id: string }[];
+      };
+      read_watchlist_vote: {
+        Args: { target_watchlist_id: string };
+        Returns: WatchlistVote | null;
+      };
+      save_watchlist_vote_answers: {
+        Args: { new_answers: Record<string, WatchlistVoteAnswer>; target_vote_id: string };
+        Returns: undefined;
+      };
+      finish_watchlist_vote: {
+        Args: { target_vote_id: string };
+        Returns: undefined;
+      };
+      add_watchlist_vote_movies: {
+        Args: { target_movie_ids: number[]; target_vote_id: string };
+        Returns: undefined;
+      };
+      end_watchlist_vote: {
+        Args: { target_vote_id: string };
+        Returns: boolean;
+      };
+      set_watchlist_pick: {
+        Args: { target_movie_id: number; target_watchlist_id: string };
+        Returns: undefined;
+      };
+      read_watchlist_pick: {
+        Args: { target_watchlist_id: string };
+        Returns: { movie_id: number; picked_at: string; picked_by_membership_id: string | null }[];
+      };
       forget_push_device: {
         Args: {
           device_token: string;

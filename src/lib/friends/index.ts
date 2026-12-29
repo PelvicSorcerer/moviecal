@@ -66,8 +66,8 @@ const normalizeMemberName = (value: unknown) =>
 const isInCharge = (circle: OwnCircle) => circle.members[0].id === circle.ownMemberId;
 
 /**
- * One of the caller's circles. Null names their first one, for the website and for
- * app builds that know one circle. It is never optional, so that a caller that
+ * One of the caller's circles. Null names their first one, for the Friends page and
+ * for app builds that know one circle. It is never optional, so that a caller that
  * loses an id can't act on the wrong circle.
  */
 type InCircle = Actor & { circleId: string | null };
@@ -130,14 +130,17 @@ export async function listCircles({ repository, userId }: Actor): Promise<Circle
   return (await repository.listOwnCircles(userId)).map(toCircleView);
 }
 
-/** The caller's first circle, and whether a link they could replace is live. Only the person in charge is told. */
-export async function getCircleAndInvite({ repository, userId }: Actor): Promise<CircleAndInvite> {
-  const circle = await repository.getOwnCircle(userId);
+/**
+ * One of the caller's circles, and whether a link they could replace is live. Only the
+ * person in charge is told. A circle they aren't in is null, like one that doesn't exist.
+ */
+export async function getCircleAndInvite(args: InCircle): Promise<CircleAndInvite> {
+  const circle = await findOwnCircle(args);
 
   return {
     circle: circle && toCircleView(circle),
     hasInvite: circle !== null && isInCharge(circle)
-      && await repository.hasLiveInviteLink(circle.id),
+      && await args.repository.hasLiveInviteLink(circle.id),
   };
 }
 

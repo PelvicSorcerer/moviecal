@@ -76,10 +76,61 @@ public struct WatchlistPage: Codable, Equatable {
 /// A list together with its items, from `GET /api/v1/watchlists/{id}`.
 public struct WatchlistDetail: Equatable {
     public let watchlist: WatchlistSummary
-    public let items: [WatchlistItem]
+    public var items: [WatchlistItem]
+    /// Whether this person may change the list's own order. Go by this, not by
+    /// `canEdit`.
+    public let canChangeOrder: Bool
+    /// Whether this person may keep an order of their own, which takes a shared list.
+    let canChangeOwnOrder: Bool
+    /// Nil until two people have placed movies in their own orders.
+    let everyonesOrder: EveryonesOrder?
 
-    public init(watchlist: WatchlistSummary, items: [WatchlistItem]) {
+    init(
+        watchlist: WatchlistSummary, items: [WatchlistItem], canChangeOrder: Bool = false,
+        canChangeOwnOrder: Bool = false, everyonesOrder: EveryonesOrder? = nil
+    ) {
         self.watchlist = watchlist
         self.items = items
+        self.canChangeOrder = canChangeOrder
+        self.canChangeOwnOrder = canChangeOwnOrder
+        self.everyonesOrder = everyonesOrder
+    }
+
+    /// Whether anyone has placed a movie in the list's own order.
+    var isArranged: Bool { isArranged(.list) }
+
+    /// Whether that order exists, so that it can be shown.
+    func isArranged(_ order: ListOrderKind) -> Bool {
+        order == .everyones ? everyonesOrder != nil : items.contains { $0.isPlaced(in: order) }
+    }
+
+    func canChange(_ order: ListOrderKind) -> Bool {
+        switch order {
+        case .list: canChangeOrder
+        case .own: canChangeOwnOrder
+        case .everyones: false
+        }
+    }
+
+    /// What the list opens on. Never everyone's order.
+    var openingSort: WatchlistSort {
+        isArranged(.list) ? .custom : isArranged(.own) ? .own : .releaseSoonest
+    }
+
+    /// The sorts in the menu. An order is there once it exists. Where only one
+    /// is possible, choosing it is also how it is started.
+    var offeredSorts: [WatchlistSort] {
+        WatchlistSort.allCases.filter { sort in
+            guard let order = sort.order else { return true }
+            return isArranged(order) || (order == .list && canChangeOrder && !canChangeOwnOrder)
+        }
+    }
+
+    /// The orders this person can make or change.
+    var changeableOrders: [ListOrderKind] { ListOrderKind.allCases.filter(canChange) }
+
+    /// Whether the menu needs a way to start an order that isn't in it yet.
+    var offersNewOrder: Bool {
+        canChangeOwnOrder && !changeableOrders.allSatisfy(isArranged)
     }
 }

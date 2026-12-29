@@ -1,7 +1,7 @@
 import Foundation
 import Observation
 
-/// Whether this phone tells the signed-in person about their movie plans.
+/// Whether this phone tells the signed-in person about their movie plans and votes.
 ///
 /// The phone keeps each account's choice, and which account the server last
 /// confirmed. Apple's device token is as private as a password: it is only ever
@@ -19,6 +19,9 @@ final class PlanNotifications {
     /// Nil while the person hasn't chosen.
     private var choice: Bool?
     private var account: UUID?
+    /// Who the server last sent this phone's notifications to, also after they
+    /// were signed out. Only in memory.
+    @ObservationIgnored private(set) var lastRecipient: UUID?
 
     private let apiClient: APIClient
     private let system: NotificationSystem
@@ -52,7 +55,7 @@ final class PlanNotifications {
     /// Whether notifications arrive, which takes both the person and iOS.
     var isOn: Bool { account != nil && choice == true && permission == .allowed }
 
-    /// Whether the Friends tab should offer them. Someone who said yes on a phone
+    /// Whether the Friends tab and a vote should offer them. Someone who said yes on a phone
     /// that this one was restored from hasn't been asked by iOS here.
     var shouldOffer: Bool {
         guard account != nil, !isAsking, let permission else { return false }
@@ -140,6 +143,7 @@ final class PlanNotifications {
     func forget() {
         guard let previousAccount else { return }
         choices[previousAccount.uuidString] = nil
+        lastRecipient = nil
     }
 
     // MARK: - Private
@@ -154,6 +158,7 @@ final class PlanNotifications {
         system.clear()
         token = nil
         isSent = false
+        if let confirmed = defaults.string(forKey: Self.confirmedKey) { lastRecipient = UUID(uuidString: confirmed) }
         defaults.removeObject(forKey: Self.confirmedKey)
     }
 

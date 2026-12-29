@@ -12,13 +12,13 @@ const SWITCH = 'h-6 w-11 shrink-0 cursor-pointer appearance-none rounded-full bg
   + 'before:m-0.5 before:block before:size-5 before:rounded-full before:bg-white before:transition-transform '
   + 'checked:bg-accent checked:before:translate-x-5 forced-colors:appearance-auto';
 
-const getLists = () => sendFriends<{ lists: CountableList[] }>('GET', '/lists');
-
-/** Which of the person's lists count as movies they want to see. */
-export function ListsThatCount({ initialLists, onGone, place }: {
+/** Which of the person's lists count as movies they want to see, in one circle. */
+export function ListsThatCount({ circlePath, initialLists, onGone, place }: {
+  /** Where requests about this circle go. */
+  circlePath: string;
   /** Null when they couldn't be loaded. */
   initialLists: CountableList[] | null;
-  /** The person turned out to be in no circle. */
+  /** The person turned out to be not in this circle. */
   onGone: () => void;
   place: Place;
 }) {
@@ -36,6 +36,8 @@ export function ListsThatCount({ initialLists, onGone, place }: {
     if (lists?.some(({ counts }) => counts)) answerListsQuestion({ accountId, memberId });
   }, [accountId, lists, memberId]);
 
+  const getLists = () => sendFriends<{ lists: CountableList[] }>('GET', `${circlePath}/lists`);
+
   async function load() {
     setIsLoading(true);
     setErrorMessage(null);
@@ -48,7 +50,9 @@ export function ListsThatCount({ initialLists, onGone, place }: {
   }
 
   async function save({ id, name }: CountableList, counts: boolean) {
-    const answer = await sendFriends('PUT', `/lists/${encodeURIComponent(id)}`, { counts });
+    const answer = await sendFriends(
+      'PUT', `${circlePath}/lists/${encodeURIComponent(id)}`, { counts },
+    );
 
     if (answer.ok) {
       setLists((current) => current && current.map((list) => (

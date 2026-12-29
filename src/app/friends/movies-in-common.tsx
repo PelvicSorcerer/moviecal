@@ -8,9 +8,9 @@ import type { CircleView, SharedMovie } from '../../lib/friends';
 import { moviePageHref } from '../../lib/movie-page';
 import { Alert, Badge, Button, ButtonLink, Card, MovieCard } from '../ui';
 import { useLocalToday } from '../watchlist/use-local-today';
+import { circleHref, circleListsHref } from './circle-href';
 import { lookAtMovies, type Place } from './friends-memory';
 
-const LISTS_HREF = '/friends/circle#lists-that-count';
 const GROUPS = ['in-theaters', 'coming', 'released', 'undated'] as const;
 
 /** In theaters, then coming ones by date, then the rest, newest first, as in the app. */
@@ -47,7 +47,7 @@ function describeWho({ members }: CircleView, memberIds: string[]): string | nul
 }
 
 /** Asks once which lists count. */
-export function ListsQuestion({ onDismiss }: { onDismiss: () => void }) {
+export function ListsQuestion({ circleId, onDismiss }: { circleId: string; onDismiss: () => void }) {
   return (
     <Card
       as="section"
@@ -55,7 +55,7 @@ export function ListsQuestion({ onDismiss }: { onDismiss: () => void }) {
       description="My Watchlist is always compared. You can compare shared lists too, to find more movies you have in common."
     >
       <div className="flex flex-wrap gap-3">
-        <ButtonLink href={LISTS_HREF} variant="primary">Choose lists</ButtonLink>
+        <ButtonLink href={circleListsHref(circleId)} variant="primary">Choose lists</ButtonLink>
         <Button onClick={onDismiss}>Just My Watchlist</Button>
       </div>
     </Card>
@@ -93,7 +93,7 @@ export function MoviesInCommon({ circle, movies, offersLists, place: { accountId
         title="Invite your friends"
         description="It’s only you here so far. Invite your friends to see which movies you all want to see."
       >
-        <ButtonLink href="/friends/circle" variant="primary">Invite a friend</ButtonLink>
+        <ButtonLink href={circleHref(circle.id)} variant="primary">Invite a friend</ButtonLink>
       </Card>
     );
   }
@@ -144,7 +144,7 @@ export function MoviesInCommon({ circle, movies, offersLists, place: { accountId
                   : 'When a friend wants to see a movie that you want to see too, it shows up here.'}
               </p>
               {offersLists ? (
-                <ButtonLink href={LISTS_HREF} className="mt-4">Choose lists to compare</ButtonLink>
+                <ButtonLink href={circleListsHref(circle.id)} className="mt-4">Choose lists to compare</ButtonLink>
               ) : null}
             </>
           )}

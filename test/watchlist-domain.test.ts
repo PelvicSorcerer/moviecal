@@ -160,8 +160,14 @@ describe('watchlist domain helpers', () => {
         kind: 'shared',
         name: 'Friday movie night',
       }),
+      everyonesOrder: null,
+      listOrder: { arranged: false, canChange: true, onlyOwnerCanChange: false },
+      ownOrder: { arranged: false, canChange: true },
       items: [
         {
+          everyonesPlace: null,
+          listPlace: null,
+          ownPlace: null,
           id: 'watchlist-item-1',
           addedAt: '2026-06-13T05:00:00.000Z',
           movie: {

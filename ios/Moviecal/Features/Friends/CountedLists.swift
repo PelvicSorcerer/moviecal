@@ -1,8 +1,8 @@
 import Foundation
 import Observation
 
-/// The person's shared lists, which of them count as movies they want to see,
-/// and whether the Friends tab has asked them about it.
+/// The person's shared lists, which of them count in one circle as movies they
+/// want to see, and whether the Friends tab has asked them about that circle.
 ///
 /// The phone keeps only that they answered, under their id in the circle, as
 /// `SharedMovies` does. The lists are only in memory.
@@ -14,7 +14,7 @@ final class CountedLists {
 
     enum Outcome {
         case finished
-        /// The server says the person is in no circle.
+        /// The server says the person isn't in this circle.
         case notInCircle
         /// Another call is saving and takes this change along, or the person left.
         case nothingToDo
@@ -31,6 +31,7 @@ final class CountedLists {
     /// The load that joining a circle starts.
     @ObservationIgnored private(set) var firstLoad: Task<Void, Never>?
 
+    private let circle: FriendCircle.ID
     private let apiClient: APIClient
     private let defaults: UserDefaults
     @ObservationIgnored private var membership: String?
@@ -40,7 +41,8 @@ final class CountedLists {
     /// Answers for someone who has since signed out or left are ignored.
     @ObservationIgnored private var visit = 0
 
-    init(apiClient: APIClient, defaults: UserDefaults) {
+    init(circle: FriendCircle.ID, apiClient: APIClient, defaults: UserDefaults) {
+        self.circle = circle
         self.apiClient = apiClient
         self.defaults = defaults
     }
@@ -58,7 +60,8 @@ final class CountedLists {
     /// What the list's switch shows.
     func isOn(_ list: CountableList) -> Bool { wanted[list.id] ?? list.counts }
 
-    func circleChanged(to new: String?) {
+    /// Takes the person's id in the circle, or nil once they aren't in it.
+    func membershipChanged(to new: String?) {
         guard new != membership else { return }
         // They left, or joined again under another id.
         if let membership { save(answered.subtracting([membership])) }
@@ -84,9 +87,10 @@ final class CountedLists {
         isSaving = false
     }
 
-    /// After deleting the account. Others who use this phone are only asked again.
-    func forget() {
-        defaults.removeObject(forKey: Self.key)
+    /// For every circle, after deleting the account. Others who use this phone are
+    /// only asked again.
+    static func forget(in defaults: UserDefaults) {
+        defaults.removeObject(forKey: key)
     }
 
     /// The person chose, also when that is only My Watchlist.
@@ -105,7 +109,7 @@ final class CountedLists {
         errorMessage = nil
         if lists == nil { loadFailed = false }
         do {
-            let loaded = try await apiClient.fetchCountableLists()
+            let loaded = try await apiClient.fetchCountableLists(in: circle)
             guard load == latestLoad else { return }
             show(loaded)
         } catch {
@@ -128,14 +132,14 @@ final class CountedLists {
         var outcome = Outcome.finished
         while let (id, counts) = wanted.first {
             do {
-                try await apiClient.setListCounts(id: id, counts: counts)
+                try await apiClient.setListCounts(counts, for: id, in: circle)
                 guard visit == current else { return .nothingToDo }
                 if let index = lists?.firstIndex(where: { $0.id == id }) { lists?[index].counts = counts }
                 answer()
                 if wanted[id] == counts { wanted[id] = nil }
             } catch {
                 guard visit == current else { return .nothingToDo }
-                let fresh = try? await apiClient.fetchCountableLists()
+                let fresh = try? await apiClient.fetchCountableLists(in: circle)
                 guard visit == current else { return .nothingToDo }
                 if case APIClientError.accessDenied = error { outcome = .notInCircle }
                 failed(error, saving: counts, for: id, fresh: fresh)

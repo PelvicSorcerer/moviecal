@@ -19,6 +19,13 @@ vi.mock('../src/lib/supabase/friends', () => ({
   createSupabaseFriendsRepository: mocks.createSupabaseFriendsRepository,
 }));
 
+import * as namedInviteRoute from '../src/app/api/friends/circles/[circleId]/invite/route';
+import * as namedListRoute from '../src/app/api/friends/circles/[circleId]/lists/[watchlistId]/route';
+import * as namedListsRoute from '../src/app/api/friends/circles/[circleId]/lists/route';
+import * as namedMeRoute from '../src/app/api/friends/circles/[circleId]/me/route';
+import * as namedMemberRoute from '../src/app/api/friends/circles/[circleId]/members/[memberId]/route';
+import * as namedCircleRoute from '../src/app/api/friends/circles/[circleId]/route';
+import * as circlesRoute from '../src/app/api/friends/circles/route';
 import * as inviteRoute from '../src/app/api/friends/invite/route';
 import * as joinRoute from '../src/app/api/friends/join/route';
 import * as listRoute from '../src/app/api/friends/lists/[watchlistId]/route';
@@ -65,6 +72,25 @@ const remove = (memberId: string): Handler => (request) =>
 const choose = (watchlistId: string): Handler => (request) =>
   listRoute.PUT(request, { params: Promise.resolve({ watchlistId }) });
 
+/** The routes of one circle. */
+function routesOf(circleId: string) {
+  const at = <P extends object>(
+    handler: (request: NextRequest, context: { params: Promise<P & { circleId: string }> }) => Promise<Response>,
+    params: P,
+  ): Handler => (request) => handler(request, { params: Promise.resolve({ ...params, circleId }) });
+
+  return {
+    choose: (watchlistId: string) => at(namedListRoute.PUT, { watchlistId }),
+    get: at(namedCircleRoute.GET, {}),
+    invite: at(namedInviteRoute.POST, {}),
+    leave: at(namedMeRoute.DELETE, {}),
+    lists: at(namedListsRoute.GET, {}),
+    remove: (memberId: string) => at(namedMemberRoute.DELETE, { memberId }),
+    rename: at(namedCircleRoute.PATCH, {}),
+    renameMe: at(namedMeRoute.PATCH, {}),
+  };
+}
+
 async function circleOfTwo() {
   await call(ANA, circleRoute.POST, { memberName: 'Ana', name: 'Film club' });
   const { body } = await call(ANA, inviteRoute.POST);
@@ -85,6 +111,15 @@ const EVERY_ROUTE: Array<[string, Handler]> = [
   ['GET lists', listsRoute.GET],
   ['PUT list', choose('x')],
   ['POST join', joinRoute.POST],
+  ['GET circles', circlesRoute.GET],
+  ['GET one circle', routesOf('x').get],
+  ['PATCH one circle', routesOf('x').rename],
+  ['PATCH one circle’s me', routesOf('x').renameMe],
+  ['DELETE one circle’s me', routesOf('x').leave],
+  ['POST one circle’s invite', routesOf('x').invite],
+  ['DELETE one circle’s member', routesOf('x').remove('x')],
+  ['GET one circle’s lists', routesOf('x').lists],
+  ['PUT one circle’s list', routesOf('x').choose('x')],
 ];
 
 describe('the website’s friends routes', () => {
@@ -242,5 +277,77 @@ describe('the website’s friends routes', () => {
 
     expect(response.status).toBe(403);
     expect(response.headers.get('set-cookie')).toContain('new-access');
+  });
+
+  describe('with two circles', () => {
+    let first: string;
+    let second: string;
+    let shared: string;
+
+    beforeEach(async () => {
+      await circleOfTwo();
+      first = world.circleIdOf(ANA);
+      second = await world.repositoryFor(ANA).createAnotherCircle('Family', 'Mum');
+      const { body } = await call(ANA, routesOf(second).invite);
+      await world.repositoryFor(BEN)
+        .joinAnotherCircle(hashWatchlistInviteToken(body.inviteUrl.split('/').pop()), 'Son');
+      shared = world.addSharedList('Friday', [ANA, BEN], [1]);
+    });
+
+    const look = async (circleId: string) => ({
+      ...(await call(ANA, routesOf(circleId).get)).body,
+      ...(await call(ANA, routesOf(circleId).lists)).body,
+    });
+
+    it('lists both, the one joined first at the top', async () => {
+      const { body } = await call(ANA, circlesRoute.GET);
+
+      expect(body.circles.map(({ id, name }: { id: string; name: string }) => [id, name]))
+        .toEqual([[first, 'Film club'], [second, 'Family']]);
+    });
+
+    it.each(['first', 'second'])('changes only the %s when that is the one named', async (which) => {
+      const [named, other] = which === 'first' ? [first, second] : [second, first];
+      const routes = routesOf(named);
+      const before = await look(other);
+
+      expect((await call(ANA, routes.rename, { name: 'Renamed' })).body.circle).toMatchObject({ id: named, name: 'Renamed' });
+      expect((await call(ANA, routes.renameMe, { name: 'Annie' })).body.circle.members[0].name).toBe('Annie');
+      expect((await call(ANA, routes.choose(shared), { counts: true })).status).toBe(204);
+      expect((await look(named)).lists).toEqual([{ counts: true, id: shared, name: 'Friday' }]);
+      expect((await call(ANA, routes.invite)).status).toBe(201);
+      // Someone in the other circle is no member of this one.
+      expect(await call(ANA, routes.remove(world.memberIdOf(BEN, other))))
+        .toMatchObject({ body: { code: 'member_not_found' }, status: 404 });
+      expect((await call(ANA, routes.remove(world.memberIdOf(BEN, named)))).status).toBe(200);
+      expect((await look(named)).circle.members).toHaveLength(1);
+      expect((await call(ANA, routes.leave)).status).toBe(204);
+
+      expect(await look(other)).toEqual(before);
+      expect((await call(ANA, circlesRoute.GET)).body.circles).toHaveLength(1);
+    });
+
+    it('answers the same for somebody else’s circle, a made-up one and no id at all', async () => {
+      const refused = { body: DENIED, status: 403 };
+
+      for (const id of [first, '00000000-0000-4000-8000-00000000dead', 'nothing']) {
+        const routes = routesOf(id);
+        expect(await call(CAL, routes.get)).toEqual({ body: { circle: null, hasInvite: false }, status: 200 });
+        expect(await call(CAL, routes.rename, { name: 'Mine' })).toEqual(refused);
+        expect(await call(CAL, routes.renameMe, { name: 'Cal' })).toEqual(refused);
+        expect(await call(CAL, routes.invite)).toEqual(refused);
+        expect(await call(CAL, routes.remove(world.memberIdOf(BEN, first)))).toEqual(refused);
+        expect(await call(CAL, routes.lists)).toEqual(refused);
+        expect(await call(CAL, routes.choose(shared), { counts: true })).toEqual(refused);
+        expect(await call(CAL, routes.leave)).toEqual({ body: null, status: 204 });
+      }
+      expect((await look(first)).circle.name).toBe('Film club');
+    });
+
+    it('tells only the person in charge of a circle about its link', async () => {
+      expect((await call(ANA, routesOf(second).get)).body.hasInvite).toBe(true);
+      expect((await call(BEN, routesOf(second).get)).body.hasInvite).toBe(false);
+      expect(await call(BEN, routesOf(second).invite)).toEqual({ body: DENIED, status: 403 });
+    });
   });
 });

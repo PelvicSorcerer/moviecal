@@ -75,7 +75,7 @@ final class WatchlistArrangementTests: XCTestCase {
         XCTAssertEqual(
             ids(.releaseSoonest, of: list), ["day-45", "past", "today", "future", "unknown", "day-46", "old"]
         )
-        for sort in WatchlistSort.allCases where sort != .releaseSoonest {
+        for sort in WatchlistSort.allCases where sort != .releaseSoonest && sort.order == nil {
             XCTAssertEqual(groups(sort)[0].count, list.count, "\(sort)")
             XCTAssertEqual(groups(sort)[1], [], "\(sort)")
         }

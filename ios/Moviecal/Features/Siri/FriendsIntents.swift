@@ -10,7 +10,7 @@ struct WhatFriendsWantToSeeIntent: AppIntent {
         """
         Says which movies the person and their MovieCal friends both want to see, and which friends, \
         as in "What do my friends want to see in MovieCal?" It shows interest only, not a plan or \
-        a promise to go. For one movie, use Who Wants to See a Movie instead.
+        a promise to go. Someone in several friends circles hears which circle each friend is in. For one movie, use Who Wants to See a Movie instead.
         """,
         searchKeywords: ["friends", "circle", "together", "in common", "shared interest", "film"]
     )
@@ -32,8 +32,9 @@ struct WhoWantsToSeeMovieIntent: AppIntent {
         """
         Says which of the person's MovieCal friends want to see one movie too, as in "Who wants to \
         see Dune: Part Three in MovieCal?" It works only for movies on the person's own watchlist, \
-        or on a shared list they chose to count for friends. It shows interest only, not a \
-        plan or a promise to go. If several movies fit the title, it answers for each.
+        or on a shared list they chose to compare with their friends' lists. It shows \
+        interest only, not a plan or a promise to go. Someone in several friends circles hears which \
+        circle each friend is in. If several movies fit the title, it answers for each.
         """,
         searchKeywords: ["friends", "circle", "who else", "together", "interested", "film"]
     )

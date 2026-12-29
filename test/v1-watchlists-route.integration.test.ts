@@ -333,6 +333,43 @@ describe('v1 shared watchlist read routes (mobile Bearer surface)', () => {
       expect(body.items.map((item) => item.id)).toEqual([TEST_ITEM_IDS.MATRIX]);
     });
 
+    it('says on every page whether the list is arranged, and keeps the items newest first', async () => {
+      const base = createSharedWatchlistReadRepository();
+      mocks.createSupabaseWatchlistRepository.mockReturnValue(createSharedWatchlistReadRepository({
+        async listItemsForWatchlist(watchlistId) {
+          return (await base.listItemsForWatchlist(watchlistId)).map((row) => (
+            row.id === TEST_ITEM_IDS.INCEPTION
+              ? { ...row, placed_at: '2026-12-29T01:00:00+00:00', placed_roughly: true, position: 4 }
+              : { ...row, placed_at: null, placed_roughly: false, position: null }
+          ));
+        },
+        isListOrderOwnerOnly: async () => true,
+        listOwnPlaces: async () => ({
+          [TEST_ITEM_IDS.INCEPTION]: { placedAt: '2026-12-29T02:00:00+00:00', position: 7, roughly: false },
+        }),
+        readEveryonesOrder: async () => ({
+          itemIds: [TEST_ITEM_IDS.MATRIX, TEST_ITEM_IDS.INCEPTION], orderCount: 2, peopleCount: 3,
+        }),
+      }));
+      const first = await (await readWatchlist(TEST_WATCHLIST_IDS.SHARED, { query: '?limit=2' })).json();
+      const second = await (await readWatchlist(TEST_WATCHLIST_IDS.SHARED, {
+        query: `?limit=2&cursor=${first.page.nextCursor}`,
+      })).json();
+
+      expect([first.listOrder, second.listOrder]).toEqual(Array(2).fill({
+        arranged: true, canChange: true, onlyOwnerCanChange: true,
+      }));
+      expect([first.ownOrder, second.ownOrder]).toEqual(Array(2).fill({ arranged: true, canChange: true }));
+      expect([first.everyonesOrder, second.everyonesOrder]).toEqual(Array(2).fill({ orderCount: 2, peopleCount: 3 }));
+      expect(first.items.map((item: { id: string }) => item.id)).toEqual([NEWEST_SHARED_ITEM_ID, TEST_ITEM_IDS.MATRIX]);
+      expect(second.items).toEqual([expect.objectContaining({
+        everyonesPlace: 2,
+        id: TEST_ITEM_IDS.INCEPTION,
+        listPlace: { placedAt: '2026-12-29T01:00:00.000Z', position: 4, roughly: true },
+        ownPlace: { placedAt: '2026-12-29T02:00:00.000Z', position: 7, roughly: false },
+      })]);
+    });
+
     it('pages items with an opaque cursor', async () => {
       const firstPage = await readWatchlist(TEST_WATCHLIST_IDS.SHARED, {
         query: '?limit=2',

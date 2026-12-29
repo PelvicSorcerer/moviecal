@@ -1,7 +1,8 @@
 import SwiftUI
 
-/// The circle's own screen: who is in it, inviting, names and leaving.
+/// One circle's own screen: who is in it, inviting, names and leaving.
 struct CircleView: View {
+    let id: FriendCircle.ID
     let viewModel: FriendsViewModel
     let onLists: () -> Void
     let onRename: () -> Void
@@ -12,15 +13,19 @@ struct CircleView: View {
 
     var body: some View {
         // Empty for a moment while the screen closes, once the circle is gone.
-        if let circle = viewModel.circle {
+        if let circle = viewModel.circle(id) {
             CircleContentView(
                 circle: circle,
-                invite: viewModel.invite,
-                activity: viewModel.activity,
-                notice: viewModel.notice,
-                errorMessage: viewModel.errorMessage,
+                invite: viewModel.link(to: id).invite,
+                activity: viewModel.activity(in: id),
+                notice: viewModel.notice(in: id),
+                errorMessage: viewModel.errorMessage(in: id),
                 onInvite: {
-                    if viewModel.mayHaveSentLink { ask(.replaceLink) } else { Task { await viewModel.makeLink() } }
+                    if viewModel.link(to: id).mayHaveBeenSent {
+                        ask(.replaceLink)
+                    } else {
+                        Task { await viewModel.makeLink(to: id) }
+                    }
                 },
                 onLists: onLists,
                 onRename: onRename,
@@ -47,9 +52,9 @@ struct CircleView: View {
 
     private func act(on question: CircleQuestion) async {
         switch question {
-        case .replaceLink: await viewModel.makeLink()
-        case .remove(let member): await viewModel.remove(member)
-        case .leave: await viewModel.leave()
+        case .replaceLink: await viewModel.makeLink(to: id)
+        case .remove(let member): await viewModel.remove(member, from: id)
+        case .leave: await viewModel.leave(id)
         }
     }
 }
@@ -121,18 +126,7 @@ struct CircleContentView: View {
                 }
             }
             if circle.isInCharge { inviteSection }
-            Section {
-                Button(action: onLists) {
-                    HStack {
-                        Text("Lists That Count").foregroundStyle(Color.primary)
-                        Spacer()
-                        RowChevron()
-                    }
-                }
-                .accessibilityIdentifier("circle.lists")
-            } footer: {
-                Text("Choose which of your lists have movies you want to see.")
-            }
+            listsSection
             Section {
                 Button("Change Your Name", action: onChangeName)
                     .accessibilityIdentifier("circle.change-name")
@@ -150,6 +144,21 @@ struct CircleContentView: View {
         }
         .disabled(activity != nil)
         .refreshable { await onRefresh() }
+    }
+
+    private var listsSection: some View {
+        Section {
+            Button(action: onLists) {
+                HStack {
+                    Text("Lists to Compare").foregroundStyle(Color.primary)
+                    Spacer()
+                    RowChevron()
+                }
+            }
+            .accessibilityIdentifier("circle.lists")
+        } footer: {
+            Text("Choose which of your lists to compare with your circle’s.")
+        }
     }
 
     private func row(_ member: FriendCircle.Member) -> some View {

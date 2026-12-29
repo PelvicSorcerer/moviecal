@@ -261,6 +261,19 @@ final class PlanNotificationsTests: XCTestCase {
         XCTAssertFalse(phone.isRegistered)
     }
 
+    func testKnowsWhoItLastGotNotificationsFor() async {
+        let first = await launchTurnedOn()
+        XCTAssertNil(first.lastRecipient)
+        // A session that ended while the app was closed.
+        let notifications = await launch(as: nil)
+        XCTAssertEqual(notifications.lastRecipient, ana)
+        await signIn(notifications, as: ana)
+        XCTAssertEqual(notifications.lastRecipient, ana)
+        notifications.accountChanged(to: nil)
+        notifications.forget()
+        XCTAssertNil(notifications.lastRecipient)
+    }
+
     func testDeletingAnAccountForgetsOnlyItsChoice() async {
         let notifications = await launchTurnedOn()
         await signIn(notifications, as: ben)
