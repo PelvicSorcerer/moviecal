@@ -94,6 +94,15 @@ final class MoviesInSeveralCirclesTests: XCTestCase {
         XCTAssertEqual(lines(viewModel), ["1 Family: Jo"])
     }
 
+    func testWhatWasKnownInACircleTheyLeftIsNotMentioned() async {
+        server.common["c1"] = .init(movies: [1: ["Sam"]], known: [1])
+        let viewModel = await launch()
+        XCTAssertTrue(MovieInCommon.haveKnown(viewModel.shared.movies ?? [], in: viewModel.circles))
+        await viewModel.leave("c1")
+        XCTAssertEqual(viewModel.shared.movies?.map(\.movie.tmdbId), [1], "Still the answer from before")
+        XCTAssertFalse(MovieInCommon.haveKnown(viewModel.shared.movies ?? [], in: viewModel.circles))
+    }
+
     func testTheOrderIsTheSameWhicheverCircleHasTheMovie() {
         func movie(_ id: Int, _ date: String?, in circle: String) -> MovieInCommon {
             MovieInCommon(

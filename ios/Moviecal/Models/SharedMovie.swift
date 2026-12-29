@@ -32,6 +32,12 @@ struct MovieInCommon: Decodable, Equatable {
             SharedMovie(movie: movie, memberIds: $0.memberIds, alreadyKnown: $0.alreadyKnown)
         }
     }
+
+    /// Whether any are left out because everyone in one of these circles knows.
+    /// Movies loaded earlier may still name a circle the person has left.
+    static func haveKnown(_ movies: [MovieInCommon], in circles: [FriendCircle]) -> Bool {
+        circles.contains { circle in movies.contains { $0.shared(in: circle.id)?.alreadyKnown == true } }
+    }
 }
 
 /// Someone who wants to see a movie too, as the movie page shows them. The name

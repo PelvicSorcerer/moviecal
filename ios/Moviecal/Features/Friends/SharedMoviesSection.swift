@@ -47,7 +47,7 @@ struct SharedMoviesSection: View {
                 let rows = MovieInCommonRow.rows(for: movies, in: circles, new: newIds, today: today)
                 if rows.isEmpty, !loadFailed {
                     Text(
-                        movies.flatMap(\.circles).contains(where: \.alreadyKnown)
+                        MovieInCommon.haveKnown(movies, in: circles)
                             ? "The movies you have in common so far are all on lists you share. Others show up here."
                             : "When a friend wants to see a movie that you want to see too, it shows up here."
                     )
