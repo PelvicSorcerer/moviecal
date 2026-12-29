@@ -196,7 +196,8 @@ final class WatchlistDetailViewModel {
 
     /// Without a placed movie there is no order to show, except while making one.
     private func settleOrder() {
-        guard case .loaded(let detail) = state else { return }
+        // What the server has, so a removal that may still fail doesn't count.
+        guard let detail = serverDetail else { return }
         if !detail.canChangeOrder { isArranging = false }
         if arrangement.sort == .custom, !detail.isArranged, !isArranging, pendingChanges.isEmpty {
             arrangement.sort = .releaseSoonest

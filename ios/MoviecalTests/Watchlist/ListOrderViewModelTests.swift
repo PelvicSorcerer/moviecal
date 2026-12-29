@@ -145,6 +145,18 @@ final class ListOrderViewModelTests: XCTestCase {
         XCTAssertEqual(viewModel.arrangement.sort, .releaseSoonest)
     }
 
+    func testAFailedRemovalOfTheOnlyPlacedMovieKeepsTheOrder() async {
+        let viewModel = await opened([Movie(id: "a", position: 1), Movie(id: "b")])
+        guard case .loaded(let detail) = viewModel.state, let a = detail.items.first(where: { $0.id == "a" })
+        else { return XCTFail("Not loaded") }
+        failures = [1: 500]
+
+        await viewModel.remove(item: a)
+
+        XCTAssertEqual(order(viewModel), "a|b")
+        XCTAssertEqual(viewModel.arrangement.sort, .custom)
+    }
+
     func testChoosingCustomOrderOnAnUnarrangedListStartsArranging() async {
         let viewModel = await opened(unarranged)
 
