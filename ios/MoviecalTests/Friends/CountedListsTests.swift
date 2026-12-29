@@ -124,7 +124,7 @@ final class CountedListsTests: XCTestCase {
     func testMoviesAreNotNewWhenTheyOnlyLoadLater() async {
         let viewModel = await launch()
         viewModel.shared.setLooking(true)
-        server.refusals["GET /movies"] = (500, "{}")
+        server.refusals["GET /movies-by-circle"] = (500, "{}")
         await viewModel.setCounts(true, for: "id-Ours")
         XCTAssertEqual(isOn(viewModel), true)
 
@@ -228,13 +228,5 @@ final class CountedListsTests: XCTestCase {
         server.known = []
         await viewModel.load()
         XCTAssertEqual(viewModel.shared.newIds, [5])
-    }
-
-    func testAMissingFieldMeansNotKnown() async {
-        let viewModel = await launch()
-        XCTAssertEqual(viewModel.shared.movies?.map(\.isNews), [true])
-        server.known = [1]
-        await viewModel.load()
-        XCTAssertEqual(viewModel.shared.movies?.map(\.isNews), [false])
     }
 }

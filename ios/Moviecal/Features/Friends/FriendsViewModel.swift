@@ -47,11 +47,9 @@ final class FriendsViewModel {
     private var latestNotice: Message?
     private var latestError: Message?
 
-    // Movies and lists still know only the first circle (MOV-699).
-
-    /// The movies they all want to see.
+    /// The movies in common in all circles.
     let shared: SharedMovies
-    /// Which shared lists count for that.
+    /// Which shared lists count for that, still only in the first circle (MOV-699).
     let lists: CountedLists
     /// The plans in all circles.
     let plans: MoviePlans
@@ -85,7 +83,7 @@ final class FriendsViewModel {
         if case .inCircles(let circles) = state { circles } else { [] }
     }
 
-    /// The first circle, which movies and lists go by.
+    /// The first circle, which lists go by.
     var circle: FriendCircle? { circles.first }
 
     func circle(_ id: FriendCircle.ID) -> FriendCircle? { circles.first { $0.id == id } }
@@ -133,23 +131,21 @@ final class FriendsViewModel {
     func load() async {
         guard activities.isEmpty else { return }
         if state == .failed { state = .loading }
-        let (known, plansLoad) = (shared.membership, plans.firstLoad)
+        let (moviesLoad, listsLoad, plansLoad) = (shared.firstLoad, lists.firstLoad, plans.firstLoad)
         await refresh()
         async let loadedPlans: Void = loadPlans(unlessBegunSince: plansLoad)
-        if shared.membership == known {
-            async let loadedLists: Void = lists.load()
-            await shared.load()
-            await loadedLists
-        } else {
-            await shared.firstLoad?.value
-            await lists.firstLoad?.value
-        }
+        async let loadedLists: Void = loadLists(unlessBegunSince: listsLoad)
+        if shared.firstLoad == moviesLoad { await shared.load() } else { await shared.firstLoad?.value }
+        await loadedLists
         await loadedPlans
         // Someone joined in between, so their name isn't known yet.
-        let ids = Set(circle?.members.map(\.id) ?? [])
-        if circle != nil, shared.movies?.contains(where: { !ids.isSuperset(of: $0.memberIds) }) == true {
-            await refresh(keepingNotice: true)
-        }
+        let ids = Set(circles.flatMap(\.members).map(\.id))
+        let named = shared.movies?.flatMap(\.circles).flatMap(\.memberIds) ?? []
+        if !circles.isEmpty, !ids.isSuperset(of: named) { await refresh(keepingNotice: true) }
+    }
+
+    private func loadLists(unlessBegunSince known: Task<Void, Never>?) async {
+        if lists.firstLoad == known { await lists.load() } else { await lists.firstLoad?.value }
     }
 
     /// Joining a circle has already begun a load.
@@ -194,12 +190,12 @@ final class FriendsViewModel {
 
     /// Turns a shared list on or off, then shows the movies that go with it.
     func setCounts(_ counts: Bool, for id: CountableList.ID) async {
-        guard lists.lists?.contains(where: { $0.id == id }) == true else { return }
-        shared.listsWillChange()
+        guard let circle, lists.lists?.contains(where: { $0.id == id }) == true else { return }
+        shared.listsWillChange(in: circle.id)
         let outcome = await lists.set(counts, for: id)
         if outcome == .nothingToDo { return }
         if outcome == .notInCircle { await refresh() }
-        await shared.listsChanged()
+        await shared.listsChanged(in: circle.id)
     }
 
     // MARK: - Starting, joining and names
@@ -427,10 +423,10 @@ final class FriendsViewModel {
             latestNotice = nil
         }
         state = new.isEmpty ? .noCircle : .inCircles(new)
-        let membership = circle?.you?.id
-        shared.circleChanged(to: membership)
-        lists.circleChanged(to: membership)
-        plans.circlesChanged(to: new.reduce(into: [:]) { $0[$1.id] = $1.you?.id })
+        let memberships = new.reduce(into: [:]) { $0[$1.id] = $1.you?.id }
+        shared.circlesChanged(to: memberships)
+        lists.circleChanged(to: circle?.you?.id)
+        plans.circlesChanged(to: memberships)
     }
 }
 

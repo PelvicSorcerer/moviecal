@@ -25,7 +25,7 @@ final class SharedMoviesTests: XCTestCase {
     }
 
     private func rows(_ viewModel: FriendsViewModel) -> [SharedMovieRow] {
-        viewModel.circle.map { SharedMovieRow.rows(for: viewModel.shared.movies ?? [], in: $0) } ?? []
+        MovieInCommonRow.rows(for: viewModel.shared.movies ?? [], in: viewModel.circles).map(\.first)
     }
 
     // MARK: - Rows
@@ -104,7 +104,7 @@ final class SharedMoviesTests: XCTestCase {
 
     func testAFailedLoadOffersRetryAndKeepsTheCircle() async {
         server.movies = [1: ["Sam"]]
-        server.refusals["GET /movies"] = (500, "{}")
+        server.refusals["GET /movies-by-circle"] = (500, "{}")
         let viewModel = await launch()
         XCTAssertTrue(viewModel.shared.loadFailed)
         XCTAssertNotNil(viewModel.circle)
