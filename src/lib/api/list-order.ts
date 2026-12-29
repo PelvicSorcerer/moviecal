@@ -8,6 +8,7 @@ import {
   placeItemInListOrder,
   placeItemsLastInListOrder,
   unplaceItemInListOrder,
+  type ChangeableOrder,
   type WatchlistRepository,
 } from '../watchlist';
 import { withHiddenUnauthorizedAccess } from './member-access';
@@ -27,32 +28,32 @@ async function readBodyFields(request: Request): Promise<Record<string, unknown>
 
 const noContent = () => new NextResponse(null, { status: 204 });
 
-export const placeItem = (watchlistId: string, itemId: string): ListOrderOperation =>
+export const placeItem = (order: ChangeableOrder, watchlistId: string, itemId: string): ListOrderOperation =>
   async (repository, request) => {
     const { afterItemId, roughly } = await readBodyFields(request);
-    await placeItemInListOrder({ afterItemId, itemId, repository, roughly, watchlistId });
+    await placeItemInListOrder({ afterItemId, itemId, order, repository, roughly, watchlistId });
 
     return noContent();
   };
 
-export const unplaceItem = (watchlistId: string, itemId: string): ListOrderOperation =>
+export const unplaceItem = (order: ChangeableOrder, watchlistId: string, itemId: string): ListOrderOperation =>
   async (repository) => {
-    await unplaceItemInListOrder({ itemId, repository, watchlistId });
+    await unplaceItemInListOrder({ itemId, order, repository, watchlistId });
 
     return noContent();
   };
 
-export const placeItemsLast = (watchlistId: string): ListOrderOperation =>
+export const placeItemsLast = (order: ChangeableOrder, watchlistId: string): ListOrderOperation =>
   async (repository, request) => {
     const { itemIds } = await readBodyFields(request);
-    const placedCount = await placeItemsLastInListOrder({ itemIds, repository, watchlistId });
+    const placedCount = await placeItemsLastInListOrder({ itemIds, order, repository, watchlistId });
 
     return NextResponse.json({ placedCount });
   };
 
-export const clearOrder = (watchlistId: string): ListOrderOperation =>
+export const clearOrder = (order: ChangeableOrder, watchlistId: string): ListOrderOperation =>
   async (repository) => {
-    await clearListOrder({ repository, watchlistId });
+    await clearListOrder({ order, repository, watchlistId });
 
     return noContent();
   };

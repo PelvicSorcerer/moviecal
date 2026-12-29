@@ -5,10 +5,10 @@ import { withListOrderWebActor } from '../../../../lib/api/list-order-web';
 
 /** Places several movies after the last placed one. */
 export async function POST(request: NextRequest) {
-  return withListOrderWebActor(request, placeItemsLast);
+  return withListOrderWebActor(request, (watchlistId) => placeItemsLast('list', watchlistId));
 }
 
 /** Clears the list's order, for everyone on it. */
 export async function DELETE(request: NextRequest) {
-  return withListOrderWebActor(request, clearOrder);
+  return withListOrderWebActor(request, (watchlistId) => clearOrder('list', watchlistId));
 }
