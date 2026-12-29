@@ -30,7 +30,7 @@ final class SharedMoviesTests: XCTestCase {
 
     // MARK: - Rows
 
-    private let circle = FriendCircle(name: "Crew", isInCharge: false, members: [
+    private let circle = FriendCircle(id: "c1", name: "Crew", isInCharge: false, members: [
         .init(id: "s", name: "Sam", isYou: false), .init(id: "a", name: "Ana", isYou: true),
         .init(id: "p", name: "Priya", isYou: false),
     ])

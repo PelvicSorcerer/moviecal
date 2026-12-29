@@ -681,6 +681,36 @@ describe('theater checks migration (MOV-685)', () => {
   });
 });
 
+describe("tonight's vote migration (MOV-714)", () => {
+  const sql = readFileSync('supabase/migrations/20261229010000_mov_714_tonights_vote.sql', 'utf8');
+  const list = (pattern: RegExp) => [...(sql.match(pattern)?.[1] ?? '').matchAll(/public\.(\w+)\(/g)]
+    .map(([, name]) => name);
+
+  it('only adds: it changes no existing table, function, or row, and adds no trigger', () => {
+    expect(sql).not.toMatch(/^(drop|update|delete|truncate|insert)\b|create or replace|create trigger/im);
+    const tables = ['watchlist_member_names', 'watchlist_votes', 'watchlist_vote_people', 'watchlist_picks'];
+    expect(sql.match(/(?<=^create table public\.)\w+/gm)).toEqual(tables);
+    expect(sql.match(/(?<=^alter table public\.)\w+/gm)).toEqual(tables);
+  });
+
+  it('gives clients no table, and the server no answers', () => {
+    expect(sql).not.toMatch(/^create policy|on table .*\s+to (anon|authenticated)/m);
+    expect(sql.match(/^revoke all on table .* from public, anon, authenticated, service_role;$/gm)).toHaveLength(4);
+    expect(sql).toMatch(/grant select \(vote_id, membership_id, user_id, finished_at\)\s+on table public\.watchlist_vote_people/);
+    expect(sql).not.toContain('grant select on table public.watchlist_vote_people');
+  });
+
+  it('opens only the functions that check the caller', () => {
+    const created = [...sql.matchAll(/^create function public\.(\w+)\(/gm)].map(([, name]) => name);
+    const definers = [...sql.matchAll(/^create function public\.(\w+)\((?:(?!^\$\$)[\s\S])*?^security definer$/gm)]
+      .map(([, name]) => name);
+    expect(list(/^revoke all on function([\s\S]*?)from public, anon, authenticated, service_role;/m)).toEqual(created);
+    expect(list(/^grant execute on function([\s\S]*?)to authenticated;/m)).toEqual(definers);
+    expect(definers).toHaveLength(10);
+    expect(sql.match(/^set search_path = ''$/gm)).toHaveLength(created.length);
+  });
+});
+
 describe('custom list order migration (MOV-706)', () => {
   const sql = readFileSync('supabase/migrations/20261229030000_mov_706_custom_list_order.sql', 'utf8');
   const names = (pattern: RegExp) => [...(sql.match(pattern)?.[1] ?? '').matchAll(/public\.(\w+)\(/g)]

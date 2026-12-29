@@ -8,7 +8,7 @@ extension AppShellSnapshotTests {
     private typealias Make = ShowtimesFixtures
 
     private static let planCircle = FriendCircle(
-        name: "Friday Crew", isInCharge: true,
+        id: "c1", name: "Friday Crew", isInCharge: true,
         members: ["Adam", "Sam", "Priya", "Leo", "Nina"].map { .init(id: $0, name: $0, isYou: $0 == "Adam") }
     )
 

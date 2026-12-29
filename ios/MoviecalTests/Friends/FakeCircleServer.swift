@@ -1,17 +1,44 @@
 import Foundation
 @testable import Moviecal
 
-/// Answers the friends requests for one made-up circle. The person is `m1`.
+/// Answers the friends requests for the made-up circles of one person.
 final class FakeCircleServer {
+    struct Circle {
+        let id: String
+        var name: String
+        /// The person's own name here.
+        var you: String
+        /// Everyone's names, longest in the circle first.
+        var members: [String]
+        var hasLink = false
+
+        /// Someone in two circles has an id in each.
+        func id(of member: String) -> String { id == "c1" ? "id-\(member)" : "\(id)-\(member)" }
+    }
+
     static let link = "https://moviecal.pelvicsorcerer.com/friends/join/made-up-token-for-tests"
 
-    /// The people in the circle, longest first, or nil for no circle.
-    var members: [String]?
-    var name = "Friday Crew"
+    /// The one joined first is at the top.
+    var circles: [Circle] = []
+    /// The people in the first circle, or nil for no circle.
+    var members: [String]? {
+        get { circles.first?.members }
+        set {
+            guard let newValue else { return circles = [] }
+            if circles.isEmpty { circles = [Circle(id: "c1", name: "Friday Crew", you: "Ana", members: [])] }
+            circles[0].members = newValue
+        }
+    }
+    var name: String {
+        get { circles[0].name }
+        set { circles[0].name = newValue }
+    }
+    var you: String {
+        get { circles[0].you }
+        set { circles[0].you = newValue }
+    }
     /// The circle that the link is to.
     var invitedTo = "Friday Crew"
-    var you = "Ana"
-    var hasLink = false
     var alreadyJoined = false
     /// TMDb ids of the movies in common, each with the friends who share it.
     var movies: [Int: [String]] = [:]
@@ -65,9 +92,13 @@ final class FakeCircleServer {
     }
 
     private func answer(_ key: String, _ body: [String: String]) -> String {
+        let path = key.split(separator: "/", omittingEmptySubsequences: false).map(String.init)
+        if path.count > 2, path[1] == "circles" { return answer(path, body) }
         switch key {
         case "GET ":
             break
+        case "GET /circles":
+            return #"{ "circles": [\#(circles.map(json).joined(separator: ","))] }"#
         case "GET /plans":
             return #"{ "plans": [] }"#
         case "GET /movies":
@@ -90,36 +121,53 @@ final class FakeCircleServer {
             return ""
         case "POST ":
             (members, you, name) = ([body["memberName"]!], body["memberName"]!, body["name"]!)
-        case "PATCH ":
-            name = body["name"]!
-        case "PATCH /me":
-            members = members?.map { $0 == you ? body["name"]! : $0 }
-            you = body["name"]!
-        case "DELETE /me":
-            members = nil
-            return ""
-        case "POST /invite":
-            hasLink = true
-            return invite
         case "POST /preview":
             let names = #"["Sam", "Priya", "Leo", "Nina"]"#
             return #"{ "alreadyJoined": \#(alreadyJoined), "circle": { "name": "\#(invitedTo)", "memberNames": \#(names) } }"#
         case "POST /join":
             (members, you) = (["Sam", body["memberName"]!], body["memberName"]!)
         default:
-            members?.removeAll { "DELETE /members/id-\($0)" == key }
-            return #"{ "invite": \#(hasLink ? invite : "null") }"#
+            break
         }
-        return #"{ "joined": true, "circle": \#(circle) }"#
+        return #"{ "joined": true, "circle": \#(circles.first.map(json) ?? "null") }"#
     }
 
-    private var circle: String {
-        guard let members else { return "null" }
-        let people = members.map {
-            #"{ "id": "id-\#($0)", "name": "\#($0)", "joinedAt": "2026-12-27T03:00:00.000Z", "isYou": \#($0 == you) }"#
+    /// A request that names a circle, as `["PATCH ", "circles", "c1", "me"]`.
+    private func answer(_ path: [String], _ body: [String: String]) -> String {
+        guard let index = circles.firstIndex(where: { $0.id == path[2] }) else { return "" }
+        var circle = circles[index]
+        switch path[0] + path.dropFirst(3).prefix(1).joined() {
+        case "DELETE me":
+            circles.remove(at: index)
+            return ""
+        case "POST invite":
+            circle.hasLink = true
+        case "PATCH me":
+            circle.members = circle.members.map { $0 == circle.you ? body["name"]! : $0 }
+            circle.you = body["name"]!
+        case "DELETE members":
+            circle.members = circle.members.filter { circle.id(of: $0) != path[4] }
+        default:
+            circle.name = body["name"]!
+        }
+        circles[index] = circle
+        switch path[0] {
+        case "POST ": return invite
+        case "DELETE ": return #"{ "invite": \#(circle.hasLink ? invite : "null") }"#
+        default: return #"{ "circle": \#(json(circle)) }"#
+        }
+    }
+
+    private func json(_ circle: Circle) -> String {
+        let people = circle.members.map {
+            """
+            { "id": "\(circle.id(of: $0))", "name": "\($0)", "joinedAt": "2026-12-27T03:00:00.000Z",
+              "isYou": \($0 == circle.you) }
+            """
         }
         return """
-        { "name": "\(name)", "isInCharge": \(members.first == you), "members": [\(people.joined(separator: ","))] }
+        { "id": "\(circle.id)", "name": "\(circle.name)", "isInCharge": \(circle.members.first == circle.you),
+          "members": [\(people.joined(separator: ","))] }
         """
     }
 
