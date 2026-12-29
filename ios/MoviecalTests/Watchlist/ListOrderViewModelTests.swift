@@ -17,6 +17,8 @@ final class ListOrderViewModelTests: XCTestCase {
         var everyones: Int?
         var watched = false
         var release = "null"
+        var placedAt = "2026-06-20T00:00:00.000Z"
+        var roughly = false
     }
 
     /// Oldest addition first.
@@ -78,6 +80,10 @@ final class ListOrderViewModelTests: XCTestCase {
         switch (request.httpMethod!, path.hasSuffix("order")) {
         case ("PUT", _):
             order.removeAll { $0 == id }
+            if let moved = movies.firstIndex(where: { $0.id == id }) {
+                movies[moved].placedAt = String(format: "2026-07-01T00:00:00.%03dZ", requests.count)
+                movies[moved].roughly = sent?["roughly"] as? Bool ?? false
+            }
             order.insert(id, at: (sent?["afterItemId"] as? String).map { order.firstIndex(of: $0)! + 1 } ?? 0)
         case ("DELETE", false): order.removeAll { $0 == id }
         case ("POST", _): order += sent?["itemIds"] as? [String] ?? []
@@ -93,7 +99,7 @@ final class ListOrderViewModelTests: XCTestCase {
     private var listBody: String {
         let items = movies.enumerated().reversed().map { index, movie in
             func json(_ position: Int?) -> String {
-                position.map { #"{"position":\#($0),"placedAt":"2026-06-20T00:00:00.000Z","roughly":false}"# } ?? "null"
+                position.map { #"{"position":\#($0),"placedAt":"\#(movie.placedAt)","roughly":\#(movie.roughly)}"# } ?? "null"
             }
             return #"{"id":"\#(movie.id)","addedAt":"2026-06-1\#(index)T05:00:00.000Z","watchedAt":\#(movie.watched ? #""2026-06-20T00:00:00.000Z""# : "null")"#
                 + (knowsOrders ? #","listPlace":\#(json(movie.position))"# : "")
