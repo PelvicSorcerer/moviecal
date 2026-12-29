@@ -59,6 +59,7 @@ struct OrderBottomBar<Buttons: View>: View {
             .buttonBorderShape(.capsule)
             // Larger, they would cover the movies.
             .dynamicTypeSize(...DynamicTypeSize.accessibility2)
+            .frame(maxWidth: .infinity)
             .padding(EdgeInsets(top: 10, leading: 20, bottom: 12, trailing: 20))
             .background(.bar)
     }
@@ -138,7 +139,7 @@ struct OrderRoundDoneView: View {
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6)) : AnyLayout(HStackLayout(spacing: 12))
         return layout {
             Text("\(number)").monospacedDigit().foregroundStyle(.secondary).frame(minWidth: 26, alignment: .trailing)
-            OrderPoster(movie: item.movie).frame(width: 36)
+            OrderPoster(movie: item.movie).frame(width: typeSize.isAccessibilitySize ? 80 : 44)
             Text(verbatim: item.movie.title).font(.body.weight(.medium))
             if !typeSize.isAccessibilitySize { Spacer(minLength: 0) }
             if changedIds.contains(item.id) {
