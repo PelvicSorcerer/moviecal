@@ -12,7 +12,7 @@ enum SiriError: Error, Equatable, CustomLocalizedStringResourceConvertible {
     case tooManyLookups
     case notOnLists, notOnThatList, notOnWatchlist, notOnCountedLists, noSuchList, listUnavailable, listReadOnly, listsShareName
     case noZipCode, notInTheaters, pastDay
-    case watchedNotMoved, orderReadOnly, orderChanged
+    case watchedNotMoved, orderReadOnly, orderChanged, ownOrderChanged
     case listNameBlank, listNameTooLong, listUnconfirmed
     case noListToVoteOn, nobodyToVoteWith, voteNeedsSharedList
     case noPlans, noPlanForMovie, planGone, planTimePicked, planTimePast, planChanged, plansLookAlike
@@ -37,6 +37,7 @@ enum SiriError: Error, Equatable, CustomLocalizedStringResourceConvertible {
         case .watchedNotMoved: "You've marked that movie as watched, so it can't be moved."
         case .orderReadOnly: "You can see that list, but you can't change its order."
         case .orderChanged: "The list's order changed in the meantime, so nothing moved. Ask me again."
+        case .ownOrderChanged: "Your order changed in the meantime, so nothing moved. Ask me again."
         case .noZipCode:
             "MovieCal needs your ZIP code first. In the app, tap Showtimes on a movie that's in theaters and enter it."
         case .notInTheaters:

@@ -41,10 +41,14 @@ struct WhatsOnListIntent: AppIntent {
     static let description = IntentDescription(
         """
         Says how many movies are left to watch on one of the person's MovieCal lists and names the \
-        first ones in the list's own order, or the latest added if nobody has put it in order. It \
-        doesn't change the list.
+        first ones in the order the list opens in, or the latest added if it has none. On a shared \
+        list it can also be asked for the list order, the person's own order or everyone's order, \
+        as in "What's first in my order on Movie Night?" It doesn't change the list.
         """,
-        searchKeywords: ["watchlist", "to watch", "saved movies", "film", "read my list", "how many", "what's first", "top of my list"]
+        searchKeywords: [
+            "watchlist", "to watch", "saved movies", "film", "read my list", "how many", "what's first", "top of my list",
+            "my order", "everyone's order",
+        ]
     )
     static let openAppWhenRun = false
     static let authenticationPolicy: IntentAuthenticationPolicy = .requiresLocalDeviceAuthentication
@@ -55,15 +59,26 @@ struct WhatsOnListIntent: AppIntent {
     )
     var list: WatchlistEntity?
 
+    @Parameter(
+        title: "Order",
+        description: """
+        Which order of a shared list to read. Leave empty unless the person says "list order", "my \
+        order" or "everyone's order". "My list" is not an order.
+        """
+    )
+    var order: OrderToRead?
+
     static var parameterSummary: some ParameterSummary {
-        Summary("Say what's on \(\.$list)")
+        Summary("Say what's on \(\.$list)") {
+            \.$order
+        }
     }
 
     @Dependency private var answers: SiriAnswerService
 
     @MainActor
     func perform() async throws -> some IntentResult & ProvidesDialog & ShowsSnippetView {
-        let answer = try await answers.whatsOn(listID: list?.id)
+        let answer = try await answers.whatsOn(listID: list?.id, in: order)
         return .result(dialog: "\(answer.spoken)", view: AnswerCard(answer: answer))
     }
 }
