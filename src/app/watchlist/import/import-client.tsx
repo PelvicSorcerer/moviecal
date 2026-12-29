@@ -6,7 +6,7 @@ import { useRef, useState } from 'react';
 import { RateLimitedError, readRequestError, TOO_MANY_LOOKUPS } from '../../../lib/api/rate-limit';
 import { formatReleaseDate } from '../../../lib/format-release-date';
 import type { NormalizedMovieSummary } from '../../../lib/tmdb/client';
-import type { WatchlistSummary } from '../../../lib/watchlist';
+import type { ChangeableOrder, WatchlistSummary } from '../../../lib/watchlist';
 import {
   MAX_IMPORT_LINES,
   MAX_IMPORT_TITLE_LENGTH,
@@ -14,6 +14,8 @@ import {
   type ImportMatch,
   type ImportQuery,
 } from '../../../lib/watchlist/import';
+import { findPlacingOrder } from '../../../lib/watchlist/list-order';
+import { readListToPlaceIn } from '../../search/use-placing-offer';
 import { Alert, Button, ButtonLink, Card, MovieCard, Select } from '../../ui';
 import { MoviePicker } from './movie-picker';
 
@@ -70,6 +72,8 @@ export function ImportClient({
     /** Whether some weren't saved because of too many lookups. */
     isLimited: boolean;
     listId: string;
+    /** The order the new movies wait below, if the person can place them in one. */
+    order: ChangeableOrder | null;
   } | null>(null);
   const router = useRouter();
   const run = useRef(0);
@@ -210,12 +214,15 @@ export function ImportClient({
       setSavingDone((current) => (current ?? 0) + 1);
     }
 
+    const list = added > 0 ? await readListToPlaceIn(watchlistId) : null;
+    const order = list && findPlacingOrder(list);
+
     // Saved lines leave the page. Unsettled and failed ones stay to be finished.
     setRows((current) => current && current.flatMap((row) => {
       if (!row.movie || !tmdbIds.includes(row.movie.tmdbId)) return [row];
       return done.has(row.movie.tmdbId) ? [] : [{ ...row, saveFailed: true }];
     }));
-    setSaved({ added, existing: done.size - added, isLimited, listId: watchlistId });
+    setSaved({ added, existing: done.size - added, isLimited, listId: watchlistId, order });
     setSavingDone(null);
     // Otherwise Back and Forward show the pages as they were before.
     if (done.size > 0) router.refresh();
@@ -303,10 +310,19 @@ export function ImportClient({
       {saved ? (
         <Alert
           tone={rows.some((row) => row.saveFailed) ? 'error' : 'success'}
-          action={<ButtonLink href={`/watchlist/${saved.listId}`}>View list</ButtonLink>}
+          action={(
+            <>
+              <ButtonLink href={`/watchlist/${saved.listId}`}>View list</ButtonLink>
+              {saved.order ? (
+                <ButtonLink href={`/watchlist/${saved.listId}?help=${saved.order}`}>Help me order</ButtonLink>
+              ) : null}
+            </>
+          )}
         >
           Added {count(saved.added, 'movie')}.
           {saved.existing > 0 ? ` ${saved.existing} already on the list.` : ''}
+          {!saved.order ? '' : saved.added === 1
+            ? ' It’s at the bottom until you place it.' : ' They’re at the bottom until you place them.'}
           {rows.some((row) => row.saveFailed)
             ? ` Some could not be saved. ${saved.isLimited ? TOO_MANY_LOOKUPS : 'Try saving again.'}`
             : ''}

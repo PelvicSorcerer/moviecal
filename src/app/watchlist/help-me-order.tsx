@@ -3,7 +3,12 @@ import { useEffect, useId, useRef, type ReactNode } from 'react';
 import type { ChangeableOrder, ItemInList, WatchlistKind } from '../../lib/watchlist';
 import type { OrderRows } from '../../lib/watchlist/arrange';
 import { ROUND_SIZE } from '../../lib/watchlist/order-rounds';
-import { nextInPlacing, withoutLastAnswer, type PlacingAnswer } from '../../lib/watchlist/placing-questions';
+import {
+  mostQuestionsFor,
+  nextInPlacing,
+  withoutLastAnswer,
+  type PlacingAnswer,
+} from '../../lib/watchlist/placing-questions';
 import { getMoviePosterUrl } from '../movie-poster';
 import { Badge, Button, EmptyState } from '../ui';
 import { cx } from '../ui/cx';
@@ -21,7 +26,7 @@ const once = (action: () => void) => (event: { detail: number }) => {
 };
 
 /** What was pressed to get here is gone, so the focus comes to it, with room for what is below it. */
-function StepHeading({ children, className }: { children: ReactNode; className?: string }) {
+export function StepHeading({ children, className }: { children: ReactNode; className?: string }) {
   const ref = useRef<HTMLHeadingElement>(null);
 
   useEffect(() => {
@@ -131,19 +136,20 @@ function PickMovies({
 }
 
 /** Step 2: "Which would you rather watch?" */
-function Question({
+export function Question({
   notice,
   onAnswer,
   onGoBack,
   onSkip,
-  pickedCount,
+  pickedCount = 1,
   step,
 }: {
   notice: string | null;
   onAnswer(answer: PlacingAnswer): void;
   onGoBack(): void;
-  onSkip(): void;
-  pickedCount: number;
+  /** Leave out for a movie that was just added, which can stop with the answers so far instead. */
+  onSkip?(): void;
+  pickedCount?: number;
   step: Extract<HelpStep, { kind: 'asking' | 'working' }>;
 }) {
   const hintId = useId();
@@ -192,7 +198,19 @@ function Question({
           I can’t choose
         </Button>
         <span id={hintId} hidden>{`Puts ${movie.movie.title} right after ${other.movie.title}`}</span>
-        {turn.isPlaced ? null : (
+        {onSkip ? null : (
+          <>
+            <Button
+              aria-describedby={skipHintId}
+              aria-disabled={isWorking || undefined}
+              onClick={answerOnce('closeEnough')}
+            >
+              That’s close enough
+            </Button>
+            <span id={skipHintId} hidden>{`Places ${movie.movie.title} with the answers so far`}</span>
+          </>
+        )}
+        {turn.isPlaced || !onSkip ? null : (
           <>
             <Button
               className="[overflow-wrap:anywhere]"
@@ -213,7 +231,8 @@ function Question({
       </div>
       <p role="status" className="text-sm text-muted">
         {isSaving ? 'Saving…'
-          : pickedCount > 1 ? `Movie ${pickedCount - turn.queue.length} of ${pickedCount} in this round` : null}
+          : !onSkip ? `Question ${asked.answers.length + 1} of ${mostQuestionsFor(asked)}`
+            : pickedCount > 1 ? `Movie ${pickedCount - turn.queue.length} of ${pickedCount} in this round` : null}
       </p>
     </div>
   );

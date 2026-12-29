@@ -3,6 +3,7 @@ import { NextResponse, type NextRequest } from 'next/server';
 import { createAccessTokenCookieOptions, type CookieValueReader } from '../auth/cookies';
 import { apiError, handleDomainError } from '../api/response';
 import type { ChangeableOrder, WatchlistDetail, WatchlistItem, WatchlistSummary } from '../watchlist';
+import { toListToPlaceIn } from '../watchlist';
 import { changePlacedIds, type OrderChange } from '../watchlist/arrange';
 import { WatchlistOrderOwnerOnlyError } from '../watchlist/errors';
 import {
@@ -11,6 +12,7 @@ import {
   findE2EWatchlist,
   isE2ETestModeEnabled,
   readE2EUser,
+  readE2EWatchedMovies,
   readE2EWatchlistItemsForWatchlist,
 } from './fixtures';
 import { listE2EWatchlistMembers } from './shared-watchlists';
@@ -157,6 +159,12 @@ export async function answerE2EListOrder(
 
   const userId = readE2EUser(request.cookies).id;
   const isOwner = watchlist.ownerUserId === userId;
+
+  if (request.method === 'GET') {
+    return NextResponse.json(toListToPlaceIn(
+      readE2EWatchlistDetail(request.cookies, watchlist, userId), readE2EWatchedMovies(request.cookies),
+    ));
+  }
 
   if (request.method === 'PATCH') {
     return isOwner && watchlist.kind === 'shared'

@@ -5,6 +5,7 @@ import { createServerSupabaseServiceRoleClient, type ServerSupabaseClient } from
 import { createSupabaseWatchlistRepository } from '../supabase/watchlist';
 import {
   clearListOrder,
+  getListToPlaceIn,
   placeItemInListOrder,
   placeItemsLastInListOrder,
   setListOrderOwnerOnly,
@@ -28,6 +29,10 @@ async function readBodyFields(request: Request): Promise<Record<string, unknown>
 }
 
 const noContent = () => new NextResponse(null, { status: 204 });
+
+/** For the website, which places a movie from its search page. The app reads the whole list. */
+export const readListToPlaceIn = (watchlistId: string, actorUserId: string): ListOrderOperation =>
+  async (repository) => NextResponse.json(await getListToPlaceIn({ actorUserId, repository, watchlistId }));
 
 export const placeItem = (order: ChangeableOrder, watchlistId: string, itemId: string): ListOrderOperation =>
   async (repository, request) => {

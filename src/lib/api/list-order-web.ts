@@ -13,7 +13,7 @@ import { answerListOrder, type ListOrderOperation } from './list-order';
  */
 export async function withListOrderWebActor(
   request: NextRequest,
-  createOperation: (watchlistId: string) => ListOrderOperation,
+  createOperation: (watchlistId: string, userId: string) => ListOrderOperation,
 ): Promise<NextResponse> {
   const auth = await authenticateApiRequest(request);
 
@@ -29,7 +29,7 @@ export async function withListOrderWebActor(
 
   const response = await answerListOrder({
     createUserClient: () => createServerSupabaseClient(auth.accessToken),
-    operation: createOperation(watchlistId),
+    operation: createOperation(watchlistId, auth.user.id),
     request,
     userId: auth.user.id,
     watchlistId,

@@ -483,7 +483,7 @@ describe('SearchPageClient', () => {
       vi.mocked(fetch).mockResolvedValueOnce(added('item-b'));
       fireEvent.click(screen.getByRole('button', { name: 'Add to Movie Watch List' }));
       expect(await screen.findByText('On Movie Watch List')).toBeTruthy();
-      expect(fetch).toHaveBeenLastCalledWith('/api/watchlist', expect.objectContaining({
+      expect(fetch).toHaveBeenCalledWith('/api/watchlist', expect.objectContaining({
         body: JSON.stringify({ tmdb_id: TEST_TMDB_IDS.MATRIX, watchlist_id: shared.id }),
       }));
       expect(screen.getByRole('button', { name: 'Remove' })).toBeTruthy();

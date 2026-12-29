@@ -504,3 +504,19 @@ it('is offered where a new order is made, and is gone after a look at Watched', 
   await press(/^To watch/);
   expect(screen.queryByText('Pick up to 5 movies')).toBeNull();
 });
+
+it.each([
+  ['own', shared, 'Pick up to 5 movies'],
+  ['list', { ...shared, canChangeOrder: false }, null],
+  ['nonsense', shared, null],
+])('opens from the link after an import, once: ?help=%s', async (order, props, opens) => {
+  window.history.replaceState(null, '', `/watchlist/list-1?sort=title&help=${order}`);
+  show(props);
+
+  expect(screen.queryByRole('heading', { name: 'Pick up to 5 movies' })?.textContent ?? null).toBe(opens);
+  expect(window.location.search).toBe('?sort=title');
+  if (!opens) return;
+  expect(screen.getByText(/Only you see this order\./)).toBeTruthy();
+  await press('Cancel');
+  expect(button('Help me order')).toBeTruthy();
+});

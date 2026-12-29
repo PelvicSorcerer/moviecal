@@ -50,10 +50,12 @@ export {
 export type { Page, PageParamReader, PageRequest } from './pagination';
 export {
   getAuthorizedWatchlistDetail,
+  getListToPlaceIn,
   listAuthorizedWatchlists,
   orderWatchlistItemsForRead,
   resolveWatchlistRole,
   toAuthorizedWatchlistView,
+  toListToPlaceIn,
 } from './reads';
 export type {
   AuthorizedWatchlistDetailPage,
@@ -99,6 +101,7 @@ export type {
   ListOrderState,
   OwnerControlledOrderState,
   ListPlace,
+  ListToPlaceIn,
   MovieListState,
   OrderTarget,
   PeoplesOrder,

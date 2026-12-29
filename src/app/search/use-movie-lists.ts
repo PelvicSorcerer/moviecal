@@ -12,6 +12,14 @@ interface Placement {
   itemId: string | null;
 }
 
+/** What changed on this page. The movie is on the list, or off it, by then. */
+export interface MovieListChange {
+  /** Null when the movie was taken off, or was on the list before. */
+  addedItemId: string | null;
+  tmdbId: number;
+  watchlist: WatchlistSummary;
+}
+
 export interface MovieListsState {
   isOnList(tmdbId: number, watchlistId: string): boolean;
   isSaving(tmdbId: number, watchlistId: string): boolean;
@@ -28,7 +36,10 @@ export interface MovieListsState {
 const keyOf = (tmdbId: number, watchlistId: string) => `${tmdbId}:${watchlistId}`;
 
 /** Tracks which lists each movie is on, and saves changes one list at a time. */
-export function useMovieLists(savedMovies: SavedMovies): MovieListsState {
+export function useMovieLists(
+  savedMovies: SavedMovies,
+  onChange?: (change: MovieListChange) => void,
+): MovieListsState {
   const router = useRouter();
   // Changes made on this page win over what the page was loaded with.
   const [changes, setChanges] = useState<Record<string, Placement>>({});
@@ -47,7 +58,7 @@ export function useMovieLists(savedMovies: SavedMovies): MovieListsState {
     tmdbId: number,
     watchlistId: string,
     onList: boolean,
-  ): Promise<string | null> {
+  ): Promise<{ isNew: boolean; itemId: string | null }> {
     if (onList) {
       const response = await fetch('/api/watchlist', {
         method: 'POST',
@@ -59,7 +70,9 @@ export function useMovieLists(savedMovies: SavedMovies): MovieListsState {
         throw await readRequestError(response);
       }
 
-      return ((await response.json()) as { item: { id: string } }).item.id;
+      const { created, item } = (await response.json()) as { created?: boolean; item: { id: string } };
+
+      return { isNew: created === true, itemId: item.id };
     }
 
     const itemId = itemIdFor(tmdbId, watchlistId);
@@ -76,7 +89,7 @@ export function useMovieLists(savedMovies: SavedMovies): MovieListsState {
       }
     }
 
-    return null;
+    return { isNew: false, itemId: null };
   }
 
   async function setOnList(tmdbId: number, watchlist: WatchlistSummary, onList: boolean) {
@@ -92,12 +105,13 @@ export function useMovieLists(savedMovies: SavedMovies): MovieListsState {
     setAnnouncement('');
 
     try {
-      const itemId = await save(tmdbId, watchlist.id, onList);
+      const { isNew, itemId } = await save(tmdbId, watchlist.id, onList);
 
       setChanges((current) => ({ ...current, [key]: { itemId } }));
       setAnnouncement(onList ? `Added to ${watchlist.name}.` : `Removed from ${watchlist.name}.`);
       // Otherwise Back and Forward show the pages as they were before.
       router.refresh();
+      onChange?.({ addedItemId: isNew ? itemId : null, tmdbId, watchlist });
     } catch (error) {
       const advice = error instanceof RateLimitedError ? error.message : 'Try again.';
 
