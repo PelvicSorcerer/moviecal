@@ -3,6 +3,8 @@ import Foundation
 /// The orders a list can be shown in, as on the website
 /// (`src/lib/watchlist-view.ts`).
 enum WatchlistSort: CaseIterable {
+    /// The list's own order (`ListOrder.swift`).
+    case custom
     case addedNewest
     case addedOldest
     case releaseSoonest
@@ -11,12 +13,18 @@ enum WatchlistSort: CaseIterable {
 
     var label: String {
         switch self {
+        case .custom: "Custom order"
         case .addedNewest: "Date added: newest first"
         case .addedOldest: "Date added: oldest first"
         case .releaseSoonest: "Release date: soonest first"
         case .releaseLatest: "Release date: latest first"
         case .title: "Title: A–Z"
         }
+    }
+
+    /// A shared list has one order for everyone, so there it is the list's.
+    func label(for kind: WatchlistSummary.Kind) -> String {
+        self == .custom && kind == .shared ? "List order" : label
     }
 }
 
@@ -53,20 +61,28 @@ struct WatchlistArrangement: Equatable {
     /// The items to show, in order. `today` comes from `day(_:timeZone:)`.
     func apply(to items: [WatchlistItem], today: String) -> [WatchlistItem] {
         let groups = groups(of: items, today: today)
-        return groups.current + groups.leftTheaters
+        return groups.current + groups.leftTheaters + groups.notPlaced
     }
 
     /// The items to show, in order. "Soonest first" puts the movies that have left
-    /// theaters in their own group below the rest, most recent first. The other
+    /// theaters in their own group below the rest, most recent first. The
+    /// list's own order does the same with the movies nobody has placed. The other
     /// orders keep every movie in `current`.
-    func groups(of items: [WatchlistItem], today: String) -> (current: [WatchlistItem], leftTheaters: [WatchlistItem]) {
+    func groups(
+        of items: [WatchlistItem], today: String
+    ) -> (current: [WatchlistItem], leftTheaters: [WatchlistItem], notPlaced: [WatchlistItem]) {
         let shown = items.filter { matches($0, today: today) }
-        guard sort == .releaseSoonest else { return (shown.sorted(by: isOrderedBefore), []) }
+        if sort == .custom {
+            let rows = ListOrderRows(shown)
+            return (rows.placed, [], rows.waiting)
+        }
+        guard sort == .releaseSoonest else { return (shown.sorted(by: isOrderedBefore), [], []) }
         let cutoff = Self.theatersCutoff(today: today)
         let latestFirst = WatchlistArrangement(sort: .releaseLatest)
         return (
             shown.filter { !Self.hasLeftTheaters($0, cutoff: cutoff) }.sorted(by: isOrderedBefore),
-            shown.filter { Self.hasLeftTheaters($0, cutoff: cutoff) }.sorted(by: latestFirst.isOrderedBefore)
+            shown.filter { Self.hasLeftTheaters($0, cutoff: cutoff) }.sorted(by: latestFirst.isOrderedBefore),
+            []
         )
     }
 
@@ -101,6 +117,8 @@ struct WatchlistArrangement: Equatable {
     private func isOrderedBefore(_ left: WatchlistItem, _ right: WatchlistItem) -> Bool {
         var comparison = ComparisonResult.orderedSame
         switch sort {
+        case .custom:
+            return WatchlistItem.isEarlierInListOrder(left, right)
         case .addedNewest:
             comparison = Self.compare(right.addedAt, left.addedAt)
         case .addedOldest:

@@ -52,6 +52,7 @@ final class WatchlistDetailViewModel {
     private var removingIds: Set<String> = []
     /// What each mark being saved will make the item's `watchedAt`.
     private var pendingMarks: [String: String?] = [:]
+    private var hasOpened = false
     private var latestLoad = 0
 
     init(watchlistId: String, apiClient: APIClient) {
@@ -86,12 +87,7 @@ final class WatchlistDetailViewModel {
             removed = false
         }
 
-        if removed, let detail = serverDetail {
-            serverDetail = WatchlistDetail(
-                watchlist: detail.watchlist,
-                items: detail.items.filter { $0.id != item.id }
-            )
-        }
+        if removed { serverDetail?.items.removeAll { $0.id == item.id } }
         removingIds.remove(item.id)
         publish()
         await fetch(keepingListOnFailure: true)
@@ -215,15 +211,8 @@ final class WatchlistDetailViewModel {
     }
 
     private func updateServerItem(_ itemId: String, watchedAt: String?) {
-        guard let detail = serverDetail else { return }
-        serverDetail = WatchlistDetail(
-            watchlist: detail.watchlist,
-            items: detail.items.map { item in
-                var item = item
-                if item.id == itemId { item.watchedAt = watchedAt }
-                return item
-            }
-        )
+        guard let index = serverDetail?.items.firstIndex(where: { $0.id == itemId }) else { return }
+        serverDetail?.items[index].watchedAt = watchedAt
     }
 
     private func fetch(keepingListOnFailure: Bool) async {
@@ -233,6 +222,10 @@ final class WatchlistDetailViewModel {
             let detail = try await apiClient.fetchWatchlistDetail(id: watchlistId)
             guard load == latestLoad else { return }
             serverDetail = detail
+            if !hasOpened {
+                hasOpened = true
+                if detail.isArranged { arrangement.sort = .custom }
+            }
             publish()
         } catch APIClientError.notFound, APIClientError.accessDenied {
             guard load == latestLoad else { return }
@@ -247,14 +240,16 @@ final class WatchlistDetailViewModel {
     }
 
     private func publish() {
-        guard let detail = serverDetail else { return }
-        state = .loaded(WatchlistDetail(
-            watchlist: detail.watchlist,
-            items: detail.items.filter { !removingIds.contains($0.id) }.map { item in
+        guard var detail = serverDetail else { return }
+        detail.items = detail.items
+            .filter { !removingIds.contains($0.id) }
+            .map { item in
                 var item = item
                 if let pending = pendingMarks[item.id] { item.watchedAt = pending }
                 return item
             }
-        ))
+        state = .loaded(detail)
+        // Without a placed movie there is no order to show.
+        if arrangement.sort == .custom, !detail.isArranged { arrangement.sort = .releaseSoonest }
     }
 }
