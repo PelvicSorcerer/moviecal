@@ -3,9 +3,7 @@ import { describe, expect, it } from 'vitest';
 import type { TheaterStatus } from '../src/lib/showtimes/shared';
 import {
   DEFAULT_WATCHLIST_VIEW,
-  offeredOrders,
   openingSort,
-  ordersToStart,
   parseWatchlistView,
   selectWatchlistItems,
   serializeWatchlistView,
@@ -162,25 +160,6 @@ describe('watchlist view', () => {
 
   it('handles an empty watchlist', () => {
     expect(selectWatchlistItems([], DEFAULT_WATCHLIST_VIEW, today)).toEqual([]);
-  });
-});
-
-describe('the orders in the sort menu', () => {
-  it.each([
-    // A list that isn't shared: choosing its order is how it is started.
-    ['', 'list', ['list'], []],
-    ['', '', [], []],
-    // A shared one.
-    ['', 'list own', [], ['list', 'own']],
-    ['own', 'list own', ['own'], ['list', 'own']],
-    ['list', 'list own', ['list'], ['list', 'own']],
-    ['list own everyones', 'list own', ['list', 'own', 'everyones'], []],
-    // Someone who can't change the list's order.
-    ['list', 'own', ['list'], ['own']],
-    ['own', 'own', ['own'], []],
-  ])('with "%s" made and "%s" changeable', (arranged, canChange, offered, startable) => {
-    expect(offeredOrders(orders(arranged, canChange))).toEqual(offered);
-    expect(ordersToStart(orders(arranged, canChange))).toEqual(startable);
   });
 });
 

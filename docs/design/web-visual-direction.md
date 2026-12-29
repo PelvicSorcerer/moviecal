@@ -308,14 +308,16 @@ page the person is on so the back link returns there.
 - **Every list has the same page.** Personal, shared and view-only lists all use
   `WatchlistDetailClient`, with sorting and filtering from `WatchlistBrowser`.
   Add a new way to look at a list there, not on one kind of list.
-- **Little stands above the movies.** What people need now and then goes in the More
-  menu beside Add movies. A row above the card is only for a vote that is open or a
-  movie that is picked.
+- **Little stands above the movies.** Under the list's name: Add movies and a More
+  menu, the To watch / Watched switch, then one line with the sort menu and "Pick
+  for tonight". Put a new way to sort, filter or order in the sort menu, whose
+  rules are in `src/lib/watchlist/order-menu.ts`. A row above the card is only for
+  a vote that is open or a movie that is picked.
 - **Arranging a list** (`ArrangeList`) swaps the movie cards for short rows. Drag
   only by the handle, so that a finger anywhere else scrolls, and give every drag
   a button that does the same and an announcement of where the movie went.
 - **Say whose order it is.** A shared list can have a list order, the person's own
-  and everyone's. Name the one on screen, ask before starting a new one
+  and everyone's. Name the one on screen, say in the menu who sees each, ask before starting a new one
   (`OrderQuestion`), and never show or hint at another person's own order.
 
 ## Shared states

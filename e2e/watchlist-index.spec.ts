@@ -1,3 +1,4 @@
+import { chooseFromMenu } from './menus';
 import { expect, test } from './test-fixtures';
 import {
   createE2EWatchlistItem,
@@ -19,7 +20,7 @@ test('Back and Forward show what changed on a list, and the sort stays', async (
 
   await page.getByRole('link', { name: 'My watchlist' }).click();
   await page.waitForURL(`**/watchlist/${E2E_PERSONAL_WATCHLIST_ID}`);
-  await page.getByLabel('Sort movies').selectOption('title');
+  await chooseFromMenu(page, 'Title: A–Z');
   await page.getByRole('button', { name: 'Mark as watched' }).click();
   await expect(page.getByRole('button', { name: 'Watched (1)' })).toBeVisible();
 

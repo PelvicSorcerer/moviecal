@@ -3,23 +3,22 @@ import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from 'rea
 import type {
   ChangeableOrder,
   EveryonesOrderState,
-  PeoplesOrder,
   WatchlistItem,
   WatchlistKind,
 } from '../../lib/watchlist';
 import { describeOrderChange, toOrderRows, type OrderChange } from '../../lib/watchlist/arrange';
 import { isPlacedIn } from '../../lib/watchlist/list-order';
+import { buildOrderMenu, nameOrder } from '../../lib/watchlist/order-menu';
 import {
   hasLeftTheaters,
-  offeredOrders,
   orderShownBy,
-  ordersToStart,
   selectWatchlistItems,
   SORT_FOR_ORDER,
+  WATCHLIST_FILTERS,
   type OrderStates,
   type WatchlistView,
 } from '../../lib/watchlist-view';
-import { Alert, Button, EmptyState, Select } from '../ui';
+import { Alert, Button, EmptyState, Menu, MenuGroup, MenuItem } from '../ui';
 import { ArrangeList } from './arrange-list';
 import { HelpMeOrder } from './help-me-order';
 import { OrderQuestion } from './order-question';
@@ -28,14 +27,19 @@ import { useLocalToday } from './use-local-today';
 import type { WatchedMoviesState } from './use-watched-movies';
 import { WatchedEmptyState, WatchlistMovies } from './watchlist-movies';
 
-/** Each says who it is for. The last two are only on shared lists. */
-const ORDER_LABELS: Record<PeoplesOrder, string> = {
-  everyones: 'Everyone’s order (all put together)',
-  list: 'List order (same for everyone)',
-  own: 'My order (only you see it)',
-};
+const DATE_AND_TITLE_SORTS = [
+  ['added-newest', 'Date added: newest first'],
+  ['added-oldest', 'Date added: oldest first'],
+  ['release-soonest', 'Release date: soonest first'],
+  ['release-latest', 'Release date: latest first'],
+  ['title', 'Title: A–Z'],
+] as const;
 
-const NEW_ORDER = 'new-order';
+const FILTER_LABELS: Record<WatchlistView['filter'], string> = {
+  all: 'All',
+  upcoming: 'Upcoming',
+  released: 'Released',
+};
 
 /** The movies of one list, with its sort and filter. Goes inside a flush card. */
 export function WatchlistBrowser({
@@ -79,14 +83,13 @@ export function WatchlistBrowser({
   const today = useLocalToday();
   const shownItems = watched.itemsFor(view.show);
   const [announcement, setAnnouncement] = useState('');
-  const controlsRef = useRef<HTMLDivElement>(null);
+  const sortRef = useRef<HTMLButtonElement>(null);
   /** What the question "Who is this order for?" was asked for, while it is on screen. */
   const [asksFor, setAsksFor] = useState<'arranging' | 'help' | null>(null);
   /** The order that Help me order is working on. */
   const [helping, setHelping] = useState<ChangeableOrder | null>(null);
   /** Movies skipped there. They aren't suggested again until the page is opened again. */
   const [skippedIds, setSkippedIds] = useState<string[]>([]);
-  const startable = ordersToStart(orders);
   const changeable = (['list', 'own'] as const).filter((candidate) => orders[candidate].canChange);
 
   // Otherwise they would be there again on the way back from Watched.
@@ -96,14 +99,13 @@ export function WatchlistBrowser({
   }
 
   // With one possible answer there is nothing to ask.
-  const isAsking = asksFor !== null && !arranging
-    && (asksFor === 'help' ? changeable : startable).length > 1;
+  const isAsking = asksFor !== null && !arranging && changeable.length > 1;
   const hidesControls = arranging !== null || helping !== null || isAsking;
   const hadNoControls = useRef(false);
 
   // The button that ended it is gone, so the focus goes to what took its place.
   useEffect(() => {
-    if (hadNoControls.current && !hidesControls) controlsRef.current?.focus({ preventScroll: true });
+    if (hadNoControls.current && !hidesControls) sortRef.current?.focus({ preventScroll: true });
     hadNoControls.current = hidesControls;
   }, [hidesControls]);
 
@@ -134,18 +136,8 @@ export function WatchlistBrowser({
 
   useEffect(() => openHelpFromAddress(), []);
 
-  function chooseSort(value: string) {
-    if (value !== NEW_ORDER) {
-      onViewChange({ ...view, sort: value as WatchlistView['sort'] });
-    } else if (startable.length > 1) {
-      setAsksFor('arranging');
-    } else {
-      startArranging(startable[0]);
-    }
-  }
-
   const watchedNote = kind === 'shared' ? (
-    <p className="-mt-1 px-4 pb-4 text-sm text-muted sm:px-6">Only you can see what you’ve watched.</p>
+    <p className="px-4 pb-4 text-sm text-muted sm:px-6">Only you can see what you’ve watched.</p>
   ) : null;
 
   if (shownItems.length === 0) {
@@ -175,16 +167,18 @@ export function WatchlistBrowser({
   }
 
   const shownOrder = orderShownBy(view.sort);
-  const changeableOrder = shownOrder && shownOrder !== 'everyones' && orders[shownOrder].canChange
-    ? shownOrder : null;
   const visibleItems = selectWatchlistItems(shownItems, view, today);
-  // The order on screen, or else the ones to choose from.
-  const helpable = changeableOrder ? [changeableOrder] : changeable;
-  const toWatch = shownItems.filter((item) => !watched.watchedAt(item));
-  // Two movies that have a place can be checked.
-  const offersHelp = helpable.some((candidate) => (
-    toWatch.length > 1 || toWatch.some((item) => !isPlacedIn(item, candidate))
-  ));
+  const menu = buildOrderMenu({
+    everyonesOrder,
+    kind,
+    onlyOwnerCanChangeOrder,
+    orders,
+    sort: view.sort,
+    toWatch: shownItems.filter((item) => !watched.watchedAt(item)),
+  });
+  const { change, help, make } = menu;
+  const sortLabel = shownOrder
+    ? nameOrder(shownOrder, kind) : DATE_AND_TITLE_SORTS.find(([sort]) => sort === view.sort)?.[1];
   // The movies at the end that get a heading of their own.
   const lastItems = visibleItems.filter((item) => (
     shownOrder ? !isPlacedIn(item, shownOrder) : view.sort === 'release-soonest' && hasLeftTheaters(item)
@@ -267,73 +261,69 @@ export function WatchlistBrowser({
           onlyOwnerCanChangeOrder={onlyOwnerCanChangeOrder}
         />
       ) : (
-        <div
-          ref={controlsRef}
-          tabIndex={-1}
-          role="group"
-          aria-label="Sort and filter"
-          className="flex flex-col gap-4 border-t border-line p-4 sm:px-6"
-        >
-          <div className="grid gap-4 sm:grid-cols-2">
-            <Select
-              label="Sort movies"
-              value={view.sort}
-              onChange={(event) => chooseSort(event.target.value)}
-            >
-              {offeredOrders(orders).map((offered) => (
-                <option key={offered} value={SORT_FOR_ORDER[offered]}>
-                  {kind === 'shared' ? ORDER_LABELS[offered] : 'Custom order'}
-                </option>
+        <div className="flex flex-wrap items-center justify-between gap-x-2 px-4 pb-2 sm:px-6">
+          <Menu
+            buttonRef={sortRef}
+            variant="quiet"
+            className="-mx-2 px-2! text-left!"
+            label={
+              <span className="min-w-0">
+                <span className="sr-only">Sort and filter:</span>
+                {' '}
+                {sortLabel}
+                {view.filter === 'all' ? null : ` · ${FILTER_LABELS[view.filter]}`}
+              </span>
+            }
+          >
+            {menu.shown.length > 0 ? (
+              <MenuGroup label="Orders">
+                {menu.shown.map(({ note, order: shown }) => (
+                  <MenuItem
+                    key={shown}
+                    checked={shown === shownOrder}
+                    detail={note}
+                    onSelect={() => onViewChange({ ...view, sort: SORT_FOR_ORDER[shown] })}
+                  >
+                    {nameOrder(shown, kind)}
+                  </MenuItem>
+                ))}
+                {make ? <MenuItem onSelect={() => startArranging(make.order)}>{make.label}</MenuItem> : null}
+              </MenuGroup>
+            ) : null}
+            {change || help ? (
+              <MenuGroup label="Change the order">
+                {change ? (
+                  <MenuItem onSelect={() => (change.order ? startArranging(change.order) : setAsksFor('arranging'))}>
+                    {change.label}
+                  </MenuItem>
+                ) : null}
+                {help ? (
+                  <MenuItem onSelect={() => (help.order ? startHelping(help.order) : setAsksFor('help'))}>
+                    {help.label}
+                  </MenuItem>
+                ) : null}
+              </MenuGroup>
+            ) : null}
+            <MenuGroup label="Sort by">
+              {DATE_AND_TITLE_SORTS.map(([sort, label]) => (
+                <MenuItem key={sort} checked={sort === view.sort} onSelect={() => onViewChange({ ...view, sort })}>
+                  {label}
+                </MenuItem>
               ))}
-              <option value="added-newest">Date added: newest first</option>
-              <option value="added-oldest">Date added: oldest first</option>
-              <option value="release-soonest">Release date: soonest first</option>
-              <option value="release-latest">Release date: latest first</option>
-              <option value="title">Title: A–Z</option>
-              {/* Last, so that the arrow keys reach every sort without starting an order. */}
-              {startable.length > 0 ? (
-                <option value={NEW_ORDER}>{startable.length > 1 ? 'Arrange this list…' : 'Make my order'}</option>
-              ) : null}
-            </Select>
-            <Select
-              label="Filter movies"
-              value={view.filter}
-              onChange={(event) => onViewChange({ ...view, filter: event.target.value as WatchlistView['filter'] })}
-            >
-              <option value="all">All</option>
-              <option value="upcoming">Upcoming</option>
-              <option value="released">Released</option>
-            </Select>
-          </div>
-          {changeableOrder || offersHelp || tonightButton ? (
-            <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-              {changeableOrder ? (
-                <Button
-                  className="w-full sm:w-auto"
-                  onClick={() => onStartArranging(changeableOrder)}
+            </MenuGroup>
+            <MenuGroup label="Show" showLabel>
+              {WATCHLIST_FILTERS.map((filter) => (
+                <MenuItem
+                  key={filter}
+                  checked={filter === view.filter}
+                  onSelect={() => onViewChange({ ...view, filter })}
                 >
-                  Change order
-                </Button>
-              ) : null}
-              {offersHelp ? (
-                <Button
-                  className="w-full sm:w-auto"
-                  onClick={() => (helpable.length > 1 ? setAsksFor('help') : startHelping(helpable[0]))}
-                >
-                  Help me order
-                </Button>
-              ) : null}
-              {tonightButton}
-            </div>
-          ) : null}
-          {shownOrder === 'list' && onlyOwnerCanChangeOrder && !orders.list.canChange ? (
-            <p className="text-sm text-muted">The same for everyone. Only the list’s owner can change it.</p>
-          ) : null}
-          {shownOrder === 'everyones' && everyonesOrder ? (
-            <p className="text-sm text-muted">
-              {`Made from ${everyonesOrder.orderCount} of ${everyonesOrder.peopleCount} people’s orders`}
-            </p>
-          ) : null}
+                  {FILTER_LABELS[filter]}
+                </MenuItem>
+              ))}
+            </MenuGroup>
+          </Menu>
+          {tonightButton}
         </div>
       )}
 

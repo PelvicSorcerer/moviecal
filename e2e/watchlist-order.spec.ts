@@ -9,6 +9,7 @@ import {
 } from '../src/lib/e2e/fixtures';
 import { TEST_TMDB_IDS } from '../src/lib/test-data/catalog';
 import { buildNormalizedMovieSummaries } from '../test/support/factories/movies';
+import { chooseFromMenu, openMenu, sortButton } from './menus';
 import { expect, test } from './test-fixtures';
 
 const LIST_PATH = `/watchlist/${E2E_PERSONAL_WATCHLIST_ID}`;
@@ -57,7 +58,7 @@ for (const viewport of [{ width: 1280, height: 900 }, { width: 382, height: 844 
     await page.goto(LIST_PATH);
     await expect(movieTitles(page)).toHaveText(['Alpha', 'Bravo', 'Charlie', 'Delta'], { timeout: 20_000 });
 
-    await page.getByLabel('Sort movies').selectOption('custom');
+    await chooseFromMenu(page, 'Make custom order');
     await page.getByRole('button', { name: 'Start with all, soonest first' }).click();
     await expect(rowTitles(page)).toHaveText(['Alpha', 'Bravo', 'Charlie', 'Delta']);
     await page.getByRole('button', { name: 'Move Charlie to the top' }).click();
@@ -76,21 +77,21 @@ for (const viewport of [{ width: 1280, height: 900 }, { width: 382, height: 844 
     await expect(page.getByText('Saving…')).toHaveCount(0);
 
     await page.reload();
-    await expect(page.getByLabel('Sort movies')).toHaveValue('custom');
+    await expect(sortButton(page)).toHaveText(/Custom order$/);
     await expect(movieTitles(page)).toHaveText(['Charlie', 'Bravo', 'Not placed yet']);
     await expect(page.getByRole('list', { name: 'Not placed yet' }).getByRole('heading'))
       .toHaveText(['Alpha', 'Delta']);
 
     // Another sort is for this visit only.
-    await page.getByLabel('Sort movies').selectOption('release-soonest');
+    await chooseFromMenu(page, 'Release date: soonest first');
     await expect(page).toHaveURL(`${LIST_PATH}?sort=release-soonest`);
-    await page.getByLabel('Sort movies').selectOption('custom');
+    await chooseFromMenu(page, 'Custom order');
     await expect(page).toHaveURL(LIST_PATH);
 
-    await page.getByRole('button', { name: 'Change order' }).click();
+    await chooseFromMenu(page, 'Change order');
     await page.getByRole('button', { name: 'Clear custom order' }).click();
     await page.getByRole('button', { name: 'Clear custom order' }).click();
-    await expect(page.getByLabel('Sort movies')).toHaveValue('release-soonest');
+    await expect(sortButton(page)).toHaveText(/Release date: soonest first$/);
     await expect(movieTitles(page)).toHaveText(['Alpha', 'Bravo', 'Charlie', 'Delta']);
   });
 }
@@ -100,9 +101,9 @@ test('people on a shared list keep their own order beside the list order', async
 }) => {
   const list = createE2ESharedWatchlist('Movie night');
   const path = `/watchlist/${list.id}`;
-  const sort = page.getByLabel('Sort movies');
-  const arrangeFor = async (who: 'Everyone on the list' | 'Just me', title: string) => {
-    await sort.selectOption({ label: 'Arrange this list…' }, { timeout: 20_000 });
+  const sort = sortButton(page);
+  const arrangeFor = async (who: 'Everyone on the list' | 'Just me', title: string, action: string) => {
+    await chooseFromMenu(page, action);
     await expect(page.getByRole('heading', { name: 'Who is this order for?' })).toBeFocused();
     // With the keyboard alone.
     const answer = page.getByRole('button', { name: who });
@@ -112,6 +113,15 @@ test('people on a shared list keep their own order beside the list order', async
     await page.getByRole('button', { name: `Move ${title} to the top` }).press('Enter');
     await expect(page.getByText('Saving…')).toHaveCount(0);
     await page.getByRole('button', { name: 'Done' }).press('Enter');
+  };
+
+  /** The orders that exist, as the menu lists them. */
+  const offered = async () => {
+    const menu = await openMenu(page);
+    const orders = await menu.getByRole('group', { name: 'Orders' }).getByRole('menuitemradio').allTextContents();
+    await page.keyboard.press('Escape');
+    await expect(sort).toBeFocused();
+    return orders;
   };
 
   await page.setViewportSize({ width: 382, height: 844 });
@@ -124,60 +134,57 @@ test('people on a shared list keep their own order beside the list order', async
   });
   await seedMovies(page, baseURL!, ['Alpha', 'Bravo', 'Charlie'], list.id);
   await page.goto(path);
-  await arrangeFor('Just me', 'Charlie');
+  await arrangeFor('Just me', 'Charlie', 'Make an order…');
 
   await page.reload();
-  await expect(sort).toHaveValue('own', { timeout: 20_000 });
+  await expect(sort).toHaveText(/My order$/, { timeout: 20_000 });
   await expect(movieTitles(page)).toHaveText(['Charlie', 'Not placed yet']);
-  await expect(sort.getByRole('option', { name: /^List order/ })).toHaveCount(0);
+  expect(await offered()).toEqual(['✓My order Only you see it']);
 
   // The other person sees no sign of it, and then makes one too.
   await switchAuthenticatedUser('collaborator');
   await page.goto(`${path}?sort=own`);
-  await expect(sort).toHaveValue('release-soonest', { timeout: 20_000 });
+  await expect(sort).toHaveText(/Release date: soonest first$/, { timeout: 20_000 });
   await expect(page).toHaveURL(path);
-  await expect(sort.getByRole('option', { name: /order/ })).toHaveCount(0);
+  expect(await offered()).toEqual([]);
   await expect(movieTitles(page)).toHaveText(['Alpha', 'Bravo', 'Charlie']);
-  await arrangeFor('Just me', 'Bravo');
-  await sort.selectOption('everyones');
-  await expect(page.getByText('Made from 2 of 2 people’s orders')).toBeVisible();
+  await arrangeFor('Just me', 'Bravo', 'Make an order…');
+  await chooseFromMenu(page, 'Everyone’s order');
+  expect(await offered()).toEqual(['My order Only you see it', '✓Everyone’s order Made from 2 of 2 people’s orders']);
   await expect(movieTitles(page)).toHaveText(['Bravo', 'Charlie', 'Not placed yet']);
-  await expect(page.getByRole('button', { name: 'Change order' })).toHaveCount(0);
 
-  await arrangeFor('Everyone on the list', 'Alpha');
-  await expect(sort).toHaveValue('custom');
+  await arrangeFor('Everyone on the list', 'Alpha', 'Change order…');
+  await expect(sort).toHaveText(/List order$/);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 
   await switchAuthenticatedUser('owner');
   await page.goto(path);
-  await expect(sort).toHaveValue('custom', { timeout: 20_000 });
+  await expect(sort).toHaveText(/List order$/, { timeout: 20_000 });
   await expect(movieTitles(page)).toHaveText(['Alpha', 'Not placed yet']);
-  await sort.selectOption('own');
+  await chooseFromMenu(page, 'My order');
   await expect(movieTitles(page)).toHaveText(['Charlie', 'Not placed yet']);
 
-  await page.getByRole('button', { name: 'Change order' }).click();
+  await chooseFromMenu(page, 'Change order');
   await page.getByRole('button', { name: 'Clear my order' }).click();
   await page.getByRole('button', { name: 'Clear my order' }).click();
-  await expect(sort).toHaveValue('custom');
-  await expect(sort.getByRole('option', { name: /^(My|Everyone’s) order/ })).toHaveCount(0);
+  await expect(sort).toHaveText(/List order$/);
+  // Everyone’s order goes once the page has read the list again.
+  await expect.poll(offered).toEqual(['✓List order The same for everyone']);
 });
-
-/** Until a page has started, what is done on it is lost, so this tries again. */
-async function untilPageAnswers(act: () => Promise<unknown>, answer: Locator) {
-  await expect(async () => {
-    if (!await answer.isVisible()) await act();
-    await expect(answer).toBeVisible({ timeout: 1_000 });
-  }).toPass({ timeout: 20_000 });
-}
 
 test('the owner of a shared list keeps its order to themselves, and gives it back', async ({
   baseURL, page, seedAuthenticatedSession, switchAuthenticatedUser,
 }) => {
   const list = createE2ESharedWatchlist('Movie night');
   const path = `/watchlist/${list.id}`;
-  const sort = page.getByLabel('Sort movies');
-  const change = page.getByRole('button', { name: 'Change order' });
-  const ownerLine = page.getByText('The same for everyone. Only the list’s owner can change it.');
+  const sort = sortButton(page);
+  const offers = async (text: string, view = page) => {
+    const menu = await openMenu(view);
+    const isThere = (await menu.textContent())!.includes(text);
+    await view.keyboard.press('Escape');
+    return isThere;
+  };
+  const ownerLine = 'List order Only the owner can change it';
   const everyone = page.getByRole('radio', { name: /^Everyone on the list/ });
   const onlyMe = page.getByRole('radio', { name: /^Only me/ });
   const saved = () => expect(page.getByText('Saving…')).toHaveCount(0);
@@ -192,9 +199,7 @@ test('the owner of a shared list keeps its order to themselves, and gives it bac
   });
   await seedMovies(page, baseURL!, ['Alpha', 'Bravo', 'Charlie'], list.id);
   await page.goto(path);
-  await untilPageAnswers(
-    () => sort.selectOption({ label: 'Arrange this list…' }), page.getByText('Who is this order for?'),
-  );
+  await chooseFromMenu(page, 'Make an order…');
   await page.getByRole('button', { name: /^Everyone on the list/ }).click();
   await page.getByRole('button', { name: 'Move Charlie to the top' }).click();
   await saved();
@@ -205,7 +210,7 @@ test('the owner of a shared list keeps its order to themselves, and gives it bac
   await switchAuthenticatedUser('collaborator');
   await page.goto(path);
   await expect(onlyMe).toHaveCount(0);
-  await untilPageAnswers(() => change.click(), page.getByRole('button', { name: 'Done' }));
+  await chooseFromMenu(page, 'Change order');
   await switchAuthenticatedUser('owner');
   const ownerPage = await page.context().newPage();
   await ownerPage.setViewportSize({ width: 382, height: 844 });
@@ -220,26 +225,24 @@ test('the owner of a shared list keeps its order to themselves, and gives it bac
   await expect(ownersOnlyMe).toBeChecked();
   await expect(ownersOnlyMe).toBeFocused();
   expect(await ownerPage.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
-  await expect(ownerPage.getByRole('button', { name: 'Change order' })).toBeVisible();
+  expect(await offers('Change order', ownerPage)).toBe(true);
   await ownerPage.close();
 
   await switchAuthenticatedUser('collaborator');
   await page.getByRole('button', { name: 'Move Alpha to the top' }).click();
   await expect(page.getByRole('main').getByRole('alert'))
     .toContainText('Only the list’s owner can change the list order now.');
-  await expect(ownerLine).toBeVisible();
-  await expect(change).toHaveCount(0);
+  expect(await offers(ownerLine)).toBe(true);
+  expect(await offers('Change order')).toBe(false);
   await expect(movieTitles(page)).toHaveText(['Charlie', 'Not placed yet']);
 
   // Their own order is still theirs to make, without a question.
   await page.reload();
-  await untilPageAnswers(
-    () => sort.selectOption({ label: 'Make my order' }), page.getByRole('button', { name: 'Done' }),
-  );
+  await chooseFromMenu(page, 'Make my order');
   await page.getByRole('button', { name: 'Move Bravo to the top' }).click();
   await saved();
   await page.getByRole('button', { name: 'Done' }).click();
-  await expect(sort).toHaveValue('own');
+  await expect(sort).toHaveText(/My order$/);
 
   await switchAuthenticatedUser('owner');
   await page.goto(path);
@@ -250,8 +253,8 @@ test('the owner of a shared list keeps its order to themselves, and gives it bac
 
   await switchAuthenticatedUser('collaborator');
   await page.goto(path);
-  await expect(change).toBeVisible({ timeout: 20_000 });
-  await expect(ownerLine).toHaveCount(0);
+  expect(await offers('Change order')).toBe(true);
+  expect(await offers(ownerLine)).toBe(false);
   await expect(movieTitles(page)).toHaveText(['Charlie', 'Not placed yet']);
 });
 
@@ -261,7 +264,6 @@ test('an order is worked out two movies at a time, with the keyboard, and stays'
   const wanted = ['Delta', 'Bravo', 'Echo', 'Alpha'];
   const asked: string[] = [];
   const question = page.getByRole('heading', { name: /^Which would you rather watch\?/ });
-  const help = page.getByRole('button', { name: 'Help me order' });
   const fits = () => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
   /** Never waits, since the question can go away at any moment. */
   const askedNow = async () => (await question.allTextContents())[0];
@@ -288,7 +290,8 @@ test('an order is worked out two movies at a time, with the keyboard, and stays'
   await seedAuthenticatedSession();
   await seedMovies(page, baseURL!, ['Alpha', 'Bravo', 'Charlie', 'Delta', 'Echo']);
   await page.goto(LIST_PATH);
-  await untilPageAnswers(() => help.click(), page.getByRole('heading', { name: 'Pick up to 5 movies' }));
+  await chooseFromMenu(page, 'Help me order');
+  await expect(page.getByRole('heading', { name: 'Pick up to 5 movies' })).toBeFocused();
   // All five are suggested. Picked again, they are asked about in this order.
   for (const title of ['Alpha', 'Bravo', 'Charlie', 'Delta', 'Echo', ...[...wanted].sort()]) {
     await page.getByRole('button', { name: title, exact: true }).press('Enter');
@@ -310,15 +313,13 @@ test('an order is worked out two movies at a time, with the keyboard, and stays'
   expect(asked.filter((pair) => pair.startsWith('Echo'))).toEqual(['Echo Alpha', 'Echo Delta']);
   await enough.press('Enter');
 
-  await expect(page.getByLabel('Sort movies')).toHaveValue('custom');
+  await expect(sortButton(page)).toHaveText(/Custom order$/);
   await expect(movieTitles(page)).toHaveText(['Delta', 'Echo', 'Alpha', 'Not placed yet']);
   await page.reload();
   await expect(movieTitles(page)).toHaveText(['Delta', 'Echo', 'Alpha', 'Not placed yet'], { timeout: 20_000 });
 
   // Dragging works as usual after it.
-  await untilPageAnswers(
-    () => page.getByRole('button', { name: 'Change order' }).click(), page.getByRole('button', { name: 'Done' }),
-  );
+  await chooseFromMenu(page, 'Change order');
   await drag(page, 'Delta', 'Echo');
   await expect(rowTitles(page)).toHaveText(['Echo', 'Delta', 'Alpha', 'Not placed yet', 'Charlie']);
 });
@@ -327,7 +328,6 @@ test('a big list is ordered a round at a time, and goes on after a reload', asyn
   baseURL, page, seedAuthenticatedSession,
 }) => {
   const titles = ['Alpha', 'Bravo', 'Charlie', 'Delta', 'Echo', 'Foxtrot', 'Golf'];
-  const help = page.getByRole('button', { name: 'Help me order' });
   const picked = page.getByRole('listitem').getByRole('button', { pressed: true });
   const pick = page.getByRole('heading', { name: 'Pick up to 5 movies' });
   const enough = page.getByRole('button', { name: 'That’s enough for now' });
@@ -344,7 +344,8 @@ test('a big list is ordered a round at a time, and goes on after a reload', asyn
   await seedAuthenticatedSession();
   await seedMovies(page, baseURL!, titles);
   await page.goto(LIST_PATH);
-  await untilPageAnswers(() => help.click(), pick);
+  await chooseFromMenu(page, 'Help me order');
+  await expect(pick).toBeFocused();
   await expect(picked).toHaveCount(5);
   await page.getByRole('button', { name: 'Start with these 5' }).click();
   await answerAll();
@@ -356,7 +357,8 @@ test('a big list is ordered a round at a time, and goes on after a reload', asyn
   expect(placed[5]).toBe('Not placed yet');
 
   await page.reload();
-  await untilPageAnswers(() => help.click(), pick);
+  await chooseFromMenu(page, 'Help me order');
+  await expect(pick).toBeFocused();
   await expect(picked).toHaveCount(2);
   for (const title of titles.filter((entry) => !placed.includes(entry))) await expect(picked.filter({ hasText: title })).toHaveCount(1);
   await page.getByRole('button', { name: 'Start with these 2' }).click();
@@ -380,7 +382,7 @@ test('a finger drags a movie past the edge of the screen, which scrolls only the
   await context.addCookies([{ name: 'moviecal-e2e-auth', url: baseURL!, value: 'authenticated' }]);
   await seedMovies(page, baseURL!, ['One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten']);
   await page.goto(LIST_PATH);
-  await page.getByLabel('Sort movies').selectOption('custom', { timeout: 20_000 });
+  await chooseFromMenu(page, 'Make custom order');
   await page.getByRole('button', { name: 'Start with all, soonest first' }).tap();
   await expect(page.getByText('Saving…')).toHaveCount(0);
 
@@ -414,7 +416,7 @@ test('a list imported into an arranged one keeps the pasted order below it', asy
 }) => {
   await seedAuthenticatedSession([TEST_TMDB_IDS.MATRIX]);
   await page.goto(LIST_PATH);
-  await page.getByLabel('Sort movies').selectOption('custom', { timeout: 20_000 });
+  await chooseFromMenu(page, 'Make custom order');
   await page.getByRole('button', { name: 'Move The Matrix to the top' }).click();
   await expect(page.getByText('Saving…')).toHaveCount(0);
 
@@ -441,10 +443,7 @@ test('a movie is placed right after it is added, and the next one is left last',
   await seedAuthenticatedSession();
   await seedMovies(page, baseURL!, ['Alpha', 'Bravo', 'Charlie']);
   await page.goto(LIST_PATH);
-  await untilPageAnswers(
-    () => page.getByLabel('Sort movies').selectOption('custom'),
-    page.getByRole('button', { name: 'Start with all, soonest first' }),
-  );
+  await chooseFromMenu(page, 'Make custom order');
   await page.getByRole('button', { name: 'Start with all, soonest first' }).click();
   await expect(page.getByText('Saving…')).toHaveCount(0);
 
@@ -483,4 +482,43 @@ test('a movie is placed right after it is added, and the next one is left last',
   await expect(movieTitles(page))
     .toHaveText(['Alpha', 'The Matrix', 'Bravo', 'Charlie', 'Not placed yet'], { timeout: 20_000 });
   await expect(page.getByRole('list', { name: 'Not placed yet' }).getByRole('heading')).toHaveText(['Inception']);
+});
+
+test('a list is sorted, filtered and ordered from the keyboard at 320 wide', async ({
+  baseURL, page, seedAuthenticatedSession,
+}) => {
+  const fits = () => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
+  const press = async (...keys: string[]) => { for (const key of keys) await page.keyboard.press(key); };
+
+  await page.setViewportSize({ width: 320, height: 480 });
+  await seedAuthenticatedSession();
+  await seedMovies(page, baseURL!, ['Bravo', 'Alpha']);
+  await page.goto(LIST_PATH);
+  await page.keyboard.press('Tab');
+
+  const menu = await openMenu(page);
+  await expect(menu).toBeInViewport({ ratio: 1 });
+  expect(await fits()).toBe(true);
+  // From the first item back around to the last, which is the last filter.
+  await press('Home', 'ArrowUp', 'ArrowUp', 'Enter');
+  await expect(sortButton(page)).toBeFocused();
+  await expect(sortButton(page)).toHaveText(/Release date: soonest first · Upcoming$/);
+  await expect(page).toHaveURL(`${LIST_PATH}?filter=upcoming`);
+  await expect(page.getByText(/^A movie counts as released/)).toBeVisible();
+  expect(await fits()).toBe(true);
+
+  await chooseFromMenu(page, 'Title');
+  await expect(movieTitles(page)).toHaveText(['Alpha', 'Bravo']);
+  await chooseFromMenu(page, 'Help me order');
+  await expect(page.getByRole('heading', { name: 'Pick up to 5 movies' })).toBeFocused();
+  await page.getByRole('button', { name: 'Cancel' }).press('Enter');
+  await expect(sortButton(page)).toBeFocused();
+  await expect(page).toHaveURL(`${LIST_PATH}?sort=title`);
+  await expect(page.getByText(/^A movie counts as released/)).toHaveCount(0);
+
+  await page.getByRole('button', { name: 'More' }).click();
+  await expect(page.getByRole('menu')).toBeInViewport({ ratio: 1 });
+  expect(await fits()).toBe(true);
+  await press('Enter');
+  await page.waitForURL(`**/watchlist/import?list=${E2E_PERSONAL_WATCHLIST_ID}`);
 });

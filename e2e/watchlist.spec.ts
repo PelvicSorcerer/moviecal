@@ -1,4 +1,4 @@
-import { chooseFromMenu } from './menus';
+import { chooseFromMenu, sortButton } from './menus';
 import { expect, test } from './test-fixtures';
 import {
   createE2ESharedWatchlist,
@@ -125,30 +125,29 @@ test('a list opened from the index can be sorted and filtered, and stays that wa
     .toBeVisible({ timeout: 20_000 });
 
   const titles = page.getByRole('heading', { level: 3 });
-  await expect(page.getByLabel('Sort movies')).toHaveValue('release-soonest');
+  await expect(sortButton(page)).toHaveText(/Release date: soonest first$/);
   // Inception is playing, whatever its age.
   await expect(titles).toHaveText(['Inception', 'Left theaters']);
   await expect(page.getByRole('list', { name: 'Left theaters' }).getByRole('heading'))
     .toHaveText(['The Matrix']);
-  await page.getByLabel('Sort movies').selectOption('added-newest');
+  await chooseFromMenu(page, 'Date added: newest first');
   await expect(page).toHaveURL('/watchlist/e2e-shared-watchlist-1?sort=added-newest');
   await page.reload();
-  await expect(page.getByLabel('Sort movies')).toHaveValue('added-newest');
+  await expect(sortButton(page)).toHaveText(/Date added: newest first$/);
   await expect(titles).toHaveCount(2);
-  await page.getByLabel('Sort movies').selectOption('release-soonest');
+  await chooseFromMenu(page, 'Release date: soonest first');
   await expect(page).toHaveURL('/watchlist/e2e-shared-watchlist-1');
   await expect(titles).toHaveText(['Inception', 'Left theaters']);
-  await page.getByLabel('Sort movies').selectOption('title');
-  await page.getByLabel('Filter movies').selectOption('released');
+  await chooseFromMenu(page, 'Title: A–Z');
+  await chooseFromMenu(page, 'Released');
   await expect(page).toHaveURL('/watchlist/e2e-shared-watchlist-1?sort=title&filter=released');
   await page.reload();
-  await expect(page.getByLabel('Sort movies')).toHaveValue('title');
-  await expect(page.getByLabel('Filter movies')).toHaveValue('released');
+  await expect(sortButton(page)).toHaveText(/Title: A–Z · Released$/);
   await expect(titles).toHaveText(['Inception', 'The Matrix']);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth))
     .toBe(true);
 
-  await page.getByLabel('Filter movies').selectOption('upcoming');
+  await chooseFromMenu(page, 'Upcoming');
   await expect(page.getByRole('heading', { name: 'No movies match this filter' })).toBeVisible();
 });
 

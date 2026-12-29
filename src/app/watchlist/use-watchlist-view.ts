@@ -83,12 +83,6 @@ export function useWatchlistView(orders: OrderStates) {
     startArranging,
     stopArranging: () => setWantsToArrange(null),
     updateView(nextView: WatchlistView) {
-      // Choosing the list's own order before anyone has made one starts it.
-      if (nextView.sort === 'custom' && view.sort !== 'custom' && !orders.list.arranged) {
-        startArranging('list');
-        return;
-      }
-
       setChosen(nextView);
       setWantsToArrange(null);
     },
