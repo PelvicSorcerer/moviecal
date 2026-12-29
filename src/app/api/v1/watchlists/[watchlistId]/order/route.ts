@@ -8,12 +8,12 @@ interface RouteContext {
 export async function POST(request: Request, context: RouteContext) {
   const { watchlistId } = await context.params;
 
-  return withListOrderActor(request, watchlistId, placeItemsLast(watchlistId));
+  return withListOrderActor(request, watchlistId, placeItemsLast('list', watchlistId));
 }
 
 /** Clears the list's order, for everyone on it. */
 export async function DELETE(request: Request, context: RouteContext) {
   const { watchlistId } = await context.params;
 
-  return withListOrderActor(request, watchlistId, clearOrder(watchlistId));
+  return withListOrderActor(request, watchlistId, clearOrder('list', watchlistId));
 }

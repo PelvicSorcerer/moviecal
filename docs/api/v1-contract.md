@@ -24,7 +24,7 @@ All errors use `{ "error": string }` with an appropriate HTTP status:
 | `401` | Missing, malformed, expired, or otherwise invalid bearer token — `{ "error": "Unauthorized." }`. |
 | `403` | Access denied by domain/RLS (`WatchlistAccessError`). |
 | `404` | Item or watchlist not found (`WatchlistNotFoundError`). |
-| `409` | The list's order changed, so the movie to go after has no place now (`WatchlistOrderChangedError`). |
+| `409` | The order changed, so the movie to go after has no place now (`WatchlistOrderChangedError`). |
 | `500` | Unexpected/data error. |
 | `503` | TMDb not configured (write paths that fetch movie metadata, and the movie search path), or TMDb limiting requests. |
 
@@ -87,7 +87,7 @@ Removes a movie from the personal watchlist.
 ### Shared and personal list reads
 
 `GET /api/v1/watchlists` returns `{ watchlists: WatchlistView[], page: Page }`.
-`GET /api/v1/watchlists/{id}` returns `{ watchlist: WatchlistView, items: WatchlistItem[], page: Page, listOrder: ListOrder }`. `listOrder`, and each item's `listPlace`, are under [The list's own order](#the-lists-own-order).
+`GET /api/v1/watchlists/{id}` returns `{ watchlist: WatchlistView, items: WatchlistItem[], page: Page, listOrder: ListOrder, ownOrder: ListOrder, everyonesOrder: EveryonesOrder | null }`. `listOrder`, and each item's `listPlace`, are under [The list's own order](#the-lists-own-order). The rest is under [My order and everyone's order](#my-order-and-everyones-order).
 Neither endpoint accepts a body.
 
 - `WatchlistView`: `{ id: string, kind: "personal" | "shared", name: string, ownerUserId: string, role: "owner" | "editor", canEdit: boolean }`.
@@ -184,6 +184,34 @@ The items still come newest first, page by page. To show the order, read every p
 - `409` with `"code": "after_item_not_placed"` when the movie to go after was removed or lost its place. Read the list again.
 
 The website's own routes do the same with its session cookie: `PUT` and `DELETE /api/watchlist/{itemId}/place?watchlist_id=`, and `POST` and `DELETE /api/watchlist/order?watchlist_id=`.
+
+### My order and everyone's order
+
+On a shared list, each person can also keep an order that only they see, and the server works out everyone's order from those (MOV-729). None of these orders changes another.
+
+`GET /api/v1/watchlists/{id}` also has:
+
+- `ownOrder`: `{ "arranged": boolean, "canChange": boolean }`, the caller's. `arranged` says whether they have placed any movie on the list. `canChange` is `true` on a shared list and `false` on any other, where the four endpoints below refuse.
+- `everyonesOrder`: `null`, or `{ "orderCount": number, "peopleCount": number }`, as in "Made from 2 of 3 people's orders". It is `null` for a list that isn't shared, and while fewer than two people have placed a movie. It can also be `null` for a while when someone who has an order is no longer accepted on the list.
+- on every item, `ownPlace`: `null`, or the same fields as `listPlace`, about the caller's own order.
+- on every item, `everyonesPlace`: `null`, or the movie's place in everyone's order, counted from 1. `null` means that nobody placed it, or that there is no such order.
+
+As with `listOrder`, `ownOrder` and `everyonesOrder` are about the whole list on every page. Show either order the way the list's own is shown: read every page, sort by `ownPlace.position` or `everyonesPlace`, lowest first, then the rest by `addedAt`, oldest first, and ties by `id`. Everyone's order counts movies the caller has watched, so hide those after sorting, and don't show the number.
+
+A list opens on its own order when `listOrder.arranged`, then on the caller's when `ownOrder.arranged`, then on soonest first. It never opens on everyone's.
+
+| Request | Body | Answer |
+|---|---|---|
+| `PUT /api/v1/watchlists/{watchlistId}/items/{itemId}/own-place` | `{ "afterItemId": string \| null, "roughly"?: boolean }` | `204` |
+| `DELETE /api/v1/watchlists/{watchlistId}/items/{itemId}/own-place` | none | `204` |
+| `POST /api/v1/watchlists/{watchlistId}/own-order` | `{ "itemIds": string[] }` | `200` `{ "placedCount": number }` |
+| `DELETE /api/v1/watchlists/{watchlistId}/own-order` | none | `204` |
+
+They work like the four for the list's own order, with the same bodies, rules and refusals, but only in the caller's own order. The movie to go after must have a place in that order, or the answer is the same `409`. Everyone on a shared list may use them. For a list that isn't shared they answer `403` to its owner.
+
+No answer holds another person's places or says who has made an order. With two people on a list, everyone's order can often be used to guess the other's, which is accepted.
+
+The website's own routes are `PUT` and `DELETE /api/watchlist/{itemId}/own-place?watchlist_id=`, and `POST` and `DELETE /api/watchlist/own-order?watchlist_id=`.
 
 ### `DELETE /api/v1/watchlists/{id}`
 
