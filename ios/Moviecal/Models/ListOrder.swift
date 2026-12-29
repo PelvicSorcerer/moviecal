@@ -116,12 +116,12 @@ struct ListOrderRows {
 
     /// A row dragged among the placed movies, the "Not placed yet" title, and
     /// the rest. `destination` counts the rows before the drag, as `onMove`
-    /// does. The title can be dragged too: it places the movies it passes on the
-    /// way down, and takes them out on the way up. Empty when nothing changes.
+    /// does. The title can be dragged too: down, it places the movies it passes.
+    /// Up, it changes nothing, because a slip there could take out a whole order
+    /// without asking. Empty when nothing changes.
     func changes(movingRow source: Int, to destination: Int) -> [ListOrderChange] {
         let titleRow = placed.count
         if source == titleRow {
-            if destination < titleRow { return placed[destination...].map { .unplace($0.id) } }
             let passed = waiting.prefix(max(0, destination - titleRow - 1))
             return passed.isEmpty ? [] : [.placeLast(passed.map(\.id))]
         }

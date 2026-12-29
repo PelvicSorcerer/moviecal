@@ -57,10 +57,12 @@ final class ListOrderTests: XCTestCase {
         for (source, destination) in [(1, 1), (1, 2), (3, 3), (3, 4), (4, 6), (5, 4)] {
             XCTAssertEqual(rows.changes(movingRow: source, to: destination), [], "\(source) to \(destination)")
         }
-        // The title places the movies it passes, or takes them out.
+        // The title places the movies it passes on the way down, and never takes any out.
         XCTAssertEqual(rows.changes(movingRow: 3, to: 5), [.placeLast(["d"])])
         XCTAssertEqual(rows.changes(movingRow: 3, to: 6), [.placeLast(["d", "e"])])
-        XCTAssertEqual(rows.changes(movingRow: 3, to: 1), [.unplace("b"), .unplace("c")])
+        for destination in 0...2 {
+            XCTAssertEqual(rows.changes(movingRow: 3, to: destination), [], "title to \(destination)")
+        }
 
         let unplaced = ListOrderRows(list(["a": nil, "b": nil]))
         XCTAssertEqual(unplaced.changes(movingRow: 2, to: 0), [.place("b", after: nil)])
