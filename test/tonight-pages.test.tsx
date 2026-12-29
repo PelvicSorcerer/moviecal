@@ -28,6 +28,7 @@ afterEach(() => {
   cleanup();
   vi.useRealTimers();
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
 });
 
 const pass = (ms = 0) => act(() => vi.advanceTimersByTimeAsync(ms));
@@ -177,4 +178,79 @@ it('shows on the list what is going on tonight, also after coming back to the pa
   act(() => { document.dispatchEvent(new Event('visibilitychange')); });
   await pass();
   expect(row()).toBeUndefined();
+});
+
+/** To a result where all three movies suit Ana and Ben. */
+async function openResult() {
+  await open();
+  await press('Start', 'Yes, tonight', 'Yes, tonight', 'Yes, tonight');
+  await benFinishes('yes');
+  await pass(5_000);
+  expect(heading().textContent).toBe('Best for tonight');
+}
+const CROSS = 'Cross them out, taking turns on this device until one movie is left';
+const UNDO = 'Undo the last one crossed out';
+
+it('lets people cross movies out in turns, undo, and pick the one left', async () => {
+  vi.spyOn(Math, 'random').mockReturnValue(0.9);
+  await openResult();
+  const sent = server.changes.length;
+  await press(CROSS);
+  expect(heading().textContent).toBe('Ben, cross one out. Left: Movie 1, Movie 2, and Movie 3');
+  expect(document.activeElement).toBe(heading());
+  expect(screen.getByText('3 movies left')).toBeTruthy();
+  expect(screen.queryByRole('button', { name: UNDO })).toBeNull();
+
+  await press('Cross out Movie 2 You both said yes');
+  expect(heading().textContent).toBe('Ana, cross one out. Left: Movie 1 and Movie 3');
+  expect(document.activeElement).toBe(heading());
+  expect(screen.getAllByRole('listitem')[1].textContent).toContain('Crossed out: Movie 2');
+  // The second click of a double click takes nobody's turn.
+  fireEvent.click(button('Cross out Movie 1 You both said yes'), { detail: 2 });
+  expect(heading().textContent).toContain('Ana');
+
+  await press('Cross out Movie 1 You both said yes');
+  expect(heading().textContent).toBe('Movie 3 is the one left');
+  expect(screen.queryByRole('button', { name: /^Cross out/ })).toBeNull();
+  await press(UNDO);
+  expect(heading().textContent).toBe('Ana, cross one out. Left: Movie 1 and Movie 3');
+  await press('Cross out Movie 3 You both said yes');
+  expect(server.changes).toHaveLength(sent);
+
+  // A pick that can't be saved stays here, with the reason.
+  server.fail = () => new Response('Oops', { status: 500 });
+  await press('Watch this one');
+  expect(screen.getByText('That didn’t work. Check your connection, then try again.')).toBeTruthy();
+  expect(heading().textContent).toBe('Movie 1 is the one left');
+  server.fail = null;
+  await press('Watch this one');
+  expect(server.changes.at(-1)).toBe('PUT pick {"tmdbId":601}');
+  expect(heading().textContent).toBe('Best for tonight');
+  expect(document.activeElement).toBe(heading());
+  expect(button('✓ Tonight’s pick')).toBeTruthy();
+});
+
+it('forgets what was crossed out when people go back to the result, or another vote takes its place', async () => {
+  await openResult();
+  const sent = server.changes.length;
+  await press(CROSS, 'Cross out Movie 1 You both said yes', 'Back to the result');
+  expect(heading().textContent).toBe('Best for tonight');
+  expect(screen.getByRole('radio', { checked: true }).closest('label')!.textContent).toContain('Movie 1');
+  await press(CROSS);
+  expect(screen.getByText('3 movies left')).toBeTruthy();
+  expect(server.changes).toHaveLength(sent);
+
+  const { vote } = await asBen('GET', 'vote');
+  await asBen('DELETE', `vote/${vote.id}`);
+  await pass(10_000);
+  expect(heading().textContent).toBe('Who’s watching?');
+});
+
+it('doesn’t offer crossing out when one movie suits everyone', async () => {
+  await open();
+  await press('Start', 'Yes, tonight', 'Not tonight', 'Not tonight');
+  await benFinishes('yes');
+  await pass(5_000);
+  expect(screen.getAllByRole('radio')).toHaveLength(1);
+  expect(screen.queryByRole('button', { name: /Cross them out/ })).toBeNull();
 });

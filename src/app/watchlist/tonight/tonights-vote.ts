@@ -107,6 +107,11 @@ export class TonightsVote {
     return (this.onePhone ?? this.vote)?.movies ?? [];
   }
 
+  /** Who votes in the vote on screen. */
+  get voters(): ListPerson[] {
+    return (this.onePhone ?? this.vote)?.people ?? [];
+  }
+
   get canStartOver() {
     return this.onePhone !== null || this.vote?.youAreInIt === true;
   }
