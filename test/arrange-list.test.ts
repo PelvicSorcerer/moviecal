@@ -20,10 +20,10 @@ const items = ['y', 'c', 'x', 'a', 'b'].map((id) => ({
   }),
   listPlace: { a: { position: 10 }, b: { position: 20 }, c: { position: 30 } }[id] ?? null,
 }));
-const rows = toOrderRows(items);
+const rows = toOrderRows(items, 'list');
 const place = (itemId: string, afterItemId: string | null): OrderChange => ({ afterItemId, itemId, kind: 'place' });
 const orderAfter = (change: OrderChange) => {
-  const { placed, waiting } = toOrderRows(applyOrderChange(items, change));
+  const { placed, waiting } = toOrderRows(applyOrderChange(items, change, 'list'), 'list');
 
   return `${placed.map((item) => item.id).join('')}|${waiting.map((item) => item.id).join('')}`;
 };
@@ -42,9 +42,18 @@ it.each([
   expect(orderAfter(change)).toBe(expected);
 });
 
+it('changes only the order it is given', () => {
+  const changed = applyOrderChange(items, place('x', null), 'own');
+
+  expect(toOrderRows(changed, 'own').placed.map((item) => item.id)).toEqual(['x']);
+  expect(changed.map((item) => item.listPlace)).toEqual(items.map((item) => item.listPlace));
+  expect(applyOrderChange(changed, { kind: 'clear' }, 'list').map((item) => item.ownPlace))
+    .toEqual(changed.map((item) => item.ownPlace));
+});
+
 it('makes a move next to a movie on screen, so a hidden one keeps its place', () => {
   // b is hidden as watched: one press moves c past a.
-  const shown = toOrderRows(items.filter((item) => item.id !== 'b'));
+  const shown = toOrderRows(items.filter((item) => item.id !== 'b'), 'list');
   const change = changeForStep(shown, 'c', 'up')!;
 
   expect(change).toEqual(place('c', null));
@@ -64,7 +73,7 @@ describe('the buttons', () => {
   });
 
   it('place the first movie of a list nobody has arranged', () => {
-    const fresh = toOrderRows(applyOrderChange(items, { kind: 'clear' }));
+    const fresh = toOrderRows(applyOrderChange(items, { kind: 'clear' }, 'list'), 'list');
 
     expect(changeForStep(fresh, 'y', 'up')).toEqual(place('y', null));
     expect(changeForStep(fresh, 'y', 'top')).toEqual(place('y', null));
@@ -84,7 +93,7 @@ describe('dropping a row', () => {
   });
 
   it('keeps a movie placed at the end when none wait', () => {
-    const all = toOrderRows(items.filter((item) => item.listPlace));
+    const all = toOrderRows(items.filter((item) => item.listPlace), 'list');
 
     expect(changeForDrop(all, 'a', 2)).toEqual(place('a', 'c'));
   });
