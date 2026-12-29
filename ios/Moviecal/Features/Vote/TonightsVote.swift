@@ -3,10 +3,14 @@ import Observation
 
 /// Tonight's vote on each shared list. The list's screen and the vote's share
 /// one, so an answer still being saved survives leaving the vote.
+@Observable
 @MainActor
 final class TonightsVotes {
+    /// Goes up with every `clear`. Screens open for the last person start again.
+    private(set) var account = 0
+
     private let apiClient: APIClient
-    private var votes: [WatchlistSummary.ID: TonightsVote] = [:]
+    @ObservationIgnored private var votes: [WatchlistSummary.ID: TonightsVote] = [:]
 
     init(apiClient: APIClient) {
         self.apiClient = apiClient
@@ -19,6 +23,13 @@ final class TonightsVotes {
         let vote = TonightsVote(listId: list.id, apiClient: apiClient)
         votes[list.id] = vote
         return vote
+    }
+
+    /// For another account, or none: nothing one person answered may go out as the next.
+    func clear() {
+        votes.values.forEach { $0.stop() }
+        votes = [:]
+        account += 1
     }
 }
 
@@ -58,6 +69,7 @@ final class TonightsVote {
     @ObservationIgnored private(set) var saving: Task<Void, Never>?
     /// Counts reads and changes. What a read says only holds if nothing came after it.
     @ObservationIgnored private var latest = 0
+    @ObservationIgnored private var isStopped = false
 
     private let listId: String
     private let apiClient: APIClient
@@ -138,14 +150,12 @@ final class TonightsVote {
             guard start == latest else { return }
             self.people = new.people
             self.pick = new.pick
-            if let old = self.vote, old.youAreInIt, old.id != new.vote?.id {
-                message = new.vote == nil ? "That vote is over." : "That vote is over, and there’s a new one."
-            }
             show(new.vote)
             loadState = .loaded
         } catch VoteRefusal.listNotFound {
             guard start == latest else { return }
             show(nil)
+            message = nil
             onePhone = nil
             loadState = .gone
         } catch {
@@ -156,6 +166,9 @@ final class TonightsVote {
 
     private func show(_ new: Vote?) {
         if new?.id != vote?.id {
+            if vote?.youAreInIt == true {
+                message = new == nil ? "That vote is over." : "That vote is over, and there’s a new one."
+            }
             unsaved = [:]
             cantSave = false
             showing = nil
@@ -195,10 +208,18 @@ final class TonightsVote {
         return vote.movies.allSatisfy { $0.yourAnswer != nil }
     }
 
+    /// Sends nothing more, not even what is waiting to be saved.
+    func stop() {
+        isStopped = true
+        saving?.cancel()
+        unsaved = [:]
+        latest += 1
+    }
+
     private func save() {
-        guard saving == nil else { return }
+        guard saving == nil, !isStopped else { return }
         saving = Task { [weak self] in
-            while let wait = await self?.saveNext() {
+            while !Task.isCancelled, let wait = await self?.saveNext() {
                 if wait > .zero { try? await Task.sleep(for: wait) }
             }
         }
@@ -298,11 +319,12 @@ final class TonightsVote {
         await change {
             if let vote { try await apiClient.endVote(vote.id, on: listId) }
             show(nil)
+            message = nil
         }
     }
 
     private func change(_ work: () async throws -> Void) async {
-        guard !isBusy else { return }
+        guard !isBusy, !isStopped else { return }
         isBusy = true
         defer { isBusy = false }
         message = nil
@@ -322,6 +344,7 @@ final class TonightsVote {
             case .memberNotFound: "Someone has left this list. Check who’s watching, then try again."
             case .movieNotFound: "That movie isn’t on the list any more."
             case .voteOver, .notInVote: "That vote is over."
+            case .nameRequired: "Choose the name others see first, then try again."
             default: "That didn’t work. Check your connection, then try again."
             }
         }

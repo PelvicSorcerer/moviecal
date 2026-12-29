@@ -20,10 +20,13 @@ struct WatchlistDetailScreen: View {
     @State private var isConfirmingClearOrder = false
     @State private var currentName: String?
     private let apiClient: APIClient
+    /// Tonight's vote, or nil where there is none to offer.
+    private let tonight: TonightsVote?
 
     init(
         summary: WatchlistSummary,
         apiClient: APIClient,
+        tonight: TonightsVote? = nil,
         isConfirmingDelete: Bool = false,
         isConfirmingLeave: Bool = false,
         onListChanged: @escaping () async -> Void
@@ -31,6 +34,7 @@ struct WatchlistDetailScreen: View {
         self.summary = summary
         self.onListChanged = onListChanged
         self.apiClient = apiClient
+        self.tonight = tonight
         _isConfirmingDelete = State(initialValue: isConfirmingDelete)
         _isConfirmingLeave = State(initialValue: isConfirmingLeave)
         _viewModel = State(
@@ -41,7 +45,10 @@ struct WatchlistDetailScreen: View {
     var body: some View {
         WatchlistDetailContentView(
             state: viewModel.state,
-            onRetry: { await viewModel.load() },
+            onRetry: {
+                await viewModel.load()
+                await tonight?.load()
+            },
             onRemove: { item in await viewModel.remove(item: item) },
             show: viewModel.show,
             recentChanges: viewModel.recentChanges,
@@ -64,7 +71,8 @@ struct WatchlistDetailScreen: View {
                 if let announcement { AccessibilityNotification.Announcement(announcement).post() }
                 viewModel.changeOrder(change)
             },
-            onPlaceAll: { viewModel.placeAllSoonestFirst() }
+            onPlaceAll: { viewModel.placeAllSoonestFirst() },
+            tonight: tonight?.banner
         )
         .navigationDestination(for: WatchlistItem.self) { item in
             let placement = MoviePlacement(watchlistId: summary.id, name: displayName, itemId: item.id)
@@ -287,6 +295,10 @@ struct WatchlistDetailScreen: View {
                 await viewModel.load()
             }
         }
+        // Also on the way back from the vote.
+        .task(id: scenePhase) {
+            if scenePhase == .active { await tonight?.load() }
+        }
         .onChange(of: viewModel.state) { _, newState in
             // The screen stays, to say why the list is gone.
             if newState == .unavailable {
@@ -340,6 +352,7 @@ struct WatchlistDetailContentView: View {
     /// A change to the list's own order, and what VoiceOver says about it.
     var onChangeOrder: (ListOrderChange, String?) -> Void = { _, _ in }
     var onPlaceAll: () -> Void = {}
+    var tonight: TonightBanner?
     var today = WatchlistArrangement.day()
 
     var body: some View {
@@ -410,6 +423,9 @@ struct WatchlistDetailContentView: View {
         let orderRows = canMove ? ListOrderRows(shownItems) : nil
         return List {
             Section {
+                if let tonight, show == .toWatch {
+                    TonightRow(banner: tonight, list: detail.watchlist)
+                }
                 Picker("Movies to show", selection: Binding(get: { show }, set: onShow)) {
                     ForEach(WatchlistShow.allCases, id: \.self) { value in
                         Text("\(value.label) (\(detail.items.count(of: value)))").tag(value)
