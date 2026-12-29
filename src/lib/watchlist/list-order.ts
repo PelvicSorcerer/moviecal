@@ -2,9 +2,9 @@ import { WatchlistInputError, WatchlistNotFoundError } from './errors';
 import { readId } from '../friends/read-id';
 import type {
   ItemInList,
-  ListedWatchlistItem,
   ListOrderState,
   OrderTarget,
+  PeoplesOrder,
   WatchlistRepository,
 } from './types';
 
@@ -35,14 +35,25 @@ export async function findArrangedWatchlistIds(args: {
   return args.watchlistIds.filter((_id, index) => arranged[index]);
 }
 
+type Sortable = Pick<ItemInList, 'addedAt' | 'everyonesPlace' | 'id' | 'listPlace' | 'ownPlace'>;
+
+const POSITION_IN: Record<PeoplesOrder, (item: Sortable) => number | null | undefined> = {
+  everyones: (item) => item.everyonesPlace,
+  list: (item) => item.listPlace?.position,
+  own: (item) => item.ownPlace?.position,
+};
+
+/** Whether the movie has a place in that order. In everyone's, whether anyone placed it. */
+export function isPlacedIn(item: Sortable, order: PeoplesOrder): boolean {
+  return typeof POSITION_IN[order](item) === 'number';
+}
+
 /**
  * The one rule for showing any of the orders: the movies that have a place in it, by
  * place, then the rest, oldest added first. A position is only for comparing.
  */
-function sortByPlace<T extends Pick<ListedWatchlistItem, 'addedAt' | 'id'>>(
-  items: readonly T[],
-  positionOf: (item: T) => number | null | undefined,
-): T[] {
+export function sortByOrder<T extends Sortable>(items: readonly T[], order: PeoplesOrder): T[] {
+  const positionOf = POSITION_IN[order];
   const compare = <V extends number | string>(left: V, right: V) =>
     (left === right ? 0 : left < right ? -1 : 1);
 
@@ -53,17 +64,11 @@ function sortByPlace<T extends Pick<ListedWatchlistItem, 'addedAt' | 'id'>>(
   ));
 }
 
-type Sortable<Place extends keyof ListedWatchlistItem> =
-  Pick<ListedWatchlistItem, 'addedAt' | 'id' | Place>;
+export const sortByListOrder = <T extends Sortable>(items: readonly T[]): T[] => sortByOrder(items, 'list');
 
-export const sortByListOrder = <T extends Pick<ItemInList, 'addedAt' | 'id' | 'listPlace'>>(items: readonly T[]): T[] =>
-  sortByPlace(items, (item) => item.listPlace?.position);
+export const sortByOwnOrder = <T extends Sortable>(items: readonly T[]): T[] => sortByOrder(items, 'own');
 
-export const sortByOwnOrder = <T extends Sortable<'ownPlace'>>(items: readonly T[]): T[] =>
-  sortByPlace(items, (item) => item.ownPlace?.position);
-
-export const sortByEveryonesOrder = <T extends Sortable<'everyonesPlace'>>(items: readonly T[]): T[] =>
-  sortByPlace(items, (item) => item.everyonesPlace);
+export const sortByEveryonesOrder = <T extends Sortable>(items: readonly T[]): T[] => sortByOrder(items, 'everyones');
 
 interface ListOrderTarget extends OrderTarget {
   repository: WatchlistRepository;

@@ -3,34 +3,45 @@
 import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
 
-import type { ItemInList } from '../../lib/watchlist';
+import type { ChangeableOrder, ItemInList } from '../../lib/watchlist';
 import { applyOrderChange, type OrderChange } from '../../lib/watchlist/arrange';
 import { MAX_ITEMS_PLACED_AT_ONCE } from '../../lib/watchlist/list-order';
 import { selectWatchlistItems } from '../../lib/watchlist-view';
 
 type SaveResult = 'forbidden' | 'refused' | 'saved' | 'unreachable';
 
-const ERROR_MESSAGES: Record<Exclude<SaveResult, 'saved'>, string> = {
-  forbidden: 'You can’t change this list’s order any more, so your last change wasn’t saved.',
+/** Each order is saved on its own, and none changes another. */
+interface QueuedChange {
+  change: OrderChange;
+  order: ChangeableOrder;
+}
+
+const FORBIDDEN_MESSAGES: Record<ChangeableOrder, string> = {
+  list: 'You can’t change this list’s order any more, so your last change wasn’t saved.',
+  own: 'You can’t keep your own order of this list any more, so your last change wasn’t saved.',
+};
+const ERROR_MESSAGES: Record<Exclude<SaveResult, 'forbidden' | 'saved'>, string> = {
   refused: 'We couldn’t save your last change, so the list is back in its saved order. Try again.',
   unreachable: 'We couldn’t save your last change, so the list is back in its saved order. Check your connection and try again.',
 };
 
-function toRequest(change: OrderChange): { body?: object; method: string; path: string } {
+function toRequest({ change, order }: QueuedChange): { body?: object; method: string; path: string } {
+  const prefix = order === 'own' ? 'own-' : '';
+
   switch (change.kind) {
     case 'place':
-      return { body: { afterItemId: change.afterItemId }, method: 'PUT', path: `${change.itemId}/place` };
+      return { body: { afterItemId: change.afterItemId }, method: 'PUT', path: `${change.itemId}/${prefix}place` };
     case 'unplace':
-      return { method: 'DELETE', path: `${change.itemId}/place` };
+      return { method: 'DELETE', path: `${change.itemId}/${prefix}place` };
     case 'place-last':
-      return { body: { itemIds: change.itemIds }, method: 'POST', path: 'order' };
+      return { body: { itemIds: change.itemIds }, method: 'POST', path: `${prefix}order` };
     case 'clear':
-      return { method: 'DELETE', path: 'order' };
+      return { method: 'DELETE', path: `${prefix}order` };
   }
 }
 
-async function save(change: OrderChange, watchlistId: string): Promise<SaveResult> {
-  const { body, method, path } = toRequest(change);
+async function save(queued: QueuedChange, watchlistId: string): Promise<SaveResult> {
+  const { body, method, path } = toRequest(queued);
 
   try {
     const response = await fetch(`/api/watchlist/${path}?watchlist_id=${encodeURIComponent(watchlistId)}`, {
@@ -51,15 +62,15 @@ async function save(change: OrderChange, watchlistId: string): Promise<SaveResul
 
 export interface ListOrderEditor {
   /** Shows a change at once and saves it in the background, one at a time. */
-  change(change: OrderChange): void;
+  change(change: OrderChange, order: ChangeableOrder): void;
   error: string | null;
   isSaving: boolean;
   /** Places every movie. `today` is the viewer's date. */
-  placeAllSoonestFirst(today: string): void;
+  placeAllSoonestFirst(today: string, order: ChangeableOrder): void;
 }
 
 /**
- * Changes a list's order. `items` are as saved, and `shownItems` have the changes
+ * Changes a list's order and the person's own. `items` are as saved, and `shownItems` have the changes
  * that are still being saved too.
  */
 export function useListOrder({
@@ -76,8 +87,8 @@ export function useListOrder({
 }): ListOrderEditor & { shownItems: ItemInList[] } {
   const router = useRouter();
   /** On screen but not saved yet, first made first. The state is for rendering. */
-  const queue = useRef<OrderChange[]>([]);
-  const [pending, setPending] = useState<OrderChange[]>([]);
+  const queue = useRef<QueuedChange[]>([]);
+  const [pending, setPending] = useState<QueuedChange[]>([]);
   const isRunning = useRef(false);
   /** Set once a save failed: the server's list may then differ from ours. */
   const mayDiffer = useRef(false);
@@ -91,7 +102,7 @@ export function useListOrder({
     }
   }, [initialItems, setItems]);
 
-  function setQueue(changes: OrderChange[]) {
+  function setQueue(changes: QueuedChange[]) {
     queue.current = changes;
     setPending(changes);
   }
@@ -101,17 +112,18 @@ export function useListOrder({
     let result: SaveResult = 'saved';
 
     while (queue.current.length > 0) {
-      const change = queue.current[0];
-      result = await save(change, watchlistId);
+      const queued = queue.current[0];
+      const { change, order } = queued;
+      result = await save(queued, watchlistId);
 
       if (result === 'saved') {
-        setItems((current) => applyOrderChange(current, change));
+        setItems((current) => applyOrderChange(current, change, order));
         setQueue(queue.current.slice(1));
       } else {
-        // The later ones were made on top of this one.
-        setQueue([]);
+        // The later ones in the same order were made on top of this one.
+        setQueue(queue.current.filter((entry) => entry.order !== order));
         mayDiffer.current = true;
-        setError(ERROR_MESSAGES[result]);
+        setError(result === 'forbidden' ? FORBIDDEN_MESSAGES[order] : ERROR_MESSAGES[result]);
       }
     }
 
@@ -122,29 +134,33 @@ export function useListOrder({
     if (result !== 'unreachable') router.refresh();
   }
 
-  function change(next: OrderChange) {
+  function change(next: OrderChange, order: ChangeableOrder) {
     const [saving, ...waiting] = queue.current;
     const last = waiting[waiting.length - 1];
 
     setError(null);
 
     // A movie moved again before its last move was sent needs only the new one.
-    if (last && 'itemId' in last && 'itemId' in next && last.itemId === next.itemId) {
+    if (last?.order === order && 'itemId' in last.change && 'itemId' in next
+      && last.change.itemId === next.itemId) {
       waiting.pop();
     }
 
-    setQueue(saving ? [saving, ...waiting, next] : [next]);
+    const queued = { change: next, order };
+    setQueue(saving ? [saving, ...waiting, queued] : [queued]);
 
     if (!isRunning.current) void saveQueue();
   }
 
-  const shownItems = pending.reduce<ItemInList[]>(applyOrderChange, items);
+  const shownItems = pending.reduce(
+    (current, queued) => applyOrderChange(current, queued.change, queued.order), items,
+  );
 
   return {
     change,
     error,
     isSaving: pending.length > 0,
-    placeAllSoonestFirst(today) {
+    placeAllSoonestFirst(today, order) {
       // Also the ones this person has watched: on a shared list, leaving them out
       // would show the others which they are.
       const itemIds = selectWatchlistItems(
@@ -155,7 +171,7 @@ export function useListOrder({
         change({
           itemIds: itemIds.slice(start, start + MAX_ITEMS_PLACED_AT_ONCE),
           kind: 'place-last',
-        });
+        }, order);
       }
     },
     shownItems,

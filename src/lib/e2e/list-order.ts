@@ -2,16 +2,19 @@ import { NextResponse, type NextRequest } from 'next/server';
 
 import { createAccessTokenCookieOptions, type CookieValueReader } from '../auth/cookies';
 import { apiError } from '../api/response';
+import type { ChangeableOrder, WatchlistDetail, WatchlistItem, WatchlistSummary } from '../watchlist';
 import { changePlacedIds, type OrderChange } from '../watchlist/arrange';
 import {
   E2E_COOKIE_MAX_AGE_SECONDS,
   E2E_LIST_ORDERS_COOKIE,
   findE2EWatchlist,
   isE2ETestModeEnabled,
+  readE2EUser,
   readE2EWatchlistItemsForWatchlist,
 } from './fixtures';
+import { listE2EWatchlistMembers } from './shared-watchlists';
 
-/** The placed items of each arranged list, in order. */
+/** The placed items of each arranged list, and of each person's own order of one, in order. */
 export function readE2EListOrders(reader: CookieValueReader): Record<string, string[]> {
   const rawValue = isE2ETestModeEnabled() ? reader.get(E2E_LIST_ORDERS_COOKIE)?.value : undefined;
 
@@ -22,48 +25,120 @@ export function readE2EListOrders(reader: CookieValueReader): Record<string, str
   }
 }
 
-export function readE2EListOrder(reader: CookieValueReader, watchlistId: string): string[] {
+const ownOrderKey = (watchlistId: string, userId: string) => `${watchlistId}:${userId}`;
+
+function readPlacedIds(reader: CookieValueReader, watchlistId: string, key: string): string[] {
   const itemIds = readE2EWatchlistItemsForWatchlist(reader, watchlistId).map((item) => item.id);
 
-  return (readE2EListOrders(reader)[watchlistId] ?? []).filter((id) => itemIds.includes(id));
+  return (readE2EListOrders(reader)[key] ?? []).filter((id) => itemIds.includes(id));
 }
 
-async function readChange(request: NextRequest): Promise<OrderChange | null> {
+/** The movies on people's own orders by average place, as the database works it out. */
+function averageOrders(orders: string[][], items: WatchlistItem[]): string[] {
+  const averages = items
+    .filter((item) => orders.some((order) => order.includes(item.id)))
+    .map(({ addedAt, id }) => {
+      // Not placed counts as one below that person's last movie.
+      const places = orders.map((order) => (order.includes(id) ? order.indexOf(id) : order.length));
+
+      return { addedAt, id, total: places.reduce((sum, place) => sum + place, 0), worst: Math.max(...places) };
+    });
+
+  return averages
+    .sort((left, right) => left.total - right.total || left.worst - right.worst
+      || left.addedAt.localeCompare(right.addedAt) || left.id.localeCompare(right.id))
+    .map((item) => item.id);
+}
+
+/** What `getWatchlistDetail` gives, with the orders from the cookie. */
+export function readE2EWatchlistDetail(
+  reader: CookieValueReader,
+  watchlist: WatchlistSummary,
+  userId: string,
+): WatchlistDetail {
+  const isShared = watchlist.kind === 'shared';
+  const items = readE2EWatchlistItemsForWatchlist(reader, watchlist.id);
+  const placedIds = readPlacedIds(reader, watchlist.id, watchlist.id);
+  const readOwn = (id: string) => (
+    isShared ? readPlacedIds(reader, watchlist.id, ownOrderKey(watchlist.id, id)) : []
+  );
+  const ownIds = readOwn(userId);
+  const people = [
+    watchlist.ownerUserId, ...listE2EWatchlistMembers(reader, watchlist.id).map((member) => member.userId),
+  ];
+  const orders = people.map(readOwn).filter((ids) => ids.length > 0);
+  const everyonesIds = orders.length > 1 ? averageOrders(orders, items) : [];
+  const placeIn = (ids: string[], item: WatchlistItem) => (
+    ids.includes(item.id) ? { placedAt: item.addedAt, position: ids.indexOf(item.id), roughly: false } : null
+  );
+
+  return {
+    everyonesOrder: orders.length > 1 ? { orderCount: orders.length, peopleCount: people.length } : null,
+    items: items.map((item) => ({
+      ...item,
+      everyonesPlace: everyonesIds.includes(item.id) ? everyonesIds.indexOf(item.id) + 1 : null,
+      listPlace: placeIn(placedIds, item),
+      ownPlace: placeIn(ownIds, item),
+    })),
+    listOrder: { arranged: placedIds.length > 0, canChange: watchlist.canEdit, onlyOwnerCanChange: false },
+    ownOrder: { arranged: ownIds.length > 0, canChange: isShared },
+    watchlist,
+  };
+}
+
+const ORDER_PATH = /^\/api\/watchlist\/(?:([^/]+)\/(own-)?place|(own-)?(order))$/;
+
+async function readChange(
+  request: NextRequest,
+): Promise<{ change: OrderChange; order: ChangeableOrder } | null> {
   const { pathname } = request.nextUrl;
-  const itemId = /^\/api\/watchlist\/([^/]+)\/place$/.exec(pathname)?.[1];
+  const [, itemId, ownPlace, ownOrder, isOrder] = ORDER_PATH.exec(pathname) ?? [];
+  const order = ownPlace || ownOrder ? 'own' : 'list';
   const isRemoval = request.method === 'DELETE';
 
   if (itemId) {
-    return isRemoval
-      ? { itemId, kind: 'unplace' }
-      : { afterItemId: (await request.json()).afterItemId, itemId, kind: 'place' };
+    return {
+      change: isRemoval
+        ? { itemId, kind: 'unplace' }
+        : { afterItemId: (await request.json()).afterItemId, itemId, kind: 'place' },
+      order,
+    };
   }
 
-  if (pathname !== '/api/watchlist/order' || request.method === 'PATCH') return null;
+  if (!isOrder || request.method === 'PATCH') return null;
 
-  return isRemoval ? { kind: 'clear' } : { itemIds: (await request.json()).itemIds, kind: 'place-last' };
+  return {
+    change: isRemoval ? { kind: 'clear' } : { itemIds: (await request.json()).itemIds, kind: 'place-last' },
+    order,
+  };
 }
 
-/** Answers for a list's own order in browser tests, which keep it in a cookie. */
+/** Answers for a list's orders in browser tests, which keep them in a cookie. */
 export async function answerE2EListOrder(
   request: NextRequest,
   watchlistId: string,
 ): Promise<NextResponse> {
   const watchlist = findE2EWatchlist(request.cookies, watchlistId);
-  const change = await readChange(request);
+  const requested = await readChange(request);
 
-  if (!watchlist || !change) return apiError('Watchlist not found.', 404);
-  if (!watchlist.canEdit) return apiError('Watchlist access denied.', 403);
+  if (!watchlist || !requested) return apiError('Watchlist not found.', 404);
 
+  const { change, order } = requested;
+
+  if (order === 'own' ? watchlist.kind !== 'shared' : !watchlist.canEdit) {
+    return apiError('Watchlist access denied.', 403);
+  }
+
+  const key = order === 'own' ? ownOrderKey(watchlistId, readE2EUser(request.cookies).id) : watchlistId;
   const itemIds = readE2EWatchlistItemsForWatchlist(request.cookies, watchlistId)
     .map((item) => item.id);
-  const { [watchlistId]: _previous, ...others } = readE2EListOrders(request.cookies);
-  const placedIds = changePlacedIds(readE2EListOrder(request.cookies, watchlistId), change, itemIds);
+  const { [key]: _previous, ...others } = readE2EListOrders(request.cookies);
+  const placedIds = changePlacedIds(readPlacedIds(request.cookies, watchlistId, key), change, itemIds);
   const response = new NextResponse(null, { status: 204 });
 
   response.cookies.set(
     E2E_LIST_ORDERS_COOKIE,
-    JSON.stringify(placedIds.length > 0 ? { ...others, [watchlistId]: placedIds } : others),
+    JSON.stringify(placedIds.length > 0 ? { ...others, [key]: placedIds } : others),
     createAccessTokenCookieOptions(E2E_COOKIE_MAX_AGE_SECONDS),
   );
 
