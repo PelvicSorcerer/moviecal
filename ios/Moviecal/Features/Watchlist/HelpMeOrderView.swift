@@ -10,7 +10,7 @@ struct HelpMeOrderView: View {
     var body: some View {
         NavigationStack {
             content
-                .navigationTitle(helper.quickMovie.map { "Place \($0.movie.title)" } ?? "Help Me Order")
+                .navigationTitle(title)
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) {
@@ -25,22 +25,25 @@ struct HelpMeOrderView: View {
                 }
         }
         .onChange(of: helper.step) { _, step in
-            guard step == .finished else { return }
-            let count = helper.placedIds.count
-            if count > 0, helper.quickMovie == nil {
-                AccessibilityNotification.Announcement("Placed \(count) \(count == 1 ? "movie" : "movies")").post()
-            }
-            dismiss()
+            if step == .finished { dismiss() }
         }
         .onChange(of: helper.notice) { _, notice in
             if let notice { AccessibilityNotification.Announcement(notice).post() }
         }
     }
 
+    private var title: String {
+        if let movie = helper.quickMovie?.movie { return "Place \(movie.title)" }
+        guard helper.step == .roundDone else { return helper.isCheck ? "Check the Order" : "Help Me Order" }
+        return helper.isCheck ? "Check Done" : "Round Done"
+    }
+
     private var closeLabel: String {
         switch helper.step {
-        case .whoFor, .picking: "Cancel"
+        case .whoFor, .picking: helper.hasSaved ? "Done" : "Cancel"
         case .asking, .working, .notSaved: helper.quickMovie == nil ? "Stop" : "Cancel"
+        case .checking, .savingCheck, .checkNotSaved: "Stop"
+        case .roundDone: "Done"
         case .finished, .unavailable, .readOnly: "Close"
         }
     }
@@ -63,6 +66,22 @@ struct HelpMeOrderView: View {
             } actions: {
                 Button("Try Again", action: helper.tryAgain).buttonStyle(.borderedProminent)
             }
+        case .roundDone:
+            OrderRoundDoneView(
+                rows: helper.rows, changedIds: helper.roundIds, isCheck: helper.isCheck,
+                audience: OrderProgress.audience(helper), nextRoundSize: helper.nextRoundSize,
+                onNextRound: helper.startNextRound, onClose: { dismiss() }
+            )
+        // One view for both, so that VoiceOver stays where it is while an answer is saved.
+        case .checking(let pair), .savingCheck(let pair): check(pair, isSaving: helper.step == .savingCheck(pair))
+        case .checkNotSaved(let pair, _):
+            ContentUnavailableView {
+                Label("Couldn’t Save Your Answer", systemImage: "exclamationmark.triangle")
+            } description: {
+                Text("Your answer about \(pair.upper.movie.title) and \(pair.lower.movie.title) isn’t fully saved yet.")
+            } actions: {
+                Button("Try Again", action: helper.tryAgain).buttonStyle(.borderedProminent)
+            }
         case .unavailable:
             ContentUnavailableView(
                 "Watchlist Unavailable", systemImage: "lock",
@@ -76,17 +95,28 @@ struct HelpMeOrderView: View {
         }
     }
 
+    private func check(_ pair: OrderPair, isSaving: Bool) -> some View {
+        OrderCheckView(
+            pair: pair, listProgress: OrderProgress(helper), audience: OrderProgress.audience(helper),
+            progress: "Pair \(helper.pairNumber) of \(helper.pairCount)",
+            isFirst: helper.pairNumber == 1, notice: helper.notice, isSaving: isSaving, onAnswer: { helper.answerCheck(swapping: $0) }
+        )
+    }
+
     private func question(_ questions: PlacingQuestions, isWorking: Bool) -> some View {
-        OrderQuestionView(
-            questions: questions, progress: progress(questions, isWorking: isWorking),
-            notice: helper.notice, isWorking: isWorking,
-            offersCloseEnough: helper.quickMovie != nil, onAnswer: helper.answer
+        let isRound = helper.quickMovie == nil
+        // It stays while an answer is saved, so that nothing moves.
+        let onSkip: (() -> Void)? = isRound && (isWorking || helper.canSkip) ? { helper.skip() } : nil
+        return OrderQuestionView(
+            questions: questions, listProgress: isRound ? OrderProgress(helper) : nil,
+            progress: progress(questions, isWorking: isWorking), notice: helper.notice, isWorking: isWorking,
+            offersCloseEnough: !isRound, onSkip: onSkip, onAnswer: helper.answer
         )
     }
 
     private func progress(_ questions: PlacingQuestions, isWorking: Bool) -> String? {
         guard helper.quickMovie != nil else {
-            return helper.picked.count > 1 ? "Movie \(helper.number) of \(helper.picked.count)" : nil
+            return helper.picked.count > 1 ? "Movie \(helper.number) of \(helper.picked.count) in this round" : nil
         }
         // While the last answer is being saved, its question is still on screen.
         return "Question \(questions.answers.count + (isWorking ? 0 : 1)) of \(questions.mostQuestions)"
@@ -112,9 +142,10 @@ private struct OrderPickingView: View {
         } else {
             ScrollView {
                 VStack(spacing: 16) {
+                    OrderProgressBar(progress: OrderProgress(helper), takesFocus: true)
                     heading
                     LazyVGrid(columns: columns, spacing: 18) {
-                        ForEach(rows.waiting) { item in
+                        ForEach(helper.choices) { item in
                             OrderPickButton(
                                 movie: item.movie, isPicked: helper.picked.contains(item.id),
                                 canPick: helper.canPickMore
@@ -139,11 +170,11 @@ private struct OrderPickingView: View {
             Text("Pick up to \(HelpMeOrder.mostPicked) movies")
                 .font(.title3.bold())
                 .accessibilityAddTraits(.isHeader)
-            Text("We’ll ask which you’d rather watch, two at a time.")
+            Text("Start with these, or tap to swap any. We’ll ask which you’d rather watch, two at a time.")
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
-            if helper.detail.watchlist.kind == .shared {
-                Text("\(helper.order.sort.label(for: .shared)) · \(helper.order.audience)")
+            if let audience = OrderProgress.audience(helper) {
+                Text(audience)
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
             }
@@ -154,20 +185,15 @@ private struct OrderPickingView: View {
 
     private var startButton: some View {
         let count = helper.picked.count
-        return Button(action: helper.start) {
-            Text(count == 0 ? "Start" : count == 1 ? "Start with This One" : "Start with These \(count)")
-                .frame(maxWidth: .infinity)
+        return OrderBottomBar {
+            Button(action: helper.start) {
+                Text(count == 0 ? "Start" : count == 1 ? "Start with This One" : "Start with These \(count)")
+                    .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.borderedProminent)
+            .disabled(count == 0)
+            .accessibilityIdentifier("order.start")
         }
-        .font(.headline)
-        .controlSize(.large)
-        .buttonStyle(.borderedProminent)
-        .buttonBorderShape(.capsule)
-        .disabled(count == 0)
-        // Larger, it would cover the movies.
-        .dynamicTypeSize(...DynamicTypeSize.accessibility2)
-        .padding(EdgeInsets(top: 10, leading: 20, bottom: 12, trailing: 20))
-        .background(.bar)
-        .accessibilityIdentifier("order.start")
     }
 }
 

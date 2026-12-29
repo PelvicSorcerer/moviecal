@@ -170,7 +170,7 @@ extension ListOrderViewModelTests {
         let viewModel = await opened(arranged)
         viewModel.startHelping(with: .list)
         let helper = try XCTUnwrap(viewModel.helper)
-        helper.toggle("d")
+        XCTAssertEqual(helper.picked, ["d"])
         helper.start()
         await helper.task?.value
         keepToOwner()

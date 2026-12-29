@@ -154,7 +154,7 @@ struct WatchlistArrangement: Equatable {
     }
 }
 
-private extension Movie {
+extension Movie {
     var knownReleaseDate: String? {
         releaseDate?.isEmpty == false ? releaseDate : nil
     }
