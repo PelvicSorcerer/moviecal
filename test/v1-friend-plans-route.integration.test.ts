@@ -46,6 +46,7 @@ import * as answerRoute from '../src/app/api/v1/friends/plans/[planId]/answer/ro
 import * as goingRoute from '../src/app/api/v1/friends/plans/[planId]/going/route';
 import * as pickRoute from '../src/app/api/v1/friends/plans/[planId]/pick/route';
 import * as timesRoute from '../src/app/api/v1/friends/plans/[planId]/times/route';
+import { planNewsText } from '../src/lib/friends/plan-news';
 import type { PlanView } from '../src/lib/friends/plan-types';
 import { TMDbRequestError } from '../src/lib/tmdb/client';
 
@@ -148,7 +149,7 @@ describe('v1 movie plan routes', () => {
     friends = createFriendsWorld();
     plans = createPlansWorld(friends);
     await friends.repositoryFor(ANA).createCircle('Film club', 'Ana');
-    await friends.repositoryFor(ANA).rotateInviteLink('hash');
+    await friends.repositoryFor(ANA).rotateInviteLink(friends.circleIdOf(ANA), 'hash');
     for (const [who, name] of [[BEN, 'Ben'], [CAT, 'Cat']]) {
       await friends.repositoryFor(who).joinCircle('hash', name);
     }
@@ -176,6 +177,7 @@ describe('v1 movie plan routes', () => {
     expect(started.status).toBe(201);
     expect(started.body.plan).toEqual({
       canManage: true,
+      circle: { id: friends.circleIdOf(ANA), name: 'Film club' },
       credits: [],
       id: PLAN,
       isOver: false,
@@ -381,7 +383,7 @@ describe('v1 movie plan routes', () => {
     await answer(BEN, [id]);
     expect(await call(ANA, planRoute.GET)).toEqual(NOT_FOUND);
 
-    await friends.repositoryFor(BEN).leaveCircle();
+    await friends.repositoryFor(BEN).leaveCircle(friends.circleIdOf(BEN));
     expect(await planOf(ANA)).toMatchObject({
       canManage: true, people: [{ name: 'Cat' }], startedBy: null, times: [{ markedBy: [] }, {}],
     });
@@ -476,7 +478,7 @@ describe('v1 movie plan routes', () => {
   it('tells whoever took over once everyone has answered, and nobody about a plan that is over', async () => {
     const { body } = await start(BEN, { memberIds: [idOf(CAT)] });
     expect(await newsSent()).toEqual([['started', 'cat']]);
-    await friends.repositoryFor(BEN).leaveCircle();
+    await friends.repositoryFor(BEN).leaveCircle(friends.circleIdOf(BEN));
     await answer(CAT, [body.plan.times[0].id]);
     expect(await newsSent([ANA, CAT])).toEqual([['answered', 'ana']]);
 
@@ -502,5 +504,123 @@ describe('v1 movie plan routes', () => {
     await start(ANA, { id: SOONER });
 
     expect((await listOf(ANA)).map(({ id }: PlanView) => id)).toEqual([SOONER, LATER]);
+  });
+
+  describe('in a second circle', () => {
+    const SECOND = PLAN.replaceAll('1', '4');
+    let family = '';
+    const placeOf = (who: string) => friends.memberIdOf(who, family);
+    const plan = (who: string, handler: Handler, body?: unknown) => call(who, handler, body, SECOND);
+    const startSecond = (change: object = {}) =>
+      start(ANA, { id: SECOND, memberIds: [placeOf(BEN), placeOf(DAN)], ...change });
+
+    /** Ana and Ben are in both circles, under other names. Dan is in the second. */
+    beforeEach(async () => {
+      family = await friends.repositoryFor(ANA).createAnotherCircle('Family', 'Mum');
+      await friends.repositoryFor(ANA).rotateInviteLink(family, 'family-hash');
+      await friends.repositoryFor(BEN).joinAnotherCircle('family-hash', 'Benjamin');
+      await friends.repositoryFor(DAN).joinAnotherCircle('family-hash', 'Dan');
+    });
+
+    it('starts, answers, picks, changes and cancels with that circle’s people', async () => {
+      const started = await startSecond();
+      expect(started).toMatchObject({
+        body: {
+          plan: {
+            canManage: true,
+            circle: { id: family, name: 'Family' },
+            people: [
+              { id: placeOf(ANA), isYou: true, name: 'Mum' },
+              { id: placeOf(BEN), isYou: false, name: 'Benjamin' },
+              { id: placeOf(DAN), isYou: false, name: 'Dan' },
+            ],
+            startedBy: placeOf(ANA),
+          },
+        },
+        status: 201,
+      });
+      expect(await startSecond()).toEqual(started);
+      const [first, second] = started.body.plan.times.map(({ id }: { id: string }) => id);
+
+      for (const who of [ANA, BEN, DAN]) {
+        const { body, status } = await plan(who, answerRoute.PUT, { notThisTime: false, timeIds: [first] });
+        expect(status).toBe(200);
+        expect(body.plan.people.find(({ isYou }: { isYou: boolean }) => isYou))
+          .toMatchObject({ answer: 'times', id: placeOf(who) });
+      }
+      expect((await plan(BEN, pickRoute.PUT, { timeId: first })).body.code).toBe('access_denied');
+      expect(goingOf((await plan(ANA, pickRoute.PUT, { timeId: first })).body.plan))
+        .toEqual([['Mum', true], ['Benjamin', true], ['Dan', true]]);
+      expect(goingOf((await plan(BEN, goingRoute.PUT, { going: false, timeId: first })).body.plan))
+        .toEqual([['Mum', true], ['Benjamin', false], ['Dan', true]]);
+      expect((await plan(ANA, pickRoute.PUT, { timeId: second })).status).toBe(200);
+      expect((await plan(BEN, timesRoute.POST, {
+        timeZone: TIME_ZONE, times: [{ ...friday, startsAt: '2027-01-11T19:00' }],
+      })).body.plan.times).toHaveLength(3);
+      expect(await plan(CAT, planRoute.GET)).toEqual(NOT_FOUND);
+      expect((await plan(ANA, planRoute.DELETE)).status).toBe(204);
+      expect(await plan(DAN, planRoute.GET)).toEqual(NOT_FOUND);
+    });
+
+    it('lists the plans of every circle, each with its own people and manager', async () => {
+      await start(ANA);
+      await start(BEN, { id: SECOND, memberIds: [placeOf(ANA)], times: [{ ...friday, startsAt: '2027-01-07T19:00' }] });
+
+      const summary = (await listOf(ANA)).map(({ canManage, circle, id, people }: PlanView) =>
+        [id, circle.name, canManage, people.map(({ isYou, name }) => name + (isYou ? '*' : ''))]);
+      expect(summary).toEqual([
+        [SECOND, 'Family', false, ['Mum*', 'Benjamin']],
+        [PLAN, 'Film club', true, ['Ana*', 'Ben']],
+      ]);
+      expect(await listOf(DAN)).toEqual([]);
+
+      // The first circle's leaver hands on nothing in the second.
+      await friends.repositoryFor(BEN).leaveCircle(family);
+      expect((await plan(ANA, planRoute.GET)).body.plan)
+        .toMatchObject({ canManage: true, people: [{ name: 'Mum' }], startedBy: null });
+      await friends.repositoryFor(ANA).leaveCircle(friends.circleIdOf(ANA));
+      expect((await listOf(ANA)).map(({ id }: PlanView) => id)).toEqual([SECOND]);
+    });
+
+    it('starts nothing for people from two circles at once', async () => {
+      for (const memberIds of [
+        [idOf(CAT), placeOf(DAN)], [placeOf(DAN), idOf(CAT)], [idOf(BEN), placeOf(BEN)],
+        [idOf(ANA), placeOf(DAN)],
+      ]) {
+        expect(await startSecond({ memberIds, times: [amcShowing] }))
+          .toMatchObject({ body: { code: 'member_not_found' }, status: 404 });
+      }
+      expect(await listOf(ANA)).toEqual([]);
+      expect(await newsSent()).toEqual([]);
+      expectNoSearch();
+    });
+
+    it('tells that circle’s people, never whoever did it, and never names the circle', async () => {
+      const sent: Array<[string, string[]]> = [];
+      mocks.sendPlanNews.mockImplementation((news) => {
+        const { body, title } = planNewsText(news, true);
+        expect(title + body).not.toMatch(/Family|Film club/);
+        sent.push([title, news.recipients.map(({ memberId }: { memberId: string }) => memberId)]);
+      });
+      const take = async () => {
+        await newsSent();
+        return sent.splice(0);
+      };
+
+      const { times } = (await startSecond()).body.plan;
+      expect(await take()).toEqual([['Mum wants to see The Matrix', [placeOf(BEN), placeOf(DAN)]]]);
+      for (const who of [BEN, DAN]) {
+        await plan(who, answerRoute.PUT, { notThisTime: false, timeIds: [times[0].id] });
+      }
+      expect(await take()).toEqual([['Everyone has answered', [placeOf(ANA)]]]);
+      await plan(ANA, pickRoute.PUT, { timeId: times[0].id });
+      expect(await take())
+        .toEqual([[expect.stringContaining('The Matrix: '), [placeOf(BEN), placeOf(DAN)]]]);
+      await plan(ANA, planRoute.DELETE);
+      expect(await take()).toEqual([
+        ['Mum cancelled the plan for The Matrix', [placeOf(BEN), placeOf(DAN)]],
+      ]);
+      mocks.sendPlanNews.mockReset();
+    });
   });
 });

@@ -33,8 +33,8 @@ final class MoviePageViewModel {
     private(set) var editableLists: [WatchlistSummary]?
     private(set) var placements: [MoviePlacement]?
     private(set) var watched: MovieOpening.Watched
-    /// The friends who want to see it too.
-    private(set) var friends: [MovieFriend] = []
+    /// The friends who want to see it too, by circle.
+    private(set) var friendCircles: [MovieCircle] = []
     /// The details or the lists are missing because they couldn't be loaded.
     private(set) var loadFailed = false
     /// Why, when it was too many movie lookups.
@@ -129,7 +129,7 @@ final class MoviePageViewModel {
             if savingListIds.isEmpty && !isSavingWatched {
                 placements = response.lists
                 watched = .known(at: response.watchedAt)
-                friends = response.friends ?? []
+                friendCircles = response.friendCircles ?? []
             }
         }
         loadFailed = details == nil || editableLists == nil
@@ -160,7 +160,7 @@ final class MoviePageViewModel {
                 // The server gives no mark for a movie on none of the lists.
                 if !isOnAList { watched = .known(at: nil) }
                 if list.kind == .personal {
-                    friends = []
+                    friendCircles = []
                     siriDonations.removed(tmdbId: known.tmdbId)
                 }
             } else {
@@ -210,7 +210,7 @@ final class MoviePageViewModel {
                 isWatched, itemId: placement.itemId, inWatchlist: placement.watchlistId
             ))
             // Friends show only on a movie the person still wants to see.
-            if isWatched { friends = [] }
+            if isWatched { friendCircles = [] }
         } catch {
             saved = false
             watched = previous

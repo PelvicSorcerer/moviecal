@@ -92,6 +92,9 @@ public final class APIClient {
     /// caller lost access; callers should treat it as such.
     public func fetchWatchlistDetail(id: String) async throws -> WatchlistDetail {
         var summary: WatchlistSummary?
+        var canChangeOrder = false
+        var canChangeOwnOrder = false
+        var everyonesOrder: EveryonesOrder?
         var items: [WatchlistItem] = []
         var cursor: String?
         var seenCursors: Set<String> = []
@@ -103,6 +106,9 @@ public final class APIClient {
             )
             let body: WatchlistDetailResponseBody = try await send(request)
             summary = body.watchlist
+            canChangeOrder = body.listOrder?.canChange ?? false
+            canChangeOwnOrder = body.ownOrder?.canChange ?? false
+            everyonesOrder = body.everyonesOrder
             items.append(contentsOf: body.items)
             cursor = body.page.nextCursor
             // A repeated cursor would otherwise page forever.
@@ -110,7 +116,10 @@ public final class APIClient {
         guard let summary else {
             throw APIClientError.decodingFailed(message: "Missing watchlist.")
         }
-        return WatchlistDetail(watchlist: summary, items: items)
+        return WatchlistDetail(
+            watchlist: summary, items: items, canChangeOrder: canChangeOrder,
+            canChangeOwnOrder: canChangeOwnOrder, everyonesOrder: everyonesOrder
+        )
     }
 
     /// Which of the caller's lists each movie is on: TMDb ID, then list ID,
@@ -153,6 +162,30 @@ public final class APIClient {
         )
         let body: WatchedResponseBody = try await send(request)
         return body.watchedAt
+    }
+
+    /// Changes the list's own order, for everyone on it, or this person's. Safe to repeat. Send one
+    /// person's changes one at a time, in order. A `409` means the movie to go
+    /// after has no place any more.
+    func changeOrder(
+        _ change: ListOrderChange, in order: ListOrderKind = .list, ofWatchlist watchlistId: String
+    ) async throws {
+        let list = "/api/v1/watchlists/\(watchlistId)"
+        let own = order == .own ? "own-" : ""
+        var request: URLRequest
+        switch change {
+        case .place(let itemId, let after, let roughly):
+            request = try await makeRequest(path: "\(list)/items/\(itemId)/\(own)place", method: "PUT")
+            request.httpBody = try encoder.encode(PlaceRequestBody(afterItemId: after, roughly: roughly))
+        case .unplace(let itemId):
+            request = try await makeRequest(path: "\(list)/items/\(itemId)/\(own)place", method: "DELETE")
+        case .placeLast(let itemIds):
+            request = try await makeRequest(path: "\(list)/\(own)order", method: "POST")
+            request.httpBody = try encoder.encode(["itemIds": itemIds])
+        case .clear:
+            request = try await makeRequest(path: "\(list)/\(own)order", method: "DELETE")
+        }
+        try await sendExpectingNoContent(request)
     }
 
     /// Creates a shared list owned by the caller. Not idempotent, so callers
@@ -240,39 +273,43 @@ public final class APIClient {
         )
     }
 
-    // MARK: - Friends circle
+    // MARK: - Friends circles
 
     // Every reply here has friends' names or a link in it, so none is saved.
 
-    /// The caller's circle, or nil when they are in none.
-    func fetchCircle() async throws -> FriendCircle? {
-        try await sendForCircle(path: "/api/v1/friends", method: "GET")
+    /// The caller's circles, the one they joined first at the top.
+    func fetchCircles() async throws -> [FriendCircle] {
+        let request = try await makeRequest(path: "/api/v1/friends/circles", method: "GET")
+        let body: CirclesResponseBody = try await send(request, savingReply: false)
+        return body.circles
     }
 
-    /// Starts a circle with the caller in charge.
-    func startCircle(name: String, memberName: String) async throws -> FriendCircle? {
+    /// Starts a circle with the caller in charge, beside any others. Doing it again
+    /// starts another.
+    func startCircle(name: String, memberName: String) async throws -> FriendCircle {
         try await sendForCircle(
-            path: "/api/v1/friends", method: "POST", body: ["name": name, "memberName": memberName]
+            path: "/api/v1/friends/circles", method: "POST", body: ["name": name, "memberName": memberName]
         )
     }
 
     /// Only the person in charge may. Anyone else gets a `403`.
-    func renameCircle(_ name: String) async throws -> FriendCircle? {
-        try await sendForCircle(path: "/api/v1/friends", method: "PATCH", body: ["name": name])
+    func renameCircle(_ id: FriendCircle.ID, to name: String) async throws -> FriendCircle {
+        try await sendForCircle(path: "/api/v1/friends/circles/\(id)", method: "PATCH", body: ["name": name])
     }
 
-    func changeOwnCircleName(_ name: String) async throws -> FriendCircle? {
-        try await sendForCircle(path: "/api/v1/friends/me", method: "PATCH", body: ["name": name])
+    /// Changes the caller's name in this circle only.
+    func changeOwnName(in id: FriendCircle.ID, to name: String) async throws -> FriendCircle {
+        try await sendForCircle(path: "/api/v1/friends/circles/\(id)/me", method: "PATCH", body: ["name": name])
     }
 
-    /// Safe to repeat, also when in no circle.
-    func leaveCircle() async throws {
-        try await sendExpectingNoContent(makeRequest(path: "/api/v1/friends/me", method: "DELETE"))
+    /// Safe to repeat, also when no longer in it.
+    func leaveCircle(_ id: FriendCircle.ID) async throws {
+        try await sendExpectingNoContent(makeRequest(path: "/api/v1/friends/circles/\(id)/me", method: "DELETE"))
     }
 
     /// Makes the circle's one link, turning off any earlier one. Never log it.
-    func makeCircleInvite() async throws -> CircleInvite {
-        try await send(makeRequest(path: "/api/v1/friends/invite", method: "POST"), savingReply: false)
+    func makeInvite(to id: FriendCircle.ID) async throws -> CircleInvite {
+        try await send(makeRequest(path: "/api/v1/friends/circles/\(id)/invite", method: "POST"), savingReply: false)
     }
 
     /// What the caller would join. Changes nothing. A `404` covers every link
@@ -283,40 +320,41 @@ public final class APIClient {
         return try await send(request, savingReply: false)
     }
 
-    /// Safe to repeat.
-    func joinCircle(_ token: InviteToken, memberName: String) async throws -> FriendCircle? {
+    /// Joins beside any other circles. Safe to repeat.
+    func joinCircle(_ token: InviteToken, memberName: String) async throws -> FriendCircle {
         try await sendForCircle(
-            path: "/api/v1/friends/join", method: "POST", body: ["token": token.value, "memberName": memberName]
+            path: "/api/v1/friends/circles/join", method: "POST", body: ["token": token.value, "memberName": memberName]
         )
     }
 
     /// Takes someone out and replaces the link. Returns the new link, or nil
     /// when there was none to replace.
-    func removeFromCircle(memberId: String) async throws -> CircleInvite? {
-        let request = try await makeRequest(path: "/api/v1/friends/members/\(memberId)", method: "DELETE")
+    func remove(memberId: String, from id: FriendCircle.ID) async throws -> CircleInvite? {
+        let request = try await makeRequest(path: "/api/v1/friends/circles/\(id)/members/\(memberId)", method: "DELETE")
         let body: RemovedFriendResponseBody = try await send(request, savingReply: false)
         return body.invite
     }
 
-    /// The movies the caller and someone in their circle both want to see.
-    /// Empty when they are in no circle.
-    func fetchSharedMovies() async throws -> [SharedMovie] {
-        let request = try await makeRequest(path: "/api/v1/friends/movies", method: "GET")
-        let body: SharedMoviesResponseBody = try await send(request, savingReply: false)
+    /// The movies the caller and someone in any of their circles both want to see,
+    /// each once. Empty when they are in no circle.
+    func fetchMoviesInCommon() async throws -> [MovieInCommon] {
+        let request = try await makeRequest(path: "/api/v1/friends/movies-by-circle", method: "GET")
+        let body: MoviesInCommonResponseBody = try await send(request, savingReply: false)
         return body.movies
     }
 
-    /// The caller's shared lists, by name. Someone in no circle gets a `403`.
-    func fetchCountableLists() async throws -> [CountableList] {
-        let request = try await makeRequest(path: "/api/v1/friends/lists", method: "GET")
+    /// The caller's shared lists, by name, with what counts in this circle. Someone
+    /// who isn't in it gets a `403`.
+    func fetchCountableLists(in id: FriendCircle.ID) async throws -> [CountableList] {
+        let request = try await makeRequest(path: "/api/v1/friends/circles/\(id)/lists", method: "GET")
         let body: CountableListsResponseBody = try await send(request, savingReply: false)
         return body.lists
     }
 
-    /// Safe to repeat. Throws `ListChoiceUnconfirmed` when the server may or may
-    /// not have saved it.
-    func setListCounts(id: String, counts: Bool) async throws {
-        var request = try await makeRequest(path: "/api/v1/friends/lists/\(id)", method: "PUT")
+    /// For this circle only. Safe to repeat. Throws `ListChoiceUnconfirmed` when the
+    /// server may or may not have saved it.
+    func setListCounts(_ counts: Bool, for id: CountableList.ID, in circle: FriendCircle.ID) async throws {
+        var request = try await makeRequest(path: "/api/v1/friends/circles/\(circle)/lists/\(id)", method: "PUT")
         request.httpBody = try encoder.encode(["counts": counts])
         let data: Data
         let response: URLResponse
@@ -395,12 +433,98 @@ public final class APIClient {
     }
 
     private func sendForCircle(
-        path: String, method: String, body: [String: String]? = nil
-    ) async throws -> FriendCircle? {
+        path: String, method: String, body: [String: String]
+    ) async throws -> FriendCircle {
         var request = try await makeRequest(path: path, method: method)
-        request.httpBody = try body.map(encoder.encode)
+        request.httpBody = try encoder.encode(body)
         let reply: CircleResponseBody = try await send(request, savingReply: false)
         return reply.circle
+    }
+
+    // MARK: - Tonight's vote
+
+    // Every reply here has people's names or answers in it, so none is saved.
+
+    /// Everyone who can be asked to a vote on a shared list.
+    func fetchVotePeople(on listId: String) async throws -> [VotePerson] {
+        let body: VotePeopleResponseBody = try await sendForVote("GET", listId, "people")
+        return body.people
+    }
+
+    /// Sets the caller's own name on this list, which the others see.
+    func setVoteName(_ name: String, on listId: String) async throws -> [VotePerson] {
+        let body: VotePeopleResponseBody = try await sendForVote("PUT", listId, "people/me", ["name": name])
+        return body.people
+    }
+
+    /// Nil when none is open.
+    func fetchVote(on listId: String) async throws -> Vote? {
+        let body: VoteResponseBody = try await sendForVote("GET", listId, "vote")
+        return body.vote
+    }
+
+    /// Starts a vote, or returns the one that was open already.
+    func startVote(with memberIds: [String], on listId: String) async throws -> (started: Bool, vote: Vote) {
+        let body: StartedVoteResponseBody = try await sendForVote("POST", listId, "vote", ["memberIds": memberIds])
+        return (body.started, body.vote)
+    }
+
+    /// Send one person's answers one request after another, never two at once.
+    func saveAnswers(_ answers: [Int: VoteAnswer], in voteId: Vote.ID, on listId: String) async throws -> Vote? {
+        let named = Dictionary(uniqueKeysWithValues: answers.map { (String($0.key), $0.value) })
+        let body: VoteResponseBody = try await sendForVote("PUT", listId, "vote/\(voteId)/answers", ["answers": named])
+        return body.vote
+    }
+
+    func finishVote(_ voteId: Vote.ID, on listId: String) async throws -> Vote? {
+        let body: VoteResponseBody = try await sendForVote("PUT", listId, "vote/\(voteId)/finish")
+        return body.vote
+    }
+
+    /// Offers more movies once everyone has finished, and otherwise changes nothing.
+    func addMoreMovies(to voteId: Vote.ID, on listId: String) async throws -> Vote? {
+        let body: VoteResponseBody = try await sendForVote("POST", listId, "vote/\(voteId)/more")
+        return body.vote
+    }
+
+    /// Ends the vote for everyone and deletes the answers.
+    func endVote(_ voteId: Vote.ID, on listId: String) async throws {
+        try await sendExpectingNoContent(
+            makeRequest(path: "/api/v1/watchlists/\(listId)/vote/\(voteId)", method: "DELETE")
+        )
+    }
+
+    /// The next movies for people who pass one phone around. `offered` has the ones shown so far.
+    func fetchMoviesForOnePhone(
+        with memberIds: [String], offered: [Int], on listId: String
+    ) async throws -> [OfferedMovie] {
+        let body: OnePhoneVoteResponseBody = try await sendForVote(
+            "POST", listId, "one-phone-vote", OnePhoneVoteRequestBody(memberIds: memberIds, offered: offered)
+        )
+        return body.movies
+    }
+
+    /// What people on the list are watching tonight.
+    func fetchPick(on listId: String) async throws -> VotePick? {
+        let body: PickResponseBody = try await sendForVote("GET", listId, "pick")
+        return body.pick
+    }
+
+    func setPick(_ tmdbId: Int, on listId: String) async throws -> VotePick? {
+        let body: PickResponseBody = try await sendForVote("PUT", listId, "pick", ["tmdbId": tmdbId])
+        return body.pick
+    }
+
+    private func sendForVote<Reply: Decodable>(
+        _ method: String, _ listId: String, _ part: String, _ body: (some Encodable)? = String?.none
+    ) async throws -> Reply {
+        var request = try await makeRequest(path: "/api/v1/watchlists/\(listId)/\(part)", method: method)
+        if let body { request.httpBody = try encoder.encode(body) }
+        return try await send(request, savingReply: false)
+    }
+
+    private static func isAboutVote(_ path: String) -> Bool {
+        path.contains(/\/watchlists\/[^\/]+\/(people|vote|one-phone-vote|pick)(\/|$)/)
     }
 
     // MARK: - Movie search
@@ -623,12 +747,14 @@ public final class APIClient {
         }
     }
 
-    /// Marking a movie watched and making an invite link change neither.
+    /// Marking a movie watched, making an invite link, changing a list's order and
+    /// voting change neither.
     static func changesLists(_ request: URLRequest, _ response: URLResponse) -> Bool {
         guard let path = request.url?.path, request.httpMethod != "GET",
               let status = (response as? HTTPURLResponse)?.statusCode, 200..<300 ~= status
         else { return false }
-        if path.hasSuffix("/watched") || path.hasSuffix("/invite") || path.contains("/members/") { return false }
+        if ["/watched", "/invite", "/place", "/order"].contains(where: path.hasSuffix) { return false }
+        if path.contains("/members/") || isAboutVote(path) { return false }
         return path.contains("/v1/watchlist") || path.hasSuffix("/invites/accept")
     }
 
@@ -647,6 +773,8 @@ public final class APIClient {
             if let refusal = body?.code.flatMap(CircleRefusal.init) { throw refusal }
             if response.url?.path.contains("/friends/plans") == true,
                let refusal = body?.code.flatMap(PlanRefusal.init) { throw refusal }
+            if let path = response.url?.path, Self.isAboutVote(path),
+               let refusal = body?.code.flatMap(VoteRefusal.init) { throw refusal }
             if httpResponse.statusCode == 503, body?.code == "rate_limited" { throw APIClientError.rateLimited }
             throw mapErrorStatus(httpResponse.statusCode, message: body?.error)
         }
@@ -671,6 +799,22 @@ public final class APIClient {
 }
 
 // MARK: - Request/response envelopes
+
+private struct PlaceRequestBody: Encodable {
+    let afterItemId: String?
+    let roughly: Bool
+
+    private enum CodingKeys: CodingKey {
+        case afterItemId, roughly
+    }
+
+    func encode(to encoder: any Encoder) throws {
+        var body = encoder.container(keyedBy: CodingKeys.self)
+        // The server needs the null that means the top.
+        try body.encode(afterItemId, forKey: .afterItemId)
+        if roughly { try body.encode(true, forKey: .roughly) }
+    }
+}
 
 private struct AddWatchlistItemRequestBody: Encodable {
     let tmdbId: Int
@@ -700,16 +844,20 @@ private struct MembersResponseBody: Decodable {
     let members: [WatchlistMember]
 }
 
+private struct CirclesResponseBody: Decodable {
+    let circles: [FriendCircle]
+}
+
 private struct CircleResponseBody: Decodable {
-    let circle: FriendCircle?
+    let circle: FriendCircle
 }
 
 private struct RemovedFriendResponseBody: Decodable {
     let invite: CircleInvite?
 }
 
-private struct SharedMoviesResponseBody: Decodable {
-    let movies: [SharedMovie]
+private struct MoviesInCommonResponseBody: Decodable {
+    let movies: [MovieInCommon]
 }
 
 private struct CountableListsResponseBody: Decodable {
@@ -732,6 +880,32 @@ private struct PlansResponseBody: Decodable {
 
 private struct PlanResponseBody: Decodable {
     let plan: MoviePlan
+}
+
+private struct VotePeopleResponseBody: Decodable {
+    let people: [VotePerson]
+}
+
+private struct VoteResponseBody: Decodable {
+    let vote: Vote?
+}
+
+private struct StartedVoteResponseBody: Decodable {
+    let started: Bool
+    let vote: Vote
+}
+
+private struct OnePhoneVoteRequestBody: Encodable {
+    let memberIds: [String]
+    let offered: [Int]
+}
+
+private struct OnePhoneVoteResponseBody: Decodable {
+    let movies: [OfferedMovie]
+}
+
+private struct PickResponseBody: Decodable {
+    let pick: VotePick?
 }
 
 private struct WatchedResponseBody: Decodable {
@@ -760,7 +934,15 @@ private struct WatchlistOverviewsResponseBody: Decodable {
 }
 
 private struct WatchlistDetailResponseBody: Decodable {
+    struct ListOrder: Decodable {
+        let canChange: Bool
+    }
+
     let watchlist: WatchlistSummary
+    /// These three are missing from a reply saved on the phone before lists had them.
+    let listOrder: ListOrder?
+    let ownOrder: ListOrder?
+    let everyonesOrder: EveryonesOrder?
     let items: [WatchlistItem]
     let page: WatchlistPage
 }

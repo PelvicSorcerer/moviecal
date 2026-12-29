@@ -316,6 +316,125 @@ final class SiriPlanServiceTests: XCTestCase {
         XCTAssertEqual(server.answeredPlans, ["heat"])
     }
 
+    // MARK: - One movie in two circles
+
+    /// A plan for the same movie and times with the person's second circle.
+    private func family(
+        _ name: String = "Family", marks: [String: [String]] = [:], picked: String? = nil, going: [String] = []
+    ) -> PlanServer.Plan {
+        .dune(id: "dune2", family: name, marks: marks, picked: picked, going: going)
+    }
+
+    func testEachPlanSaysItsCircle() async throws {
+        server.plans = [.dune(picked: "t0", going: ["Ana", "Sam"]), family(marks: ["Sam": ["t1"]]), .heat()]
+
+        var answer = try await service.whenAreWeGoing(movieTitled: "Dune")
+        XCTAssertEqual(
+            answer.spoken,
+            "Dune: Part Three with Friday Crew is set for Friday, January 8 at 7:00 PM at Malco, IMAX. You and Sam are going. "
+                + "No time is picked for Dune: Part Three with Family yet. 1 friend has answered."
+        )
+        XCTAssertEqual(answer.lines, [
+            .init(title: "Dune: Part Three", detail: "Friday Crew · Fri, Jan 8, 7:00 PM, Malco, IMAX · Going: You, Sam"),
+            .init(title: "Dune: Part Three", detail: "Family · 1 friend has answered"),
+        ])
+        answer = try await service.whenAreWeGoing()
+        XCTAssertTrue(answer.spoken.hasPrefix("Dune: Part Three with Friday Crew is set for"), answer.spoken)
+        XCTAssertEqual(answer.lines.last?.detail, "No answers yet", "Heat has only one plan")
+        answer = try await service.whenAreWeGoing(movieTitled: "Dune: Part Three with Family")
+        XCTAssertEqual(answer.spoken, "No time is picked for Dune: Part Three with Family yet. 1 friend has answered.")
+    }
+
+    func testMarkingAsksWhichCircleAndChangesOnlyThatPlan() async throws {
+        server.plans = [.dune(), family()]
+
+        let reply = try await mark(friday("Dune"))
+        let time = "Friday, January 8 at 7:00 PM, Malco, IMAX"
+        XCTAssertEqual(reply, .ask("Which time? Some showtimes by API Cinéma.", among: [
+            "\(time), with Friday Crew", "\(time), with Family",
+        ]))
+        XCTAssertTrue(asked.isEmpty)
+
+        var again = friday("Dune")
+        again.choice = "\(time), with Family"
+        _ = try await mark(again)
+        XCTAssertEqual(asked.count, 1)
+        XCTAssertTrue(asked[0].contains("for Dune: Part Three with Family?"), asked[0])
+        XCTAssertEqual(server.answeredPlans, ["dune2"])
+        XCTAssertEqual(received.map(\.id), ["dune2"])
+        XCTAssertEqual(server.plans[0].marks, [:])
+
+        // The other plan was cancelled before the answer, or came only then.
+        server.plans = [family()]
+        _ = try await mark(again)
+        XCTAssertEqual(server.answeredPlans, ["dune2", "dune2"])
+        server.plans = [.dune()]
+        let gone = try await mark(again)
+        XCTAssertTrue(spoken(gone).contains("so nothing changed"), spoken(gone))
+        server.plans = [.dune(), family()]
+        again.choice = time
+        guard case .ask = try await mark(again) else { return XCTFail("Expected the question again") }
+        XCTAssertEqual(server.answeredPlans.count, 2)
+    }
+
+    func testATimeInOnlyOneOfThePlansStillNamesTheCircle() async throws {
+        server.plans = [.dune(picked: "t0"), family()]
+        _ = try await mark(friday("Dune"))
+        XCTAssertTrue(asked[0].contains("for Dune: Part Three with Family?"), asked[0])
+        XCTAssertEqual(server.answeredPlans, ["dune2"])
+    }
+
+    func testNotThisTimeAsksWhichPlanAndChangesOnlyThatOne() async throws {
+        server.plans = [.dune(marks: ["Ana": ["t0"]]), family()]
+
+        var reply = try await notThisTime("Dune")
+        let names = ["Dune: Part Three (2026) with Friday Crew", "Dune: Part Three (2026) with Family"]
+        XCTAssertEqual(reply, .ask("Which plan?", among: names))
+        XCTAssertTrue(asked.isEmpty)
+        reply = try await notThisTime(names[1])
+        XCTAssertTrue(asked[0].hasPrefix("Say not this time to Dune: Part Three with Family?"), asked[0])
+        XCTAssertEqual(server.answeredPlans, ["dune2"])
+        XCTAssertEqual(server.plans[0].marks, ["Ana": ["t0"]])
+
+        server.plans = [.dune(), family(), .heat()]
+        reply = try await notThisTime()
+        XCTAssertEqual(reply, .ask("Which movie?", among: names + ["Heat (1995)"]))
+        server.plans = [.dune(picked: "t0"), family()]
+        _ = try await notThisTime("Dune")
+        XCTAssertTrue(asked.last!.contains("with Family?"), "Only one takes an answer, and it is named")
+    }
+
+    /// Such as when it was cancelled just before the answer, or in a saved shortcut.
+    func testAnotherCirclesPlanIsNamedWhenTheOneSaidIsGone() async throws {
+        for title in ["Dune: Part Three (2026) with Family", "Dune: Part Three with Family"] {
+            server.plans = [.dune()]
+            _ = try await notThisTime(title)
+            XCTAssertTrue(asked.last!.hasPrefix("Say not this time to Dune: Part Three with Friday Crew?"), asked.last!)
+            server.plans = [.dune()]
+            _ = try await mark(friday(title))
+            XCTAssertTrue(asked.last!.contains("for Dune: Part Three with Friday Crew?"), asked.last!)
+        }
+    }
+
+    func testCirclesWithOneNameCannotBeToldApart() async {
+        for name in ["Friday Crew", "friday crew!"] {
+            server.plans = [.dune(), family(name)]
+            await assertThrows(.plansLookAlike) { _ = try await self.mark(self.friday()) }
+            await assertThrows(.plansLookAlike) { _ = try await self.notThisTime("Dune") }
+        }
+        XCTAssertTrue(asked.isEmpty)
+        XCTAssertTrue(server.answers.isEmpty)
+    }
+
+    func testOpensThePlanOfTheCircleThatWasSaid() async throws {
+        server.plans = [.dune(), family()]
+        var said = try await service.open(movieTitled: "Dune")
+        XCTAssertEqual(said, "More than one plan fits. Here are your plans.")
+        said = try await service.open(movieTitled: "Dune: Part Three with Family")
+        XCTAssertEqual(said, "Opening the plan for Dune: Part Three with Family.")
+        XCTAssertEqual(navigator.planToOpen, "dune2")
+    }
+
     // MARK: - Plans that take no answer, and trouble
 
     func testAPickedPlanGetsAPlainAnswer() async throws {
@@ -402,13 +521,13 @@ final class SiriPlanServiceTests: XCTestCase {
         plans.received(changed)
         XCTAssertNil(plans.plans, "In no circle")
 
-        plans.circleChanged(to: "Ana")
+        plans.circlesChanged(to: ["c1": "Ana"])
         await plans.firstLoad?.value
         XCTAssertEqual(plans.plan("dune")?.yourAnswer.timeIds, [])
         plans.received(changed)
         XCTAssertEqual(plans.plan("dune")?.yourAnswer.timeIds, ["t0"])
 
-        plans.circleChanged(to: "Leo")
+        plans.circlesChanged(to: ["c1": "Leo"])
         await plans.firstLoad?.value
         plans.received(changed)
         XCTAssertEqual(plans.plan("dune")?.yourAnswer.timeIds, [], "It was read for someone else")
@@ -451,9 +570,10 @@ private final class PlanServer {
         var going: [String] = []
         var past: [String] = []
         var isAsked = true
+        var circle = (id: "c1", name: "Friday Crew")
 
         static func dune(
-            id: String = "dune", marks: [String: [String]] = [:], declined: Bool = false, picked: String? = nil,
+            id: String = "dune", family: String? = nil, marks: [String: [String]] = [:], declined: Bool = false, picked: String? = nil,
             going: [String] = [], past: [String] = [], isAsked: Bool = true,
             extra: [(String, String, String, String?)] = []
         ) -> Plan {
@@ -463,7 +583,8 @@ private final class PlanServer {
                     ("t0", "2027-01-08T19:00", "Malco", "IMAX"), ("t1", "2027-01-08T21:30", "Malco", nil),
                     ("t2", "2027-01-09T14:10", "Malco", nil),
                 ] + extra,
-                marks: marks, declined: declined, picked: picked, going: going, past: past, isAsked: isAsked
+                marks: marks, declined: declined, picked: picked, going: going, past: past, isAsked: isAsked,
+                circle: family.map { ("c2", $0) } ?? ("c1", "Friday Crew")
             )
         }
 
@@ -473,7 +594,8 @@ private final class PlanServer {
 
         var json: [String: Any] {
             [
-                "id": id, "canManage": !isAsked, "isOver": false, "pickedTimeId": picked ?? NSNull(),
+                "id": id, "circle": ["id": circle.id, "name": circle.name], "canManage": !isAsked,
+                "isOver": false, "pickedTimeId": picked ?? NSNull(),
                 "movie": ["id": title.count, "tmdbId": title.count, "title": title, "releaseDate": released],
                 "credits": [["name": "API Cinéma", "url": "https://api-cinema.com"]],
                 "people": (isAsked ? ["Ana", "Sam", "Leo"] : ["Sam", "Leo"]).map { name -> [String: Any] in

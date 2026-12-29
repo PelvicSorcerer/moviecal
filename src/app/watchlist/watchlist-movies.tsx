@@ -4,7 +4,7 @@ import { useId, useLayoutEffect, useRef, useState } from 'react';
 
 import { formatReleaseDate } from '../../lib/format-release-date';
 import { moviePageHref } from '../../lib/movie-page';
-import { mayHaveShowtimes } from '../../lib/showtimes/shared';
+import { mayHaveShowtimes } from '../../lib/showtimes/theater-status';
 import type { WatchlistItem } from '../../lib/watchlist';
 import { WATCHLIST_SHOWS, type WatchlistShow } from '../../lib/watchlist-view';
 import { Badge, Button, EmptyState, MovieCard } from '../ui';

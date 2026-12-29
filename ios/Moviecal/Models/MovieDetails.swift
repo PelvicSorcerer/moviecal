@@ -26,14 +26,14 @@ struct MovieDetails: Decodable, Equatable {
     let trailerUrl: URL?
 
     /// "2h 16m", "2h" or "45m".
-    var runtimeText: String? { runtime(.narrow) }
+    var runtimeText: String? { Self.runtime(runtimeMinutes, .narrow) }
 
     /// The runtime in full words, for VoiceOver.
-    var spokenRuntime: String? { runtime(.wide) }
+    var spokenRuntime: String? { Self.runtime(runtimeMinutes, .wide) }
 
-    private func runtime(_ width: Duration.UnitsFormatStyle.UnitWidth) -> String? {
-        guard let runtimeMinutes, runtimeMinutes > 0 else { return nil }
-        return Duration.seconds(runtimeMinutes * 60).formatted(
+    static func runtime(_ minutes: Int?, _ width: Duration.UnitsFormatStyle.UnitWidth) -> String? {
+        guard let minutes, minutes > 0 else { return nil }
+        return Duration.seconds(minutes * 60).formatted(
             .units(allowed: [.hours, .minutes], width: width).locale(Locale(identifier: "en_US"))
         )
     }
@@ -53,7 +53,7 @@ struct MovieDetailsResponse: Decodable, Equatable {
     let lists: [MoviePlacement]
     let watchedAt: String?
     /// Left out for someone in no circle, and when the server couldn't tell.
-    let friends: [MovieFriend]?
+    let friendCircles: [MovieCircle]?
 }
 
 /// TMDb's pictures, at the size that suits where they are shown.

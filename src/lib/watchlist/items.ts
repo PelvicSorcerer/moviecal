@@ -1,5 +1,6 @@
 import { readImdbId } from '../imdb';
 import { readShowtimesDates } from '../showtimes/dates';
+import { readTheaterStatus } from '../showtimes/theater-status';
 import type { NormalizedMovieDetail } from '../tmdb/client';
 
 import {
@@ -11,6 +12,8 @@ import {
 import type {
   AddWatchlistItemResult,
   AuthorizedWatchlistAccess,
+  ListedWatchlistItem,
+  ListPlace,
   WatchlistDetail,
   WatchlistItem,
   WatchlistMovie,
@@ -76,6 +79,10 @@ export function mapWatchlistMovieRow(row: WatchlistMovieRow): WatchlistMovie {
     title: row.title,
     releaseDate: row.release_date,
     ...(showtimesDates ? { showtimesDates } : {}),
+    theaterStatus: readTheaterStatus(
+      { releaseDate: row.release_date, title: row.title, tmdbId: row.tmdb_id },
+      row.theater_check,
+    ),
     posterPath: readOptionalString(metadata.poster_path),
     overview: readOptionalString(metadata.overview),
   };
@@ -87,6 +94,17 @@ export function mapWatchlistRow(row: WatchlistRow): WatchlistItem {
   }
 
   return { id: row.id, addedAt: row.added_at, movie: mapWatchlistMovieRow(row.movie) };
+}
+
+function mapListedWatchlistRow(
+  row: WatchlistRow,
+): Omit<ListedWatchlistItem, 'everyonesPlace' | 'ownPlace'> {
+  return {
+    ...mapWatchlistRow(row),
+    listPlace: typeof row.position === 'number' && row.placed_at
+      ? { placedAt: row.placed_at, position: row.position, roughly: row.placed_roughly ?? false }
+      : null,
+  };
 }
 
 export async function requireWatchlistAccess(args: {
@@ -140,13 +158,36 @@ export async function getWatchlistDetail(args: {
     repository: args.repository,
     watchlistId: args.watchlistId,
   });
-  const rows = await args.repository.listItemsForWatchlist(
-    watchlistAccess.watchlist.id,
+  const { id, kind } = watchlistAccess.watchlist;
+  const isShared = kind === 'shared';
+  const noPlaces: Record<string, ListPlace> = {};
+  const [rows, canChange, onlyOwnerCanChange, ownPlaces, everyones] = await Promise.all([
+    args.repository.listItemsForWatchlist(id),
+    args.repository.canChangeListOrder(id),
+    isShared && args.repository.isListOrderOwnerOnly(id),
+    isShared ? args.repository.listOwnPlaces(args.actorUserId, id) : noPlaces,
+    isShared ? args.repository.readEveryonesOrder(id) : null,
+  ]);
+  const everyonesPlaces = new Map(
+    everyones?.itemIds.map((itemId, index) => [itemId, index + 1] as const),
   );
+  const items = rows.map((row) => ({
+    ...mapListedWatchlistRow(row),
+    everyonesPlace: everyonesPlaces.get(row.id) ?? null,
+    ownPlace: ownPlaces[row.id] ?? null,
+  }));
 
   return {
     watchlist: watchlistAccess.watchlist,
-    items: rows.map(mapWatchlistRow),
+    everyonesOrder: everyones
+      && { orderCount: everyones.orderCount, peopleCount: everyones.peopleCount },
+    listOrder: {
+      arranged: items.some((item) => item.listPlace !== null),
+      canChange,
+      onlyOwnerCanChange,
+    },
+    ownOrder: { arranged: items.some((item) => item.ownPlace !== null), canChange: isShared },
+    items,
   };
 }
 

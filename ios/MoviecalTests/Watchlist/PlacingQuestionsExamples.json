@@ -1,0 +1,29 @@
+{
+  "about": "Which questions Help Me Order asks to place one movie, for the iPhone app and the website. placed: the movies that have a place, first one first. answers: movie (the one being placed), other (the placed one) or cantChoose. asks: the placed movie in each question. after: the movie it goes below, or null for the top. roughly: the exact spot wasn't settled. rounds: the most questions for all the picked movies together.",
+  "examples": [
+    { "placed": "", "answers": [], "asks": "", "after": null, "roughly": false },
+    { "placed": "a", "answers": ["movie"], "asks": "a", "after": null, "roughly": false },
+    { "placed": "a", "answers": ["other"], "asks": "a", "after": "a", "roughly": false },
+    { "placed": "a", "answers": ["cantChoose"], "asks": "a", "after": "a", "roughly": true },
+    { "placed": "ab", "answers": ["movie", "movie"], "asks": "ba", "after": null, "roughly": false },
+    { "placed": "ab", "answers": ["movie", "other"], "asks": "ba", "after": "a", "roughly": false },
+    { "placed": "ab", "answers": ["other"], "asks": "b", "after": "b", "roughly": false },
+    { "placed": "abcd", "answers": ["movie", "movie", "other"], "asks": "cba", "after": "a", "roughly": false },
+    { "placed": "abcd", "answers": ["other", "movie"], "asks": "cd", "after": "c", "roughly": false },
+    { "placed": "abcdefg", "answers": ["movie", "movie", "movie"], "asks": "dba", "after": null, "roughly": false },
+    { "placed": "abcdefg", "answers": ["movie", "other", "movie"], "asks": "dbc", "after": "b", "roughly": false },
+    { "placed": "abcdefg", "answers": ["other", "movie", "other"], "asks": "dfe", "after": "e", "roughly": false },
+    { "placed": "abcdefg", "answers": ["other", "other", "other"], "asks": "dfg", "after": "g", "roughly": false },
+    { "placed": "abcdefg", "answers": ["other", "cantChoose"], "asks": "df", "after": "f", "roughly": true },
+    { "placed": "abcdefgh", "answers": ["movie", "movie", "movie"], "asks": "ecb", "after": null, "roughly": true },
+    { "placed": "abcdefghijklmnopqrst", "answers": ["movie", "movie", "movie"], "asks": "kfc", "after": "a", "roughly": true },
+    { "placed": "abcdefghijklmnopqrst", "answers": ["other", "other", "other"], "asks": "kps", "after": "s", "roughly": true },
+    { "placed": "abcdefghijklmnopqrst", "answers": ["other", "movie", "cantChoose"], "asks": "kpn", "after": "n", "roughly": true }
+  ],
+  "rounds": [
+    { "placed": 0, "picked": 5, "mostQuestions": 8 },
+    { "placed": 1, "picked": 5, "mostQuestions": 11 },
+    { "placed": 5, "picked": 5, "mostQuestions": 15 },
+    { "placed": 100, "picked": 5, "mostQuestions": 15 }
+  ]
+}

@@ -17,6 +17,7 @@ export async function DELETE(
     invite: await removeMember({
       ...actor,
       baseUrl: toShareableOrigin(new URL(request.url).origin),
+      circleId: null,
       memberId: (await params).memberId,
     }),
   }));

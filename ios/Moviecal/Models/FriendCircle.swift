@@ -1,8 +1,8 @@
 import Foundation
 
-/// The person's friends circle, as `GET /api/v1/friends` shows it to them.
+/// One of the person's friends circles, as the server shows it to them.
 /// The names are other people's, so never log or save them.
-struct FriendCircle: Decodable, Equatable {
+struct FriendCircle: Decodable, Equatable, Identifiable {
     struct Member: Decodable, Equatable, Identifiable {
         /// Belongs to this circle only. Someone who joins again gets a new one.
         let id: String
@@ -10,6 +10,7 @@ struct FriendCircle: Decodable, Equatable {
         let isYou: Bool
     }
 
+    let id: String
     var name: String
     let isInCharge: Bool
     /// Longest in the circle first, so the first one is in charge.
@@ -48,6 +49,6 @@ struct CircleInvite: Decodable, Equatable, CustomStringConvertible, CustomDebugS
 
 /// The refusals that share a status code, by the `code` in the reply.
 enum CircleRefusal: String, Error {
-    case alreadyInCircle = "already_in_circle"
+    case tooMany = "too_many_circles"
     case full = "circle_full"
 }

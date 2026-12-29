@@ -1,6 +1,6 @@
 /**
- * MOV-636, MOV-643 and MOV-657: friends circles, movie plans and counted lists, called the way a signed-in
- * person's client can.
+ * MOV-636, MOV-643, MOV-657, MOV-690 and MOV-691: friends circles, movie plans, counted lists, naming a
+ * circle and being in several, called the way a signed-in person's client can.
  *
  * Two people acting at the same moment is tested with one transaction held open
  * by psql, so the order is certain rather than likely.
@@ -180,6 +180,11 @@ async function openTransaction(statements: string) {
     async commit() {
       child.stdin.end('commit;\n');
       expect(await closed, stderr).toBe(0);
+    },
+    /** Runs more statements and commits. Resolves to the error, or to nothing if all went well. */
+    async finish(more: string) {
+      child.stdin.end(`${more};\ncommit;\n`);
+      return (await closed) === 0 ? '' : stderr;
     },
   };
 }
@@ -417,9 +422,7 @@ describe('friends circles — real database', () => {
       expect(await refusal(client.rpc('friend_circle_shared_movies'))).toBe(DENIED);
       expect(await refusal(client.rpc('current_friend_circle_id'))).toBe(DENIED);
     }
-    for (const helper of ['require_friend_circle_actor', 'lock_friend_circle_in_charge']) {
-      expect(await refusal(ana.client.rpc(helper as never))).toBe(DENIED);
-    }
+    expect(await refusal(ana.client.rpc('require_friend_circle_actor' as never))).toBe(DENIED);
   }, 60_000);
 
   it('deletes a circle and its link with the last person, however they go', async () => {
@@ -855,6 +858,197 @@ describe('counted lists — real database', () => {
   });
 });
 
+// Naming the circle (MOV-690), for people in one. Several circles are at the end.
+
+const rotateIn = (user: User, target_circle_id: string, new_token_hash: string | null) =>
+  user.client.rpc('rotate_named_friend_circle_invite_link', { new_token_hash, target_circle_id });
+const removeIn = (user: User, target_circle_id: string, target_member_id: string) =>
+  user.client.rpc('remove_named_friend_circle_member', { target_circle_id, target_member_id });
+const leaveNamed = (user: User, target_circle_id: string) =>
+  user.client.rpc('leave_named_friend_circle', { target_circle_id });
+const setCountsIn = (user: User, target_circle_id: string, target_watchlist_id: string, counts: boolean) =>
+  user.client.rpc('set_named_friend_circle_list_counts', { counts, target_circle_id, target_watchlist_id });
+const countedIn = (user: User, target_circle_id: string) =>
+  user.client.rpc('named_friend_circle_counted_list_ids', { target_circle_id });
+
+/** Everything stored about a circle. */
+async function circleState(circleId: string) {
+  const members = (await memberRows(circleId))!;
+  const links = await ok(admin.from('friend_circle_invite_links').select()
+    .eq('circle_id', circleId).order('created_at').order('id'));
+  const counted = await ok(admin.from('friend_circle_counted_lists').select()
+    .in('member_id', members.map((row) => row.id)).order('membership_id'));
+  return { counted, links, members };
+}
+
+describe('naming the circle — real database', () => {
+  it('gives someone in one circle what the functions without a circle give', async () => {
+    const [ana, ben, cat] = await makeUsers(3);
+    const { id } = await makeCircle(ana, ben, cat);
+    const [, b, c] = (await memberRows(id))!.map((row) => row.id);
+    const [known, news, unmatched] = await Promise.all([makeMovie(), makeMovie(), makeMovie()]);
+    const list = await makeList([ana, ben], known);
+    await want(ana, news, unmatched);
+    await want(cat, news);
+    expect(await ok(ana.client.rpc('current_friend_circle_ids'))).toEqual([id]);
+
+    // Turned on by one and off by the other, both ways, and read by both.
+    await ok(setCounts(ben, list, true));
+    await ok(setCountsIn(ana, id, list, true));
+    await ok(setCountsIn(ana, id, list, true));
+    expect(await countedBy(ana)).toEqual([list]);
+    expect(await ok(countedIn(ana, id))).toEqual([list]);
+    expect(await ok(countedIn(cat, id))).toEqual([]);
+    for (const user of [ana, ben, cat]) {
+      const old = (await ok(user.client.rpc('friend_circle_shared_movies').order('movie_id')))!;
+      expect(await ok(user.client.rpc('all_friend_circles_shared_movies').order('movie_id')))
+        .toEqual(old.map((row) => ({ circle_id: id, ...row })));
+    }
+    expect(await ok(ana.client.rpc('all_friend_circles_shared_movies').order('movie_id'))).toEqual([
+      { already_known: true, circle_id: id, member_ids: [b], movie_id: known },
+      { already_known: false, circle_id: id, member_ids: [c], movie_id: news },
+    ].sort((one, two) => one.movie_id - two.movie_id));
+    await ok(setCountsIn(ana, id, list, false));
+    expect(await countedBy(ana)).toEqual([]);
+
+    // The link: replaced, refused when malformed, revoked.
+    const hash = newHash();
+    const expires = await ok(rotateIn(ana, id, hash));
+    const live = () => ok(admin.from('friend_circle_invite_links')
+      .select('token_hash, expires_at').eq('circle_id', id).is('revoked_at', null));
+    expect(await live()).toEqual([{ expires_at: expires, token_hash: hash }]);
+    expect(await refusal(rotateIn(ana, id, 'not-a-hash'))).toBe(INVALID);
+    expect(await live()).toHaveLength(1);
+
+    expect(await ok(removeIn(ana, id, randomUUID()))).toBe(false);
+    expect(await ok(removeIn(ana, id, c))).toBe(true);
+    expect(await ok(join(cat, hash))).toMatchObject([{ joined: true }]);
+    expect(await ok(rotateIn(ana, id, null))).toBeNull();
+    expect(await live()).toEqual([]);
+
+    await ok(leaveNamed(ana, id));
+    expect(await memberIds(id)).toEqual([ben.id, cat.id]);
+    expect(await ok(ana.client.rpc('current_friend_circle_ids'))).toEqual([]);
+    expect(await ok(ana.client.rpc('all_friend_circles_shared_movies'))).toEqual([]);
+    // The next in charge, and a circle that ends with its last person.
+    await ok(rotateIn(ben, id, newHash()));
+    await ok(leaveNamed(ben, id));
+    await ok(leaveNamed(cat, id));
+    await expectCircle(id, false);
+  }, 60_000);
+
+  it('refuses a circle they are not in as one that does not exist, and changes nothing', async () => {
+    const [ana, ben, cat, loner] = await makeUsers(4);
+    const { id } = await makeCircle(ana, ben);
+    const own = await makeCircle(cat);
+    const target = await memberIdOf(ben);
+    // Cat is on this list, and Ben counts it in the other circle.
+    const list = await makeList([ben, cat]);
+    await ok(setCounts(ben, list, true));
+    const before = [await circleState(id), await circleState(own.id)];
+
+    const calls = [
+      (user: User, circle: string) => rotateIn(user, circle, newHash()),
+      (user: User, circle: string) => rotateIn(user, circle, null),
+      (user: User, circle: string) => removeIn(user, circle, target),
+      leaveNamed,
+      (user: User, circle: string) => setCountsIn(user, circle, list, true),
+      (user: User, circle: string) => setCountsIn(user, circle, list, false),
+      countedIn,
+    ];
+    const answers = new Set<string>();
+    for (const call of calls) {
+      for (const user of [cat, loner]) {
+        for (const circle of [id, randomUUID(), null as never]) {
+          const { data, error, status } = await call(user, circle);
+          answers.add(JSON.stringify({ data, error, status }));
+        }
+      }
+    }
+    expect([...answers]).toHaveLength(1);
+    expect([...answers][0]).toContain(`"${DENIED}"`);
+    expect([await circleState(id), await circleState(own.id)]).toEqual(before);
+  }, 60_000);
+
+  it('lets only the person in charge replace the link or remove someone', async () => {
+    const [ana, ben, cat] = await makeUsers(3);
+    const { id } = await makeCircle(ana, ben, cat);
+    const target = await memberIdOf(cat);
+    const before = await circleState(id);
+    for (const user of [ben, cat]) {
+      expect(await refusal(rotateIn(user, id, newHash()))).toBe(DENIED);
+      expect(await refusal(rotateIn(user, id, null))).toBe(DENIED);
+      expect(await refusal(removeIn(user, id, target))).toBe(DENIED);
+    }
+    // Someone in another circle can't be removed through this one.
+    const [dan] = await makeUsers(1);
+    const other = await makeCircle(dan);
+    expect(await ok(removeIn(ana, id, await memberIdOf(dan)))).toBe(false);
+    expect(await memberIds(other.id)).toEqual([dan.id]);
+    expect(await circleState(id)).toEqual(before);
+  }, 60_000);
+
+  it('needs a person and a circle, and keeps the helpers private', async () => {
+    const [ana] = await makeUsers(1);
+    const { id } = await makeCircle(ana);
+    const anon = createClient<Database>(url, anonKey, options);
+    for (const client of [anon, admin]) {
+      const caller = { id: '', client };
+      expect(await refusal(rotateIn(caller, id, null))).toBe(DENIED);
+      expect(await refusal(removeIn(caller, id, randomUUID()))).toBe(DENIED);
+      expect(await refusal(leaveNamed(caller, id))).toBe(DENIED);
+      expect(await refusal(setCountsIn(caller, id, randomUUID(), true))).toBe(DENIED);
+      expect(await refusal(countedIn(caller, id))).toBe(DENIED);
+      expect(await refusal(client.rpc('current_friend_circle_ids'))).toBe(DENIED);
+      expect(await refusal(client.rpc('all_friend_circles_shared_movies'))).toBe(DENIED);
+    }
+    for (const [helper, args] of [
+      ['lock_named_friend_circle_in_charge', { target_circle_id: id }],
+      ['delete_own_friend_circle_member', { target_circle_id: id }],
+      ['own_friend_circle_counted_list_ids', { target_circle_id: id }],
+      ['shared_movies_in_friend_circles', { circle_ids: [id] }],
+    ] as const) {
+      expect(await refusal(ana.client.rpc(helper as never, args as never))).toBe(DENIED);
+    }
+    // A call that lost its circle fails. It never acts on the first circle instead.
+    expect(await refusal(leaveNamed(ana, undefined as never))).toBe('PGRST202');
+    expect(await circleOf(ana)).toBe(id);
+  }, 60_000);
+
+  describe.skipIf(!hasPsql)('at the same moment', () => {
+    it('never waits for a circle they are not in', async () => {
+      const [ana, cat] = await makeUsers(2);
+      const { id } = await makeCircle(ana);
+      await makeCircle(cat);
+      const list = await makeList([cat]);
+      const open = await openTransaction(`select 1 from public.friend_circles where id = '${id}' for update`);
+      // Waiting here would time the test out, because the lock is still held.
+      expect(await refusal(rotateIn(cat, id, null))).toBe(DENIED);
+      expect(await refusal(leaveNamed(cat, id))).toBe(DENIED);
+      expect(await refusal(setCountsIn(cat, id, list, true))).toBe(DENIED);
+      await open.commit();
+    }, 60_000);
+
+    it.each([
+      ['leaving again', (user: User, id: string) => refusal(leaveNamed(user, id)), DENIED],
+      ['leaving the first circle', (user: User) => ok(leave(user)), false],
+      ['replacing the link', (user: User, id: string) => refusal(rotateIn(user, id, newHash())), DENIED],
+      ['counting a list', (user: User, id: string, list: string) => refusal(setCountsIn(user, id, list, true)), DENIED],
+    ])('changes nothing by %s for someone who left while they waited', async (_what, call, answer) => {
+      const [ana, ben] = await makeUsers(2);
+      const { id } = await makeCircle(ana, ben);
+      const list = await makeList([ana]);
+      const open = await openTransaction(actingAs(ana, `public.leave_named_friend_circle('${id}')`));
+      const before = await circleState(id);
+      const waiting = start<unknown>(call(ana, id, list));
+      await open.blocks();
+      await open.commit();
+      expect(await waiting).toBe(answer);
+      expect(await circleState(id)).toEqual({ ...before, members: before.members.slice(1) });
+    }, 60_000);
+  });
+});
+
 // Movie plans (MOV-643).
 
 type Friend = User & { memberId: string };
@@ -967,6 +1161,24 @@ describe('movie plans — real database', () => {
     expect(state.times).toHaveLength(2);
     // Nobody else can use its id, whether or not they are in it.
     for (const user of [ben, cat]) expect(await refusal(startPlan(user, [ana], undefined, plan))).toBe(DENIED);
+  }, 60_000);
+
+  it('finds the same plan again when the people asked have left since', async () => {
+    const people = await makeFriends(3);
+    const [ana, ben, cat] = people;
+    const plan = randomUUID();
+    const ids = await ok(startPlan(ana, [ben], undefined, plan));
+    await ok(leave(ben));
+    expect(await ok(startPlan(ana, [ben], undefined, plan))).toEqual(ids);
+    expect(await stateOf(plan, people)).toMatchObject({ answers: { 0: 'none' }, starter: 0 });
+
+    // A new plan can't ask someone who has left, nor can they go on with the old one.
+    expect(await refusal(startPlan(ana, [ben]))).toBe(INVALID);
+    expect(await refusal(startPlan(ana, [ben, cat]))).toBe(INVALID);
+    expect(await refusal(startPlan(ben, [ana], undefined, plan))).toBe(DENIED);
+    // The id of a plan in another circle is taken, and that is all it says.
+    const [dan, eve] = await makeFriends(2);
+    expect(await refusal(startPlan(dan, [eve], undefined, plan))).toBe(DENIED);
   }, 60_000);
 
   it('keeps a time once, tidies it, and refuses bad ones', async () => {
@@ -1260,6 +1472,388 @@ describe('movie plans — real database', () => {
       expect(await refusal(picking)).toBe(DENIED);
       await ok(pick(ana, plan, friday));
       expect((await stateOf(plan, people)).picked).toBe(friday);
+    }, 60_000);
+  });
+});
+
+// Several circles for one person (MOV-691).
+
+const IN_TEN = 'MC006';
+
+const createMore = (user: User, circle_name = 'Another', member_name = 'Someone') =>
+  user.client.rpc('create_another_friend_circle', { circle_name, member_name });
+const joinMore = (user: User, invite_token_hash: string, member_name = 'Someone') =>
+  user.client.rpc('join_another_friend_circle', { invite_token_hash, member_name });
+const circlesOf = async (user: User) => (await ok(user.client.rpc('current_friend_circle_ids')))!;
+
+/** A circle whose members joined in the order given, whatever others they are in. */
+async function makeAnother(...members: User[]) {
+  const id = (await ok(createMore(members[0])))!;
+  const hash = newHash();
+  await ok(rotateIn(members[0], id, hash));
+  for (const other of members.slice(1)) expect(await ok(joinMore(other, hash))).toMatchObject([{ joined: true }]);
+  return { hash, id };
+}
+
+/** Someone as the member they are in this circle. */
+const placeIn = async (circleId: string, user: User): Promise<Friend> => ({
+  ...user, memberId: (await memberRows(circleId))!.find((row) => row.user_id === user.id)!.id,
+});
+
+/** What someone shares in each circle: its movies, with the member ids and whether it is already known. */
+async function sharedPerCircle(user: User) {
+  const rows = (await ok(user.client.rpc('all_friend_circles_shared_movies')))!;
+  const found: Record<string, Record<number, { known: boolean; with: string[] }>> = {};
+  for (const row of rows) {
+    (found[row.circle_id] ??= {})[row.movie_id] = { known: row.already_known, with: row.member_ids };
+  }
+  return found;
+}
+
+/** Ana and Ben are in both circles, Cat only in A and Dan only in B. Ana joined A first, Ben B. */
+async function makeOverlap() {
+  const [ana, ben, cat, dan] = await makeUsers(4);
+  const b = await makeAnother(ben, dan);
+  const a = await makeAnother(ana, ben, cat);
+  expect(await ok(joinMore(ana, b.hash))).toMatchObject([{ joined: true }]);
+  return { a, ana, b, ben, cat, dan };
+}
+
+describe('several circles — real database', () => {
+  beforeAll(async () => {
+    movie = await makeMovie();
+  });
+
+  it('lets a person start and join circles up to 10', async () => {
+    const [ana, ben] = await makeUsers(2);
+    const bens = await makeCircle(ben);
+    const bensNext = await makeAnother(ben);
+    const ids: string[] = [];
+    for (let count = 1; count <= 9; count += 1) ids.push((await ok(createMore(ana, `  Circle \n ${count} `, ' Ana ')))!);
+    expect(await refusal(createMore(ana, ' '))).toBe(INVALID);
+    expect(await refusal(joinMore(ana, bens.hash, ' '))).toBe(INVALID);
+    expect(await ok(joinMore(ana, bens.hash, 'Ana')))
+      .toEqual([{ joined: true, circle_id: bens.id, circle_name: 'Movie night' }]);
+    ids.push(bens.id);
+    expect(await circlesOf(ana)).toEqual(ids);
+    expect((await visibleTo(ana.client)).circles!.map((circle) => circle.name).sort())
+      .toEqual([...Array.from({ length: 9 }, (_, index) => `Circle ${index + 1}`), 'Movie night']);
+
+    // The eleventh. A dead link still gives nothing, and one of their own circles no change.
+    const name = `eleventh-${randomUUID()}`;
+    expect(await refusal(createMore(ana, name))).toBe(IN_TEN);
+    expect(await ok(admin.from('friend_circles').select('id').eq('name', name))).toEqual([]);
+    expect(await refusal(joinMore(ana, bensNext.hash))).toBe(IN_TEN);
+    expect(await ok(joinMore(ana, newHash()))).toEqual([]);
+    const before = await memberRows(bens.id);
+    expect(await ok(joinMore(ana, bens.hash, 'Other name')))
+      .toEqual([{ joined: false, circle_id: bens.id, circle_name: 'Movie night' }]);
+    expect(await memberRows(bens.id)).toEqual(before);
+    expect(await circlesOf(ana)).toEqual(ids);
+
+    // Room again once they leave one.
+    await ok(leaveNamed(ana, ids[3]));
+    expect(await ok(joinMore(ana, bensNext.hash))).toMatchObject([{ joined: true }]);
+    expect(await circlesOf(ana)).toEqual([...ids.filter((id) => id !== ids[3]), bensNext.id]);
+  }, 60_000);
+
+  it('still holds at most 20 people in a circle', async () => {
+    const [ana, ben] = await makeUsers(2);
+    const { hash, id } = await makeCircle(ana);
+    await makeCircle(ben);
+    const others = await Promise.all(Array.from({ length: 19 }, makeAccount));
+    await ok(admin.from('friend_circle_members').insert(others.map((other) => ({
+      circle_id: id, display_name: 'Someone', user_id: other.id,
+    }))));
+    expect(await refusal(joinMore(ben, hash))).toBe(FULL);
+    expect(await ok(joinMore(ana, hash))).toMatchObject([{ joined: false }]);
+  }, 60_000);
+
+  it('keeps the functions of older apps to one circle', async () => {
+    const [ana, ben] = await makeUsers(2);
+    const first = await makeCircle(ana);
+    const second = await makeAnother(ben, ana);
+    const other = await makeAnother(ben);
+    expect(await refusal(create(ana))).toBe(IN_A_CIRCLE);
+    expect(await refusal(join(ana, other.hash))).toBe(IN_A_CIRCLE);
+    for (const { hash, id } of [first, second]) {
+      expect(await ok(join(ana, hash))).toMatchObject([{ joined: false, circle_id: id }]);
+    }
+    expect(await circlesOf(ana)).toEqual([first.id, second.id]);
+  }, 60_000);
+
+  it('needs a person, and keeps the helpers private', async () => {
+    const [ana] = await makeUsers(1);
+    for (const client of [createClient<Database>(url, anonKey, options), admin]) {
+      expect(await refusal(createMore({ id: '', client }))).toBe(DENIED);
+      expect(await refusal(joinMore({ id: '', client }, newHash()))).toBe(DENIED);
+    }
+    for (const [helper, args] of [
+      ['lock_friend_circle_actor', { actor_user_id: ana.id }],
+      ['require_friend_circle_place', { actor_user_id: ana.id, most_circles: 99 }],
+      ['create_friend_circle_within', { circle_name: 'Mine', member_name: 'Ana', most_circles: 99 }],
+      ['join_friend_circle_within', { invite_token_hash: newHash(), member_name: 'Ana', most_circles: 99 }],
+    ] as const) {
+      expect(await refusal(ana.client.rpc(helper as never, args as never))).toBe(DENIED);
+    }
+  }, 60_000);
+
+  it('matches movies, lists that count and already known inside each circle', async () => {
+    const { a, ana, b, ben, cat, dan } = await makeOverlap();
+    const [anaA, benA, catA] = await Promise.all([ana, ben, cat].map(async (user) => (await placeIn(a.id, user)).memberId));
+    const [anaB, benB, danB] = await Promise.all([ana, ben, dan].map(async (user) => (await placeIn(b.id, user)).memberId));
+    expect(new Set([anaA, benA, anaB, benB]).size).toBe(4);
+
+    const [onList, everywhere] = await Promise.all([makeMovie(), makeMovie()]);
+    const list = await makeList([ana, ben], onList);
+    for (const user of [ana, ben, cat, dan]) await want(user, everywhere);
+    await want(cat, onList);
+    await want(dan, onList);
+    const all = { known: false };
+    const inA = { [everywhere]: { ...all, with: [benA, catA] } };
+    const inB = { [everywhere]: { ...all, with: [benB, danB] } };
+    expect(await sharedPerCircle(ana)).toEqual({ [a.id]: inA, [b.id]: inB });
+
+    // Counted in A only: a match there with Cat, and none in B with Dan, who wants it too.
+    await ok(setCountsIn(ana, a.id, list, true));
+    expect(await ok(countedIn(ana, a.id))).toEqual([list]);
+    expect(await ok(countedIn(ana, b.id))).toEqual([]);
+    expect(await sharedPerCircle(ana)).toEqual({
+      [a.id]: { ...inA, [onList]: { known: false, with: [catA] } }, [b.id]: inB,
+    });
+    expect(await sharedPerCircle(dan)).toEqual({ [b.id]: { [everywhere]: { ...all, with: [benB, anaB] } } });
+
+    // Ben counts it in B only: the two share no list in either, so nothing is already known.
+    await ok(setCountsIn(ben, b.id, list, true));
+    expect((await sharedPerCircle(ana))[a.id][onList]).toEqual({ known: false, with: [catA] });
+    expect((await sharedPerCircle(ana))[b.id]).toEqual(inB);
+
+    // Both count it in both. News in A because of Cat, known in B once Dan has watched it.
+    await ok(setCountsIn(ana, b.id, list, true));
+    await ok(setCountsIn(ben, a.id, list, true));
+    await watched(dan, onList);
+    expect(await sharedPerCircle(ana)).toEqual({
+      [a.id]: { ...inA, [onList]: { known: false, with: [benA, catA] } },
+      [b.id]: { ...inB, [onList]: { known: true, with: [benB] } },
+    });
+
+    // Off in A leaves B as it is.
+    await ok(setCountsIn(ana, a.id, list, false));
+    expect(await ok(countedIn(ana, a.id))).toEqual([]);
+    expect(await ok(countedIn(ana, b.id))).toEqual([list]);
+    expect((await sharedPerCircle(ana))[a.id]).toEqual(inA);
+    expect((await sharedPerCircle(ana))[b.id][onList]).toEqual({ known: true, with: [benB] });
+  }, 60_000);
+
+  it('tells the people in one circle nothing about another', async () => {
+    const { a, ana, b, ben, cat, dan } = await makeOverlap();
+    await ok(admin.from('friend_circles').update({ name: 'Secret' }).eq('id', b.id));
+    const only = await makeMovie();
+    for (const user of [ana, ben, dan]) await want(user, only);
+    const [anaB, benB, danB] = await Promise.all([ana, ben, dan].map((user) => placeIn(b.id, user)));
+    const { plan } = await makePlan(anaB, benB, danB);
+
+    // Everything Cat, who is only in A, can read or call.
+    expect((await visibleTo(cat.client)).circles!.map((circle) => circle.id)).toEqual([a.id]);
+    const rows = (await ok(cat.client.from('friend_circle_members').select('id, circle_id, display_name, joined_at')))!;
+    expect(rows.map((row) => row.id).sort()).toEqual((await memberRows(a.id))!.map((row) => row.id).sort());
+    expect(await circlesOf(cat)).toEqual([a.id]);
+    expect(await sharedPerCircle(cat)).toEqual({});
+    expect(await readable(cat.client, plan)).toEqual([0, 0, 0, 0]);
+    expect(await ok(cat.client.rpc('current_friend_plan_ids'))).toEqual([]);
+    expect(await refusal(countedIn(cat, b.id))).toBe(DENIED);
+    expect(await refusal(leaveNamed(cat, b.id))).toBe(DENIED);
+    expect(await refusal(startPlan(await placeIn(a.id, cat), [danB]))).toBe(INVALID);
+
+    // Those in both see both, with someone else's name and id in each.
+    expect((await visibleTo(ana.client)).circles!.map((circle) => circle.id).sort()).toEqual([a.id, b.id].sort());
+    expect(Object.keys(await sharedPerCircle(ana)).sort()).toEqual([a.id, b.id].sort());
+  }, 60_000);
+
+  it('keeps each plan inside one circle', async () => {
+    const { a, ana, b, ben, cat, dan } = await makeOverlap();
+    const [anaA, benA, catA] = await Promise.all([ana, ben, cat].map((user) => placeIn(a.id, user)));
+    const [anaB, benB, danB] = await Promise.all([ana, ben, dan].map((user) => placeIn(b.id, user)));
+    for (const mixed of [[catA, danB], [danB, catA], [benA, benB]]) {
+      expect(await refusal(startPlan(ana, mixed))).toBe(INVALID);
+    }
+
+    // The same movie, once in each.
+    const inA = await makePlan(anaA, benA, catA);
+    const inB = await makePlan(anaB, danB);
+    expect((await stateOf(inA.plan, [anaA, benA, catA])).row?.circle_id).toBe(a.id);
+    expect(await stateOf(inB.plan, [anaB, danB])).toMatchObject({ row: { circle_id: b.id }, starter: 0 });
+    const plansOf = async (user: User) => (await ok(user.client.rpc('current_friend_plan_ids')))!.sort();
+    expect(await plansOf(ana)).toEqual([inA.plan, inB.plan].sort());
+    // Ben is in both circles, but was asked to one plan. Being first in B doesn't show the other.
+    expect(await plansOf(ben)).toEqual([inA.plan]);
+    expect(await plansOf(cat)).toEqual([inA.plan]);
+    expect(await plansOf(dan)).toEqual([inB.plan]);
+
+    await ok(answer(ana, inA.plan, [inA.friday]));
+    expect((await stateOf(inB.plan, [anaB, danB])).answers).toEqual({ 0: 'none', 1: 'none' });
+    expect(await refusal(answer(ben, inB.plan, [inB.friday]))).toBe(DENIED);
+  }, 60_000);
+
+  it.each(['leaving', 'being removed'])('ends everything in one circle and nothing in the other on %s', async (how) => {
+    const { a, ana, b, ben, cat, dan } = await makeOverlap();
+    const [anaA, benA, catA] = await Promise.all([ana, ben, cat].map((user) => placeIn(a.id, user)));
+    const [benB, danB] = await Promise.all([ben, dan].map((user) => placeIn(b.id, user)));
+    const list = await makeList([ben], await makeMovie());
+    await ok(setCountsIn(ben, a.id, list, true));
+    await ok(setCountsIn(ben, b.id, list, true));
+    const inA = await makePlan(anaA, benA, catA);
+    const inB = await makePlan(benB, danB);
+    await ok(answer(ben, inA.plan, [inA.friday]));
+    await ok(answer(ben, inB.plan, [inB.friday]));
+    const before = [await circleState(b.id), JSON.stringify(await stateOf(inB.plan, [benB, danB]))];
+
+    // Ben joined B first, so this also shows that the named circle is the one that counts.
+    if (how === 'leaving') await ok(leaveNamed(ben, a.id));
+    else expect(await ok(removeIn(ana, a.id, benA.memberId))).toBe(true);
+    expect(await memberIds(a.id)).toEqual([ana.id, cat.id]);
+    expect(await circlesOf(ben)).toEqual([b.id]);
+    expect((await circleState(a.id)).counted).toEqual([]);
+    expect(await refusal(countedIn(ben, a.id))).toBe(DENIED);
+    const state = await stateOf(inA.plan, [anaA, benA, catA]);
+    expect(state.answers).toEqual({ 0: 'none', 2: 'none' });
+    expect(state.markedBy(inA.friday)).toEqual([]);
+    expect([await circleState(b.id), JSON.stringify(await stateOf(inB.plan, [benB, danB]))]).toEqual(before);
+
+    // Back in A, with a new place and no choices.
+    expect(await ok(joinMore(ben, a.hash))).toMatchObject([{ joined: true }]);
+    expect(await circlesOf(ben)).toEqual([b.id, a.id]);
+    expect(await ok(countedIn(ben, a.id))).toEqual([]);
+    expect(await ok(countedIn(ben, b.id))).toEqual([list]);
+  }, 60_000);
+
+  it('uses the circle joined first where none is named, and then the next', async () => {
+    const { a, ana, b, ben, cat, dan } = await makeOverlap();
+    const list = await makeList([ana], await makeMovie());
+    const target = await makeMovie();
+    for (const user of [ana, cat, dan]) await want(user, target);
+    const catA = await placeIn(a.id, cat);
+    const danB = await placeIn(b.id, dan);
+
+    expect(await ok(ana.client.rpc('current_friend_circle_id'))).toBe(a.id);
+    expect(await ok(ben.client.rpc('current_friend_circle_id'))).toBe(b.id);
+    await ok(setCounts(ana, list, true));
+    expect(await countedBy(ana)).toEqual([list]);
+    expect(await ok(countedIn(ana, b.id))).toEqual([]);
+    expect(await sharedBy(ana)).toEqual({ [target]: [catA.memberId] });
+    await newLink(ana);
+    expect(await ok(remove(ana, danB.memberId))).toBe(false);
+    expect(await ok(admin.from('friend_circle_invite_links').select('id')
+      .eq('circle_id', b.id).is('revoked_at', null).eq('token_hash', b.hash))).toHaveLength(1);
+
+    expect(await ok(leave(ana))).toBe(true);
+    expect(await memberIds(a.id)).toEqual([ben.id, cat.id]);
+    expect(await ok(ana.client.rpc('current_friend_circle_id'))).toBe(b.id);
+    expect(await countedBy(ana)).toEqual([]);
+    expect(await sharedBy(ana)).toEqual({ [target]: [danB.memberId] });
+    // In charge in A, not in B.
+    expect(await refusal(rotate(ana, newHash()))).toBe(DENIED);
+    expect(await ok(leave(ana))).toBe(true);
+    expect(await ok(leave(ana))).toBe(false);
+    expect(await memberIds(b.id)).toEqual([ben.id, dan.id]);
+  }, 60_000);
+
+  it('clears every circle when an account is deleted', async () => {
+    const { a, ana, b, ben, cat, dan } = await makeOverlap();
+    const alone = await makeAnother(ana);
+    const alsoAlone = await makeAnother(ana);
+    const [anaB, benB, danB] = await Promise.all([ana, ben, dan].map((user) => placeIn(b.id, user)));
+    const { plan } = await makePlan(anaB, danB);
+    const list = await makeList([ana, cat]);
+    for (const circle of [a, b, alone]) await ok(setCountsIn(ana, circle.id, list, true));
+
+    expect(await deleteAccount(ana)).toBeNull();
+    await expectCircle(alone.id, false);
+    await expectCircle(alsoAlone.id, false);
+    expect(await choicesAbout(list)).toEqual([]);
+    expect(await memberIds(a.id)).toEqual([ben.id, cat.id]);
+    expect(await memberIds(b.id)).toEqual([ben.id, dan.id]);
+    // Ben is in charge of A now, and of the plan in B, where they always were.
+    await ok(rotateIn(ben, a.id, newHash()));
+    expect(await refusal(rotateIn(cat, a.id, newHash()))).toBe(DENIED);
+    expect(await stateOf(plan, [anaB, benB, danB])).toMatchObject({ answers: { 2: 'none' }, starter: null });
+    expect(await ok(ben.client.rpc('current_friend_plan_ids'))).toEqual([plan]);
+  }, 60_000);
+
+  describe.skipIf(!hasPsql)('at the same moment', () => {
+    it('gives the tenth place to one of several', async () => {
+      const [ana, ben] = await makeUsers(2);
+      const targets = [await makeCircle(ben), await makeAnother(ben), await makeAnother(ben)];
+      for (let count = 1; count <= 9; count += 1) await ok(createMore(ana));
+      const open = await openTransaction(
+        actingAs(ana, `joined from public.join_another_friend_circle('${targets[0].hash}', 'Ana')`));
+      const waiting = [joinMore(ana, targets[1].hash), joinMore(ana, targets[2].hash), createMore(ana)]
+        .map((call) => start<{ error: { code: string } | null }>(call));
+      await open.blocks(3);
+      await open.commit();
+      for (const call of waiting) expect(await refusal(call)).toBe(IN_TEN);
+      expect(await circlesOf(ana)).toHaveLength(10);
+      for (const target of targets.slice(1)) expect(await memberIds(target.id)).toEqual([ben.id]);
+    }, 60_000);
+
+    it.each([
+      ['create_friend_circle', () => "public.create_friend_circle('One', 'Cat')"],
+      ['join_friend_circle', (hash: string) => `joined from public.join_friend_circle('${hash}', 'Cat')`],
+      ['create_another_friend_circle', () => "public.create_another_friend_circle('One', 'Cat')"],
+      ['join_another_friend_circle', (hash: string) => `joined from public.join_another_friend_circle('${hash}', 'Cat')`],
+    ])('refuses older apps a second circle while %s runs, and lets the new functions in', async (_name, call) => {
+      const [ana, cat] = await makeUsers(2);
+      const first = await makeCircle(ana);
+      const second = await makeAnother(ana);
+      const open = await openTransaction(actingAs(cat, call(first.hash)));
+      const creating = start(create(cat));
+      const joiningOld = start(join(cat, second.hash));
+      const joining = start(joinMore(cat, second.hash));
+      await open.blocks(3);
+      await open.commit();
+      expect(await ok(joining)).toMatchObject([{ joined: true, circle_id: second.id }]);
+      expect(await refusal(creating)).toBe(IN_A_CIRCLE);
+      // It may run after the new one put them in that very circle, which changes nothing.
+      const { data, error } = await joiningOld;
+      if (error) expect(error.code).toBe(IN_A_CIRCLE);
+      else expect(data).toMatchObject([{ joined: false }]);
+      expect(await circlesOf(cat)).toHaveLength(2);
+    }, 60_000);
+
+    it('holds no circle while it waits for the person', async () => {
+      const [ana, ben, cat] = await makeUsers(3);
+      const { hash, id } = await makeCircle(ana);
+      const open = await openTransaction(actingAs(cat, "public.create_another_friend_circle('One', 'Cat')"));
+      const joining = start(joinMore(cat, hash));
+      await open.blocks();
+      // Waiting here would time the test out, because Cat's own lock is still held.
+      expect(await ok(joinMore(ben, hash))).toMatchObject([{ joined: true }]);
+      await open.commit();
+      expect(await ok(joining)).toMatchObject([{ joined: true }]);
+      expect(await memberIds(id)).toEqual([ana.id, ben.id, cat.id]);
+    }, 60_000);
+
+    it('cancels one of two account deletions that wait for each other, with nothing half done', async () => {
+      const { a, ana, b, ben, cat, dan } = await makeOverlap();
+      await ok(leaveNamed(dan, b.id));
+      const before = { [ana.id]: await circlesOf(ana), [ben.id]: await circlesOf(ben) };
+      // Each has done one circle of its cascade, in a different order, and goes on to the other.
+      const clearing = (user: User, circle: string) =>
+        openTransaction(`delete from public.friend_circle_members where user_id = '${user.id}' and circle_id = '${circle}'`);
+      const deleting = (user: User) => `delete from auth.users where id = '${user.id}'`;
+      const one = await clearing(ana, a.id);
+      const two = await clearing(ben, b.id);
+      const first = one.finish(deleting(ana));
+      await two.blocks();
+      const errors = [await two.finish(deleting(ben)), await first];
+      expect(errors.filter((error) => error.includes('deadlock detected'))).toHaveLength(1);
+      expect(errors.filter((error) => error === '')).toHaveLength(1);
+
+      const kept = errors[0] ? ben : ana;
+      expect(await circlesOf(kept)).toEqual(before[kept.id]);
+      expect(await deleteAccount(kept)).toBeNull();
+      await expectCircle(b.id, false);
+      expect(await memberIds(a.id)).toEqual([cat.id]);
     }, 60_000);
   });
 });

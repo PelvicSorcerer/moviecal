@@ -16,6 +16,8 @@ struct RootView: View {
 
     /// Kept here, above the sign-in screen, so an invite survives signing in.
     @State private var joinList: JoinListViewModel
+    /// Cleared with `friends`, so answers never go out as someone else's.
+    let votes: TonightsVotes
     /// Signing out clears it.
     let friends: FriendsViewModel
     @Environment(PlanNotifications.self) private var notifications: PlanNotifications?
@@ -29,7 +31,8 @@ struct RootView: View {
         navigator: AppNavigator,
         openingPage: OpeningPageSetting,
         firstSteps: FirstSteps,
-        friends: FriendsViewModel
+        friends: FriendsViewModel,
+        votes: TonightsVotes
     ) {
         self.authStore = authStore
         self.apiClient = apiClient
@@ -39,6 +42,7 @@ struct RootView: View {
         self.openingPage = openingPage
         self.firstSteps = firstSteps
         self.friends = friends
+        self.votes = votes
         _joinList = State(initialValue: JoinListViewModel(apiClient: apiClient, friends: friends))
     }
 
@@ -60,6 +64,7 @@ struct RootView: View {
             // iOS hands over invite links here too, also when one starts the app.
             .onOpenURL { open($0) }
             .environment(joinList)
+            .environment(votes)
             .environment(friends)
             .environment(navigator)
             .environment(openingPage)
@@ -70,7 +75,7 @@ struct RootView: View {
                         viewModel: circle,
                         onClose: { joinList.isPresented = false },
                         // The session may have ended while joining.
-                        onJoined: { if isSignedIn { navigator.openFriends() } },
+                        onJoined: { if isSignedIn { navigator.openFriends(circle: $0) } },
                         onSignIn: {
                             joinList.waitForSignIn()
                             Task { await authStore.endSession() }
@@ -94,18 +99,18 @@ struct RootView: View {
                     // Another account, with no signing out in between.
                     if case .signedIn = old {
                         friends.clear()
+                        votes.clear()
                         Task { await friends.load() }
                     }
                     joinList.resumeAfterSignIn()
                 case .signedOut:
                     navigator.reset()
                     friends.clear()
+                    votes.clear()
                     joinList.signedOut()
                     if authStore.deletedAccount != nil {
                         openingPage.forget()
-                        friends.shared.forget()
-                        friends.lists.forget()
-                        friends.plans.forget()
+                        friends.forget()
                         firstSteps.forget()
                         notifications?.forget()
                     }

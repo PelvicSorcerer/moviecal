@@ -18,6 +18,7 @@ private struct AppDependencies {
     let openingPage: OpeningPageSetting
     let firstSteps: FirstSteps
     let friends: FriendsViewModel
+    let votes: TonightsVotes
     let notifications: PlanNotifications
     let siriLibrary: SiriLibrary
 
@@ -42,8 +43,11 @@ private struct AppDependencies {
         let friends = FriendsViewModel(apiClient: apiClient)
         self.friends = friends
         friends.plans.onOpened = NotificationSystem.live.clearPlan
+        let votes = TonightsVotes(apiClient: apiClient)
+        self.votes = votes
         let opener = PlanNotificationOpener(
-            friends: friends, navigator: navigator, isCovered: { UIApplication.shared.isCovered }
+            friends: friends, votes: votes, navigator: navigator,
+            recipient: { [weak notifications] in notifications?.lastRecipient }, isCovered: { UIApplication.shared.isCovered }
         )
         AppDelegate.onTap = opener.tapped
         AppDelegate.onArrival = opener.arrived
@@ -74,6 +78,7 @@ private struct AppDependencies {
         let siriWatchlist = SiriWatchlistService(apiClient: apiClient, authClient: authClient, library: library)
         let siriLists = SiriListService(apiClient: apiClient, watchlist: siriWatchlist)
         let siriRemoval = SiriRemovalService(apiClient: apiClient, watchlist: siriWatchlist)
+        let siriOrder = SiriOrderService(apiClient: apiClient, watchlist: siriWatchlist)
         let siriShowtimes = SiriShowtimesService(apiClient: apiClient, watchlist: siriWatchlist)
         let siriOpener = SiriOpenService(watchlist: siriWatchlist, lists: siriLists, navigator: navigator, library: library)
         let siriAnswers = SiriAnswerService(apiClient: apiClient, watchlist: siriWatchlist, opener: siriOpener)
@@ -82,14 +87,17 @@ private struct AppDependencies {
             apiClient: apiClient, watchlist: siriWatchlist, friends: siriFriends, navigator: navigator,
             onPlan: friends.plans.received
         )
+        let siriVotes = SiriVoteService(apiClient: apiClient, watchlist: siriWatchlist, navigator: navigator, votes: votes)
         AppDependencyManager.shared.add(dependency: siriWatchlist)
         AppDependencyManager.shared.add(dependency: siriLists)
         AppDependencyManager.shared.add(dependency: siriRemoval)
+        AppDependencyManager.shared.add(dependency: siriOrder)
         AppDependencyManager.shared.add(dependency: siriShowtimes)
         AppDependencyManager.shared.add(dependency: siriOpener)
         AppDependencyManager.shared.add(dependency: siriAnswers)
         AppDependencyManager.shared.add(dependency: siriFriends)
         AppDependencyManager.shared.add(dependency: siriPlans)
+        AppDependencyManager.shared.add(dependency: siriVotes)
         AppDependencyManager.shared.add(dependency: library)
     }
 
@@ -126,7 +134,8 @@ struct MoviecalApp: App {
                     navigator: dependencies.navigator,
                     openingPage: dependencies.openingPage,
                     firstSteps: dependencies.firstSteps,
-                    friends: dependencies.friends
+                    friends: dependencies.friends,
+                    votes: dependencies.votes
                 )
                 .environment(dependencies.siriLibrary)
                 .environment(dependencies.notifications)

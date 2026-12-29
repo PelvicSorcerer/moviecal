@@ -534,6 +534,104 @@ describe('counted lists migration (MOV-657)', () => {
   });
 });
 
+describe('named circles migration (MOV-690)', () => {
+  const sql = readFileSync('supabase/migrations/20261228210000_mov_690_name_the_circle.sql', 'utf8');
+  const helpers = [
+    'lock_named_friend_circle_in_charge', 'delete_own_friend_circle_member',
+    'own_friend_circle_counted_list_ids', 'shared_movies_in_friend_circles',
+  ];
+  const defined = [...sql.matchAll(/^create (?:or replace )?function public\.(\w+)\(/gm)].map(([, name]) => name);
+
+  it('changes functions and two read policies, and no table or row', () => {
+    expect(sql).not.toMatch(/^(update|delete|truncate|insert|(create|alter|drop) (table|index|trigger))\b/im);
+    expect(sql.match(/^drop .*$/gm)).toEqual(['drop function public.lock_friend_circle_in_charge();']);
+    expect(sql.match(/^alter .*$/gm)).toHaveLength(2);
+    expect(sql.match(/^  using \(\w+ in \(select public\.current_friend_circle_ids\(\)\)\);$/gm)).toHaveLength(2);
+  });
+
+  it('gives every function its own name, and only signed-in people those meant for them', () => {
+    const revoked = sql.match(/^revoke all on function([\s\S]*?)from public, anon, authenticated, service_role;/m)?.[1];
+    const granted = sql.match(/^grant execute on function([\s\S]*?)to authenticated;/m)?.[1];
+
+    expect(defined).toHaveLength(19);
+    expect(new Set(defined).size).toBe(defined.length);
+    for (const name of defined) {
+      expect(revoked).toContain(`public.${name}(`);
+      expect(granted?.includes(`public.${name}(`)).toBe(!helpers.includes(name));
+    }
+    expect(sql.match(/^set search_path = ''$/gm)).toHaveLength(defined.length);
+  });
+
+  // Anything that waits while holding the circle can deadlock with an account deletion.
+  it('waits for one lock in each function', () => {
+    const waits = [...sql.matchAll(/^\s*for (?:update|key share);$/gm)].map(({ index }) =>
+      [...sql.slice(0, index).matchAll(/^create (?:or replace )?function public\.(\w+)\(/gm)].at(-1)?.[1]);
+
+    expect(waits).toEqual([
+      'lock_named_friend_circle_in_charge', 'delete_own_friend_circle_member',
+      'set_named_friend_circle_list_counts', 'start_friend_plan',
+    ]);
+  });
+});
+
+describe('several circles migration (MOV-691)', () => {
+  const sql = readFileSync('supabase/migrations/20261228220000_mov_691_several_circles.sql', 'utf8');
+  const helpers = [
+    'lock_friend_circle_actor', 'require_friend_circle_place', 'create_friend_circle_within', 'join_friend_circle_within',
+  ];
+  const defined = [...sql.matchAll(/^create (?:or replace )?function public\.(\w+)\(/gm)].map(([, name]) => name);
+  const bodyOf = (name: string) => sql.slice(sql.indexOf(`function public.${name}(`)).split('\n$$;')[0];
+
+  it('changes one constraint, one index and functions, and no row', () => {
+    expect(sql).not.toMatch(/^(update|delete|truncate|insert|drop)\b/im);
+    expect(sql.match(/^(?:create|alter) (?!(?:or replace )?function).*$/gm)).toEqual([
+      'alter table public.friend_circle_members', 'create index friend_circle_members_user_order_idx',
+    ]);
+    expect(sql).toMatch(/drop constraint friend_circle_members_user_id_key,\s+add constraint \w+ unique \(circle_id, user_id\);/);
+  });
+
+  it('no longer needs the constraint it drops, and drops it after the last function that did', () => {
+    expect(sql).not.toMatch(/on conflict/i);
+    expect(sql.lastIndexOf('\n$$;')).toBeLessThan(sql.indexOf('drop constraint'));
+  });
+
+  it('lets only signed-in people call the four functions meant for them', () => {
+    const revoked = sql.match(/^revoke all on function([\s\S]*?)from public, anon, authenticated, service_role;/m)?.[1];
+    const granted = sql.match(/^grant execute on function([\s\S]*?)to authenticated;/m)?.[1];
+
+    expect(defined).toHaveLength(8);
+    for (const name of defined) {
+      expect(revoked).toContain(`public.${name}(`);
+      expect(granted?.includes(`public.${name}(`)).toBe(!helpers.includes(name));
+    }
+    expect(sql.match(/^set search_path = ''$/gm)).toHaveLength(defined.length);
+  });
+
+  it('keeps the older functions to one circle, and the new ones to 10', () => {
+    for (const verb of ['create', 'join']) {
+      expect(bodyOf(`${verb}_friend_circle`)).toMatch(/_within\(\w+, member_name, 1\)/);
+      expect(bodyOf(`${verb}_another_friend_circle`)).toMatch(/_within\(\w+, member_name, 10\)/);
+    }
+  });
+
+  // Something that held the circle and waited for the person could deadlock with a join.
+  it('locks the person, then the circle, then rechecks and counts', () => {
+    const body = bodyOf('join_friend_circle_within');
+    const steps = [
+      body.indexOf('public.lock_friend_circle_actor('),
+      body.search(/where circles\.id = target_circle_id\s+for update;/),
+      body.indexOf('links.expires_at > clock_timestamp()'),
+      body.indexOf('public.require_friend_circle_place('),
+      body.indexOf('>= 20'),
+      body.indexOf('insert into public.friend_circle_members'),
+    ];
+
+    expect(steps[0]).toBeGreaterThan(0);
+    expect(steps).toEqual([...steps].sort((a, b) => a - b));
+    expect(sql.match(/pg_advisory_xact_lock/g)).toHaveLength(1);
+  });
+});
+
 describe('push devices migration (MOV-661)', () => {
   const sql = readFileSync('supabase/migrations/20261227180000_mov_661_push_devices.sql', 'utf8');
   const functions = ['register_push_device', 'forget_push_device'];
@@ -562,5 +660,133 @@ describe('push devices migration (MOV-661)', () => {
 
   it('deletes the phones with their account', () => {
     expect(sql).toContain('user_id uuid not null references auth.users (id) on delete cascade');
+  });
+});
+
+describe('theater checks migration (MOV-685)', () => {
+  const sql = readFileSync('supabase/migrations/20261228200000_mov_685_theater_checks.sql', 'utf8');
+
+  it('only adds one table, for the server alone', () => {
+    expect(sql).not.toMatch(/^(drop|update|delete|truncate|insert)\b|^create (policy|trigger|function|or replace)/im);
+    expect(sql.match(/(?<=^(?:create|alter) table public\.)\w+/gm)).toEqual(['theater_checks', 'theater_checks']);
+    expect(sql).toContain('alter table public.theater_checks enable row level security;');
+    expect(sql).toContain('revoke all on table public.theater_checks from public, anon, authenticated;');
+    expect(sql.match(/^grant .*;$/gm))
+      .toEqual(['grant select, insert, update, delete on table public.theater_checks to service_role;']);
+  });
+
+  it('holds one row at most', () => {
+    expect(sql).toContain('id boolean primary key default true');
+    expect(sql).toContain('check (id)');
+  });
+});
+
+describe("tonight's vote migration (MOV-714)", () => {
+  const sql = readFileSync('supabase/migrations/20261229010000_mov_714_tonights_vote.sql', 'utf8');
+  const list = (pattern: RegExp) => [...(sql.match(pattern)?.[1] ?? '').matchAll(/public\.(\w+)\(/g)]
+    .map(([, name]) => name);
+
+  it('only adds: it changes no existing table, function, or row, and adds no trigger', () => {
+    expect(sql).not.toMatch(/^(drop|update|delete|truncate|insert)\b|create or replace|create trigger/im);
+    const tables = ['watchlist_member_names', 'watchlist_votes', 'watchlist_vote_people', 'watchlist_picks'];
+    expect(sql.match(/(?<=^create table public\.)\w+/gm)).toEqual(tables);
+    expect(sql.match(/(?<=^alter table public\.)\w+/gm)).toEqual(tables);
+  });
+
+  it('gives clients no table, and the server no answers', () => {
+    expect(sql).not.toMatch(/^create policy|on table .*\s+to (anon|authenticated)/m);
+    expect(sql.match(/^revoke all on table .* from public, anon, authenticated, service_role;$/gm)).toHaveLength(4);
+    expect(sql).toMatch(/grant select \(vote_id, membership_id, user_id, finished_at\)\s+on table public\.watchlist_vote_people/);
+    expect(sql).not.toContain('grant select on table public.watchlist_vote_people');
+  });
+
+  it('opens only the functions that check the caller', () => {
+    const created = [...sql.matchAll(/^create function public\.(\w+)\(/gm)].map(([, name]) => name);
+    const definers = [...sql.matchAll(/^create function public\.(\w+)\((?:(?!^\$\$)[\s\S])*?^security definer$/gm)]
+      .map(([, name]) => name);
+    expect(list(/^revoke all on function([\s\S]*?)from public, anon, authenticated, service_role;/m)).toEqual(created);
+    expect(list(/^grant execute on function([\s\S]*?)to authenticated;/m)).toEqual(definers);
+    expect(definers).toHaveLength(10);
+    expect(sql.match(/^set search_path = ''$/gm)).toHaveLength(created.length);
+  });
+});
+
+describe('custom list order migration (MOV-706)', () => {
+  const sql = readFileSync('supabase/migrations/20261229030000_mov_706_custom_list_order.sql', 'utf8');
+  const names = (pattern: RegExp) => [...(sql.match(pattern)?.[1] ?? '').matchAll(/public\.(\w+)\(/g)]
+    .map(([, name]) => name);
+
+  it('only adds: no existing row or function changes', () => {
+    expect(sql).not.toMatch(/^(drop|update|delete|truncate|insert)\b|create or replace/im);
+    expect(sql.match(/(?<=^alter table public\.)\w+/gm)).toEqual(['watchlist_items']);
+    expect(sql).toMatch(/add column position integer,\n\s*add column placed_at timestamptz,/);
+  });
+
+  it('closes the new columns to signed-in clients and keeps the others open', () => {
+    const columns = 'id, user_id, watchlist_id, movie_id, added_at';
+    expect(sql).toContain('revoke insert, update on table public.watchlist_items from authenticated;');
+    expect(sql).toContain(`grant insert (${columns}),\n  update (${columns})\n  on table public.watchlist_items to authenticated;`);
+  });
+
+  it('opens only the functions that check the caller', () => {
+    const created = [...sql.matchAll(/^create function public\.(\w+)\(/gm)].map(([, name]) => name);
+    const definers = [...sql.matchAll(/^create function public\.(\w+)\((?:(?!^\$\$)[\s\S])*?^security definer$/gm)]
+      .map(([, name]) => name);
+    expect(names(/^revoke all on function([\s\S]*?)from public, anon, authenticated, service_role;/m)).toEqual(created);
+    expect(names(/^grant execute on function([\s\S]*?)to authenticated;/m)).toEqual(definers);
+    expect(definers).toHaveLength(5);
+    expect(sql.match(/^set search_path = ''$/gm)).toHaveLength(created.length);
+    expect(sql.match(/^  perform public\.lock_list_order\(target_watchlist_id\);$/gm)).toHaveLength(4);
+  });
+});
+
+describe('own list order migration (MOV-728)', () => {
+  const sql = readFileSync('supabase/migrations/20261229040000_mov_728_own_list_order.sql', 'utf8');
+  const names = (pattern: RegExp) => [...(sql.match(pattern)?.[1] ?? '').matchAll(/public\.(\w+)\(/g)]
+    .map(([, name]) => name);
+
+  it('only adds: no existing row, column or function changes', () => {
+    expect(sql).not.toMatch(/^(drop|update|delete|truncate|insert)\b|create or replace/im);
+    expect(sql.match(/(?<=^(?:create|alter) table public\.)\w+/gm))
+      .toEqual(['watchlist_own_places', 'watchlist_own_places']);
+  });
+
+  it('lets a client read only its own rows, and the server none', () => {
+    expect(sql).toContain('alter table public.watchlist_own_places enable row level security;');
+    expect(sql).toContain('revoke all on table public.watchlist_own_places from public, anon, authenticated, service_role;');
+    expect(sql.match(/^grant .* on table .*;$/gm))
+      .toEqual(['grant select on table public.watchlist_own_places to authenticated;']);
+    expect(sql.match(/^create policy/gm)).toHaveLength(1);
+    expect(sql).toMatch(/for select\n\s*to authenticated\n\s*using \(\n\s*user_id = \(select auth\.uid\(\)\)\n\s*and /);
+  });
+
+  it('opens only the functions that check the caller', () => {
+    const created = [...sql.matchAll(/^create function public\.(\w+)\(/gm)].map(([, name]) => name);
+    const open = names(/^grant execute on function([\s\S]*?)to authenticated;/m);
+    expect(names(/^revoke all on function([\s\S]*?)from public, anon, authenticated, service_role;/m)).toEqual(created);
+    expect(open).toHaveLength(5);
+    expect(sql.match(/^set search_path = ''$/gm)).toHaveLength(created.length);
+    expect(sql.match(/^  perform public\.lock_own_list_order\(target_watchlist_id\);$/gm)).toHaveLength(4);
+    // None takes a person from the caller.
+    expect(sql).not.toMatch(/target_user_id/);
+  });
+});
+
+describe('list order owner choice migration (MOV-733)', () => {
+  const sql = readFileSync('supabase/migrations/20261229050000_mov_733_order_owner_choice.sql', 'utf8');
+
+  it('adds one column that starts with everyone, and replaces only the rule', () => {
+    expect(sql).not.toMatch(/^(drop|update|delete|truncate|insert)\b/im);
+    expect(sql.match(/(?<=^alter table public\.)\w+/gm)).toEqual(['watchlists']);
+    expect(sql.match(/add column .*/g)).toEqual(['add column only_owner_orders boolean not null default false,']);
+    expect(sql.match(/(?<=^create or replace function public\.)\w+/gm)).toEqual(['can_change_list_order']);
+  });
+
+  it('opens one function to signed-in people, and nothing on the table', () => {
+    expect(sql.match(/(?<=^create function public\.)\w+/gm)).toEqual(['set_only_owner_orders']);
+    expect(sql).toMatch(/^revoke all on function public\.set_only_owner_orders\(uuid, boolean\)\nfrom public, anon, authenticated, service_role;$/m);
+    expect(sql.match(/^grant .*$/gm))
+      .toEqual(['grant execute on function public.set_only_owner_orders(uuid, boolean) to authenticated;']);
+    expect(sql.match(/^set search_path = ''$/gm)).toHaveLength(2);
   });
 });

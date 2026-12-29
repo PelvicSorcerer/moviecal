@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 
 import { RateLimitedError, readRequestError } from '../../lib/api/rate-limit';
 import {
@@ -9,6 +9,7 @@ import {
   SHOWTIMES_CREDITS,
   SHOWTIMES_RADIUS_MILES,
   SHOWTIMES_SOURCE_NAMES,
+  type Showing,
   type ShowtimesResponse,
   type ShowtimesSourceResult,
   type TheaterShowtimes,
@@ -17,6 +18,20 @@ import type { WatchlistItem } from '../../lib/watchlist';
 import { Button, ButtonLink, TextField, TextLink } from '../ui';
 
 const ZIP_STORAGE_KEY = 'moviecal:showtimes-zip';
+
+/** For choosing showings for a movie plan instead of buying tickets. */
+export interface ShowingChoice {
+  /** The day to search, and what to choose another with. */
+  date: string;
+  days: ReactNode;
+  showing: (showing: Showing, at: {
+    /** The day that was searched. A showing after midnight starts the day after. */
+    date: string;
+    source: ShowtimesSourceResult['source'];
+    theater: TheaterShowtimes;
+    zip: string;
+  }) => ReactNode;
+}
 
 type Search =
   | { status: 'loading' }
@@ -78,10 +93,11 @@ function ZipForm({ initialZip, onSubmit }: { initialZip: string; onSubmit(zip: s
   );
 }
 
-function Theater({ date, heading: Heading, movieTitle, theater }: {
+function Theater({ date, heading: Heading, movieTitle, renderShowing, theater }: {
   date: string;
   heading: 'h3' | 'h4';
   movieTitle: string;
+  renderShowing?: (showing: Showing) => ReactNode;
   theater: TheaterShowtimes;
 }) {
   const distance = theater.distanceMiles === null ? null : `${theater.distanceMiles.toFixed(1)} miles away`;
@@ -93,7 +109,7 @@ function Theater({ date, heading: Heading, movieTitle, theater }: {
       <ul className="mt-2 flex flex-wrap gap-x-2 gap-y-3">
         {theater.showings.map((showing) => (
           <li key={showing.id} className="flex flex-col items-start gap-1">
-            {showing.bookingUrl ? (
+            {renderShowing ? renderShowing(showing) : showing.bookingUrl ? (
               <ButtonLink href={showing.bookingUrl} prefetch={false} target="_blank" rel="noopener noreferrer">
                 {formatShowingTime(showing.startsAt, date)}{' '}
                 <span className="sr-only">({movieTitle} at {theater.name}, opens in a new tab)</span>
@@ -107,7 +123,7 @@ function Theater({ date, heading: Heading, movieTitle, theater }: {
           </li>
         ))}
       </ul>
-      {theater.ticketsUrl && theater.showings.some(({ bookingUrl, soldOut }) => !bookingUrl && !soldOut) ? (
+      {!renderShowing && theater.ticketsUrl && theater.showings.some(({ bookingUrl, soldOut }) => !bookingUrl && !soldOut) ? (
         <p className="mt-2">
           <TextLink href={theater.ticketsUrl} prefetch={false} target="_blank" rel="noopener noreferrer">
             Get tickets <span className="sr-only">at {theater.name} (opens in a new tab)</span>
@@ -186,11 +202,13 @@ function describeSearch(search: Search, zip: string, theaterCount: number): stri
 
 /** Where and when one movie plays nearby. Nothing is looked up until this is on screen. */
 export function ShowtimesPanel({
+  choice,
   id,
   isOnMoviePage = false,
   movie,
   today,
 }: {
+  choice?: ShowingChoice;
   id: string;
   /** There the panel stands on its own, so it carries a heading. */
   isOnMoviePage?: boolean;
@@ -199,16 +217,27 @@ export function ShowtimesPanel({
 }) {
   const [zip, setZip] = useState(readSavedZip);
   const [isEditingZip, setIsEditingZip] = useState(false);
-  const [date, setDate] = useState(
+  const [ownDate, setDate] = useState(
     movie.releaseDate && movie.releaseDate > today ? movie.releaseDate : today,
   );
+  const date = choice?.date ?? ownDate;
   const [attempt, setAttempt] = useState(0);
   const [search, setSearch] = useState<Search>({ status: 'loading' });
+  /** The days already looked up here, by ZIP code and date. */
+  const answersRef = useRef(new Map<string, ShowtimesResponse>());
   const { tmdbId } = movie;
 
   useEffect(() => {
     // The date is empty while someone is typing it.
     if (!zip || !date) return undefined;
+
+    const key = `${zip} ${date}`;
+    const known = answersRef.current.get(key);
+
+    if (known) {
+      setSearch({ status: 'done', response: known });
+      return undefined;
+    }
 
     const controller = new AbortController();
     setSearch({ status: 'loading' });
@@ -219,7 +248,10 @@ export function ShowtimesPanel({
         const response = await fetch(`/api/showtimes?${params}`, { signal: controller.signal });
         if (!response.ok) throw await readRequestError(response);
         const body = await response.json() as ShowtimesResponse;
-        if (!controller.signal.aborted) setSearch({ status: 'done', response: body });
+        if (!controller.signal.aborted) {
+          answersRef.current.set(key, body);
+          setSearch({ status: 'done', response: body });
+        }
       } catch (error) {
         if (!controller.signal.aborted) {
           setSearch({ status: 'failed', isLimited: error instanceof RateLimitedError });
@@ -252,6 +284,9 @@ export function ShowtimesPanel({
   const sources = search.status === 'done' ? search.response.sources : [];
   const byDistance = (a: TheaterShowtimes, b: TheaterShowtimes) =>
     (a.distanceMiles ?? Infinity) - (b.distanceMiles ?? Infinity);
+  const sourceOf = (theater: TheaterShowtimes) => sources.find(
+    ({ nearestFarther, theaters: nearby }) => nearestFarther === theater || nearby.includes(theater),
+  )!.source;
   const theaters = sources.flatMap((result) => result.theaters).sort(byDistance);
   // Offered only when no source has a theater nearby.
   const farther = theaters.length === 0
@@ -280,14 +315,16 @@ export function ShowtimesPanel({
     >
       {heading}
       <div className="flex flex-wrap items-end gap-3">
-        <TextField
-          label="Date"
-          type="date"
-          min={today}
-          value={date}
-          onChange={(event) => setDate(event.target.value)}
-          className="w-40"
-        />
+        {choice?.days ?? (
+          <TextField
+            label="Date"
+            type="date"
+            min={today}
+            value={date}
+            onChange={(event) => setDate(event.target.value)}
+            className="w-40"
+          />
+        )}
         <Button variant="quiet" onClick={() => setIsEditingZip(true)}>
           Change ZIP ({zip})
         </Button>
@@ -306,8 +343,11 @@ export function ShowtimesPanel({
               <Theater
                 key={theater.id}
                 date={date}
-                heading={isOnMoviePage ? 'h3' : 'h4'}
+                heading={isOnMoviePage || choice ? 'h3' : 'h4'}
                 movieTitle={movie.title}
+                renderShowing={choice && ((showing) => choice.showing(showing, {
+                  date, source: sourceOf(theater), theater, zip,
+                }))}
                 theater={theater}
               />
             ))}
@@ -339,7 +379,16 @@ export function ShowtimesPanel({
       ) : null}
 
       {canRetry ? (
-        <div><Button onClick={() => setAttempt((current) => current + 1)}>Try again</Button></div>
+        <div>
+          <Button
+            onClick={() => {
+              answersRef.current.delete(`${zip} ${date}`);
+              setAttempt((current) => current + 1);
+            }}
+          >
+            Try again
+          </Button>
+        </div>
       ) : null}
     </section>
   );

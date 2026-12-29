@@ -31,7 +31,7 @@ final class PlanDraftTests: XCTestCase {
         releaseDate: String? = "2026-12-18", isStreaming: Bool = false, _ status: TheaterStatus? = nil
     ) -> PlanDraft {
         PlanDraft(
-            movie: movie(releaseDate, isStreaming: isStreaming, status), people: FakePlanServer.friends,
+            movie: movie(releaseDate, isStreaming: isStreaming, status), circleId: "c1", people: FakePlanServer.friends,
             wanting: ["Sam", "Priya"], apiClient: FakeImportServer.makeClient(), savedZip: SavedZipCode(defaults: defaults),
             today: "2026-12-26", now: { self.clock }
         )
@@ -272,14 +272,14 @@ final class PlanDraftTests: XCTestCase {
 
     private func reopen(_ plans: MoviePlans, today: String = "2026-12-26") -> PlanDraft {
         plans.draft(
-            for: movie("2027-03-19"), people: FakePlanServer.friends, wanting: ["Sam"],
+            for: movie("2027-03-19"), in: "c1", people: FakePlanServer.friends, wanting: ["Sam"],
             savedZip: SavedZipCode(defaults: defaults), today: today, refreshPeople: { nil }
         )
     }
 
     func testClosingTheScreenKeepsTheChoicesUntilTheyAreAskedAbout() async {
         let plans = MoviePlans(apiClient: FakeImportServer.makeClient())
-        plans.circleChanged(to: "Ana")
+        plans.circlesChanged(to: ["c1": "Ana"])
         await plans.firstLoad?.value
         XCTAssertEqual(plans.plans, [])
 
@@ -296,12 +296,12 @@ final class PlanDraftTests: XCTestCase {
 
         server.isOffline = false
         await tried.ask()
-        XCTAssertEqual(plans.plan(for: movie(nil))?.id, tried.id)
+        XCTAssertEqual(plans.plan(for: movie(nil), in: "c1")?.id, tried.id)
         XCTAssertFalse(reopen(plans, today: "2026-12-28") === tried)
 
         await plans.load()
         XCTAssertEqual(plans.plans?.count, 1)
-        plans.circleChanged(to: nil)
+        plans.circlesChanged(to: [:])
         XCTAssertNil(plans.plans)
     }
 }

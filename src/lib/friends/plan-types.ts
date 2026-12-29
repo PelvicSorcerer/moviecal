@@ -36,6 +36,8 @@ export interface StoredPlanTime extends Omit<NewPlanTime, 'showing'> {
 
 /** A plan as the database has it, for the server only. */
 export interface StoredPlan {
+  /** The one circle that everyone in it belongs to. */
+  circleId: string;
   id: string;
   movie: WatchlistMovie;
   people: Array<{
@@ -54,6 +56,8 @@ export interface StoredPlan {
 export interface PlanView {
   /** Whether the caller picks, changes and cancels. */
   canManage: boolean;
+  /** The caller's circle that the plan is with. */
+  circle: { id: string; name: string };
   /** To show wherever the plan's times are shown. */
   credits: Array<{ name: string; url: string }>;
   id: string;
@@ -94,6 +98,7 @@ export interface FriendPlansRepository {
   /** Repeating it with the same id makes no second plan. */
   start(plan: {
     id: string;
+    /** All in one circle of the caller's, which is then the plan's. */
     memberIds: string[];
     movieId: number;
     times: ConfirmedPlanTime[];

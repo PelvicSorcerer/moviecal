@@ -12,7 +12,7 @@ final class PlanAnswersTests: XCTestCase {
         server = AnswerServer()
         MockURLProtocol.requestHandler = server.handle
         plans = MoviePlans(apiClient: FakeImportServer.makeClient())
-        plans.circleChanged(to: "Ana")
+        plans.circlesChanged(to: ["c1": "Ana"])
         await plans.firstLoad?.value
     }
 
@@ -300,7 +300,8 @@ final class AnswerServer {
         let times = [("t0", "2027-01-01T19:00", "AMC Riverside"), ("t1", "2027-01-02T14:10", "Malco Downtown")]
             + added.enumerated().map { ("a\($0)", $1["startsAt"] as! String, $1["theaterName"] as! String) }
         return [
-            "id": "p", "movie": ["id": 1, "tmdbId": 603, "title": "The Matrix"], "credits": [], "canManage": true,
+            "id": "p", "circle": ["id": "c1", "name": "Friday Crew"],
+            "movie": ["id": 1, "tmdbId": 603, "title": "The Matrix"], "credits": [], "canManage": true,
             "isOver": false, "pickedTimeId": picked ?? NSNull(),
             "people": ["Ana", "Sam", "Leo"].map { id -> [String: Any] in
                 let answer = marks[id]?.isEmpty == false ? "times" : id == "Ana" && declined ? "not_this_time" : "none"

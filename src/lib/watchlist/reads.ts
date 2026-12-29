@@ -3,6 +3,11 @@ import { getWatchlistDetail, toUtcIsoString } from './items';
 import { paginateById, type Page, type PageRequest } from './pagination';
 import { listUserWatchlists } from './shared';
 import type {
+  EveryonesOrderState,
+  ListedWatchlistItem,
+  ListOrderState,
+  ListPlace,
+  OwnerControlledOrderState,
   WatchlistItem,
   WatchlistKind,
   WatchlistMembershipRole,
@@ -32,12 +37,16 @@ export interface AuthorizedWatchlistsPage {
 
 export interface AuthorizedWatchlistDetailPage {
   items: AuthorizedWatchlistItem[];
+  /** The three orders are about the whole list, not only this page of it. */
+  everyonesOrder: EveryonesOrderState | null;
+  listOrder: OwnerControlledOrderState;
+  ownOrder: ListOrderState;
   page: PageMetadata;
   watchlist: AuthorizedWatchlistView;
 }
 
 /** A list item with when the caller, and nobody else, watched its movie. */
-export interface AuthorizedWatchlistItem extends WatchlistItem {
+export interface AuthorizedWatchlistItem extends ListedWatchlistItem {
   watchedAt: string | null;
 }
 
@@ -62,7 +71,7 @@ export function toAuthorizedWatchlistView(args: {
   };
 }
 
-export function orderWatchlistItemsForRead(items: WatchlistItem[]): WatchlistItem[] {
+export function orderWatchlistItemsForRead<T extends WatchlistItem>(items: T[]): T[] {
   return [...items].sort((left, right) => {
     if (left.addedAt !== right.addedAt) {
       return left.addedAt < right.addedAt ? 1 : -1;
@@ -106,6 +115,9 @@ export async function listAuthorizedWatchlists(args: {
   };
 }
 
+const withUtcPlacedAt = (place: ListPlace | null) =>
+  place && { ...place, placedAt: toUtcIsoString(place.placedAt) };
+
 export async function getAuthorizedWatchlistDetail(args: {
   actorUserId: string;
   page: PageRequest;
@@ -125,7 +137,10 @@ export async function getAuthorizedWatchlistDetail(args: {
   });
   const page = paginateById(
     orderWatchlistItemsForRead(detail.items.map((item) => ({
-      ...item, addedAt: toUtcIsoString(item.addedAt),
+      ...item,
+      addedAt: toUtcIsoString(item.addedAt),
+      listPlace: withUtcPlacedAt(item.listPlace),
+      ownPlace: withUtcPlacedAt(item.ownPlace),
     }))),
     (item) => item.id,
     args.page,
@@ -143,6 +158,9 @@ export async function getAuthorizedWatchlistDetail(args: {
 
       return { ...item, watchedAt: watchedAt ? toUtcIsoString(watchedAt) : null };
     }),
+    everyonesOrder: detail.everyonesOrder,
+    listOrder: detail.listOrder,
+    ownOrder: detail.ownOrder,
     page: toPageMetadata(page),
     watchlist: toAuthorizedWatchlistView({
       actorUserId: args.actorUserId,

@@ -22,8 +22,9 @@ All errors use `{ "error": string }` with an appropriate HTTP status:
 |---|---|
 | `400` | Invalid request body, pagination limit/cursor (`WatchlistInputError`), or missing/empty search query `q`. |
 | `401` | Missing, malformed, expired, or otherwise invalid bearer token — `{ "error": "Unauthorized." }`. |
-| `403` | Access denied by domain/RLS (`WatchlistAccessError`). |
+| `403` | Access denied by domain/RLS (`WatchlistAccessError`). With `"code": "only_owner_can_change"`, the list's owner keeps changes to its order to themselves. |
 | `404` | Item or watchlist not found (`WatchlistNotFoundError`). |
+| `409` | The order changed, so the movie to go after has no place now (`WatchlistOrderChangedError`). |
 | `500` | Unexpected/data error. |
 | `503` | TMDb not configured (write paths that fetch movie metadata, and the movie search path), or TMDb limiting requests. |
 
@@ -57,6 +58,7 @@ Returns the authenticated user's personal watchlist items.
           "title": "The Matrix",
           "releaseDate": "1999-03-31",
           "showtimesDates": { "from": "1999-03-01", "until": "1999-06-29" },
+          "theaterStatus": "left",
           "posterPath": "/matrix.jpg",
           "overview": "A hacker discovers the truth."
         }
@@ -86,12 +88,12 @@ Removes a movie from the personal watchlist.
 ### Shared and personal list reads
 
 `GET /api/v1/watchlists` returns `{ watchlists: WatchlistView[], page: Page }`.
-`GET /api/v1/watchlists/{id}` returns `{ watchlist: WatchlistView, items: WatchlistItem[], page: Page }`.
+`GET /api/v1/watchlists/{id}` returns `{ watchlist: WatchlistView, items: WatchlistItem[], page: Page, listOrder: ListOrder, ownOrder: ListOrder, everyonesOrder: EveryonesOrder | null }`. `listOrder`, and each item's `listPlace`, are under [The list's own order](#the-lists-own-order). The rest is under [My order and everyone's order](#my-order-and-everyones-order).
 Neither endpoint accepts a body.
 
 - `WatchlistView`: `{ id: string, kind: "personal" | "shared", name: string, ownerUserId: string, role: "owner" | "editor", canEdit: boolean }`.
 - `Page`: `{ limit: number, nextCursor: string | null }`.
-- Item and movie shapes match the personal API above. List/item IDs are stable database IDs; movie `id` is the database integer and `tmdbId` is TMDb identity. Shared read `addedAt` is UTC ISO-8601 with `Z`; release dates remain `YYYY-MM-DD` or `null`. The singular personal API preserves its existing stored timestamp spelling. A movie also carries `imdbId` (for example `"tt0133093"`) when its stored details have one; the field is absent otherwise, on every endpoint that returns items. `showtimesDates` holds the first and last day the movie may have showtimes, and is absent when it has none to expect (see [Showtimes](#showtimes)).
+- Item and movie shapes match the personal API above. List/item IDs are stable database IDs; movie `id` is the database integer and `tmdbId` is TMDb identity. Shared read `addedAt` is UTC ISO-8601 with `Z`; release dates remain `YYYY-MM-DD` or `null`. The singular personal API preserves its existing stored timestamp spelling. A movie also carries `imdbId` (for example `"tt0133093"`) when its stored details have one; the field is absent otherwise, on every endpoint that returns items. `showtimesDates` holds the first and last day the movie may have showtimes, and is absent when it has none to expect (see [Showtimes](#showtimes)). `theaterStatus` is always present: `playing`, `upcoming`, `left` or `unknown`.
 - Optional `limit` defaults to 50 (absent/blank) and accepts integers 1–100. Optional `cursor` is an opaque canonical base64url encoding of the last returned row ID. Send `nextCursor` unchanged for the next page; `null` ends pagination.
 - Lists are ordered personal first, then ascending list ID. Items are newest `addedAt` first, then ascending item ID for ties. Pagination applies to the currently authorized collection, not a frozen snapshot: concurrent additions may require restarting; deleted/revoked cursor rows produce `400` with `{ "error": "Invalid pagination cursor." }`.
 - Owner and accepted editor see shared lists; pending invitees and outsiders do not. Detail returns identical `404` `{ "error": "Watchlist not found." }` for forbidden and nonexistent lists. Invalid bearer returns `401` before repository construction. Pagination errors return `400`; unexpected errors return `500`, always using the common error shape.
@@ -155,6 +157,66 @@ In `GET /api/v1/watchlists/{id}`, every item also carries `watchedAt`: when the 
 - Any access to the list is enough; edit access is not needed.
 - `401` for a missing or invalid bearer. A pending invitee or outsider gets the same `404` `{ "error": "Watchlist not found." }` as for an unknown list. An item that is not on that list is `404` `{ "error": "Watchlist item not found." }`.
 
+### The list's own order
+
+People can put a list in an order of their own (MOV-707). A shared list has one such order, the same for everyone on it. Only movies someone placed have a place, and the rest are "not placed yet".
+
+`GET /api/v1/watchlists/{id}` also has:
+
+- `listOrder`: `{ "arranged": boolean, "canChange": boolean, "onlyOwnerCanChange": boolean }`. `arranged` says whether any movie on the list has a place, also one on another page. `canChange` says whether the caller may use the first four endpoints below. Go by it, not by `canEdit`: they differ once the owner chose "only me". `onlyOwnerCanChange` is that choice (MOV-734). It is `false` until the owner changes it, and always `false` on a list that isn't shared. Everyone on the list gets it, so that a client can say why `canChange` is `false`. Show the setting only to the owner of a shared list.
+- on every item, `listPlace`: `null`, or `{ "position": number, "placedAt": string, "roughly": boolean }`. `placedAt` is when someone last placed the movie, as UTC ISO-8601 with `Z`; being shifted by another movie's move doesn't count. `roughly` marks a close call.
+
+The items still come newest first, page by page. To show the order, read every page, then sort: movies with a place by `position`, lowest first, then the rest by `addedAt`, oldest first, and ties by `id`. `position` is only for comparing. It has gaps, and it changes when other movies move, so don't show it or keep it after a change. If someone moves a movie while the pages are being read, two items can have the same `position`; the next read puts that right. Other responses that return items carry neither field.
+
+| Request | Body | Answer |
+|---|---|---|
+| `PUT /api/v1/watchlists/{watchlistId}/items/{itemId}/place` | `{ "afterItemId": string \| null, "roughly"?: boolean }` | `204`. The movie is right after that one, or at the top for `null`. No other movie gets a place. |
+| `DELETE /api/v1/watchlists/{watchlistId}/items/{itemId}/place` | none | `204`. The movie is back to not placed. |
+| `POST /api/v1/watchlists/{watchlistId}/order` | `{ "itemIds": string[] }` | `200` `{ "placedCount": number }`. The movies come after the last placed one, in the order given. |
+| `DELETE /api/v1/watchlists/{watchlistId}/order` | none | `204`. No movie has a place, for everyone on the list. |
+| `PATCH /api/v1/watchlists/{watchlistId}/order` | `{ "onlyOwnerCanChange": boolean }` | `204`. For the owner of a shared list: whether only they can use the other four, or everyone who can edit the list. |
+
+- `afterItemId` must be sent, also when it is `null`. Leaving `roughly` out means `false`, and clears an earlier `true`.
+- `itemIds` holds at most 1,000 ids. Repeats, ids that aren't on the list and movies that already have a place are skipped, and don't count in `placedCount`. No movie is ever lost or taken out of its place.
+- All five are safe to repeat. The latest move wins, and moves of different movies don't undo each other. Send one person's moves one at a time, in order.
+- The owner's choice never changes the order. It affects neither people's own orders nor adding and removing movies, and a new owner gets it as it stands.
+- `400` for a body that breaks these rules, an entry that isn't an id, or a movie placed after itself, and `{ "error": "Only a shared list has this choice." }` for `PATCH` on a personal list. Nothing changes.
+- `401` for a missing or invalid bearer.
+- `403` with `"code": "only_owner_can_change"` for a move, an arrangement or a clear by someone else on the list when only the owner can. Say so, and read the list again.
+- `403` `{ "error": "Watchlist access denied." }`, without a code, for `PATCH` by someone on the list who isn't its owner, and for someone who can't change the order for another reason.
+- `404` `{ "error": "Watchlist not found." }` for an unknown list, a pending invitee or an outsider, and `{ "error": "Watchlist item not found." }` when `itemId` isn't on the list.
+- `409` with `"code": "after_item_not_placed"` when the movie to go after was removed or lost its place. Read the list again.
+
+The website's own routes do the same with its session cookie: `PUT` and `DELETE /api/watchlist/{itemId}/place?watchlist_id=`, and `POST`, `DELETE` and `PATCH /api/watchlist/order?watchlist_id=`.
+
+### My order and everyone's order
+
+On a shared list, each person can also keep an order that only they see, and the server works out everyone's order from those (MOV-729). None of these orders changes another.
+
+`GET /api/v1/watchlists/{id}` also has:
+
+- `ownOrder`: `{ "arranged": boolean, "canChange": boolean }`, the caller's. `arranged` says whether they have placed any movie on the list. `canChange` is `true` on a shared list and `false` on any other, where the four endpoints below refuse.
+- `everyonesOrder`: `null`, or `{ "orderCount": number, "peopleCount": number }`, as in "Made from 2 of 3 people's orders". It is `null` for a list that isn't shared, and while fewer than two people have placed a movie. It can also be `null` for a while when someone who has an order is no longer accepted on the list.
+- on every item, `ownPlace`: `null`, or the same fields as `listPlace`, about the caller's own order.
+- on every item, `everyonesPlace`: `null`, or the movie's place in everyone's order, counted from 1. `null` means that nobody placed it, or that there is no such order.
+
+As with `listOrder`, `ownOrder` and `everyonesOrder` are about the whole list on every page. Show either order the way the list's own is shown: read every page, sort by `ownPlace.position` or `everyonesPlace`, lowest first, then the rest by `addedAt`, oldest first, and ties by `id`. Everyone's order counts movies the caller has watched, so hide those after sorting, and don't show the number.
+
+A list opens on its own order when `listOrder.arranged`, then on the caller's when `ownOrder.arranged`, then on soonest first. It never opens on everyone's.
+
+| Request | Body | Answer |
+|---|---|---|
+| `PUT /api/v1/watchlists/{watchlistId}/items/{itemId}/own-place` | `{ "afterItemId": string \| null, "roughly"?: boolean }` | `204` |
+| `DELETE /api/v1/watchlists/{watchlistId}/items/{itemId}/own-place` | none | `204` |
+| `POST /api/v1/watchlists/{watchlistId}/own-order` | `{ "itemIds": string[] }` | `200` `{ "placedCount": number }` |
+| `DELETE /api/v1/watchlists/{watchlistId}/own-order` | none | `204` |
+
+They work like the four for the list's own order, with the same bodies, rules and refusals, but only in the caller's own order. The movie to go after must have a place in that order, or the answer is the same `409`. Everyone on a shared list may use them, whatever its owner chose for the list order. For a list that isn't shared they answer `403` to its owner.
+
+No answer holds another person's places or says who has made an order. With two people on a list, everyone's order can often be used to guess the other's, which is accepted.
+
+The website's own routes are `PUT` and `DELETE /api/watchlist/{itemId}/own-place?watchlist_id=`, and `POST` and `DELETE /api/watchlist/own-order?watchlist_id=`.
+
 ### `DELETE /api/v1/watchlists/{id}`
 
 Permanently deletes a shared watchlist the caller owns, with its items, memberships, and invite links. There is no undo. It calls the same `deleteSharedWatchlist` domain operation as the web surface, so authorization and cascade behavior are identical.
@@ -175,6 +237,115 @@ Bearer-only, actor-scoped to the shared-domain operations the web routes use (`l
 - `DELETE /api/v1/watchlists/{id}/membership` (accepted editor) removes the caller's own membership and returns `{ left: true, watchlistId }`. The owner cannot leave (`403`).
 - An accepted editor attempting an owner-only action gets `403` and no member emails. Outsiders and pending invitees get the same `404` `Watchlist not found.` as an unknown list, and nothing changes. Invalid bearer returns `401` before repository construction.
 - Access and calendar contribution end on the next request after removal or leave. Emails are returned only by the owner-only listing.
+
+### Choosing a movie together on a shared list
+
+Bearer-only (MOV-715), for accepted members of a shared list. The database's rules are in `docs/technical/data-model.md`. All paths start with `/api/v1/watchlists/{id}`.
+
+| Request | Body | Answer |
+| --- | --- | --- |
+| `GET /people` | | `200` `{ people: Person[] }`: everyone who can be asked to a vote, longest on the list first |
+| `PUT /people/me` | `{ name }` | `200` `{ people }`; sets the caller's own name on this list, 1 to 40 characters |
+| `POST /one-phone-vote` | `{ memberIds, offered? }` | `200` `{ movies: OfferedMovie[] }`; saves nothing |
+| `GET /pick` | | `200` `{ pick: Pick \| null }`: tonight's pick |
+| `PUT /pick` | `{ tmdbId }` | `200` `{ pick }`; any movie on the list, by any member |
+
+- A `Person` is `{ "id": string, "name": string | null, "isYou": boolean }`. `id` is a membership id, the only id used for people here. `name` is `null` until they choose one. Nothing holds an email address or an account ID.
+- An `OfferedMovie` is:
+
+  ```json
+  {
+    "movie": {
+      "id": 12, "tmdbId": 603, "title": "The Matrix", "releaseDate": "1999-03-31",
+      "posterPath": "/matrix.jpg", "overview": "A hacker discovers the truth."
+    },
+    "runtimeMinutes": 136,
+    "genres": ["Action", "Science Fiction"],
+    "place": null
+  }
+  ```
+
+  `movie` is as in the list reads. `runtimeMinutes` is `null` and `genres` is `[]` when unknown. `place` is where the movie is in an order people made for the list: `{ "order": "list" | "everyone", "position": 1 }`, or `null` when the list has no order or nobody placed the movie in it. `position` counts from 1 over the whole list, also movies that aren't offered, so it can skip numbers. Show it when it is there. Every movie in one answer has its place in the same order, and nobody's own order is ever used by itself or sent.
+- A `Pick` is `{ movie, pickedAt, pickedBy }`. `pickedBy` is a membership id, or `null` once that person has left. A later pick replaces it. It is over after 12 hours.
+- **Which movies.** Up to eight at a time: out, not in theaters any more, and watched by none of the people voting. They come in everyone's order when the list has one, which covers everyone on the list and not only those voting, else in the list's own order, else the longest on the list first. In either order, movies nobody placed come last, the longest on the list first. A movie is offered with `theaterStatus` `left`, and with `unknown` when today is outside its `showtimesDates` or it has none.
+- **One phone.** People pass one phone around, and their answers are never sent. `memberIds` are the others who are watching, at least one; the caller always counts too. For eight more, send the `tmdbId`s shown so far in `offered`. The client ranks the movies: those nobody turned down, then the most yes, then the order offered.
+- Every request is safe to send again.
+
+Refusals carry a `code` beside `error`:
+
+| Status | `code` | When |
+| --- | --- | --- |
+| `400` | `invalid_input` | A missing or bad field, or nobody else asked |
+| `404` | `list_not_found` | No such list, a personal one, or not the caller's to see: the same answer for all |
+| `404` | `member_not_found` | Someone asked isn't on the list. Read the people again |
+| `404` | `movie_not_found` | The picked movie isn't on the list |
+| `409` | `no_movies` | No movie on the list can be offered, or none is left |
+| `503` | `try_again` | Someone or something was leaving the list at that moment; nothing changed |
+
+`401` and `500` are as everywhere, without a `code`.
+
+### Tonight's vote on a shared list
+
+Bearer-only (MOV-745), for accepted members of a shared list. People each say yes, fine or no to a few movies, and see the totals once everyone has finished. It uses the names, movies and refusals of the section above. All paths start with `/api/v1/watchlists/{id}`.
+
+| Request | Body | Answer |
+| --- | --- | --- |
+| `GET /vote` | | `200` `{ vote: Vote \| null }`: `null` when none is open |
+| `POST /vote` | `{ memberIds }` | `201` `{ started: true, vote }`, or `200` `{ started: false, vote }` with the vote that was already open, whoever was asked this time |
+| `PUT /vote/{voteId}/answers` | `{ answers: { "<tmdbId>": "yes" \| "fine" \| "no" } }` | `200` `{ vote }` |
+| `PUT /vote/{voteId}/finish` | | `200` `{ vote }` |
+| `POST /vote/{voteId}/more` | | `200` `{ added, vote }` |
+| `DELETE /vote/{voteId}` | | `204`; ends it for everyone and deletes the answers, also `204` when it is over already |
+
+A `Vote` is what the caller sees of it:
+
+```json
+{
+  "id": "11111111-1111-4111-8111-111111111111",
+  "startedAt": "2026-12-29T01:00:00.000Z",
+  "youAreInIt": true,
+  "everyoneFinished": true,
+  "people": [{ "id": "membership-id", "name": "Ana", "isYou": true, "finished": true }],
+  "movies": [
+    {
+      "movie": {
+        "id": 12, "tmdbId": 603, "title": "The Matrix", "releaseDate": "1999-03-31",
+        "posterPath": "/matrix.jpg", "overview": "A hacker discovers the truth."
+      },
+      "runtimeMinutes": 136,
+      "genres": ["Action", "Science Fiction"],
+      "place": null,
+      "yourAnswer": "yes"
+    }
+  ],
+  "result": {
+    "nothingSuitsEveryone": false,
+    "movies": [{ "tmdbId": 603, "yes": 2, "fine": 0, "no": 0 }]
+  }
+}
+```
+
+- `people` are `Person`s with `finished`, and `movies` are `OfferedMovie`s with `yourAnswer`, up to eight at a time, chosen as above.
+- `movies` comes in the order offered. Changing an order during a vote changes neither the movies nor how they come: only `place`, which is where a movie is now, and what "more" adds next. Voting never changes an order.
+- `yourAnswer` is `null` until the caller answers, so a client can go on where the person stopped. A movie taken off the list disappears from the vote.
+- `result` is `null` until everyone has finished. Its movies come best first: those nobody turned down, then the most yes, then the order offered. `nothingSuitsEveryone` means someone turned down each of them. No answer ever says who said what.
+- Someone on the list who wasn't asked gets `youAreInIt: false`, `movies: []` and `result: null`.
+- A vote is over, and reads as `null`, 12 hours after it started, when someone in it ends it, or with fewer than two people left. Starting a vote ends the last pick, and ending one leaves it.
+- **Starting.** `memberIds` are the others who are watching, at least one. The caller is always in it.
+- **Answering.** Send one answer or several. Movies not named keep theirs, and ones not in the vote are skipped. An answer can change until everyone has finished.
+- **More.** Offers the next movies to the same people, once everyone has finished, and opens the vote again for all of them. Earlier answers stay and no movie comes twice. Before that, `added` is `false` and nothing changes, so two people who ask at once get one set.
+- Every request is safe to send again. To follow a vote, read `GET /vote` again while the screen is open.
+
+Besides the refusals above:
+
+| Status | `code` | When |
+| --- | --- | --- |
+| `403` | `not_in_vote` | Answering, finishing, adding to or ending a vote without having been asked |
+| `409` | `name_required` | Starting or answering before choosing a name |
+| `409` | `no_movies` | No movie on the list can be offered, or none is left |
+| `409` | `vote_over` | The vote is over, or another one has replaced it. Read `GET /vote` again |
+| `409` | `answers_closed` | Changing an answer after everyone has finished |
+| `409` | `answers_missing` | Finishing before answering every movie |
 
 ### Shared invite link management
 
@@ -225,12 +396,19 @@ The token is a secret. Send it only in the body, never in a path or query string
 
 ### Friends circles
 
-Bearer-only (MOV-637). A person is in one circle at most, so every endpoint acts on the caller's own circle and none takes a circle's id. The rules are in `docs/technical/data-model.md`.
+Bearer-only (MOV-637, MOV-703, MOV-693, MOV-704). A person can be in up to 10 circles, always in the order they joined them. The rules are in `docs/technical/data-model.md`.
+
+- `/api/v1/friends/circles` and everything under it name the circle, and touch no other. New code uses these.
+- `/api/v1/friends/movies-by-circle` and the plans below cover every circle at once, and say which one each part is about.
+- The other endpoints don't name one, and act on the caller's **first circle**: the one they joined earliest or, once they have left that, the next. App builds up to 17 use them, so they keep their paths, bodies and answers. For someone in one circle or none, that is all there is.
+
+Circles know nothing of each other. Someone in two of the caller's circles is two members with two ids, and no answer says that they are the same person. Only the caller is told which circles they are in.
 
 A `Circle` is what the caller sees of it:
 
 ```json
 {
+  "id": "circle-id",
   "name": "Film club",
   "isInCharge": true,
   "members": [
@@ -239,7 +417,35 @@ A `Circle` is what the caller sees of it:
 }
 ```
 
-Members come longest in the circle first, and the first is in charge. `id` belongs to this circle; it is not an account ID and changes if the person joins again. No answer holds an email address, an account ID, a watched mark, or which lists someone else counts. Only `GET /api/v1/friends/lists` holds lists' names, and only of the caller's own.
+`id` names the circle in a path, in capitals or not (app builds up to 17 ignore it). Members come longest in the circle first, and the first is in charge. A member's `id` belongs to this circle; it is not an account ID and changes if the person joins again. No answer holds an email address, an account ID, a watched mark, or which lists someone else counts. Only the two `lists` endpoints hold lists' names, and only of the caller's own.
+
+Naming the circle (`circles` is short for `/api/v1/friends/circles`):
+
+| Request | Body | Answer |
+| --- | --- | --- |
+| `GET circles` | | `200` `{ circles: Circle[] }`, the one joined first at the top; `[]` for none |
+| `POST circles` | `{ name, memberName }` | `201` `{ circle }`, with the caller in charge |
+| `POST circles/join` | `{ token, memberName }` | `200` `{ joined, circle }`, with the circle the link was for; `joined` is `false`, and nothing changes, for someone already in it |
+| `PATCH circles/{id}` (in charge) | `{ name }` | `200` `{ circle }` |
+| `PATCH circles/{id}/me` | `{ name }` | `200` `{ circle }`, with the caller's new name there |
+| `DELETE circles/{id}/me` | | `204`; leaves it, also when not in it |
+| `POST circles/{id}/invite` (in charge) | | `201` `{ inviteUrl, expiresAt }`; any earlier link to it stops working |
+| `DELETE circles/{id}/invite` (in charge) | | `204`; revokes its link, also when there is none |
+| `DELETE circles/{id}/members/{memberId}` (in charge) | | `200` `{ invite: { inviteUrl, expiresAt } \| null }` |
+| `GET circles/{id}/lists` | | `200` `{ lists: { id, name, counts }[] }`, with what counts in this circle |
+| `PUT circles/{id}/lists/{watchlistId}` | `{ counts }` | `204`; `counts` is `true` or `false`, for this circle only |
+
+A circle the caller isn't in, one that doesn't exist and an `{id}` that isn't a UUID get the same answer: `403` `access_denied`, or `204` for leaving.
+
+For every circle at once:
+
+| Request | Answer |
+| --- | --- |
+| `GET /api/v1/friends/movies-by-circle` | `200` `{ movies: { movie, circles: { circleId, memberIds, alreadyKnown }[] }[] }` |
+
+Each movie comes once, with an entry for every circle in which a friend wants to see it too, in the order the caller joined them. `circles` is never empty, and each entry is worked out inside its own circle: `memberIds` are that circle's, and its `alreadyKnown` says nothing about another. The names are in `GET circles`.
+
+For the first circle, and for links to any:
 
 | Request | Body | Answer |
 | --- | --- | --- |
@@ -250,7 +456,7 @@ Members come longest in the circle first, and the first is in charge. `id` belon
 | `DELETE /api/v1/friends/me` | | `204`; leaves, also when in no circle |
 | `POST /api/v1/friends/invite` (in charge) | | `201` `{ inviteUrl, expiresAt }`; any earlier link stops working |
 | `DELETE /api/v1/friends/invite` (in charge) | | `204`; revokes the link, also when there is none |
-| `POST /api/v1/friends/preview` | `{ token }` | `200` `{ alreadyJoined, circle: { name, memberNames } }`; joins nothing |
+| `POST /api/v1/friends/preview` | `{ token }` | `200` `{ alreadyJoined, circle: { name, memberNames } }`; joins nothing. `alreadyJoined` is `true` for any of the caller's circles |
 | `POST /api/v1/friends/join` | `{ token, memberName }` | `200` `{ joined, circle }`; `joined` is `false`, and nothing changes, for someone already in it |
 | `DELETE /api/v1/friends/members/{id}` (in charge) | | `200` `{ invite: { inviteUrl, expiresAt } \| null }` |
 | `GET /api/v1/friends/movies` | | `200` `{ movies: { movie, memberIds, alreadyKnown }[] }` |
@@ -262,10 +468,11 @@ Members come longest in the circle first, and the first is in charge. `id` belon
 - Removing someone also replaces the link, so that they can't come back with it. `invite` is the new link, or `null` when there was no live one. If the removal fails after that, the old link has already stopped working.
 - **What counts (MOV-658).** A person wants to see a movie if it is on their My Watchlist or on a shared list they chose to count, and they haven't watched it.
   - `lists` holds every shared list the caller owns or has joined, by name. A list starts with `counts: false`. My Watchlist is not in it, because it always counts. `[]` means no shared lists.
-  - `PUT` changes one list for the caller only, is safe to repeat, and shows in `GET /api/v1/friends/movies` and `friends` on a movie's details on the next request.
+  - `PUT` changes one list for the caller only, in one circle only, is safe to repeat, and shows in the movies in common and on a movie's details on the next request.
+  - My Watchlist counts in every circle. A new circle starts with every shared list off.
   - Leaving or being removed from the circle or the list, or deleting the list, forgets the choice.
-- `movies` holds each movie the caller wants to see that someone else in the circle wants to see too. `movie` has the usual shape and `memberIds` says who. Soonest release first, unknown dates last. `[]` for someone in no circle.
-- `alreadyKnown` is `true` when every friend in `memberIds` counts a shared list with that movie that the caller counts too. Leave those movies out of a list of news; `friends` on a movie's details still names everyone.
+- `movies` holds each movie the caller wants to see that someone else in the circle wants to see too. `movie` has the usual shape and `memberIds` says who. Soonest release first, unknown dates last. `[]` for someone in no circle. The order and `[]` are the same in `movies-by-circle`.
+- `alreadyKnown` is `true` when every friend in `memberIds` counts a shared list with that movie that the caller counts too. Leave those movies out of a list of news; a movie's details still name everyone.
 - Leaving, being removed, and deleting an account take effect on everyone's next request.
 
 Refusals carry a `code` beside `error`:
@@ -273,11 +480,12 @@ Refusals carry a `code` beside `error`:
 | Status | `code` | When |
 | --- | --- | --- |
 | `400` | `invalid_input` | A missing or bad name, `counts` that isn't `true` or `false`, or removing yourself (leave instead) |
-| `403` | `access_denied` | Not in charge, or in no circle: the same answer for both |
+| `403` | `access_denied` | Not in charge, in no circle, or not in the one named: the same answer for all |
 | `404` | `member_not_found` | Nobody in the circle has that ID |
 | `404` | `list_not_found` | Choosing a personal list, a list the caller isn't on, or one that doesn't exist: the same answer for all |
 | `404` | `invite_unavailable` | A malformed, unknown, replaced, revoked, or expired link: the same answer for all |
-| `409` | `already_in_circle` | Creating or joining while in another circle; leave it first |
+| `409` | `already_in_circle` | `POST /api/v1/friends` while in any circle, and `POST /api/v1/friends/join` while in any but the one the link is for. For someone in several, only their first counts as that one |
+| `409` | `too_many_circles` | `POST circles` and `POST circles/join` while in 10 circles; leave one first |
 | `409` | `circle_full` | The circle has its 20 people |
 | `503` | `try_again` | Something involved was being left or deleted at that very moment. Nothing changed; send the same request again |
 
@@ -285,7 +493,7 @@ Refusals carry a `code` beside `error`:
 
 ### Movie plans
 
-Bearer-only (MOV-644, MOV-653). A plan is to see one movie with some of the caller's circle. Only the people in it can see it; once whoever started it is gone, the person in charge of the circle can too, and manages it. The rules are in `docs/technical/data-model.md`.
+Bearer-only (MOV-644, MOV-653, MOV-693). A plan is to see one movie with some of one of the caller's circles. These endpoints cover the plans of every circle, also for app builds that know only the first. Only the people in it can see it; once whoever started it is gone, the person in charge of the circle can too, and manages it. The rules are in `docs/technical/data-model.md`.
 
 A `Plan` is what the caller sees of it:
 
@@ -296,6 +504,7 @@ A `Plan` is what the caller sees of it:
     "id": 12, "tmdbId": 603, "title": "The Matrix", "releaseDate": "1999-03-31",
     "posterPath": "/matrix.jpg", "overview": "A hacker discovers the truth.", "imdbId": "tt0133093"
   },
+  "circle": { "id": "circle-id", "name": "Film club" },
   "startedBy": "member-id",
   "canManage": true,
   "people": [
@@ -322,7 +531,8 @@ A `Plan` is what the caller sees of it:
 ```
 
 - Every field is always present, except `movie.imdbId`, which is left out when unknown, and `movie.showtimesDates`, left out when the movie has none. `releaseDate`, `posterPath`, `overview`, `startedBy`, `going`, `city`, `format`, `bookingUrl`, `ticketsUrl` and `pickedTimeId` can be `null`.
-- `people`, `startedBy` and `markedBy` use the member ids and names of `GET /api/v1/friends`. `people` comes longest in the circle first. `startedBy` is `null` once that person is gone.
+- `circle` is the caller's circle that the plan is with (app builds up to 17 ignore it). It never changes. Show its name only to someone in several.
+- `people`, `startedBy` and `markedBy` use that circle's member ids and names. `people` comes longest in the circle first. `startedBy` is `null` once that person is gone.
 - `canManage`: the caller can pick, change and cancel. Someone who manages a plan they were never asked to is not in `people`, and can't answer or go.
 - `answer` is `"none"`, `"times"` or `"not_this_time"`. `going` is `null` until a time is picked.
 - `times` comes soonest first. `startsAt` is the theater's own clock, with no offset; show it as it is. `isPast` is worked out with `timeZone`. Link `bookingUrl`, or else `ticketsUrl`.
@@ -332,7 +542,7 @@ A `Plan` is what the caller sees of it:
 
 | Request | Who | Body | Answer |
 | --- | --- | --- | --- |
-| `GET /api/v1/friends/plans` | anyone | | `200` `{ plans: Plan[] }`: those not over, the one coming up first at the top; `[]` for someone in no circle |
+| `GET /api/v1/friends/plans` | anyone | | `200` `{ plans: Plan[] }`: those not over, of every circle, the one coming up first at the top; `[]` for someone in no circle |
 | `POST /api/v1/friends/plans` | anyone in a circle | `{ id, tmdbId, memberIds, timeZone, times }` | `201` `{ plan }` |
 | `GET /api/v1/friends/plans/{id}` | who can see it | | `200` `{ plan }`, also when it is over |
 | `DELETE /api/v1/friends/plans/{id}` | who manages it | | `204`; cancels it for everyone |
@@ -341,7 +551,7 @@ A `Plan` is what the caller sees of it:
 | `PUT /api/v1/friends/plans/{id}/pick` | who manages it | `{ timeId }` | `200` `{ plan }` |
 | `PUT /api/v1/friends/plans/{id}/going` | people in it | `{ timeId, going }` | `200` `{ plan }` |
 
-- **Starting.** The app makes up `id`, a UUID, and keeps it until it gets an answer: the same request again makes no second plan. A repeat adds any new times, but keeps the people first asked. `memberIds` are the friends to ask, at least one; the caller is always in the plan.
+- **Starting.** The app makes up `id`, a UUID, and keeps it until it gets an answer: the same request again makes no second plan. A repeat adds any new times, but keeps the people first asked. `memberIds` are the friends to ask, at least one; the caller is always in the plan. They must all be from one circle, which is then the plan's, so no field names it. The same movie can have a plan in each circle.
 - **Times.** 1 to 50 in a request, and 50 in a plan. `timeZone` is the phone's, such as `America/Chicago`. Each time is:
 
   ```json
@@ -369,7 +579,7 @@ Refusals carry a `code` beside `error`:
 | `400` | `invalid_input` | A missing or bad field, or nobody asked |
 | `403` | `access_denied` | Starting while in no circle; managing a plan someone else runs; answering or going without having been asked |
 | `404` | `plan_not_found` | No such plan, cancelled, or not the caller's to see: the same answer for all. After `DELETE`, treat it as done |
-| `404` | `member_not_found` | Someone asked is not in the circle |
+| `404` | `member_not_found` | Someone asked is in none of the caller's circles, or not in the same one as the others. Nothing is started. Read the circle again |
 | `404` | `movie_not_found` | TMDb doesn't know the movie |
 | `404` | `time_not_found` | The plan has no such time |
 | `409` | `time_past` | Offering, marking, picking or joining a time that has started |
@@ -459,9 +669,36 @@ The token is as private as a password. Send it only in the body, and don't log i
 | `cancelled` | A plan that isn't over is cancelled | The same people as `changed` |
 
 - `planId` is the plan's id, in lowercase. It is also the notification's `apns-collapse-id`, so newer news about a plan replaces older on the phone. After `cancelled`, reading the plan answers `plan_not_found`.
-- Expect other kinds later: open the plan for a `kind` you don't know. The text is for people to read, so don't take anything from it.
+- Expect other kinds later: open the plan for a `kind` you don't know, if there is a `planId`. The text is for people to read, so don't take anything from it.
 - Each is sent once and never again. One can get lost or come late, so always load the plan rather than trust the notification.
 - Only Apple's production service is used. A build run from Xcode gets a token for the other one, so it must not register.
+
+**About tonight's vote** (MOV-719), sent to the others in the vote, never to the person who did it:
+
+```json
+{
+  "aps": {
+    "alert": { "title": "Ana wants to pick a movie for tonight", "body": "Vote on movies from “Movie night”." },
+    "category": "tonights-vote",
+    "sound": "default"
+  },
+  "kind": "vote-started",
+  "voteId": "11111111-1111-4111-8111-111111111111",
+  "watchlistId": "22222222-2222-4222-8222-222222222222"
+}
+```
+
+| `kind` | When |
+| --- | --- |
+| `vote-started` | Someone starts a vote |
+| `vote-more` | Someone asks for more movies once everyone had finished, so there is more to answer |
+| `vote-finished` | The last person finishes, so the result is ready. Again after `vote-more` |
+
+- `voteId` is also the `apns-collapse-id`. Both ids are in lowercase. Read `GET /vote` of the list: it is `null`, or another vote, when this one is over.
+- The text has the list's name and, for `vote-started`, the name of who started. It never says or hints at an answer, a movie or the result, and doesn't say who finished or asked for more.
+- Repeating a request tells nobody again. If two people ask for more, or one person's request to finish or for more is sent twice, at the same instant, a phone can be told twice; the second replaces the first.
+- There is no `planId`. Apps that know only movie plans show the notification, and a tap opens their Friends tab.
+- A vote on one phone, a name, a pick and ending a vote tell nobody.
 
 ### Calendar
 
@@ -543,6 +780,7 @@ Everything the movie page shows about one movie, and where it stands for the cal
       "title": "The Matrix",
       "releaseDate": "1999-03-31",
       "showtimesDates": { "from": "1999-03-01", "until": "1999-06-29" },
+      "theaterStatus": "left",
       "posterPath": "/matrix.jpg",
       "overview": "A hacker discovers the truth.",
       "imdbId": "tt0133093",
@@ -558,11 +796,14 @@ Everything the movie page shows about one movie, and where it stands for the cal
       { "watchlistId": "list-id", "name": "My watchlist", "itemId": "item-id" }
     ],
     "watchedAt": "2026-12-25T10:00:00.000Z",
-    "friends": [{ "id": "member-id", "name": "Ben" }]
+    "friends": [{ "id": "member-id", "name": "Ben" }],
+    "friendCircles": [
+      { "id": "circle-id", "name": "Film club", "friends": [{ "id": "member-id", "name": "Ben" }] }
+    ]
   }
   ```
 
-- `friends` holds the people in the caller's circle who want to see the movie too, under the same rule as `GET /api/v1/friends/movies`. It is left out when the caller is in no circle, and when that part could not be read. `[]` means nobody.
+- `friendCircles` has each of the caller's circles in which someone wants to see the movie too, with its id, its name and those friends, under the same rule as `GET /api/v1/friends/movies-by-circle` and in the same order. `friends` holds the people of the first circle only, for app builds up to 17. Both are left out when the caller is in no circle, and when that part could not be read. `[]` means nobody.
 - Every other field is always present. In `movie`, only `tmdbId` and `title` are sure to have a value: an unknown value is `null` and an unknown list is `[]`. `imdbId` and `showtimesDates` are `null` here when there is no value, where endpoints that return items leave them out. In a cast member, `character` and `profilePath` can be `null`.
 - `cast` has at most 15 people, in TMDb's order. `profilePath` is a TMDb image path, like `posterPath`.
 - `trailerUrl` is always a YouTube link.
@@ -621,7 +862,7 @@ When a movie plays near a ZIP code on one day. It is the same lookup as the webs
 - `isPartial` (optional boolean): there were too many showings nearby to list them all.
 - `nearestFarther` (optional theater): with no nearby theater, the closest one farther away among those the source already had.
 - `startsAt` is the theater's own clock, with no offset; do not convert it. `bookingUrl` is `null` when the showing cannot be booked online; link the theater's `ticketsUrl` when there is one. `format`, `city`, `distanceMiles` and `ticketsUrl` can be `null`, and `ticketsUrl` can be absent.
-- The server answers for any movie and day. Offer showtimes only from `showtimesDates.from` to `showtimesDates.until`, both included, by the person's own date, and not at all when a movie has no `showtimesDates`. The server works the days out from the release date and the US release types, so a movie that is only streaming has none. Search results do not carry the field. The website does the same: one of the sources has a small weekly search limit.
+- The server answers for any movie and day. Offer showtimes by the movie's `theaterStatus`: always for `playing`, and never for `upcoming` (not out, nothing on sale) or `left` (out, and no showtimes anywhere in the US). For `unknown`, or a value the app does not know, offer them only from `showtimesDates.from` to `showtimesDates.until`, both included, by the person's own date, and not at all when a movie has no `showtimesDates`. Only `left` may be shown as having left theaters. The status is for the whole US, not the person's area, and `playing` includes advance sales, so it can come before the release date. It is stored, so reading it uses no showtimes search. The server works the days out from the release date and the US release types, so a movie that is only streaming has none. Search results do not carry the field. The website does the same: one of the sources has a small weekly search limit.
 - `400` for a bad movie id, ZIP code or date. `401` for a missing or invalid bearer. `404` if TMDb does not know the movie; other TMDb failures pass through their status. `503` `{ "error": "Showtimes are not set up." }` with no source set up, or `"Showtimes are unavailable right now."` when the lookup fails.
 - The ZIP code and token are never logged.
 

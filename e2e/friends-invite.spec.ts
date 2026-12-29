@@ -5,6 +5,7 @@ import type { E2EFriendsState } from '../src/lib/e2e/friends';
 import { hashWatchlistInviteToken } from '../src/lib/watchlist';
 import { expect, test } from './test-fixtures';
 
+const CIRCLE = '00000000-0000-4000-8000-000000000694';
 const TOKEN = 'made-up-token-for-tests';
 const INVITE_PATH = `/friends/join/${TOKEN}`;
 const HEADING = 'You’re invited to a friends circle';
@@ -26,7 +27,7 @@ test('signed out, an invite offers signing in and leads back to it', async ({ pa
   await expect(h1(page)).toHaveText(HEADING);
   await expect(page).toHaveTitle('Friends circle invite | moviecal');
   await expect(page.getByText('Movies you want to see that they do too', { exact: true })).toBeVisible();
-  await expect(page.locator('main')).toContainText('plus any shared list you choose to count');
+  await expect(page.locator('main')).toContainText('plus any shared list you choose to compare');
   await expect(page.locator('body')).not.toContainText(TOKEN, { useInnerText: true });
 
   await page.getByRole('button', { name: 'Copy invite link' }).click();
@@ -58,7 +59,7 @@ test('someone signed in can join on a phone, and only by pressing Join', async (
 }) => {
   const state: E2EFriendsState = {
     circles: [{
-      id: 'circle-1',
+      id: CIRCLE,
       invite: {
         expiresAt: new Date(Date.now() + 86_400_000).toISOString(),
         tokenHash: hashWatchlistInviteToken(TOKEN),
@@ -90,7 +91,7 @@ test('someone signed in can join on a phone, and only by pressing Join', async (
   await page.goto(INVITE_PATH);
   await page.getByLabel('Your name').fill('Ben');
   await page.getByRole('button', { name: 'Join circle' }).click();
-  await expect(page).toHaveURL('/friends/circle');
+  await expect(page).toHaveURL(`/friends/circles/${CIRCLE}`);
   await expect(h1(page)).toHaveText('Film club');
   await expect(page.getByRole('listitem').filter({ hasText: 'Ana' })).toContainText('In charge');
   await expect(page.getByRole('listitem').filter({ hasText: 'Ben' })).toContainText('You');

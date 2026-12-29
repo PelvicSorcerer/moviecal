@@ -45,8 +45,9 @@ export function createFriendsActor(
 }
 
 /**
- * Runs one friends endpoint for the person the bearer token belongs to. Nothing
- * in a request can name another person or a circle.
+ * Runs one friends endpoint for the person the bearer token belongs to. Nothing in
+ * a request can name another person. A circle's id in a path is only looked up among
+ * that person's own circles (`src/lib/friends`), before anything else is done with it.
  */
 export async function withFriendsActor(
   request: Request,

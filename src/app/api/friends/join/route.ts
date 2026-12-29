@@ -9,6 +9,8 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
   return withFriendsWebActor(request, async (actor) => {
     const { memberName, token } = await readBodyFields(request);
 
-    return NextResponse.json(await joinCircle({ ...actor, memberName, token }));
+    return NextResponse.json(await joinCircle({
+      ...actor, isAnother: false, memberName, token,
+    }));
   });
 }

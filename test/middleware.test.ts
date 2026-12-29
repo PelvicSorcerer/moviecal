@@ -269,7 +269,7 @@ describe('/friends/join/:token — public secret URL', () => {
 });
 
 describe('/friends — protected route', () => {
-  it.each(['/friends', '/friends/circle', '/friends/join'])('sends signed-out visitors to %s to sign in and back', async (path) => {
+  it.each(['/friends', '/friends/circle', '/friends/circles/film-club', '/friends/join'])('sends signed-out visitors to %s to sign in and back', async (path) => {
     mocks.resolveAuthTokens.mockResolvedValue({
       user: null, refreshedSession: null, shouldClearCookies: false,
     });

@@ -9,7 +9,10 @@ import {
 } from '../auth/session';
 import { hasE2EAuthenticatedSession } from '../e2e/fixtures';
 import { createE2EFriends } from '../e2e/friends';
-import { createServerSupabaseClient } from '../supabase/server';
+import { getCircle, listFriendsForMovie } from '../friends';
+import { listPlans } from '../friends/plans';
+import { createServerSupabaseClient, createServerSupabaseServiceRoleClient } from '../supabase/server';
+import { createSupabaseWatchlistRepository } from '../supabase/watchlist';
 import {
   answerFriends,
   createFriendsActor,
@@ -73,4 +76,54 @@ export async function getOptionalFriendsPageActor(): Promise<FriendsActor | null
     { accessToken: session.accessToken, userId: session.user.id },
     await cookies(),
   ).actor;
+}
+
+/**
+ * The friends who want to see a movie too, everyone in the circle who can be asked
+ * along, and the plan that is already running. Null when no friend wants to see it,
+ * and when that can't be read, so that the movie's page works all the same.
+ */
+export async function loadFriendsForMoviePage(
+  { accessToken, user }: { accessToken: string; user: { id: string } },
+  tmdbId: number,
+): Promise<{
+  friends: Array<{ id: string; name: string }>;
+  people: Array<{ id: string; name: string }>;
+  planId: string | null;
+} | null> {
+  try {
+    const reader = await cookies();
+    const { actor } = createWebActor({ accessToken, userId: user.id }, reader);
+    const findMovieId = async () => {
+      // A browser test's movies have the same id in both places.
+      if (hasE2EAuthenticatedSession(reader)) return tmdbId;
+
+      const movie = await createSupabaseWatchlistRepository({
+        adminClient: createServerSupabaseServiceRoleClient(),
+        userClient: createServerSupabaseClient(accessToken),
+      }).findMovieByTmdbId(tmdbId);
+
+      return movie?.id ?? null;
+    };
+
+    const friends = (await listFriendsForMovie({ ...actor, findMovieId }))?.friends;
+
+    if (!friends?.length) return null;
+
+    const [circle, plans] = await Promise.all([
+      getCircle(actor),
+      // The page looks again before it starts one.
+      listPlans(actor).catch(() => []),
+    ]);
+
+    return {
+      friends,
+      people: (circle?.members ?? []).filter(({ isYou }) => !isYou).map(({ id, name }) => ({ id, name })),
+      planId: plans.find(({ movie }) => movie.tmdbId === tmdbId)?.id ?? null,
+    };
+  } catch {
+    console.error('[friends] Could not read who wants to see a movie.');
+
+    return null;
+  }
 }

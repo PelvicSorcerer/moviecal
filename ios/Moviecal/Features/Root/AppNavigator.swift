@@ -18,8 +18,14 @@ final class AppNavigator {
     var searchTerm: String?
     /// The list open on the Watchlists tab, and what was opened from it.
     var watchlistPath = NavigationPath()
+    /// The list to open Help Me Order on, once its screen has loaded. The screen clears it.
+    var listToOrder: WatchlistSummary.ID?
     /// The plan to show on the Friends tab, which takes it and clears it.
     var planToOpen: MoviePlan.ID?
+    /// The same for a circle's own screen.
+    var circleToOpen: FriendCircle.ID?
+    /// The vote of a tapped notification is over, so its list opened instead.
+    var isShowingVoteOver = false
     /// Whether Settings is open, over whichever tab is showing.
     var isShowingSettings = false
     /// Whether Settings has to stay when something is opened behind it, as while
@@ -87,9 +93,35 @@ final class AppNavigator {
         arrive()
     }
 
-    /// Goes to the plan, or to the tab's first page.
-    func openFriends(plan: MoviePlan.ID? = nil) {
+    /// Opens the list, and Help Me Order over it.
+    func openHelpMeOrder(on list: WatchlistSummary) {
+        open(list)
+        listToOrder = list.id
+    }
+
+    /// Opens tonight's vote on a shared list, with the list behind it. The vote's
+    /// screen reads whether one is open, and says so if the list is gone. My
+    /// Watchlist has no vote, so it opens nothing.
+    func openVote(on list: WatchlistSummary) {
+        guard list.kind == .shared else { return }
+        var path = NavigationPath([list])
+        path.append(VoteOpening(list: list))
+        watchlistPath = path
+        tab = .watchlist
+        arrive()
+    }
+
+    /// For a tapped notification: a page that finds the vote, and then opens it.
+    func openVote(from notice: VoteNotice) {
+        watchlistPath = NavigationPath([VoteNoticeOpening(notice: notice, number: arrivals)])
+        tab = .watchlist
+        arrive()
+    }
+
+    /// Goes to the plan or the circle, or to the tab's first page.
+    func openFriends(plan: MoviePlan.ID? = nil, circle: FriendCircle.ID? = nil) {
         planToOpen = plan
+        circleToOpen = circle
         friendsOpenings += 1
         tab = .friends
         arrive()
@@ -104,6 +136,7 @@ final class AppNavigator {
 
     private func arrive() {
         hasArrived = true
+        listToOrder = nil
         closeSheets()
     }
 
@@ -116,10 +149,13 @@ final class AppNavigator {
     func reset() {
         hasArrived = false
         isShowingSettings = false
+        isShowingVoteOver = false
         tab = .watchlist
         searchPath = []
         searchTerm = nil
+        listToOrder = nil
         planToOpen = nil
+        circleToOpen = nil
         watchlistPath = NavigationPath()
     }
 }

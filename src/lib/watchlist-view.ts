@@ -54,20 +54,8 @@ function compareText(left: string, right: string): number {
   return left === right ? 0 : left < right ? -1 : 1;
 }
 
-/**
- * How long after its release date a movie is assumed to stay in theaters. TMDb
- * has no end date for a theatrical run, so this is an estimate: 45 days is
- * about the run the big studios commit to.
- */
-export const THEATRICAL_RUN_DAYS = 45;
-
-/** Whether the movie's run in theaters is probably over. */
-export function hasLeftTheaters(item: WatchlistItem, today: string): boolean {
-  const cutoff = new Date(`${today}T00:00:00.000Z`);
-  cutoff.setUTCDate(cutoff.getUTCDate() - THEATRICAL_RUN_DAYS);
-
-  const { releaseDate } = item.movie;
-  return releaseDate ? releaseDate < cutoff.toISOString().slice(0, 10) : false;
+export function hasLeftTheaters({ movie }: Pick<WatchlistItem, 'movie'>): boolean {
+  return movie.theaterStatus === 'left';
 }
 
 function matchesFilter(
@@ -111,9 +99,9 @@ export function selectWatchlistItems(
         let latestFirst = view.sort === 'release-latest';
 
         if (view.sort === 'release-soonest') {
-          const leftIsOver = hasLeftTheaters(left, today);
+          const leftIsOver = hasLeftTheaters(left);
 
-          if (leftIsOver !== hasLeftTheaters(right, today)) return leftIsOver ? 1 : -1;
+          if (leftIsOver !== hasLeftTheaters(right)) return leftIsOver ? 1 : -1;
           latestFirst = leftIsOver;
         }
 

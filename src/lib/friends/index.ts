@@ -5,8 +5,9 @@ import {
   inviteTokenHashOrNull,
   mapWatchlistMovieRow,
   toUtcIsoString,
+  type WatchlistMovie,
 } from '../watchlist';
-import { FriendsError, accessDenied } from './errors';
+import { FriendsError, accessDenied, alreadyInCircle } from './errors';
 import { readId } from './read-id';
 import type {
   CircleAndInvite,
@@ -15,11 +16,13 @@ import type {
   CircleView,
   CountableList,
   FriendsRepository,
+  FriendsWanting,
+  MovieInCircles,
   OwnCircle,
   SharedMovie,
 } from './types';
 
-export { FriendsError, accessDenied } from './errors';
+export { FriendsError, accessDenied, alreadyInCircle, tooManyCircles } from './errors';
 export type { FriendsErrorCode } from './errors';
 export type * from './types';
 
@@ -62,10 +65,41 @@ const normalizeMemberName = (value: unknown) =>
 
 const isInCharge = (circle: OwnCircle) => circle.members[0].id === circle.ownMemberId;
 
-async function requireCircleInCharge({ repository, userId }: Actor): Promise<OwnCircle> {
-  const circle = await repository.getOwnCircle(userId);
+/**
+ * One of the caller's circles. Null names their first one, for the Friends page and
+ * for app builds that know one circle. It is never optional, so that a caller that
+ * loses an id can't act on the wrong circle.
+ */
+type InCircle = Actor & { circleId: string | null };
 
-  if (!circle || !isInCharge(circle)) {
+/** Looks among the caller's own circles only. Everything done to a circle starts here. */
+async function findOwnCircle(
+  { circleId, repository, userId }: InCircle,
+): Promise<OwnCircle | null> {
+  if (circleId === null) {
+    return repository.getOwnCircle(userId);
+  }
+
+  const id = readId(circleId);
+  const circles = id === null ? [] : await repository.listOwnCircles(userId);
+
+  return circles.find((circle) => circle.id === id) ?? null;
+}
+
+async function requireCircle(args: InCircle): Promise<OwnCircle> {
+  const circle = await findOwnCircle(args);
+
+  if (!circle) {
+    throw accessDenied();
+  }
+
+  return circle;
+}
+
+async function requireCircleInCharge(args: InCircle): Promise<OwnCircle> {
+  const circle = await requireCircle(args);
+
+  if (!isInCharge(circle)) {
     throw accessDenied();
   }
 
@@ -73,6 +107,7 @@ async function requireCircleInCharge({ repository, userId }: Actor): Promise<Own
 }
 
 const toCircleView = (circle: OwnCircle): CircleView => ({
+  id: circle.id,
   isInCharge: isInCharge(circle),
   members: circle.members.map(({ id, joinedAt, name }) => ({
     id, isYou: id === circle.ownMemberId, joinedAt: toUtcIsoString(joinedAt), name,
@@ -80,65 +115,98 @@ const toCircleView = (circle: OwnCircle): CircleView => ({
   name: circle.name,
 });
 
-/** The caller's circle, or null when they are in none. */
-export async function getCircle({ repository, userId }: Actor): Promise<CircleView | null> {
-  const circle = await repository.getOwnCircle(userId);
+async function showCircle(args: InCircle): Promise<CircleView | null> {
+  const circle = await findOwnCircle(args);
 
   return circle && toCircleView(circle);
 }
 
-/** The caller's circle, and whether a link they could replace is live. Only the person in charge is told. */
-export async function getCircleAndInvite({ repository, userId }: Actor): Promise<CircleAndInvite> {
-  const circle = await repository.getOwnCircle(userId);
+/** The caller's first circle, or null when they are in none. */
+export const getCircle = ({ repository, userId }: Actor) =>
+  showCircle({ circleId: null, repository, userId });
+
+/** Every circle the caller is in, the one they joined first at the top. */
+export async function listCircles({ repository, userId }: Actor): Promise<CircleView[]> {
+  return (await repository.listOwnCircles(userId)).map(toCircleView);
+}
+
+/**
+ * One of the caller's circles, and whether a link they could replace is live. Only the
+ * person in charge is told. A circle they aren't in is null, like one that doesn't exist.
+ */
+export async function getCircleAndInvite(args: InCircle): Promise<CircleAndInvite> {
+  const circle = await findOwnCircle(args);
 
   return {
     circle: circle && toCircleView(circle),
     hasInvite: circle !== null && isInCharge(circle)
-      && await repository.hasLiveInviteLink(circle.id),
+      && await args.repository.hasLiveInviteLink(circle.id),
   };
 }
 
+/** Unless `isAnother`, refuses someone who is in a circle already. */
 export async function createCircle(
-  args: Actor & { memberName: unknown; name: unknown },
+  args: Actor & { isAnother: boolean; memberName: unknown; name: unknown },
 ): Promise<CircleView | null> {
-  await args.repository.createCircle(
-    normalizeCircleName(args.name),
-    normalizeMemberName(args.memberName),
-  );
+  const name = normalizeCircleName(args.name);
+  const memberName = normalizeMemberName(args.memberName);
+  const circleId = args.isAnother
+    ? await args.repository.createAnotherCircle(name, memberName)
+    : await args.repository.createCircle(name, memberName);
 
-  return getCircle(args);
+  return showCircle({ ...args, circleId });
 }
 
 /** Only for the person in charge. */
-export async function renameCircle(args: Actor & { name: unknown }): Promise<CircleView | null> {
+export async function renameCircle(args: InCircle & { name: unknown }): Promise<CircleView | null> {
   const name = normalizeCircleName(args.name);
   const circle = await requireCircleInCharge(args);
   await args.repository.renameCircle(circle.id, name);
 
-  return getCircle(args);
+  return showCircle({ ...args, circleId: circle.id });
 }
 
-/** Changes the caller's own name, and nobody else's. */
+/** Changes the caller's own name in this circle, and nobody else's. */
 export async function renameOwnMember(
-  args: Actor & { name: unknown },
+  args: InCircle & { name: unknown },
 ): Promise<CircleView | null> {
-  await args.repository.renameMember(args.userId, normalizeMemberName(args.name));
+  const name = normalizeMemberName(args.name);
+  const circle = await requireCircle(args);
+  await args.repository.renameMember(circle.ownMemberId, name);
 
-  return getCircle(args);
+  return showCircle({ ...args, circleId: circle.id });
 }
 
-/** Replaces the circle's link. The database refuses anyone not in charge. */
-export async function createInvite(args: {
-  baseUrl: string;
-  repository: FriendsRepository;
-}): Promise<CircleInvite> {
+/** Does nothing for a circle the caller isn't in, so it is safe to repeat. */
+export async function leaveCircle(args: InCircle): Promise<void> {
+  const circle = await findOwnCircle(args);
+
+  if (circle) {
+    await args.repository.leaveCircle(circle.id);
+  }
+}
+
+async function replaceInvite(
+  { baseUrl, repository }: Actor & { baseUrl: string },
+  circleId: string,
+): Promise<CircleInvite> {
   const token = createWatchlistInviteToken();
-  const expiresAt = await args.repository.rotateInviteLink(hashWatchlistInviteToken(token));
+  const expiresAt = await repository.rotateInviteLink(circleId, hashWatchlistInviteToken(token));
 
   return {
     expiresAt: toUtcIsoString(expiresAt!),
-    inviteUrl: new URL(`/friends/join/${token}`, args.baseUrl).toString(),
+    inviteUrl: new URL(`/friends/join/${token}`, baseUrl).toString(),
   };
+}
+
+/** Replaces the circle's link, for the person in charge. */
+export async function createInvite(args: InCircle & { baseUrl: string }): Promise<CircleInvite> {
+  return replaceInvite(args, (await requireCircleInCharge(args)).id);
+}
+
+/** Revokes the circle's link without a new one, for the person in charge. */
+export async function revokeInvite(args: InCircle): Promise<void> {
+  await args.repository.rotateInviteLink((await requireCircleInCharge(args)).id, null);
 }
 
 function requireInviteHash(token: unknown): string {
@@ -157,9 +225,9 @@ const inviteUnavailable = () =>
 /** What a signed-in person with the link would join, without joining. */
 export async function previewInvite(args: Actor & { token: unknown }): Promise<CirclePreview> {
   const tokenHash = requireInviteHash(args.token);
-  const [circle, ownCircle] = await Promise.all([
+  const [circle, ownCircles] = await Promise.all([
     args.repository.findCircleByInviteHash(tokenHash),
-    args.repository.getOwnCircle(args.userId),
+    args.repository.listOwnCircles(args.userId),
   ]);
 
   if (!circle) {
@@ -167,22 +235,34 @@ export async function previewInvite(args: Actor & { token: unknown }): Promise<C
   }
 
   return {
-    alreadyJoined: ownCircle?.id === circle.id,
+    alreadyJoined: ownCircles.some(({ id }) => id === circle.id),
     circle: { memberNames: circle.memberNames, name: circle.name },
   };
 }
 
+/** Unless `isAnother`, refuses a link to any circle but the caller's first. */
 export async function joinCircle(
-  args: Actor & { memberName: unknown; token: unknown },
+  args: Actor & { isAnother: boolean; memberName: unknown; token: unknown },
 ): Promise<{ circle: CircleView | null; joined: boolean }> {
   const memberName = normalizeMemberName(args.memberName);
-  const joined = await args.repository.joinCircle(requireInviteHash(args.token), memberName);
+  const tokenHash = requireInviteHash(args.token);
+  const answer = args.isAnother
+    ? await args.repository.joinAnotherCircle(tokenHash, memberName)
+    : await args.repository.joinCircle(tokenHash, memberName);
 
-  if (joined === null) {
+  if (!answer) {
     throw inviteUnavailable();
   }
 
-  return { circle: await getCircle(args), joined };
+  const circle = await showCircle({ ...args, circleId: args.isAnother ? answer.circleId : null });
+
+  // The database lets someone "join" any circle they are in. A caller that knows one
+  // circle must not be shown a different one as theirs.
+  if (circle && circle.id !== answer.circleId) {
+    throw alreadyInCircle();
+  }
+
+  return { circle, joined: answer.joined };
 }
 
 /**
@@ -191,7 +271,7 @@ export async function joinCircle(
  * a link. Returns the new link, or null when there was no live link to replace.
  */
 export async function removeMember(
-  args: Actor & { baseUrl: string; memberId: string },
+  args: InCircle & { baseUrl: string; memberId: string },
 ): Promise<CircleInvite | null> {
   const circle = await requireCircleInCharge(args);
   // Swift writes a UUID in capitals.
@@ -206,84 +286,117 @@ export async function removeMember(
   }
 
   const invite = await args.repository.hasLiveInviteLink(circle.id)
-    ? await createInvite(args)
+    ? await replaceInvite(args, circle.id)
     : null;
-  await args.repository.removeMember(memberId);
+  await args.repository.removeMember(circle.id, memberId);
 
   return invite;
 }
 
-/** The caller's shared lists by name. My Watchlist always counts, so it isn't one. */
-export async function listCountableLists(
-  { repository, userId }: Actor,
-): Promise<CountableList[]> {
-  if (!await repository.getOwnCircle(userId)) {
-    throw accessDenied();
-  }
+/**
+ * The caller's shared lists by name, each with whether it counts in this circle.
+ * My Watchlist always counts, so it isn't one.
+ */
+export async function listCountableLists(args: InCircle): Promise<CountableList[]> {
+  const circle = await requireCircle(args);
 
-  return (await repository.listCountableLists(userId))
+  return (await args.repository.listCountableLists(args.userId, circle.id))
     .map(({ counts, id, name }) => ({ counts, id, name }))
     .sort((left, right) => (
       left.name.localeCompare(right.name, 'en') || left.id.localeCompare(right.id)
     ));
 }
 
-/** Turns one shared list on or off for the caller, and for nobody else. */
+/** Turns one shared list on or off for the caller in this circle, and for nobody else. */
 export async function setListCounts(
-  { counts, repository, userId, watchlistId }: Actor & { counts: unknown; watchlistId: string },
+  { counts, watchlistId, ...args }: InCircle & { counts: unknown; watchlistId: string },
 ): Promise<void> {
   if (typeof counts !== 'boolean') {
     throw new FriendsError('invalid_input', 'Say whether the list counts, with true or false.');
   }
 
+  const circle = await requireCircle(args);
   const id = readId(watchlistId);
 
-  if (id !== null && await repository.setListCounts(id, counts)) {
-    return;
+  // The same for a personal list, one they aren't on and no list at all.
+  if (id === null || !await args.repository.setListCounts(circle.id, id, counts)) {
+    throw new FriendsError('list_not_found', 'Shared list not found.');
   }
-
-  // The database gives one refusal for everything, so look for the circle. The
-  // answer is the same for a personal list, one they aren't on and no list at all.
-  throw await repository.getOwnCircle(userId)
-    ? new FriendsError('list_not_found', 'Shared list not found.')
-    : accessDenied();
 }
 
-/** The movies the caller shares with their circle, soonest release first. */
-export async function listSharedMovies(repository: FriendsRepository): Promise<SharedMovie[]> {
-  const shared = await repository.listSharedMovies();
-  const rows = await repository.listMovies(shared.map(({ movieId }) => movieId));
-  const movies = new Map(rows.map((row) => [row.id, mapWatchlistMovieRow(row)]));
-
-  return shared
-    .flatMap(({ alreadyKnown, memberIds, movieId }) => {
-      const movie = movies.get(movieId);
-
-      return movie ? [{ alreadyKnown, memberIds, movie }] : [];
-    })
+/** These movies, soonest release first and unknown dates last. */
+async function readMovies(
+  repository: FriendsRepository,
+  movieIds: Iterable<number>,
+): Promise<WatchlistMovie[]> {
+  return (await repository.listMovies([...new Set(movieIds)]))
+    .map(mapWatchlistMovieRow)
     .sort((left, right) => (
-      (left.movie.releaseDate ?? '9999').localeCompare(right.movie.releaseDate ?? '9999')
-      || left.movie.id - right.movie.id
+      (left.releaseDate ?? '9999').localeCompare(right.releaseDate ?? '9999')
+      || left.id - right.id
     ));
+}
+
+/** The movies the caller shares with each of their circles, every movie once. */
+export async function listMoviesByCircle(
+  { repository, userId }: Actor,
+): Promise<MovieInCircles[]> {
+  const [circles, shared] = await Promise.all([
+    repository.listOwnCircles(userId),
+    repository.listSharedMovies(),
+  ]);
+  const movies = await readMovies(repository, shared.map(({ movieId }) => movieId));
+
+  return movies.flatMap((movie) => {
+    // In the order they joined them, and without one they left meanwhile.
+    const wanting = circles.flatMap(({ id }) => shared
+      .filter(({ circleId, movieId }) => circleId === id && movieId === movie.id)
+      .map(({ alreadyKnown, circleId, memberIds }) => ({ alreadyKnown, circleId, memberIds })));
+
+    return wanting.length > 0 ? [{ circles: wanting, movie }] : [];
+  });
+}
+
+/** The movies the caller shares with their first circle. */
+export async function listSharedMovies(actor: Actor): Promise<SharedMovie[]> {
+  const [circle, movies] = await Promise.all([
+    actor.repository.getOwnCircle(actor.userId),
+    listMoviesByCircle(actor),
+  ]);
+
+  return movies.flatMap(({ circles, movie }) => circles
+    .filter(({ circleId }) => circleId === circle?.id)
+    .map(({ alreadyKnown, memberIds }) => ({ alreadyKnown, memberIds, movie })));
 }
 
 /**
  * The friends who want to see one movie too, by the same rule as
- * `listSharedMovies`. Undefined when the caller is in no circle.
+ * `listMoviesByCircle`. Undefined when the caller is in no circle.
  */
 export async function listFriendsForMovie(
   args: Actor & { findMovieId: () => Promise<number | null> },
-): Promise<Array<{ id: string; name: string }> | undefined> {
-  const circle = await args.repository.getOwnCircle(args.userId);
+): Promise<FriendsWanting | undefined> {
+  const circles = await args.repository.listOwnCircles(args.userId);
 
-  if (!circle) {
+  if (circles.length === 0) {
     return undefined;
   }
 
   const movieId = await args.findMovieId();
-  const [shared] = movieId === null ? [] : await args.repository.listSharedMovies(movieId);
+  const shared = movieId === null ? [] : await args.repository.listSharedMovies(movieId);
+  const wanting = circles.map(({ id, members, name }) => {
+    const memberIds = shared.find(({ circleId }) => circleId === id)?.memberIds ?? [];
 
-  return circle.members
-    .filter(({ id }) => shared?.memberIds.includes(id))
-    .map(({ id, name }) => ({ id, name }));
+    return {
+      friends: members.filter((member) => memberIds.includes(member.id))
+        .map((member) => ({ id: member.id, name: member.name })),
+      id,
+      name,
+    };
+  });
+
+  return {
+    friendCircles: wanting.filter(({ friends }) => friends.length > 0),
+    friends: wanting[0].friends,
+  };
 }

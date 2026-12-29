@@ -22,7 +22,8 @@ struct PlanScreen: View {
                 ProgressView()
             } else if let plan = plans.plan(id) {
                 PlanContentView(
-                    plan: plan, circle: friends.circle, activity: plans.activity[id], problem: plans.problems[id],
+                    plan: plan, circle: friends.circle(plan.circle.id), namesCircle: friends.isInSeveral,
+                    activity: plans.activity[id], problem: plans.problems[id],
                     hasCalendar: firstSteps?.hasCalendar == true,
                     onAnswer: { answer in Task { await plans.answer(id, answer) } },
                     onGoing: { going in Task { await plans.setGoing(going, in: id) } },
@@ -72,7 +73,7 @@ struct PlanScreen: View {
             if let problem { AccessibilityNotification.Announcement(problem).post() }
         }
         .sheet(item: $adding) { draft in
-            NavigationStack { PlanTimesView(draft: draft, circle: friends.circle) }
+            NavigationStack { PlanTimesView(draft: draft, friends: friends) }
         }
         .sheet(isPresented: $isSettingUpCalendar) {
             NavigationStack {
@@ -125,6 +126,8 @@ struct PlanScreen: View {
 struct PlanContentView: View {
     let plan: MoviePlan
     let circle: FriendCircle?
+    /// Whether to say which circle it is with.
+    var namesCircle = false
     var activity: MoviePlans.Activity?
     var problem: String?
     var hasCalendar = false
@@ -160,11 +163,21 @@ struct PlanContentView: View {
         }
     }
 
+    @ViewBuilder private var circleName: some View {
+        if namesCircle {
+            let name = circle?.name ?? plan.circle.name
+            Label { Text(verbatim: name) } icon: { Image(systemName: "person.2") }
+                .accessibilityLabel("With \(name)")
+                .accessibilityIdentifier("plan.circle")
+        }
+    }
+
     // MARK: - Before a time is picked
 
     @ViewBuilder private var answers: some View {
         Section {
             MovieRow(movie: plan.movie) {} control: {}
+            circleName
             ForEach(plan.answerSentences, id: \.self) { Text(verbatim: $0) }
         }
         if plan.canAnswer {
@@ -197,6 +210,7 @@ struct PlanContentView: View {
                 .font(.headline)
                 .foregroundStyle(isGoing ? Color.planGreen : .secondary)
             MovieRow(movie: plan.movie) {} control: {}
+            circleName
             VStack(alignment: .leading, spacing: 2) {
                 Text(TheaterClock.text(time.startsAt, "EEEE, MMMM d"))
                 Text(TheaterClock.text(time.startsAt, "h:mm a"))

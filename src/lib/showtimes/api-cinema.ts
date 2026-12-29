@@ -1,6 +1,7 @@
 import zipCoordinates from 'us-zips/object';
 
 import { readAmcApiKey } from './amc';
+import { simplifyTitle, type TheaterCheck } from './theater-status';
 import {
   SHOWTIMES_RADIUS_MILES,
   ShowtimesBusyError,
@@ -23,6 +24,11 @@ const PAGE_SIZE = 50;
 const MAX_AREA_PAGES = 8;
 const MAX_NEAR_PAGES = 4;
 const MAX_NEAR_KM = 10;
+/** The most a list of movies gives at once, on every plan. */
+const MOVIES_PAGE_SIZE = 200;
+const MAX_MOVIES_PAGES = 15;
+/** Of the 100 a week. A check that would leave fewer is not made. */
+const REQUESTS_KEPT_FOR_PEOPLE = 40;
 /** Theaters are read again every one to three days, so asking more often gains nothing. */
 const CACHE_SECONDS = 12 * 60 * 60;
 
@@ -35,7 +41,10 @@ interface Coordinates {
 
 interface CinemaPage {
   data: Record<string, unknown>[];
-  total: number;
+  /** Of this week's requests. Null when the answer doesn't say. */
+  requestsLeft: number | null;
+  /** Null when the answer doesn't say. */
+  total: number | null;
 }
 
 type JsonRecord = Record<string, unknown>;
@@ -64,18 +73,17 @@ function asText(value: unknown): string | null {
   return typeof value === 'string' && value.trim() ? value.trim() : null;
 }
 
-async function requestPage(params: Record<string, string>, page: number): Promise<CinemaPage> {
-  const url = new URL('/v1/showtimes', API_BASE_URL);
-  url.search = new URLSearchParams({
-    ...params,
-    country: 'US',
-    limit: String(PAGE_SIZE),
-    offset: String(page * PAGE_SIZE),
-  }).toString();
+async function request(
+  path: string,
+  params: Record<string, string>,
+  caching: Pick<RequestInit, 'cache' | 'next'>,
+): Promise<CinemaPage> {
+  const url = new URL(path, API_BASE_URL);
+  url.search = new URLSearchParams({ ...params, country: 'US' }).toString();
 
   const response = await fetch(url, {
     headers: { accept: 'application/json', authorization: `Bearer ${readApiCinemaKey() ?? ''}` },
-    next: { revalidate: CACHE_SECONDS },
+    ...caching,
     signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
   });
 
@@ -91,7 +99,82 @@ async function requestPage(params: Record<string, string>, page: number): Promis
   const body = asRecord(await response.json());
   const data = Array.isArray(body.data) ? body.data.map(asRecord) : [];
 
-  return { data, total: Number(asRecord(body.meta).total ?? data.length) };
+  const requestsLeft = response.headers.get('x-weekly-quota-remaining');
+  const { total } = asRecord(body.meta);
+
+  return {
+    data,
+    requestsLeft: requestsLeft ? Number(requestsLeft) : null,
+    total: typeof total === 'number' ? total : null,
+  };
+}
+
+function requestPage(params: Record<string, string>, page: number): Promise<CinemaPage> {
+  return request('/v1/showtimes', {
+    ...params,
+    limit: String(PAGE_SIZE),
+    offset: String(page * PAGE_SIZE),
+  }, { next: { revalidate: CACHE_SECONDS } });
+}
+
+/**
+ * Every movie with showtimes ahead in US theaters. It takes a request for each 200
+ * movies, about 10 in December 2026. It throws rather than give part of the answer,
+ * which would make movies look as if they had left, or use what people need.
+ */
+export async function findPlayingMovies(): Promise<Omit<TheaterCheck, 'checkedAt'>> {
+  const movies = new Map<string, JsonRecord>();
+  let pageCount = 1;
+  let firstTotal: number | null = null;
+
+  for (let page = 0; page < pageCount; page += 1) {
+    const { data, requestsLeft, total } = await request('/v1/movies', {
+      playing: 'true',
+      limit: String(MOVIES_PAGE_SIZE),
+      offset: String(page * MOVIES_PAGE_SIZE),
+    }, { cache: 'no-store' });
+
+    if (total === null) throw new Error('The number of playing movies is missing.');
+
+    if (page === 0) {
+      firstTotal = total;
+      pageCount = Math.ceil(total / MOVIES_PAGE_SIZE);
+
+      if (pageCount > MAX_MOVIES_PAGES) throw new Error(`Too many movies are playing (${total}).`);
+      if (requestsLeft !== null && requestsLeft - (pageCount - 1) < REQUESTS_KEPT_FOR_PEOPLE) {
+        throw new Error(`Too few requests are left this week (${requestsLeft}).`);
+      }
+    }
+
+    // A list that changes between pages can skip a movie.
+    if (total !== firstTotal) throw new Error('The playing movies changed during the check.');
+
+    const expected = Math.min(MOVIES_PAGE_SIZE, total - page * MOVIES_PAGE_SIZE);
+    if (data.length === 0 || data.length < expected) throw new Error('A page of playing movies is incomplete.');
+    for (const movie of data) movies.set(String(movie.id), movie);
+  }
+
+  const playingTmdbIds = new Set<number>();
+  const unmatchedTitles = new Set<string>();
+
+  for (const { rawTitle, title, tmdbId } of movies.values()) {
+    if (Number.isSafeInteger(tmdbId)) {
+      playingTmdbIds.add(tmdbId as number);
+    } else {
+      for (const name of [title, rawTitle]) {
+        const simplified = simplifyTitle(asText(name) ?? '');
+        if (simplified) unmatchedTitles.add(simplified);
+      }
+    }
+  }
+
+  if (playingTmdbIds.size === 0) throw new Error('No playing movie has a TMDb id.');
+
+  return { playingTmdbIds, unmatchedTitles };
+}
+
+function countShowings({ data, total }: CinemaPage): number {
+  return total ?? data.length;
 }
 
 /**
@@ -107,7 +190,7 @@ async function requestShowings(
   let maxPages = MAX_AREA_PAGES;
   let first = await requestPage(params, 0);
 
-  const isTooWide = first.total > MAX_AREA_PAGES * PAGE_SIZE;
+  const isTooWide = countShowings(first) > MAX_AREA_PAGES * PAGE_SIZE;
 
   if (isTooWide) {
     params = {
@@ -119,7 +202,7 @@ async function requestShowings(
     first = await requestPage(params, 0);
   }
 
-  const pageCount = Math.min(Math.ceil(first.total / PAGE_SIZE), maxPages);
+  const pageCount = Math.min(Math.ceil(countShowings(first) / PAGE_SIZE), maxPages);
   const rest = await Promise.all(
     Array.from({ length: Math.max(pageCount - 1, 0) }, (_, index) => requestPage(params, index + 1)),
   );

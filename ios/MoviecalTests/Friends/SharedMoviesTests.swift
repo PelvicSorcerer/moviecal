@@ -25,12 +25,12 @@ final class SharedMoviesTests: XCTestCase {
     }
 
     private func rows(_ viewModel: FriendsViewModel) -> [SharedMovieRow] {
-        viewModel.circle.map { SharedMovieRow.rows(for: viewModel.shared.movies ?? [], in: $0) } ?? []
+        MovieInCommonRow.rows(for: viewModel.shared.movies ?? [], in: viewModel.circles).map(\.first)
     }
 
     // MARK: - Rows
 
-    private let circle = FriendCircle(name: "Crew", isInCharge: false, members: [
+    private let circle = FriendCircle(id: "c1", name: "Crew", isInCharge: false, members: [
         .init(id: "s", name: "Sam", isYou: false), .init(id: "a", name: "Ana", isYou: true),
         .init(id: "p", name: "Priya", isYou: false),
     ])
@@ -94,16 +94,16 @@ final class SharedMoviesTests: XCTestCase {
         await viewModel.load()
         XCTAssertEqual(rows(viewModel).map(\.id), [2])
 
-        await viewModel.remove(.init(id: "id-Priya", name: "Priya", isYou: false))
+        await viewModel.remove(.init(id: "id-Priya", name: "Priya", isYou: false), from: "c1")
         XCTAssertEqual(rows(viewModel), [], "Gone at once, before the next load")
 
-        await viewModel.leave()
+        await viewModel.leave("c1")
         XCTAssertNil(viewModel.shared.movies)
     }
 
     func testAFailedLoadOffersRetryAndKeepsTheCircle() async {
         server.movies = [1: ["Sam"]]
-        server.refusals["GET /movies"] = (500, "{}")
+        server.refusals["GET /movies-by-circle"] = (500, "{}")
         let viewModel = await launch()
         XCTAssertTrue(viewModel.shared.loadFailed)
         XCTAssertNotNil(viewModel.circle)

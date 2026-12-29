@@ -1,6 +1,7 @@
 import type { FriendsRepository } from '../friends';
 import { FriendsError, planNotFound } from '../friends/errors';
-import type { FriendPlansRepository, StoredPlan } from '../friends/plan-types';
+import type { ConfirmedPlanTime, FriendPlansRepository, StoredPlan } from '../friends/plan-types';
+import { mapWatchlistMovieRow } from '../watchlist';
 
 /** Movie plans for a browser test, by the rules of the database functions. */
 export function createE2EPlans(
@@ -9,8 +10,8 @@ export function createE2EPlans(
   actorId: string,
 ): FriendPlansRepository {
   const see = async (planId: string) => {
-    const circle = await friends.getOwnCircle(actorId);
     const plan = state.plans?.find(({ id }) => id === planId);
+    const circle = (await friends.listOwnCircles(actorId)).find(({ id }) => id === plan?.circleId);
 
     if (!circle || !plan) return null;
 
@@ -28,12 +29,24 @@ export function createE2EPlans(
 
     return seen;
   };
-  const notYet = async () => {
-    throw new Error('No browser test starts a plan or adds times yet.');
-  };
+  /** The same theater, time and format is one time, whoever adds it. */
+  const offer = (plan: StoredPlan, times: ConfirmedPlanTime[]) => times.map(({ links: _links, ...time }) => {
+    const keyOf = ({ format, startsAt, theaterName }: typeof time) =>
+      `${startsAt} ${theaterName} ${format}`.toLowerCase();
+    const same = plan.times.find((other) => keyOf(other) === keyOf(time));
+
+    if (same) return same.id;
+
+    const id = crypto.randomUUID();
+    plan.times.push({ ...time, bookingUrl: null, id, source: null, ticketsUrl: null });
+
+    return id;
+  });
 
   return {
-    addTimes: notYet,
+    async addTimes(planId, times) {
+      return offer((await use(planId)).plan, times);
+    },
     async answer(planId, timeIds, notThisTime) {
       const { me, plan } = await use(planId);
 
@@ -48,7 +61,10 @@ export function createE2EPlans(
       await use(planId, true);
       state.plans = state.plans?.filter(({ id }) => id !== planId);
     },
-    findMovieId: notYet,
+    // A browser test's movies have the same id in both places.
+    async findMovieId(tmdbId) {
+      return tmdbId;
+    },
     async getPlan(planId) {
       return structuredClone((await see(planId))?.plan ?? null);
     },
@@ -67,11 +83,39 @@ export function createE2EPlans(
         person.going = person.markedTimeIds.includes(timeId);
       });
     },
-    saveLinks: notYet,
-    saveMovie: notYet,
+    async saveLinks(planId, links) {
+      state.plans?.find(({ id }) => id === planId)?.times.forEach((time) => {
+        if (!time.source) Object.assign(time, links.get(time.id));
+      });
+    },
+    async saveMovie({ tmdbId }) {
+      return { id: tmdbId };
+    },
     async setGoing(planId, _timeId, isGoing) {
       (await use(planId)).me!.going = isGoing;
     },
-    start: notYet,
+    async start({ id, memberIds, movieId, times }) {
+      const [row] = await friends.listMovies([movieId]);
+      const circle = (await friends.listOwnCircles(actorId))
+        .find(({ members }) => members.some((member) => memberIds.includes(member.id)))!;
+      const me = circle.ownMemberId;
+      state.plans ??= [];
+
+      if (!state.plans.some((plan) => plan.id === id)) {
+        state.plans.push({
+          circleId: circle.id,
+          id,
+          movie: mapWatchlistMovieRow(row),
+          people: [me, ...memberIds].map((memberId) => ({
+            answer: 'none', going: null, markedTimeIds: [], memberId,
+          })),
+          pickedTimeId: null,
+          startedBy: me,
+          times: [],
+        });
+      }
+
+      return offer((await use(id)).plan, times);
+    },
   };
 }

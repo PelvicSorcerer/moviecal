@@ -1,3 +1,4 @@
+import { shorten } from '../shorten';
 import type { PlanView } from './plan-types';
 
 export type PlanNewsKind = 'started' | 'answered' | 'picked' | 'changed' | 'cancelled';
@@ -14,9 +15,6 @@ export interface PlanNews {
   /** The picked time, on the theater's clock. */
   time: { startsAt: string; timeZone: string } | null;
 }
-
-/** Long enough for nearly every movie, short enough that a time after it still shows. */
-const TITLE_LENGTH = 40;
 
 /** What happened to a plan, or null when there is nobody to tell. */
 function newsFor(
@@ -85,13 +83,6 @@ export function pickedNews(before: PlanView, after: PlanView, timeId: string): P
 
 export function cancelledNews(plan: PlanView): PlanNews | null {
   return plan.isOver ? null : newsFor(plan, 'cancelled', othersInterested(plan));
-}
-
-function shorten(title: string): string {
-  const characters = [...title];
-
-  return characters.length > TITLE_LENGTH
-    ? `${characters.slice(0, TITLE_LENGTH - 1).join('').trimEnd()}…` : title;
 }
 
 /** Such as "Sat, Jan 9 at 7:00 PM". The clock is read as if it were UTC, so it never shifts. */

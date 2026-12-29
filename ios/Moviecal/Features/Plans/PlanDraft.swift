@@ -11,11 +11,13 @@ final class PlanDraft: Identifiable {
     static let theaterNameLimit = 120
 
     let movie: Movie
+    /// The one circle whose people can be asked.
+    let circleId: FriendCircle.ID
     /// The device's date as `yyyy-MM-dd`.
     let today: String
     /// Nil when the movie has no showtimes to expect today, so nothing is looked up.
     let showtimes: ShowtimesViewModel?
-    /// The friends who can be asked: the circle without the person.
+    /// The friends who can be asked: that circle without the person.
     private(set) var people: [MovieFriend]
     /// The plan that gets the times, or nil when making one.
     private(set) var existing: MoviePlan?
@@ -34,17 +36,19 @@ final class PlanDraft: Identifiable {
     /// The plan's id. The server makes one plan for it, however often it's sent.
     let id = UUID().uuidString.lowercased()
 
+    /// Empty when the person is no longer in the circle, and nil when that isn't known.
     @ObservationIgnored var refreshPeople: () async -> [MovieFriend]? = { nil }
     @ObservationIgnored var onAsked: (MoviePlan) -> Void = { _ in }
     private let apiClient: APIClient
     private let now: () -> Date
 
     init(
-        movie: Movie, people: [MovieFriend], wanting: Set<String>, addingTo existing: MoviePlan? = nil, apiClient: APIClient,
-        savedZip: SavedZipCode = SavedZipCode(), today: String = WatchlistArrangement.day(),
-        now: @escaping () -> Date = { .now }
+        movie: Movie, circleId: FriendCircle.ID, people: [MovieFriend], wanting: Set<String>,
+        addingTo existing: MoviePlan? = nil, apiClient: APIClient, savedZip: SavedZipCode = SavedZipCode(),
+        today: String = WatchlistArrangement.day(), now: @escaping () -> Date = { .now }
     ) {
         self.movie = movie
+        self.circleId = circleId
         self.people = people
         self.wanting = wanting
         self.existing = existing
@@ -266,6 +270,7 @@ final class PlanDraft: Identifiable {
             return "A time you chose has already started, so we took it out. Check the rest and ask again."
         case PlanRefusal.memberNotFound:
             if let people = await refreshPeople() { update(people) }
+            if people.isEmpty { return "There’s nobody left to ask in this circle." }
             return "Someone you’re asking is no longer in your circle. Check who you’re asking and try again."
         case APIClientError.accessDenied:
             return "You’re no longer in a circle, so there’s nobody to ask."

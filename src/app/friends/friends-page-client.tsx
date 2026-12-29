@@ -2,29 +2,77 @@
 
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 
-import type { CircleAndInvite, CircleView } from '../../lib/friends';
+import type { CircleView, CountableList, SharedMovie } from '../../lib/friends';
+import type { PlanView } from '../../lib/friends/plan-types';
 import { Alert, Button, Card, OpeningIndicator, PageHeader, TextField } from '../ui';
+import { circleHref } from './circle-href';
+import { answerListsQuestion, forgetFriends, useHasAnsweredLists } from './friends-memory';
 import { NAME_LIMITS, describeProblem, findNameProblem, sendFriends } from './friends-requests';
+import { ListsQuestion, MoviesInCommon } from './movies-in-common';
+import { PlansSection } from './plans/plans-section';
 import { WhatFriendsSee } from './what-friends-see';
 
-function CircleRow({ circle }: { circle: CircleView }) {
-  const count = circle.members.length;
+/** A way into each of the person's circles, the one they joined first at the top. */
+function CircleRows({ circles }: { circles: CircleView[] }) {
+  return (
+    <Card as="section" flush title={circles.length === 1 ? 'Your circle' : 'Your circles'}>
+      <ul>
+        {circles.map(({ id, members, name }) => (
+          <li
+            key={id}
+            className="relative flex min-h-14 items-center justify-between gap-3 border-t border-line px-4 py-3 last:rounded-b-xl hover:bg-subtle sm:px-6"
+          >
+            <div className="min-w-0 [overflow-wrap:anywhere]">
+              <Link href={circleHref(id)} className="font-medium text-ink after:absolute after:inset-0">
+                {name}
+                <OpeningIndicator label="Opening circle…" />
+              </Link>
+              <p className="mt-1 text-sm text-muted">
+                {members.length === 1 ? 'Only you' : `${members.length} people`}
+              </p>
+            </div>
+            <span aria-hidden="true" className="text-lg leading-none text-muted">›</span>
+          </li>
+        ))}
+      </ul>
+    </Card>
+  );
+}
+
+/**
+ * For someone in a circle: the plans of every circle, and the first one's movies in
+ * common and question about lists (MOV-695 brings the others').
+ */
+function InCircle({ accountId, circle, lists, movies, plans }: FriendsInCommon & { circle: CircleView }) {
+  const memberId = circle.members.find(({ isYou }) => isYou)?.id ?? '';
+  const hasAnswered = useHasAnsweredLists({ accountId, memberId });
+  const countsAny = lists?.some(({ counts }) => counts) ?? false;
+  const asksForLists = !hasAnswered && !countsAny && lists != null && lists.length > 0;
+
+  useEffect(() => {
+    // Chosen before, perhaps in the app.
+    if (countsAny) answerListsQuestion({ accountId, memberId });
+  }, [accountId, countsAny, memberId]);
 
   return (
-    <Card as="section" flush title="Your circle">
-      <div className="relative flex min-h-14 items-center justify-between gap-3 rounded-b-xl border-t border-line px-4 py-3 hover:bg-subtle sm:px-6">
-        <div className="min-w-0 [overflow-wrap:anywhere]">
-          <Link href="/friends/circle" className="font-medium text-ink after:absolute after:inset-0">
-            {circle.name}
-            <OpeningIndicator label="Opening circle…" />
-          </Link>
-          <p className="mt-1 text-sm text-muted">{count === 1 ? 'Only you' : `${count} people`}</p>
-        </div>
-        <span aria-hidden="true" className="text-lg leading-none text-muted">›</span>
-      </div>
-    </Card>
+    <>
+      {asksForLists ? (
+        <ListsQuestion
+          circleId={circle.id}
+          onDismiss={() => answerListsQuestion({ accountId, memberId })}
+        />
+      ) : null}
+      <PlansSection accountId={accountId} plans={plans} />
+      <MoviesInCommon
+        circle={circle}
+        movies={movies}
+        // The question leads there too.
+        offersLists={!asksForLists && (lists?.some(({ counts }) => !counts) ?? false)}
+        place={{ accountId, memberId }}
+      />
+    </>
   );
 }
 
@@ -99,18 +147,42 @@ function StartCircle({ onStarted, onAlreadyInCircle }: {
   );
 }
 
-/** Start a circle, or open the one the person is in. */
-export function FriendsPageClient({ initialCircle, notice }: {
-  initialCircle: CircleView | null;
-  /** Shown to someone in no circle. */
+interface FriendsInCommon {
+  accountId: string;
+  /** The shared lists that can count. Null or missing when that isn't known. */
+  lists: CountableList[] | null | undefined;
+  /** Null when they couldn't be loaded, and undefined before the person was in a circle. */
+  movies: SharedMovie[] | null | undefined;
+  /** Null when they couldn't be read. */
+  plans: PlanView[] | null;
+}
+
+/** Start a circle, or see the person's circles, their plans and the movies in common. */
+export function FriendsPageClient({
+  accountId, initialCircles, lists, movies, notice, plans,
+}: FriendsInCommon & {
+  /** The one they joined first at the top. */
+  initialCircles: CircleView[];
+  /** Why they were brought here from a circle's page. */
   notice: string | null;
 }) {
   const router = useRouter();
-  const [circle, setCircle] = useState(initialCircle);
+  const [circles, setCircles] = useState(initialCircles);
+  const [shownNotice, setShownNotice] = useState(notice);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
-  function show(next: CircleView) {
-    setCircle(next);
+  const isInCircle = circles.length > 0;
+
+  useEffect(() => {
+    // They left, were removed or never joined.
+    if (!isInCircle) forgetFriends(accountId);
+  }, [accountId, isInCircle]);
+
+  function show(next: CircleView[]) {
+    setCircles(next);
+    // It was about a circle from before.
+    setShownNotice(null);
+    if (notice) router.replace('/friends');
     // Otherwise Back and Forward show the pages as they were before.
     router.refresh();
   }
@@ -119,22 +191,25 @@ export function FriendsPageClient({ initialCircle, notice }: {
     <div className="flex max-w-2xl flex-col gap-6">
       <PageHeader
         title="Friends"
-        description="A circle shows you and your friends which movies you all want to see. Find those movies on the Friends tab of the MovieCal iPhone app."
+        description="A circle shows you and your friends which movies you all want to see."
       />
       {errorMessage ? <Alert tone="error">{errorMessage}</Alert> : null}
-      {circle ? (
-        <CircleRow circle={circle} />
+      {shownNotice ? <Alert>{shownNotice}</Alert> : null}
+      {isInCircle ? (
+        <>
+          <CircleRows circles={circles} />
+          <InCircle accountId={accountId} circle={circles[0]} lists={lists} movies={movies} plans={plans} />
+        </>
       ) : (
         <>
-          {notice ? <Alert>{notice}</Alert> : null}
           <StartCircle
-            onStarted={show}
+            onStarted={(circle) => show([circle])}
             onAlreadyInCircle={async (message) => {
-              const answer = await sendFriends<CircleAndInvite>('GET');
+              const answer = await sendFriends<{ circles: CircleView[] }>('GET', '/circles');
 
-              if (answer.ok && answer.data.circle) {
+              if (answer.ok && answer.data.circles.length > 0) {
                 setErrorMessage(message);
-                show(answer.data.circle);
+                show(answer.data.circles);
               }
             }}
           />

@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// Settings, a sheet opened from the account button: account info, the page the
-/// app opens on, movie plan notifications, the calendar subscription's own page (MOV-602), the privacy
+/// app opens on, notifications, the calendar subscription's own page (MOV-602), the privacy
 /// policy, sign-out and deleting the account.
 struct SettingsView: View {
     let apiClient: APIClient

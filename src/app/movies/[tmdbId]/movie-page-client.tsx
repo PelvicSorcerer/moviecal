@@ -1,11 +1,12 @@
 'use client';
 
-import { useId, useState } from 'react';
+import { useId, useState, type ReactNode } from 'react';
 
 import { formatReleaseDate } from '../../../lib/format-release-date';
 import { letterboxdMovieUrl } from '../../../lib/letterboxd';
 import { formatRuntime } from '../../../lib/movie-page';
-import { mayHaveShowtimes } from '../../../lib/showtimes/shared';
+import type { TheaterStatus } from '../../../lib/showtimes/shared';
+import { mayHaveShowtimes } from '../../../lib/showtimes/theater-status';
 import type { MovieCastMember, MoviePageDetails } from '../../../lib/tmdb/client';
 import type { WatchlistSummary } from '../../../lib/watchlist';
 import { ImdbLink } from '../../imdb-link';
@@ -60,13 +61,16 @@ function CastMember({ member }: { member: MovieCastMember }) {
 /** Everything about one movie, and what the visitor can do with it. */
 export function MoviePageClient({
   back,
+  friends,
   movie,
   showtimesEnabled,
   signInHref,
   standing,
 }: {
   back: { href: string; label: string };
-  movie: MoviePageDetails;
+  /** Who else wants to see it, which can come later than the rest. */
+  friends?: ReactNode;
+  movie: MoviePageDetails & { theaterStatus: TheaterStatus };
   showtimesEnabled: boolean;
   signInHref: string;
   /** Null for a visitor who is not signed in. */
@@ -188,6 +192,8 @@ export function MoviePageClient({
           </div>
 
           <p role="status" className="sr-only">{lists.announcement}</p>
+
+          {friends}
 
           {isOnAList ? (
             <Card flush className="divide-y divide-line px-4 sm:px-6">

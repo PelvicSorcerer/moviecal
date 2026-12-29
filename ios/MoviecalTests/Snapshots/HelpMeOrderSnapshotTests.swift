@@ -1,0 +1,69 @@
+import SwiftUI
+import XCTest
+@testable import Moviecal
+
+/// The steps of Help Me Order. An extension, so the lane without a simulator skips
+/// these with the other snapshots.
+extension AppShellSnapshotTests {
+    private func movies(placed: Int) -> [WatchlistItem] {
+        ["Paper Lanterns", "The Night Train", "Harbor Lights", "Autumn Road", "Winter Lights", "Salt Road", "The Long Way Back to Lisbon"]
+            .enumerated().map { index, title in
+                WatchlistItem(
+                    id: "i\(index)", addedAt: "2026-12-0\(index + 1)T05:00:00.000Z",
+                    movie: Movie(id: index, tmdbId: index, title: title, releaseDate: nil, posterPath: nil, overview: nil),
+                    listPlace: index < placed ? ListPlace(position: index) : nil
+                )
+            }
+    }
+
+    private func picking(_ picks: Int, kind: WatchlistSummary.Kind = .personal, placed: Int = 0) -> some View {
+        let list = WatchlistSummary(id: "l", kind: kind, name: "L", ownerUserId: "u", role: .owner, canEdit: true)
+        let helper = HelpMeOrder(
+            detail: WatchlistDetail(watchlist: list, items: movies(placed: placed), canChangeOrder: true), orders: [.list],
+            apiClient: APIClient(
+                environment: APIEnvironment(baseURL: URL(string: "https://api.moviecal.test")!),
+                tokenProvider: NoToken()
+            )
+        )
+        helper.rows.waiting.prefix(picks).forEach { helper.toggle($0.id) }
+        return HelpMeOrderView(helper: helper)
+    }
+
+    private func question(notice: String? = nil, isWorking: Bool = false) -> some View {
+        let movies = movies(placed: 6)
+        return NavigationStack {
+            OrderQuestionView(
+                questions: PlacingQuestions(movie: movies[6], placed: Array(movies.prefix(6))),
+                progress: "Movie 3 of 5", notice: notice, isWorking: isWorking
+            ) { _ in }
+            .navigationTitle("Help Me Order")
+            .navigationBarTitleDisplayMode(.inline)
+        }
+    }
+
+    func testHelpMeOrderPickingSnapshots() {
+        assertSnapshot(of: picking(2, kind: .shared), named: "HelpOrder-Picking")
+        assertSnapshot(of: picking(5).preferredColorScheme(.dark), named: "HelpOrder-Picking-Five-Dark")
+        assertSnapshot(of: picking(0, placed: 7), named: "HelpOrder-AllPlaced")
+        assertSnapshot(
+            of: picking(1, kind: .shared).dynamicTypeSize(.accessibility5), named: "HelpOrder-Picking-LargeText",
+            size: CGSize(width: 390, height: 1600)
+        )
+    }
+
+    func testHelpMeOrderQuestionSnapshots() {
+        assertSnapshot(of: question(), named: "HelpOrder-Question")
+        assertSnapshot(
+            of: question(notice: "The order changed in the meantime, so we’re asking about Salt Road again."),
+            named: "HelpOrder-Question-Again"
+        )
+        assertSnapshot(
+            of: question().dynamicTypeSize(.accessibility5), named: "HelpOrder-Question-LargeText",
+            size: CGSize(width: 390, height: 1500)
+        )
+    }
+}
+
+private struct NoToken: AuthTokenProviding {
+    func currentAccessToken() async throws -> String { throw URLError(.userAuthenticationRequired) }
+}

@@ -2,7 +2,8 @@ import Foundation
 import Observation
 
 /// One list, personal or shared: loads it from `GET /api/v1/watchlists/{id}`,
-/// removes items from it, marks them watched, and deletes or leaves the list itself.
+/// removes items from it, marks them watched, puts them in order, and deletes or
+/// leaves the list itself.
 @Observable
 @MainActor
 final class WatchlistDetailViewModel {
@@ -34,6 +35,13 @@ final class WatchlistDetailViewModel {
     private(set) var recentChanges: [String: WatchedChange] = [:]
     /// Items whose mark is being saved.
     private(set) var savingIds: Set<String> = []
+    /// The person is putting the list in order.
+    private(set) var isArranging = false
+    /// "Who is this order for?" is on screen.
+    private(set) var isAskingWhoFor = false
+    /// Help Me Order, while it is open.
+    private(set) var helper: HelpMeOrder?
+    private(set) var orderErrorMessage: String?
     private(set) var isDeletingList = false
     /// True once the server has deleted the list at this person's request.
     private(set) var isListDeleted = false
@@ -52,6 +60,11 @@ final class WatchlistDetailViewModel {
     private var removingIds: Set<String> = []
     /// What each mark being saved will make the item's `watchedAt`.
     private var pendingMarks: [String: String?] = [:]
+    /// Changes to the order that are on screen and not saved yet, first made first.
+    private var pendingChanges: [(change: ListOrderChange, order: ListOrderKind)] = []
+    /// Saves them, one at a time. Exposed so tests can await it.
+    private(set) var orderTask: Task<Void, Never>?
+    private var hasOpened = false
     private var latestLoad = 0
 
     init(watchlistId: String, apiClient: APIClient) {
@@ -63,7 +76,7 @@ final class WatchlistDetailViewModel {
         if case .loaded = state {} else {
             state = .loading
         }
-        await fetch(keepingListOnFailure: false)
+        await fetch(keepingListOnFailure: isArranging || !pendingChanges.isEmpty)
     }
 
     /// Takes `item` off the screen at once, asks the server to remove it, then
@@ -86,12 +99,7 @@ final class WatchlistDetailViewModel {
             removed = false
         }
 
-        if removed, let detail = serverDetail {
-            serverDetail = WatchlistDetail(
-                watchlist: detail.watchlist,
-                items: detail.items.filter { $0.id != item.id }
-            )
-        }
+        if removed { serverDetail?.items.removeAll { $0.id == item.id } }
         removingIds.remove(item.id)
         publish()
         await fetch(keepingListOnFailure: true)
@@ -111,8 +119,162 @@ final class WatchlistDetailViewModel {
         recentChanges = [:]
     }
 
+    /// Choosing the list's own order before anyone has made one starts it.
     func arrange(_ arrangement: WatchlistArrangement) {
+        let choosesOrder = arrangement.sort == .custom && self.arrangement.sort != .custom
         self.arrangement = arrangement
+        if choosesOrder, serverDetail?.isArranged == false {
+            self.arrangement.filter = .all
+            startArranging(.list)
+        }
+    }
+
+    // MARK: - The orders people make
+
+    /// Asks who the order is for where this person can make more than one.
+    func startNewOrder() {
+        guard let orders = serverDetail?.changeableOrders, let first = orders.first else { return }
+        if orders.count > 1 { isAskingWhoFor = true } else { startArranging(first) }
+    }
+
+    func stopAskingWhoFor() {
+        isAskingWhoFor = false
+    }
+
+    /// Movies move only while all of them are on screen, so an order that isn't
+    /// on screen yet is shown whole.
+    func startArranging(_ order: ListOrderKind) {
+        isAskingWhoFor = false
+        guard serverDetail?.canChange(order) == true else { return }
+        if arrangement.sort != order.sort { arrangement = WatchlistArrangement(sort: order.sort) }
+        guard arrangement.filter == .all else { return }
+        recentChanges = [:]
+        isArranging = true
+    }
+
+    /// Without an order, it asks whom the order is for where there is a choice.
+    func startHelping(with order: ListOrderKind? = nil) {
+        guard helper == nil, case .loaded(let detail) = state else { return }
+        let orders = order.map { [$0] } ?? detail.changeableOrders
+        guard !orders.isEmpty, orders.allSatisfy(detail.canChange) else { return }
+        isAskingWhoFor = false
+        helper = HelpMeOrder(detail: detail, orders: orders, apiClient: apiClient, earlierSaves: orderTask)
+    }
+
+    /// Shows the order that was worked out, also when the person stopped halfway.
+    /// Returns what is left to do, so tests can await it.
+    @discardableResult
+    func finishHelping() -> Task<Void, Never>? {
+        guard let helper else { return nil }
+        self.helper = nil
+        helper.stop()
+        // While earlier moves are still being saved, nothing was placed yet.
+        guard helper.task != nil, orderTask == nil else { return orderTask }
+        let hadPlaced = !helper.placedIds.isEmpty
+        if hadPlaced {
+            takeOrder(from: helper)
+            showOrder(helper.order)
+        }
+        // The last movie's place may still be on its way. Moves made meanwhile, and
+        // Help Me Order when it is opened again, wait for it.
+        orderTask = Task {
+            await helper.task?.value
+            if !helper.placedIds.isEmpty {
+                takeOrder(from: helper)
+                if !hadPlaced, !isArranging { showOrder(helper.order) }
+            }
+            await savePendingChanges()
+        }
+        return orderTask
+    }
+
+    private func takeOrder(from helper: HelpMeOrder) {
+        guard serverDetail != nil else { return }
+        // Discards any load that may have read the list before the last place.
+        latestLoad += 1
+        serverDetail = helper.detail
+        publish()
+    }
+
+    private func showOrder(_ order: ListOrderKind) {
+        isArranging = false
+        recentChanges = [:]
+        show = .toWatch
+        arrangement = WatchlistArrangement(sort: order.sort)
+        publish()
+    }
+
+    func finishArranging() async {
+        isArranging = false
+        settleOrder()
+        // Otherwise the reload comes after the last save.
+        if orderTask == nil { await fetch(keepingListOnFailure: true) }
+    }
+
+    /// Shows the change at once and saves it in the background. If that fails,
+    /// the list goes back to what the server has and `orderErrorMessage` says so.
+    func changeOrder(_ change: ListOrderChange, in order: ListOrderKind = .list) {
+        guard serverDetail?.canChange(order) == true else { return }
+        orderErrorMessage = nil
+        pendingChanges.append((change, order))
+        publish()
+        if orderTask == nil { orderTask = Task { await savePendingChanges() } }
+    }
+
+    /// Places every movie in the order on screen, also the ones this person has
+    /// watched: on a shared list, leaving those out would show the others which
+    /// they are.
+    func placeAllSoonestFirst(today: String = WatchlistArrangement.day()) {
+        guard let detail = serverDetail, let order = arrangement.sort.order else { return }
+        let ids = WatchlistArrangement().apply(to: detail.items, today: today).map(\.id)
+        for start in stride(from: 0, to: ids.count, by: Self.mostPlacedAtOnce) {
+            changeOrder(.placeLast(Array(ids[start..<min(start + Self.mostPlacedAtOnce, ids.count)])), in: order)
+        }
+    }
+
+    /// The server's limit on one request.
+    private static let mostPlacedAtOnce = 1000
+
+    func dismissOrderError() {
+        orderErrorMessage = nil
+    }
+
+    private func savePendingChanges() async {
+        while let (change, order) = pendingChanges.first {
+            do {
+                try await apiClient.changeOrder(change, in: order, ofWatchlist: watchlistId)
+                if let items = serverDetail?.items { serverDetail?.items = items.applying(change, to: order) }
+                pendingChanges.removeFirst()
+                // Discards any load that may have read the list before the change.
+                latestLoad += 1
+                publish()
+            } catch {
+                // The later ones were made on top of this one.
+                pendingChanges = []
+                publish()
+                await fetch(keepingListOnFailure: true)
+                if state != .unavailable {
+                    orderErrorMessage = "The last change wasn’t saved, so the list is back in its saved order. "
+                        + "Please try again."
+                }
+            }
+        }
+        orderTask = nil
+        // Not while arranging, when other people's moves would shift the rows
+        // under the person's finger.
+        if !isArranging { await fetch(keepingListOnFailure: true) }
+    }
+
+    /// Without a placed movie there is no order to show, except while making one.
+    private func settleOrder() {
+        // What the server has, so a removal that may still fail doesn't count.
+        guard let detail = serverDetail else { return }
+        if detail.changeableOrders.count < 2 { isAskingWhoFor = false }
+        guard let order = arrangement.sort.order else { return }
+        if !detail.canChange(order) { isArranging = false }
+        if !detail.isArranged(order), !isArranging, !pendingChanges.contains(where: { $0.order == order }) {
+            arrangement.sort = detail.openingSort
+        }
     }
 
     /// Moves `item` at once, then asks the server to keep the mark. If that
@@ -215,15 +377,8 @@ final class WatchlistDetailViewModel {
     }
 
     private func updateServerItem(_ itemId: String, watchedAt: String?) {
-        guard let detail = serverDetail else { return }
-        serverDetail = WatchlistDetail(
-            watchlist: detail.watchlist,
-            items: detail.items.map { item in
-                var item = item
-                if item.id == itemId { item.watchedAt = watchedAt }
-                return item
-            }
-        )
+        guard let index = serverDetail?.items.firstIndex(where: { $0.id == itemId }) else { return }
+        serverDetail?.items[index].watchedAt = watchedAt
     }
 
     private func fetch(keepingListOnFailure: Bool) async {
@@ -233,11 +388,17 @@ final class WatchlistDetailViewModel {
             let detail = try await apiClient.fetchWatchlistDetail(id: watchlistId)
             guard load == latestLoad else { return }
             serverDetail = detail
+            if !hasOpened {
+                hasOpened = true
+                arrangement.sort = detail.openingSort
+            }
             publish()
         } catch APIClientError.notFound, APIClientError.accessDenied {
             guard load == latestLoad else { return }
             serverDetail = nil
             state = .unavailable
+            isArranging = false
+            isAskingWhoFor = false
         } catch {
             guard load == latestLoad, !Task.isCancelled else { return }
             if keepingListOnFailure, serverDetail != nil { return }
@@ -247,14 +408,15 @@ final class WatchlistDetailViewModel {
     }
 
     private func publish() {
-        guard let detail = serverDetail else { return }
-        state = .loaded(WatchlistDetail(
-            watchlist: detail.watchlist,
-            items: detail.items.filter { !removingIds.contains($0.id) }.map { item in
+        guard var detail = serverDetail else { return }
+        detail.items = pendingChanges.reduce(detail.items) { $0.applying($1.change, to: $1.order) }
+            .filter { !removingIds.contains($0.id) }
+            .map { item in
                 var item = item
                 if let pending = pendingMarks[item.id] { item.watchedAt = pending }
                 return item
             }
-        ))
+        state = .loaded(detail)
+        settleOrder()
     }
 }

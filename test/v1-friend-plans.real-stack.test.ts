@@ -20,6 +20,9 @@ vi.mock('../src/lib/notifications/apple-push', () => ({
 }));
 
 import { GET as calendarFeed } from '../src/app/api/calendar/[token]/route';
+import * as circlesRoute from '../src/app/api/v1/friends/circles/route';
+import * as namedInviteRoute from '../src/app/api/v1/friends/circles/[circleId]/invite/route';
+import * as joinAnotherRoute from '../src/app/api/v1/friends/circles/join/route';
 import * as circleRoute from '../src/app/api/v1/friends/route';
 import * as inviteRoute from '../src/app/api/v1/friends/invite/route';
 import * as joinRoute from '../src/app/api/v1/friends/join/route';
@@ -66,7 +69,7 @@ async function showingsOf({ email, id }: Person): Promise<string[]> {
   );
   expect(response.status).toBe(200);
   const feed = (await response.text()).replace(/\r\n /g, '');
-  expect(feed).not.toMatch(/Ana|Ben|Cat|Film club/);
+  expect(feed).not.toMatch(/Ana|Ben|Cat|Mum|Film club/);
   expect(feed).not.toContain(email);
 
   return feed.split('BEGIN:VEVENT').filter((event) => /DTSTART:/.test(event));
@@ -272,5 +275,67 @@ describe('v1 movie plan routes — real database', () => {
     expect(await pushesSent()).toEqual([]);
     expect(answers).not.toContain(catPhone);
     expect(lookUpShowtimes).not.toHaveBeenCalled();
+  }, 60_000);
+
+  it('plans in two circles at once, each with its own people (MOV-693)', async () => {
+    const [ana, ben, cat] = people;
+    for (const person of people) await call(person, meRoute.DELETE);
+    const link = async (circleId: string) => {
+      const { body } = await call(ana, (request) =>
+        namedInviteRoute.POST(request, { params: Promise.resolve({ circleId }) }));
+      return new URL(body.inviteUrl).pathname.split('/').pop();
+    };
+    const start = async (name: string, memberName: string) =>
+      (await call(ana, circlesRoute.POST, { memberName, name })).body.circle.id as string;
+    const [club, family] = [await start('Film club', 'Ana'), await start('Family', 'Mum')];
+    const joinBy = async (person: Person, circleId: string, memberName: string) =>
+      (await call(person, joinAnotherRoute.POST, { memberName, token: await link(circleId) })).body.circle;
+    const benInClub = (await joinBy(ben, club, 'Ben')).members[1].id;
+    await joinBy(ben, family, 'Benjamin');
+    const [mum, benjamin, catId] = (await joinBy(cat, family, 'Cat')).members.map(({ id }: { id: string }) => id);
+
+    const year = new Date().getUTCFullYear() + 1;
+    const planIds = [randomUUID(), randomUUID()];
+    const on = (id: string, handler: Handler): Handler => (request) =>
+      handler(request, { params: Promise.resolve({ planId: id }) });
+    const ask = (id: string, memberIds: string[], theaterName: string) => call(ana, plansRoute.POST, {
+      id, memberIds, timeZone: 'America/Chicago', times: [{ startsAt: `${year}-04-10T19:00`, theaterName }], tmdbId,
+    });
+
+    expect(await ask(planIds[1], [benInClub, catId], 'Family Theater'))
+      .toMatchObject({ body: { code: 'member_not_found' }, status: 404 });
+    expect((await call(ana, plansRoute.GET)).body).toEqual({ plans: [] });
+    const first = (await ask(planIds[0], [benInClub], 'Club Theater')).body.plan;
+    const second = (await ask(planIds[1], [benjamin, catId], 'Family Theater')).body.plan;
+    expect(first).toMatchObject({ circle: { id: club, name: 'Film club' }, people: [{ name: 'Ana' }, { name: 'Ben' }] });
+    expect(second).toMatchObject({
+      canManage: true,
+      circle: { id: family, name: 'Family' },
+      people: [{ id: mum, isYou: true, name: 'Mum' }, { name: 'Benjamin' }, { name: 'Cat' }],
+      startedBy: mum,
+    });
+
+    for (const [plan, going] of [[first, [ana, ben]], [second, [ben, cat]]] as const) {
+      const timeIds = [plan.times[0].id];
+      for (const person of going) {
+        expect((await call(person, on(plan.id, answerRoute.PUT), { notThisTime: false, timeIds })).status).toBe(200);
+      }
+      expect((await call(ana, on(plan.id, pickRoute.PUT), { timeId: timeIds[0] })).status).toBe(200);
+    }
+    // Everyone's feed has the picked times they are going to, from both circles, and no others.
+    const theatersOf = async (person: Person) =>
+      (await showingsOf(person)).map((event) => /LOCATION:(\w+)/.exec(event)![1]).sort();
+    expect(await theatersOf(ana)).toEqual(['Club']);
+    expect(await theatersOf(ben)).toEqual(['Club', 'Family']);
+    expect(await theatersOf(cat)).toEqual(['Family']);
+    expect((await call(ben, plansRoute.GET)).body.plans.map((plan: {
+      circle: { name: string }; people: Array<{ isYou: boolean; name: string }>;
+    }) => [plan.circle.name, plan.people.find(({ isYou }) => isYou)?.name]).sort())
+      .toEqual([['Family', 'Benjamin'], ['Film club', 'Ben']]);
+
+    push.after.mockClear();
+    for (const id of planIds) expect((await call(ana, on(id, planRoute.DELETE))).status).toBe(204);
+    expect(await theatersOf(ben)).toEqual([]);
+    push.after.mockClear();
   }, 60_000);
 });

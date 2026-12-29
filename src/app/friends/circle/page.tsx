@@ -1,31 +1,12 @@
-import type { Metadata } from 'next';
 import { redirect } from 'next/navigation';
 
 import { requireFriendsPageActor } from '../../../lib/api/friends-web';
-import { getCircleAndInvite, listCountableLists } from '../../../lib/friends';
-import { CirclePageClient } from './circle-page-client';
+import { getCircle } from '../../../lib/friends';
+import { circleHref } from '../circle-href';
 
-export const metadata: Metadata = {
-  title: 'Friends circle',
-  description: 'Who is in your friends circle, its invite link, and your lists that count.',
-};
+/** Where a circle's page was when people could be in only one. A browser keeps the `#` part. */
+export default async function OldCirclePage() {
+  const circle = await getCircle(await requireFriendsPageActor('/friends/circle'));
 
-export default async function CirclePage() {
-  const actor = await requireFriendsPageActor('/friends/circle');
-  const [{ circle, hasInvite }, lists] = await Promise.all([
-    getCircleAndInvite(actor),
-    listCountableLists(actor).catch(() => null),
-  ]);
-
-  if (!circle) {
-    redirect('/friends');
-  }
-
-  return (
-    <CirclePageClient
-      initialCircle={circle}
-      initialHasInvite={hasInvite}
-      initialLists={lists}
-    />
-  );
+  redirect(circle ? circleHref(circle.id) : '/friends');
 }

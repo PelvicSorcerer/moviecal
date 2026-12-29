@@ -57,12 +57,20 @@ export default function PrivacyPage() {
           </li>
           <li>
             If you are in a friends circle: its name, the name you typed for your friends to see, when you
-            joined, who else is in it and which of your shared lists you chose to count for it.
+            joined, who else is in it and which of your shared lists you chose to compare in it.
           </li>
           <li>
             If you are in a movie plan with friends: the movie, who started it and who was asked, the
             theaters and times offered, which times you marked or that you said not this time, the time
             picked and whether you are going.
+          </li>
+          <li>
+            On a shared list: the name you chose for the others on it to see, and the movie picked for
+            tonight, when and by whom.
+          </li>
+          <li>
+            If you are asked to a vote on a shared list: who was asked, the movies offered, your answers and
+            when you finished.
           </li>
           <li>Your private calendar link, and the invite links for lists you share and for your circle.</li>
           <li>
@@ -108,10 +116,42 @@ export default function PrivacyPage() {
         <List>
           <li>Everyone on a shared list can see its name and its movies.</li>
           <li>The owner of the list can also see each member’s email address. Other members cannot.</li>
-          <li>What you have marked as watched is private to you.</li>
+          <li>
+            If you choose a name for a shared list, everyone on it can see that name. It is used
+            only on that list, and deleted when you leave it.
+          </li>
+          <li>
+            We do not show others what you have marked as watched. Choosing what to vote on leaves out movies
+            that anyone voting has watched, though, so the others may be able to tell that you have watched one.
+          </li>
           <li>
             Anyone who has an invite link can sign in, see the list’s name and join it, so share it
             carefully.
+          </li>
+        </List>
+      </Section>
+
+      <Section title="Voting on what to watch tonight">
+        <List>
+          <li>
+            Everyone on the shared list can see that a vote is on, who was asked and who has finished. Only
+            the people voting see its movies. You need a name on the list to start or answer one.
+          </li>
+          <li>
+            Nobody else sees your answers. Once everyone has finished, the people voting see only how many
+            said yes, fine or no to each movie. When only two of you vote, or when someone leaves, that can
+            be enough to work out what a person said.
+          </li>
+          <li>
+            A vote is over after 12 hours. Ending it deletes it with its answers. Otherwise we keep the last
+            vote on a list, shown to nobody, until the next one replaces it or the list is deleted. If you
+            leave the list, are removed or delete your account, your answers are deleted.
+          </li>
+          <li>If you vote by passing one phone around, the answers stay on that phone and are never sent to us.</li>
+          <li>
+            The movie anyone picks for tonight, and who picked it, is shown to everyone on the list for 12
+            hours. After that we keep the last pick, shown to nobody, until the next one replaces it or the
+            list is deleted. If you leave the list or delete your account, nothing records that you picked it.
           </li>
         </List>
       </Section>
@@ -123,20 +163,21 @@ export default function PrivacyPage() {
             charge, which is whoever has been in it longest.
           </li>
           <li>
-            You count as wanting to see a movie if it is on your My Watchlist, or on a shared list you
-            chose to count, and you have not marked it as watched. Friends who want to see the same movie see your
-            name on it. When you mark it as watched, or it is no longer on a list that counts, your name
+            We compare your lists with your friends’ to find movies you both want to see. We take a movie
+            as one you want to see if it is on your My Watchlist, or on a shared list you chose to
+            compare, and you have not marked it as watched. Friends who want to see the same movie see your
+            name on it. When you mark it as watched, or it is no longer on a list you compare, your name
             stops showing on it.
           </li>
           <li>
-            A shared list counts only if you turn it on. Then every movie on it counts for you, whoever
-            added it. Only you choose this for yourself, and we do not tell the list’s other members.
-            Leaving the circle or the list ends it.
+            A shared list is compared only if you turn it on. Then every movie on it is one you want to
+            see, whoever added it, until you mark it as watched. Only you choose this for yourself, and
+            we do not tell the list’s other members. Leaving the circle or the list ends it.
           </li>
           <li>
             Being in a circle does not show friends your email address, your other movies, what you have
             marked as watched, the names of your lists or which list a movie is on. If you and a friend
-            are on the same shared list and both count it, they may be able to tell that you count it.
+            are on the same shared list and both compare it, they may be able to tell that you do.
           </li>
           <li>
             Anyone who has the circle’s invite link can sign in, see the circle’s name and the names of
@@ -173,6 +214,11 @@ export default function PrivacyPage() {
             A notification can show your name, the movie and the time on their lock screen, but not the
             theater or who else is going.
           </li>
+          <li>
+            People in a vote on a shared list who turned on notifications are told when it starts, when
+            movies are added and when the result is ready. A notification can show the list’s name and
+            the name of whoever started, but never an answer, a movie or the result.
+          </li>
         </List>
       </Section>
 
@@ -203,6 +249,18 @@ export default function PrivacyPage() {
             Your browser, or the app on your phone, remembers for each account whether you are done with
             the welcome for new people and the calendar tip on the Watchlists page, so that they do not
             come back. Deleting your account there clears it.
+          </li>
+          <li>
+            If you are in a friends circle, your browser, or the app on your phone, remembers which of
+            the movies you have in common you have already seen listed, so that it can mark new ones,
+            and whether you have answered the question about which lists to compare. It keeps no names. This
+            is cleared when you leave the circle or delete your account there.
+          </li>
+          <li>
+            It also remembers which movie plans you have opened, with a short code for how each looked, so
+            that it can mark new and changed ones. It keeps no names, movies or answers for this. A plan
+            is forgotten there once it is over or cancelled, and all of them when you delete your account
+            there.
           </li>
         </List>
       </Section>
@@ -238,7 +296,8 @@ export default function PrivacyPage() {
           <li>
             <strong>Apple</strong> also delivers notifications in the iPhone app. If a friend in a movie
             plan with you has turned them on, Apple receives the text of what they are told, which can
-            have your name as you typed it for your friends, the movie and the time picked.
+            have your name as you typed it for your friends, the movie and the time picked. For a vote on
+            a shared list it can have the list’s name and the name you chose there.
           </li>
         </List>
         <p>

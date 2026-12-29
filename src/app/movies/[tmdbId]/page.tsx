@@ -1,24 +1,28 @@
 import type { Metadata } from 'next';
 import { cookies } from 'next/headers';
 import { notFound } from 'next/navigation';
-import { cache } from 'react';
+import { Suspense, cache } from 'react';
 
 import { TOO_MANY_LOOKUPS } from '../../../lib/api/rate-limit';
 import { getOptionalPageSession } from '../../../lib/auth/session';
 import {
   findE2EUserById,
   getE2EMoviePageDetails,
+  getE2ETheaterStatus,
   isE2ETestModeEnabled,
   readE2ESavedMovies,
   readE2EWatchedMovies,
   readE2EWatchlists,
 } from '../../../lib/e2e/fixtures';
 import { moviePageHref, readMoviePageOrigin } from '../../../lib/movie-page';
+import type { TheaterStatus } from '../../../lib/showtimes/shared';
 import { areShowtimesConfigured } from '../../../lib/showtimes/sources';
+import { readTheaterStatus } from '../../../lib/showtimes/theater-status';
 import {
   createServerSupabaseClient,
   createServerSupabaseServiceRoleClient,
 } from '../../../lib/supabase/server';
+import { loadTheaterCheck } from '../../../lib/supabase/theater-checks';
 import { createSupabaseWatchlistRepository } from '../../../lib/supabase/watchlist';
 import {
   getMoviePageDetails,
@@ -28,7 +32,9 @@ import {
 } from '../../../lib/tmdb/client';
 import { parseMovieId } from '../../../lib/tmdb/movie-id';
 import { getMovieListState, listUserWatchlists } from '../../../lib/watchlist';
+import { getMoviePosterUrl } from '../../movie-poster';
 import { Alert, PageHeader } from '../../ui';
+import { MovieFriends } from './movie-friends';
 import { MoviePageClient, type MovieStanding } from './movie-page-client';
 
 interface MoviePageProps {
@@ -67,10 +73,24 @@ const loadMovie = cache(async (
   }
 });
 
-/** The visitor's lists and mark: null when signed out, "unavailable" when they can't be read. */
-async function loadStanding(tmdbId: number): Promise<MovieStanding | 'unavailable' | null> {
-  const session = await getOptionalPageSession();
+async function loadTheaterStatus(movie: MoviePageDetails): Promise<TheaterStatus> {
+  if (isE2ETestModeEnabled()) {
+    return getE2ETheaterStatus(movie.tmdbId);
+  }
 
+  try {
+    return readTheaterStatus(movie, await loadTheaterCheck(createServerSupabaseServiceRoleClient()));
+  } catch {
+    // Supabase is not set up. The page still shows the details.
+    return 'unknown';
+  }
+}
+
+/** The visitor's lists and mark: null when signed out, "unavailable" when they can't be read. */
+async function loadStanding(
+  session: Awaited<ReturnType<typeof getOptionalPageSession>>,
+  tmdbId: number,
+): Promise<MovieStanding | 'unavailable' | null> {
   if (!session) {
     return null;
   }
@@ -116,20 +136,37 @@ export async function generateMetadata({ params }: MoviePageProps): Promise<Meta
     return { title: movie === 'missing' ? 'Page not found' : 'Movie' };
   }
 
-  return { title: movie.title, description: movie.overview ?? `Details about ${movie.title}.` };
+  const description = movie.overview || `Details about ${movie.title}.`;
+  const poster = getMoviePosterUrl(movie.posterPath, 'large');
+
+  return {
+    title: movie.title,
+    description,
+    // Without a poster, a shared link shows the site's own preview.
+    ...(poster ? {
+      openGraph: {
+        title: movie.title,
+        description,
+        images: [{ url: poster, alt: `Poster for ${movie.title}` }],
+        siteName: 'MovieCal',
+        type: 'website',
+      },
+      twitter: { card: 'summary' },
+    } : {}),
+  };
 }
 
 export default async function MoviePage({ params, searchParams }: MoviePageProps) {
   const [{ tmdbId: rawId }, { from }] = await Promise.all([params, searchParams]);
-  const movie = await loadMovie(rawId);
+  const details = await loadMovie(rawId);
 
-  if (movie === 'missing') {
+  if (details === 'missing') {
     notFound();
   }
 
   const origin = readMoviePageOrigin(from);
 
-  if (typeof movie === 'string') {
+  if (typeof details === 'string') {
     return (
       <div className="flex flex-col gap-6">
         <PageHeader
@@ -137,26 +174,35 @@ export default async function MoviePage({ params, searchParams }: MoviePageProps
           back={{ href: origin?.href ?? '/search', label: 'Back' }}
         />
         <Alert tone="error" title="We couldn’t load this movie">
-          {movie === 'rate-limited' ? TOO_MANY_LOOKUPS : 'Refresh the page to try again.'}
+          {details === 'rate-limited' ? TOO_MANY_LOOKUPS : 'Refresh the page to try again.'}
         </Alert>
       </div>
     );
   }
 
-  const standing = await loadStanding(movie.tmdbId);
+  const session = await getOptionalPageSession();
+  const standing = await loadStanding(session, details.tmdbId);
+  // Only showtimes and plans need the status, and they need an account.
+  const movie = { ...details, theaterStatus: session ? await loadTheaterStatus(details) : 'unknown' as const };
   // The name of a list is shown only to someone who can open it.
   const originList = origin?.kind === 'list' && standing && standing !== 'unavailable'
     ? standing.watchlists.find(({ id }) => id === origin.watchlistId)
     : undefined;
   const back = origin && originList
     ? { href: origin.href, label: originList.name }
-    : { href: origin?.kind === 'search' ? origin.href : '/search', label: 'Search' };
+    : origin?.kind === 'friends' ? { href: origin.href, label: 'Friends' }
+      : { href: origin?.kind === 'search' ? origin.href : '/search', label: 'Search' };
 
   return (
     <MoviePageClient
       // Next.js keeps the state when only the address changes.
       key={movie.tmdbId}
       back={back}
+      friends={session ? (
+        <Suspense fallback={null}>
+          <MovieFriends movie={movie} session={session} />
+        </Suspense>
+      ) : null}
       movie={movie}
       showtimesEnabled={areShowtimesConfigured()}
       signInHref={`/sign-in?next=${encodeURIComponent(moviePageHref(movie.tmdbId, origin?.href))}`}

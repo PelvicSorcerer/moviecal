@@ -1,25 +1,28 @@
 import SwiftUI
 
-/// Offers notifications on the Friends tab, before Apple's own question.
+/// Offers notifications on the Friends tab or in a vote, before Apple's own question.
 struct NotificationsOfferSection: View {
+    var title = "Know when friends make plans"
+    var detail = "Get a notification when a friend asks you to a movie, a time is picked or changed, or a plan is cancelled."
+    var place = "friends"
     let onTurnOn: () -> Void
     let onNotNow: () -> Void
 
     var body: some View {
         Section {
             VStack(alignment: .leading, spacing: 6) {
-                Text("Know when friends make plans")
+                Text(title)
                     .font(.headline)
                     .accessibilityAddTraits(.isHeader)
-                Text("Get a notification when a friend asks you to a movie, a time is picked or changed, or a plan is cancelled.")
+                Text(detail)
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
             }
             Button("Turn On", action: onTurnOn)
                 .accessibilityLabel("Turn on notifications")
-                .accessibilityIdentifier("friends.notifications-on")
+                .accessibilityIdentifier("\(place).notifications-on")
             Button("Not Now", action: onNotNow)
-                .accessibilityIdentifier("friends.notifications-not-now")
+                .accessibilityIdentifier("\(place).notifications-not-now")
         }
     }
 }
@@ -31,11 +34,11 @@ struct PlanNotificationsSection: View {
     var body: some View {
         Section {
             if notifications.permission == .blocked {
-                LabeledContent("Movie Plan Notifications", value: "Off")
+                LabeledContent("Notifications", value: "Off")
                 Button("Open iOS Settings") { Task { await notifications.turnOn() } }
                     .accessibilityIdentifier("settings.notifications-ios")
             } else {
-                Toggle("Movie Plan Notifications", isOn: Binding(
+                Toggle("Notifications", isOn: Binding(
                     // Stays put while Apple's question is on screen.
                     get: { notifications.isOn || notifications.isAsking },
                     set: { isOn in
@@ -47,9 +50,13 @@ struct PlanNotificationsSection: View {
             }
         } footer: {
             if notifications.permission == .blocked {
-                Text("Notifications are turned off for MovieCal in iOS Settings. Turn them on there to hear about your movie plans.")
+                Text("Notifications are turned off for MovieCal in iOS Settings. Turn them on there to hear about your movie plans and votes.")
             } else {
-                Text("MovieCal tells you when a friend asks you to a movie, a time is picked or changed, or a plan is cancelled.")
+                Text("""
+                    MovieCal tells you when a friend asks you to a movie, a time is picked or changed, or a plan is \
+                    cancelled. On shared lists, it tells you when someone starts a vote for tonight, there are more \
+                    movies to vote on, or the result is ready.
+                    """)
             }
         }
     }

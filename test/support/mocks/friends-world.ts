@@ -1,6 +1,8 @@
 import {
   FriendsError,
   accessDenied,
+  alreadyInCircle,
+  tooManyCircles,
   type FriendsRepository,
 } from '../../../src/lib/friends';
 import type { WatchlistMovieRow } from '../../../src/lib/watchlist';
@@ -23,7 +25,9 @@ export function createFriendsWorld(movies: WatchlistMovieRow[] = []) {
   let count = 0;
 
   const nextId = () => `00000000-0000-4000-8000-${String(++count).padStart(12, 'a')}`;
-  const own = (userId: string) => members.find((member) => member.userId === userId);
+  /** Someone's place in a circle, or in the one they joined first. */
+  const own = (userId: string, circleId?: string) => members.find((member) =>
+    member.userId === userId && (circleId === undefined || member.circleId === circleId));
   const peopleIn = (circleId?: string) => members.filter((member) => member.circleId === circleId);
   const isLive = (link: typeof links[number]) => !link.revoked && link.expiresAt > Date.now();
   const add = (circleId: string, userId: string, name: string) => {
@@ -35,107 +39,115 @@ export function createFriendsWorld(movies: WatchlistMovieRow[] = []) {
     members = members.filter((member) => member.id !== id);
   };
 
-  const isCounted = (userId: string, listId: string) =>
-    counted.some((choice) => choice.listId === listId && choice.memberId === own(userId)?.id);
-  /** The shared lists that count for someone and have this movie. */
-  const countedListsWith = (userId: string, movieId: number) => lists.filter((list) =>
-    list.memberUserIds.includes(userId) && isCounted(userId, list.id) && list.movieIds.includes(movieId));
-  const isWanted = (userId: string, movieId: number) =>
-    (wants.get(userId) ?? []).includes(movieId) || countedListsWith(userId, movieId).length > 0;
+  const isCounted = (member: Member | undefined, listId: string) =>
+    counted.some((choice) => choice.listId === listId && choice.memberId === member?.id);
+  /** The shared lists that count for someone in one circle and have this movie. */
+  const countedListsWith = (member: Member, movieId: number) => lists.filter((list) =>
+    list.memberUserIds.includes(member.userId) && isCounted(member, list.id)
+    && list.movieIds.includes(movieId));
+  const isWanted = (member: Member, movieId: number) =>
+    (wants.get(member.userId) ?? []).includes(movieId) || countedListsWith(member, movieId).length > 0;
 
   /** What the repository does when this person calls it. */
   function repositoryFor(actorId: string): FriendsRepository {
-    const requireCircleInCharge = () => {
-      const circleId = own(actorId)?.circleId;
-      if (!circleId || peopleIn(circleId)[0].userId !== actorId) throw accessDenied();
-      return circleId;
+    const requireCircleInCharge = (circleId: string) => {
+      if (peopleIn(circleId)[0]?.userId !== actorId) throw accessDenied();
     };
-    const refuseSecondCircle = () => {
-      if (own(actorId)) throw new FriendsError('already_in_circle', 'You are already in a friends circle.');
+    const requirePlace = (mostCircles: 1 | 10) => {
+      if (members.filter(({ userId }) => userId === actorId).length >= mostCircles) {
+        throw mostCircles === 1 ? alreadyInCircle() : tooManyCircles();
+      }
     };
+    const createWithin = (mostCircles: 1 | 10) => async (name: string, memberName: string) => {
+      requirePlace(mostCircles);
+      const id = nextId();
+      circles.set(id, name);
+      add(id, actorId, memberName);
+      return id;
+    };
+    const joinWithin = (mostCircles: 1 | 10) => async (tokenHash: string, memberName: string) => {
+      const link = links.find(({ hash }) => hash === tokenHash);
+      if (!link || !isLive(link) || !peopleIn(link.circleId).length) return null;
+      const { circleId } = link;
+      if (own(actorId, circleId)) return { circleId, joined: false };
+      requirePlace(mostCircles);
+      if (peopleIn(circleId).length >= 20) {
+        throw new FriendsError('circle_full', 'This friends circle is full.');
+      }
+      add(circleId, actorId, memberName);
+      return { circleId, joined: true };
+    };
+    const listOwnCircles = async (userId: string) => members
+      .filter((member) => member.userId === userId)
+      .map((me) => ({
+        id: me.circleId,
+        // The user id is here on purpose: a test must see it if an answer passes it on.
+        members: peopleIn(me.circleId),
+        name: circles.get(me.circleId)!,
+        ownMemberId: me.id,
+      }));
 
     return {
-      async createCircle(name, memberName) {
-        refuseSecondCircle();
-        const id = nextId();
-        circles.set(id, name);
-        add(id, actorId, memberName);
-      },
+      createAnotherCircle: createWithin(10),
+      createCircle: createWithin(1),
       async findCircleByInviteHash(tokenHash) {
         const id = links.find((link) => link.hash === tokenHash && isLive(link))?.circleId;
         return id && peopleIn(id).length
           ? { id, memberNames: peopleIn(id).map(({ name }) => name), name: circles.get(id)! }
           : null;
       },
-      async getOwnCircle(userId) {
-        const me = own(userId);
-        return me ? {
-          id: me.circleId,
-          // The user id is here on purpose: a test must see it if an answer passes it on.
-          members: peopleIn(me.circleId),
-          name: circles.get(me.circleId)!,
-          ownMemberId: me.id,
-        } : null;
-      },
+      async getOwnCircle(userId) { return (await listOwnCircles(userId))[0] ?? null; },
       async hasLiveInviteLink(circleId) {
         return links.some((link) => link.circleId === circleId && isLive(link));
       },
-      async joinCircle(tokenHash, memberName) {
-        const link = links.find(({ hash }) => hash === tokenHash);
-        if (!link || !isLive(link) || !peopleIn(link.circleId).length) return null;
-        if (own(actorId)?.circleId === link.circleId) return false;
-        refuseSecondCircle();
-        if (peopleIn(link.circleId).length >= 20) {
-          throw new FriendsError('circle_full', 'This friends circle is full.');
-        }
-        add(link.circleId, actorId, memberName);
-        return true;
-      },
-      async leaveCircle() { drop(own(actorId)?.id); },
-      async listCountableLists(userId) {
+      joinAnotherCircle: joinWithin(10),
+      joinCircle: joinWithin(1),
+      async leaveCircle(circleId) { drop(own(actorId, circleId)?.id); },
+      listOwnCircles,
+      async listCountableLists(userId, circleId) {
         return lists.filter(({ memberUserIds }) => memberUserIds.includes(userId))
           // The rest of the list is here on purpose, like the user id above.
-          .map((list) => ({ ...list, counts: isCounted(userId, list.id) }));
+          .map((list) => ({ ...list, counts: isCounted(own(userId, circleId), list.id) }));
       },
       async listMovies(ids) { return movies.filter(({ id }) => ids.includes(id)); },
       async listSharedMovies(movieId) {
-        const friends = peopleIn(own(actorId)?.circleId).filter(({ userId }) => userId !== actorId);
         const everyId = new Set([...wants.values(), ...lists.map((list) => list.movieIds)].flat());
-        return [...everyId]
-          .filter((id) => own(actorId) && isWanted(actorId, id))
-          .filter((id) => movieId === undefined || id === movieId)
+        return members.filter(({ userId }) => userId === actorId).flatMap((me) => [...everyId]
+          .filter((id) => isWanted(me, id) && (movieId === undefined || id === movieId))
           .map((id) => {
-            const named = friends.filter(({ userId }) => isWanted(userId, id));
-            const mine = countedListsWith(actorId, id);
+            const named = peopleIn(me.circleId)
+              .filter((each) => each !== me && isWanted(each, id));
+            const mine = countedListsWith(me, id);
             return {
-              alreadyKnown: named.every(({ userId }) =>
-                countedListsWith(userId, id).some((list) => mine.includes(list))),
+              alreadyKnown: named.every((friend) =>
+                countedListsWith(friend, id).some((list) => mine.includes(list))),
+              circleId: me.circleId,
               memberIds: named.map((friend) => friend.id),
               movieId: id,
             };
           })
-          .filter(({ memberIds }) => memberIds.length > 0);
+          .filter(({ memberIds }) => memberIds.length > 0));
       },
-      async removeMember(memberId) {
-        const circleId = requireCircleInCharge();
+      async removeMember(circleId, memberId) {
+        requireCircleInCharge(circleId);
         if (peopleIn(circleId).some(({ id }) => id === memberId)) drop(memberId);
       },
       async renameCircle(circleId, name) { circles.set(circleId, name); },
-      async renameMember(userId, name) {
-        const me = own(userId);
-        if (!me) throw accessDenied();
-        me.name = name;
+      async renameMember(memberId, name) {
+        const member = members.find(({ id }) => id === memberId);
+        if (!member) throw accessDenied();
+        member.name = name;
       },
-      async rotateInviteLink(hash) {
-        const circleId = requireCircleInCharge();
+      async rotateInviteLink(circleId, hash) {
+        requireCircleInCharge(circleId);
         for (const link of links) if (link.circleId === circleId) link.revoked = true;
         if (hash === null) return null;
         const expiresAt = Date.now() + 7 * 86_400_000;
         links.push({ circleId, expiresAt, hash, revoked: false });
         return new Date(expiresAt).toISOString();
       },
-      async setListCounts(watchlistId, counts) {
-        const memberId = own(actorId)?.id;
+      async setListCounts(circleId, watchlistId, counts) {
+        const memberId = own(actorId, circleId)?.id;
         const list = lists.find(({ id }) => id === watchlistId);
         if (!memberId || !list?.memberUserIds.includes(actorId)) return false;
         const index = counted.findIndex((choice) =>
@@ -154,8 +166,10 @@ export function createFriendsWorld(movies: WatchlistMovieRow[] = []) {
       lists.push({ id, memberUserIds, movieIds, name });
       return id;
     },
+    /** The id of the circle someone joined first. */
+    circleIdOf: (userId: string) => own(userId)!.circleId,
     expireLinks() { for (const link of links) link.expiresAt = Date.now() - 1; },
-    memberIdOf: (userId: string) => own(userId)!.id,
+    memberIdOf: (userId: string, circleId?: string) => own(userId, circleId)!.id,
     repositoryFor,
     /** The ids of the unwatched movies on someone's My Watchlist. */
     setWants(userId: string, movieIds: number[]) { wants.set(userId, movieIds); },

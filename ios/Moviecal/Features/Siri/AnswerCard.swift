@@ -39,10 +39,12 @@ struct AnswerCard: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(line.title)
                     .lineLimit(1)
-                Text(line.detail)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(2)
+                ForEach(Array(line.details.enumerated()), id: \.offset) { _, detail in
+                    Text(verbatim: detail)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(line.details.count > 1 ? 1 : 2)
+                }
             }
         } else {
             HStack(alignment: .firstTextBaseline) {

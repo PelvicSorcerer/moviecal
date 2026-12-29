@@ -189,7 +189,7 @@ test.describe('browser page titles', () => {
       if (path === '/' || path === '/settings/calendar') {
         await expect(page.locator('meta[name="description"]')).toHaveAttribute(
           'content',
-          'Keep private and shared movie watchlists, and follow release dates with a personal iCalendar feed.',
+          'Keep movie watchlists, share them with friends, and get release dates in your calendar.',
         );
       }
     }
@@ -209,6 +209,7 @@ test.describe('browser page titles', () => {
       '/watchlist',
       '/friends',
       '/friends/circle',
+      '/friends/circles/00000000-0000-4000-8000-000000000694',
       '/settings/calendar',
       '/watchlist/e2e-title-watchlist',
       '/watchlist/invite/invalid-invite',

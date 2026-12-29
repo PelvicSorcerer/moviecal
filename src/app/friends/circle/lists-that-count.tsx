@@ -1,24 +1,26 @@
 'use client';
 
 import { useRouter } from 'next/navigation';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import type { CountableList } from '../../../lib/friends';
 import { Alert, Button, Card } from '../../ui';
+import { answerListsQuestion, noteListChange, type Place } from '../friends-memory';
 import { describeProblem, mayHaveWorked, sendFriends } from '../friends-requests';
 
 const SWITCH = 'h-6 w-11 shrink-0 cursor-pointer appearance-none rounded-full bg-line-strong transition-colors '
   + 'before:m-0.5 before:block before:size-5 before:rounded-full before:bg-white before:transition-transform '
   + 'checked:bg-accent checked:before:translate-x-5 forced-colors:appearance-auto';
 
-const getLists = () => sendFriends<{ lists: CountableList[] }>('GET', '/lists');
-
-/** Which of the person's lists count as movies they want to see. */
-export function ListsThatCount({ initialLists, onGone }: {
+/** Which of the person's lists count as movies they want to see, in one circle. */
+export function ListsThatCount({ circlePath, initialLists, onGone, place }: {
+  /** Where requests about this circle go. */
+  circlePath: string;
   /** Null when they couldn't be loaded. */
   initialLists: CountableList[] | null;
-  /** The person turned out to be in no circle. */
+  /** The person turned out to be not in this circle. */
   onGone: () => void;
+  place: Place;
 }) {
   const router = useRouter();
   const [lists, setLists] = useState(initialLists);
@@ -27,6 +29,14 @@ export function ListsThatCount({ initialLists, onGone }: {
   const savingRef = useRef(new Set<string>());
   const [isLoading, setIsLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const { accountId, memberId } = place;
+
+  useEffect(() => {
+    // Chosen before, perhaps in the app.
+    if (lists?.some(({ counts }) => counts)) answerListsQuestion({ accountId, memberId });
+  }, [accountId, lists, memberId]);
+
+  const getLists = () => sendFriends<{ lists: CountableList[] }>('GET', `${circlePath}/lists`);
 
   async function load() {
     setIsLoading(true);
@@ -40,7 +50,9 @@ export function ListsThatCount({ initialLists, onGone }: {
   }
 
   async function save({ id, name }: CountableList, counts: boolean) {
-    const answer = await sendFriends('PUT', `/lists/${encodeURIComponent(id)}`, { counts });
+    const answer = await sendFriends(
+      'PUT', `${circlePath}/lists/${encodeURIComponent(id)}`, { counts },
+    );
 
     if (answer.ok) {
       setLists((current) => current && current.map((list) => (
@@ -63,7 +75,10 @@ export function ListsThatCount({ initialLists, onGone }: {
     }
 
     const list = now.data.lists.find((each) => each.id === id);
-    setLists(now.data.lists);
+    // Only this one, because another may have been saved since that was read.
+    setLists((current) => current && current.flatMap((each) => (
+      each.id !== id ? [each] : list ? [list] : []
+    )));
 
     if (!list) setErrorMessage(`You’re no longer on ${name}.`);
     else if (list.counts !== counts) {
@@ -78,10 +93,13 @@ export function ListsThatCount({ initialLists, onGone }: {
     savingRef.current.add(list.id);
     setWanted((current) => ({ ...current, [list.id]: counts }));
     setErrorMessage(null);
+    noteListChange(place);
     await save(list, counts);
+    // The Friends page may have been opened in between.
+    noteListChange(place);
     savingRef.current.delete(list.id);
     setWanted(({ [list.id]: _saved, ...others }) => others);
-    // Otherwise Back and Forward show the pages as they were before.
+    // Otherwise the Friends page shows the movies as they were before.
     router.refresh();
   }
 
@@ -90,14 +108,14 @@ export function ListsThatCount({ initialLists, onGone }: {
       as="section"
       id="lists-that-count"
       className="scroll-mt-4"
-      title="Lists that count"
-      description="Choose which of your lists have movies you want to see. Movies on lists that count are the ones you want to see, until you mark them watched."
+      title="Lists to compare"
+      description="Choose which of your lists to compare with your circle’s."
     >
       {errorMessage ? <Alert tone="error" className="mb-4">{errorMessage}</Alert> : null}
       <ul className="divide-y divide-line border-y border-line">
         <li className="flex min-h-14 flex-wrap items-center justify-between gap-x-4 py-2">
           <span className="text-sm font-medium text-ink">My Watchlist</span>
-          <span className="text-sm text-muted">Always counts</span>
+          <span className="text-sm text-muted">Always compared</span>
         </li>
         {lists?.map((list) => (
           <li key={list.id}>
@@ -127,8 +145,8 @@ export function ListsThatCount({ initialLists, onGone }: {
         ) : (
           <p>
             {lists.length === 0
-              ? 'You’re not on any shared lists. When you are, you can choose here whether they count.'
-              : 'Everything on a list you turn on counts, whoever added it. Friends see only the movies you have in common, never the list.'}
+              ? 'You’re not on any shared lists. When you are, you can choose here whether to compare them.'
+              : 'MovieCal compares these lists with your friends’ lists to find movies you both want to see. Friends see only the movies you have in common, not the whole list. Movies you’ve watched are left out.'}
           </p>
         )}
       </div>

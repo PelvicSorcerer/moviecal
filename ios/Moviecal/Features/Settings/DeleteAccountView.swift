@@ -104,7 +104,7 @@ struct DeleteAccountContentView<ListScreen: View>: View {
             Label("Your account and sign-in", systemImage: "person.crop.circle")
             Label("Your personal watchlist", systemImage: "bookmark")
             Label("Your watched movies", systemImage: "eye")
-            Label("Your place in your friends circle, and your name there", systemImage: "person.2")
+            Label("Your place in every friends circle, and your name there", systemImage: "person.2")
             Label("Your calendar link, so calendars that use it stop updating", systemImage: "calendar")
         } header: {
             Text("What Is Deleted")
