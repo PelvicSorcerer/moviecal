@@ -84,7 +84,7 @@ The BEGIN and END lines and the line breaks may be missing or written as `\n`; t
 
 ## Notifications in the iPhone app
 
-The server sends notifications about movie plans straight to Apple, once it has a push key. Until then it sends none, says so once in the log, and everything else works.
+The server sends notifications about movie plans and tonight's vote straight to Apple, once it has a push key. Until then it sends none, says so once in the log, and everything else works.
 
 1. On [Apple's keys page](https://developer.apple.com/account/resources/authkeys/list), make a key with Apple Push Notifications service (APNs) turned on, for the **Production** environment only and for `com.pelvicsorcerer.moviecal` only. Apple lets you download the `.p8` file once.
 2. In the Vercel project's environment variables, for **Production** only, add `APPLE_PUSH_PRIVATE_KEY`, marked Sensitive, with the whole contents of the file, and `APPLE_PUSH_KEY_ID` with the key's ID. Never paste the key into a chat, issue, pull request or terminal. Previews get neither.

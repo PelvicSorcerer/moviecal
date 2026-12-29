@@ -214,6 +214,11 @@ export default function PrivacyPage() {
             A notification can show your name, the movie and the time on their lock screen, but not the
             theater or who else is going.
           </li>
+          <li>
+            People in a vote on a shared list who turned on notifications are told when it starts, when
+            movies are added and when the result is ready. A notification can show the list’s name and
+            the name of whoever started, but never an answer, a movie or the result.
+          </li>
         </List>
       </Section>
 
@@ -291,7 +296,8 @@ export default function PrivacyPage() {
           <li>
             <strong>Apple</strong> also delivers notifications in the iPhone app. If a friend in a movie
             plan with you has turned them on, Apple receives the text of what they are told, which can
-            have your name as you typed it for your friends, the movie and the time picked.
+            have your name as you typed it for your friends, the movie and the time picked. For a vote on
+            a shared list it can have the list’s name and the name you chose there.
           </li>
         </List>
         <p>
