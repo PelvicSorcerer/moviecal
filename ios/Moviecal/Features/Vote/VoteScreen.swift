@@ -77,7 +77,8 @@ struct VoteContentView: View {
             // A new view for each movie starts at the top, and VoiceOver on its title.
             case .movie(let ballot): VoteMovieView(tonight: tonight, ballot: ballot).id(ballot.current?.id)
             case .waiting: VoteWaitingView(tonight: tonight)
-            case .result(let result): VoteResultView(tonight: tonight, result: result)
+            // Another vote's result starts again, without what was crossed out in the last.
+            case .result(let result): VoteResultView(tonight: tonight, result: result).id(tonight.vote?.id)
             }
         }
         .disabled(tonight.isBusy)
@@ -97,7 +98,7 @@ private extension TonightsVote {
 
 /// Content with large buttons under it, which stay in sight unless the text is so
 /// large that they would cover it.
-private struct VotePage<Content: View, Actions: View>: View {
+struct VotePage<Content: View, Actions: View>: View {
     let tonight: TonightsVote
     @ViewBuilder let content: Content
     @ViewBuilder let actions: Actions
@@ -137,7 +138,7 @@ private struct VotePage<Content: View, Actions: View>: View {
     }
 }
 
-private struct VoteButton: View {
+struct VoteButton: View {
     let title: String
     var isMain = false
     var isOn = false
@@ -157,7 +158,7 @@ private struct VoteButton: View {
 }
 
 /// Centered on the page, without a row's background.
-private struct VoteHeading: View {
+struct VoteHeading: View {
     let title: String
     let detail: String
 
@@ -412,6 +413,8 @@ private struct VoteResultView: View {
 
     /// The movie the person tapped. Otherwise the pick, or the best one.
     @State private var tapped: Int?
+    /// Only while people cross movies out here.
+    @State private var crossing: CrossingOut?
 
     private var pickedId: Int? { tonight.pick?.movie.tmdbId }
 
@@ -421,6 +424,18 @@ private struct VoteResultView: View {
     }
 
     var body: some View {
+        if let crossing {
+            VoteCrossingOutView(tonight: tonight, crossing: crossing) { self.crossing = $0 } onClose: {
+                self.crossing = nil
+                // The result shows the pick, if there is one now.
+                tapped = nil
+            }
+        } else {
+            page
+        }
+    }
+
+    private var page: some View {
         VotePage(tonight: tonight) {
             if result.suitable.isEmpty {
                 VoteHeading(
@@ -451,6 +466,11 @@ private struct VoteResultView: View {
                 .disabled(isPicked)
                 .accessibilityHint(isPicked ? "" : tonight.movies.first { $0.id == chosen }?.movie.title ?? "")
                 .accessibilityIdentifier("vote.watch")
+            }
+            if let new = CrossingOut(people: tonight.voters, movies: tonight.movies, result: result) {
+                VoteButton(title: "Cross Them Out") { crossing = new }
+                    .accessibilityHint("Take turns on this phone until one movie is left")
+                    .accessibilityIdentifier("vote.cross-out")
             }
             VoteButton(title: "Try 8 More", isMain: chosen == nil) { Task { await tonight.addMore() } }
                 .accessibilityIdentifier("vote.more")
