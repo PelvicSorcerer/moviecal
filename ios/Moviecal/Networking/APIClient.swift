@@ -253,14 +253,6 @@ public final class APIClient {
         return body.circles
     }
 
-    /// The first of the caller's circles, or nil when they are in none.
-    func fetchCircle() async throws -> FriendCircle? {
-        let body: FirstCircleResponseBody = try await send(
-            makeRequest(path: "/api/v1/friends", method: "GET"), savingReply: false
-        )
-        return body.circle
-    }
-
     /// Starts a circle with the caller in charge, beside any others. Doing it again
     /// starts another.
     func startCircle(name: String, memberName: String) async throws -> FriendCircle {
@@ -312,14 +304,6 @@ public final class APIClient {
         return body.invite
     }
 
-    /// The movies the caller and someone in their first circle both want to see.
-    /// Empty when they are in no circle.
-    func fetchSharedMovies() async throws -> [SharedMovie] {
-        let request = try await makeRequest(path: "/api/v1/friends/movies", method: "GET")
-        let body: SharedMoviesResponseBody = try await send(request, savingReply: false)
-        return body.movies
-    }
-
     /// The movies the caller and someone in any of their circles both want to see,
     /// each once. Empty when they are in no circle.
     func fetchMoviesInCommon() async throws -> [MovieInCommon] {
@@ -332,13 +316,6 @@ public final class APIClient {
     /// who isn't in it gets a `403`.
     func fetchCountableLists(in id: FriendCircle.ID) async throws -> [CountableList] {
         let request = try await makeRequest(path: "/api/v1/friends/circles/\(id)/lists", method: "GET")
-        let body: CountableListsResponseBody = try await send(request, savingReply: false)
-        return body.lists
-    }
-
-    /// The same for the first circle. Someone in no circle gets a `403`.
-    func fetchCountableLists() async throws -> [CountableList] {
-        let request = try await makeRequest(path: "/api/v1/friends/lists", method: "GET")
         let body: CountableListsResponseBody = try await send(request, savingReply: false)
         return body.lists
     }
@@ -738,16 +715,8 @@ private struct CircleResponseBody: Decodable {
     let circle: FriendCircle
 }
 
-private struct FirstCircleResponseBody: Decodable {
-    let circle: FriendCircle?
-}
-
 private struct RemovedFriendResponseBody: Decodable {
     let invite: CircleInvite?
-}
-
-private struct SharedMoviesResponseBody: Decodable {
-    let movies: [SharedMovie]
 }
 
 private struct MoviesInCommonResponseBody: Decodable {

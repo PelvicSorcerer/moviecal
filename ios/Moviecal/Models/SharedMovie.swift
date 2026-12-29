@@ -1,13 +1,12 @@
 import Foundation
 
-/// A movie the person and friends in one circle all want to see. For the first
-/// circle, from `GET /api/v1/friends/movies`.
-struct SharedMovie: Decodable, Equatable {
+/// A movie the person and friends in one circle all want to see.
+struct SharedMovie: Equatable {
     let movie: Movie
     /// The friends' ids in the circle, without the person's own.
     let memberIds: [String]
     /// Whether every friend named counts a shared list with this movie that the
-    /// person counts too, so it's no news to them. Older servers don't say.
+    /// person counts too, so it's no news to them.
     var alreadyKnown: Bool?
 
     var isNews: Bool { alreadyKnown != true }
