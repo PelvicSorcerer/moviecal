@@ -29,6 +29,9 @@ export interface WatchlistItem {
  */
 export type ChangeableOrder = 'list' | 'own';
 
+/** The orders a list can be shown in. Everyone's is made from their own ones. */
+export type PeoplesOrder = ChangeableOrder | 'everyones';
+
 export interface OrderTarget {
   order: ChangeableOrder;
   watchlistId: string;
@@ -59,7 +62,9 @@ export interface ListedWatchlistItem extends WatchlistItem {
 
 /** An item on a list's page, which also works without a place. */
 export type ItemInList = WatchlistItem & {
+  everyonesPlace?: number | null;
   listPlace?: Pick<ListPlace, 'position'> | null;
+  ownPlace?: Pick<ListPlace, 'position'> | null;
 };
 
 export interface ListOrderState {

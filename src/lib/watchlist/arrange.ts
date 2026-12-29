@@ -1,8 +1,8 @@
-import { sortByListOrder } from './list-order';
-import type { ItemInList } from './types';
+import { isPlacedIn, sortByOrder } from './list-order';
+import type { ChangeableOrder, ItemInList } from './types';
 
 /**
- * One change to a list's order. It names the movie to go after, never the whole
+ * One change to a list's order, or to a person's own. It names the movie to go after, never the whole
  * order, so people who move different movies don't undo each other.
  */
 export type OrderChange =
@@ -46,21 +46,27 @@ export function changePlacedIds(
   }
 }
 
+/** The items after a change to that order, which leaves the other orders alone. */
 export function applyOrderChange<T extends ItemInList>(
   items: readonly T[],
   change: OrderChange,
+  order: ChangeableOrder,
 ): T[] {
-  const placedIds = sortByListOrder(items).filter((item) => item.listPlace).map((item) => item.id);
+  const placedIds = sortByOrder(items, order)
+    .filter((item) => isPlacedIn(item, order))
+    .map((item) => item.id);
   const positions = new Map(
     changePlacedIds(placedIds, change, items.map((item) => item.id))
       .map((id, position) => [id, { position }] as const),
   );
 
-  return items.map((item) => ({ ...item, listPlace: positions.get(item.id) ?? null }));
+  const key = order === 'own' ? 'ownPlace' : 'listPlace';
+
+  return items.map((item) => ({ ...item, [key]: positions.get(item.id) ?? null }));
 }
 
 /**
- * The movies on screen in the list's order. A move is made next to one of them, so a
+ * The movies on screen in the order being arranged. A move is made next to one of them, so a
  * movie the person has hidden as watched keeps its place among the others.
  */
 export interface OrderRows {
@@ -69,12 +75,12 @@ export interface OrderRows {
   waiting: ItemInList[];
 }
 
-export function toOrderRows(shownItems: readonly ItemInList[]): OrderRows {
-  const sorted = sortByListOrder(shownItems);
+export function toOrderRows(shownItems: readonly ItemInList[], order: ChangeableOrder): OrderRows {
+  const sorted = sortByOrder(shownItems, order);
 
   return {
-    placed: sorted.filter((item) => item.listPlace),
-    waiting: sorted.filter((item) => !item.listPlace),
+    placed: sorted.filter((item) => isPlacedIn(item, order)),
+    waiting: sorted.filter((item) => !isPlacedIn(item, order)),
   };
 }
 
