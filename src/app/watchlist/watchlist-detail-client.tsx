@@ -1,7 +1,7 @@
 'use client';
 
 import { useRouter } from 'next/navigation';
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 
 import type {
   EveryonesOrderState,
@@ -43,6 +43,7 @@ export function WatchlistDetailClient({
   inviteHref,
   onlyOwnerCanChangeOrder = false,
   showtimesEnabled,
+  tonight,
   watchlist,
 }: {
   /** Whether this person can change the list's own order. */
@@ -58,6 +59,8 @@ export function WatchlistDetailClient({
   /** The owner's choice of who can change the list's own order. */
   onlyOwnerCanChangeOrder?: boolean;
   showtimesEnabled?: boolean;
+  /** The way to tonight's vote, for a list with someone to vote with. */
+  tonight?: ReactNode;
   watchlist: WatchlistSummary;
 }) {
   const router = useRouter();
@@ -265,6 +268,8 @@ export function WatchlistDetailClient({
           You can see the movies on {name}, but you can’t add or remove them.
         </Alert>
       ) : null}
+
+      {items.length > 0 ? tonight : null}
 
       {items.length === 0 ? (
         <EmptyState

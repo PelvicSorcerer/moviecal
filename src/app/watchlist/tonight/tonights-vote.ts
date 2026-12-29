@@ -322,18 +322,19 @@ export class TonightsVote {
     if (this.isSaving) return;
 
     this.isSaving = true;
+    let refusal: Refusal | null = null;
 
-    try {
-      while (this.vote && (hasAny(this.unsaved) || this.needsFinish)) {
-        if (!await this.saveNext(this.vote.id)) return;
-      }
-    } finally {
-      this.isSaving = false;
+    while (!refusal && this.vote && (hasAny(this.unsaved) || this.needsFinish)) {
+      refusal = await this.saveNext(this.vote.id);
     }
+
+    // Before the vote is read again, because an answer given meanwhile must be sent.
+    this.isSaving = false;
+    if (refusal) await this.giveUp(refusal);
   }
 
-  /** Returns whether to go on. */
-  private async saveNext(voteId: string): Promise<boolean> {
+  /** Returns why there is no use in going on, if so. */
+  private async saveNext(voteId: string): Promise<Refusal | null> {
     const sent = this.unsaved;
     this.latest += 1;
 
@@ -352,36 +353,36 @@ export class TonightsVote {
         this.changed();
       }
 
-      return true;
+      return null;
     } catch (error) {
-      const { code, isFinal, status } = error as Refusal;
+      const refusal = error as Refusal;
       this.latest += 1;
 
-      if (this.vote?.id !== voteId) return true;
+      if (this.vote?.id !== voteId) return null;
+      if (refusal.isFinal || refusal.status === 401) return refusal;
 
-      if (!isFinal && status !== 401) {
-        this.cantSave = true;
-        this.changed();
-        await wait(RETRY_MS);
+      this.cantSave = true;
+      this.changed();
+      await wait(RETRY_MS);
 
-        return true;
-      }
+      return null;
+    }
+  }
 
-      const lostAnswer = hasAny(this.unsaved);
-      this.unsaved = {};
-      this.cantSave = false;
-      await this.read();
+  /** Lets go of the answers that can't be saved, and says so. */
+  private async giveUp({ code, status }: Refusal) {
+    const lostAnswer = hasAny(this.unsaved);
+    this.unsaved = {};
+    this.cantSave = false;
+    await this.read();
 
-      if (lostAnswer && status !== 401) {
-        this.message = code === 'answers_closed'
-          ? 'Everyone had finished already, so your last change wasn’t saved.'
-          : code === 'vote_over' || code === 'not_in_vote'
-            ? 'That vote is over, so your last answer wasn’t saved.'
-            : 'Your last answer wasn’t saved. Please answer again.';
-        this.changed();
-      }
-
-      return false;
+    if (lostAnswer && status !== 401) {
+      this.message = code === 'answers_closed'
+        ? 'Everyone had finished already, so your last change wasn’t saved.'
+        : code === 'vote_over' || code === 'not_in_vote'
+          ? 'That vote is over, so your last answer wasn’t saved.'
+          : 'Your last answer wasn’t saved. Please answer again.';
+      this.changed();
     }
   }
 
@@ -439,6 +440,8 @@ export class TonightsVote {
 
   /** Ends the vote for everyone in it, or the one on this device. */
   async startOver() {
+    if (this.isBusy) return;
+
     if (this.onePhone) {
       this.keepOnePhone(null);
       this.message = null;

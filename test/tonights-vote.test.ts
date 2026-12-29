@@ -205,6 +205,20 @@ describe('voting on everyone’s own phone', () => {
     expect([screen(ana), ana.message]).toEqual(['Movie 1', 'That vote is over, and there’s a new one.']);
   });
 
+  it('still sends an answer given while the vote is read again after a refusal', async () => {
+    const { ana } = await startTogether();
+    let refusals = 1;
+    vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+      if (init?.method === 'PUT' && refusals-- > 0) return Response.json({ code: 'invalid_input' }, { status: 400 });
+      // Given just after the refusal, before the vote is back.
+      if (url.endsWith('/people') && refusals === 0) ana.answer('fine');
+
+      return server.fetch(url, init);
+    });
+    await give(ana, 'y');
+    expect(server.changes.at(-1)).toBe('PUT vote/ID/answers {"answers":{"601":"fine"}}');
+  });
+
   it('opens a vote that is open already, and shows nothing of it to someone who wasn’t asked', async () => {
     server.world.join('cat', 'Cat');
     const cat = await open('cat');

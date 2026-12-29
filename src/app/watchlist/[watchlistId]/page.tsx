@@ -16,6 +16,7 @@ import {
   readE2EWatchedMovies,
 } from '../../../lib/e2e/fixtures';
 import { readE2EWatchlistDetail } from '../../../lib/e2e/list-order';
+import { canVoteOnList } from '../../../lib/api/vote-routes-web';
 import { areShowtimesConfigured } from '../../../lib/showtimes/sources';
 import { SupabaseEnvironmentError } from '../../../lib/supabase/env';
 import {
@@ -35,6 +36,7 @@ import {
   type WatchlistMemberProfile,
 } from '../../../lib/watchlist';
 import { Alert, PageHeader } from '../../ui';
+import { TonightRow } from '../tonight/tonight-row';
 import { WatchlistDetailClient } from '../watchlist-detail-client';
 import { SharedWatchlistPageClient } from './shared-watchlist-page-client';
 
@@ -197,6 +199,7 @@ export default async function WatchlistDetailPage({
   }
 
   const isSharedWatchlist = detail.watchlist.kind === 'shared';
+  const canVote = isSharedWatchlist && await canVoteOnList({ accessToken, userId: user.id }, watchlistId);
 
   return (
     <div className="flex flex-col gap-6">
@@ -209,6 +212,7 @@ export default async function WatchlistDetailPage({
         inviteHref={ownerCanManage ? '#invite' : undefined}
         onlyOwnerCanChangeOrder={detail.listOrder.onlyOwnerCanChange}
         showtimesEnabled={areShowtimesConfigured()}
+        tonight={canVote ? <TonightRow accountId={user.id} listId={watchlistId} /> : undefined}
         watchlist={detail.watchlist}
       />
 
