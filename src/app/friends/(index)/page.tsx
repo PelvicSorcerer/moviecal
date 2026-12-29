@@ -1,7 +1,7 @@
 import type { Metadata } from 'next';
 
 import { requireFriendsPageActor } from '../../../lib/api/friends-web';
-import { listCircles, listCountableLists, listSharedMovies } from '../../../lib/friends';
+import { listCircles, listCountableLists, listMoviesByCircle } from '../../../lib/friends';
 import { listPlans } from '../../../lib/friends/plans';
 import { FriendsPageClient } from '../friends-page-client';
 
@@ -28,21 +28,20 @@ export default async function FriendsPage({ searchParams }: {
     }),
     searchParams,
   ]);
-  // Of the first circle. Null when they can't be read, so that the rest of the page still works.
-  const [movies, lists] = circles.length > 0 ? await Promise.all([
-    listSharedMovies(actor).catch(() => {
+  // Null when they can't be read, so that the rest of the page still works.
+  const [movies, ...lists] = circles.length > 0 ? await Promise.all([
+    listMoviesByCircle(actor).catch(() => {
       console.error('[friends] Could not read the movies in common.');
-
       return null;
     }),
-    listCountableLists({ ...actor, circleId: null }).catch(() => null),
+    ...circles.map(({ id }) => listCountableLists({ ...actor, circleId: id }).catch(() => null)),
   ]) : [];
 
   return (
     <FriendsPageClient
       accountId={actor.userId}
       initialCircles={circles}
-      lists={lists}
+      lists={Object.fromEntries(circles.map(({ id }, index) => [id, lists[index]]))}
       movies={movies}
       notice={notice === 'gone' || notice === 'left' ? NOTICES[notice] : null}
       plans={plans}

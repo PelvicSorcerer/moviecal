@@ -200,3 +200,42 @@ test('a friend adds a time from showtimes to a plan', async ({
   expect(plan.times.map(({ bookingUrl, ticketsUrl }: Record<string, string>) => bookingUrl ?? ticketsUrl))
     .toEqual(expect.arrayContaining(['https://www.amctheatres.com/showtimes/101', 'https://go.api-cinema.com/c/test']));
 });
+
+test('someone in two circles sees which one each plan is with', async ({
+  baseURL, context, page, seedAuthenticatedSession,
+}) => {
+  const state = createState();
+  const [plan] = state.plans!;
+  state.circles.push({
+    id: 'circle-2',
+    invite: null,
+    members: state.circles[0].members.map((member) => ({
+      ...member, id: `family-${member.name}`, joinedAt: '2026-12-29T00:00:00.000Z',
+    })),
+    name: 'Family',
+  });
+  // The same movie, a day earlier than the other plan's first time.
+  state.plans!.push({
+    ...plan,
+    circleId: 'circle-2',
+    id: '66666666-6666-4666-8666-666666666666',
+    people: plan.people.map((each, index) => ({ ...each, memberId: `family-${['Ana', 'Ben'][index]}` })),
+    startedBy: 'family-Ana',
+    times: [time('77777777-7777-4777-8777-777777777777', '2090-01-05T19:00')],
+  });
+  await page.setViewportSize({ width: 375, height: 800 });
+  await seedAuthenticatedSession({ user: 'collaborator' });
+  await seed(context, baseURL, state);
+
+  await page.goto('/friends');
+  const rows = page.getByRole('listitem').filter({ hasText: 'No answers yet' });
+  await expect(rows).toHaveText([/New · Family · No answers yet/, /New · Film club · No answers yet/]);
+  expect(await fitsTheScreen(page)).toBe(true);
+  await rows.first().getByRole('link').click();
+  await expect(page).toHaveURL('/friends/plans/66666666-6666-4666-8666-666666666666');
+
+  // Opening one plan leaves the other new.
+  await page.goto('/friends');
+  await expect(rows).toHaveText([/^The Matrix.*Family · No answers yet/, /New · Film club · No answers yet/]);
+  await expect(rows.first()).not.toContainText('New');
+});

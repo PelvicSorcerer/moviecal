@@ -42,7 +42,7 @@ afterEach(() => {
 });
 
 const openFriends = (notice: string | null = null) => render(
-  <FriendsPageClient accountId="a" initialCircles={[]} lists={undefined} movies={undefined} notice={notice} plans={[]} />,
+  <FriendsPageClient accountId="a" initialCircles={[]} lists={{}} movies={undefined} notice={notice} plans={[]} />,
 );
 
 describe('friends page', () => {
