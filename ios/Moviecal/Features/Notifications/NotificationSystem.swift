@@ -81,7 +81,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
     ) -> Bool {
         let center = UNUserNotificationCenter.current()
         center.delegate = self
-        center.setNotificationCategories([.moviePlan])
+        center.setNotificationCategories([.moviePlan, .tonightsVote])
         return true
     }
 
@@ -116,5 +116,9 @@ extension UNNotificationCategory {
     static let moviePlan = UNNotificationCategory(
         identifier: PlanNotice.category, actions: [], intentIdentifiers: [],
         hiddenPreviewsBodyPlaceholder: "Movie plan", options: []
+    )
+    static let tonightsVote = UNNotificationCategory(
+        identifier: VoteNotice.category, actions: [], intentIdentifiers: [],
+        hiddenPreviewsBodyPlaceholder: "Tonight’s vote", options: []
     )
 }

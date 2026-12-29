@@ -25,6 +25,18 @@ final class TonightsVotes {
         return vote
     }
 
+    /// Whether the person is looking at what notifications about that list's vote
+    /// tell. The one they are passing this phone around for isn't it.
+    func isOnScreen(_ listId: WatchlistSummary.ID) -> Bool {
+        guard let vote = votes[listId] else { return false }
+        return vote.isOnScreen && vote.onePhone?.isFinished != false
+    }
+
+    /// Reads a list's vote again, if a screen has used it.
+    func reload(_ listId: WatchlistSummary.ID) async {
+        await votes[listId]?.load()
+    }
+
     /// For another account, or none: nothing one person answered may go out as the next.
     func clear() {
         votes.values.forEach { $0.stop() }
@@ -60,6 +72,10 @@ final class TonightsVote {
     /// The last try to save answers failed. It is tried again until it works.
     private(set) var cantSave = false
 
+    /// How many screens show it. A page that replaces another can appear first.
+    @ObservationIgnored private var screens = 0
+    var isOnScreen: Bool { screens > 0 }
+
     private var loadState = LoadState.loading
     /// Answers the server doesn't have yet, by TMDb id.
     private var unsaved: [Int: VoteAnswer] = [:]
@@ -74,8 +90,12 @@ final class TonightsVote {
     private let listId: String
     private let apiClient: APIClient
     private let retryDelay: Duration
+    private let now: () -> Date
 
-    init(listId: String, apiClient: APIClient, retryDelay: Duration = .seconds(3)) {
+    init(
+        listId: String, apiClient: APIClient, retryDelay: Duration = .seconds(3), now: @escaping () -> Date = { .now }
+    ) {
+        self.now = now
         self.listId = listId
         self.apiClient = apiClient
         self.retryDelay = retryDelay
@@ -125,7 +145,18 @@ final class TonightsVote {
         )
     }
 
+    func appeared() { screens += 1 }
+
+    func disappeared() { screens = max(0, screens - 1) }
+
     // MARK: - Reading
+
+    /// The person tapped a notification to get to the open vote.
+    /// `isAnother` means that the one it was about is over.
+    func openedFromNotice(isAnother: Bool) {
+        onePhone = nil
+        message = isAnother ? Self.replacedText : nil
+    }
 
     func load() async {
         await read()
@@ -142,6 +173,10 @@ final class TonightsVote {
     private func read() async {
         latest += 1
         let start = latest
+        if onePhone?.isOver(at: now()) == true {
+            onePhone = nil
+            message = "That vote is over."
+        }
         do {
             async let people = apiClient.fetchVotePeople(on: listId)
             async let vote = apiClient.fetchVote(on: listId)
@@ -151,6 +186,11 @@ final class TonightsVote {
             self.people = new.people
             self.pick = new.pick
             show(new.vote)
+            // Someone else's newer vote. One still going around on this phone goes on.
+            if new.vote != nil, onePhone?.isFinished == true {
+                onePhone = nil
+                message = Self.replacedText
+            }
             loadState = .loaded
         } catch VoteRefusal.listNotFound {
             guard start == latest else { return }
@@ -164,10 +204,12 @@ final class TonightsVote {
         }
     }
 
+    private static let replacedText = "That vote is over, and there’s a new one."
+
     private func show(_ new: Vote?) {
         if new?.id != vote?.id {
             if vote?.youAreInIt == true {
-                message = new == nil ? "That vote is over." : "That vote is over, and there’s a new one."
+                message = new == nil ? "That vote is over." : Self.replacedText
             }
             unsaved = [:]
             cantSave = false
@@ -281,7 +323,9 @@ final class TonightsVote {
             let ids = others.map(\.id)
             if onOnePhone {
                 let movies = try await apiClient.fetchMoviesForOnePhone(with: ids, offered: [], on: listId)
-                onePhone = OnePhoneVote(people: people.filter(\.isYou) + others, movies: movies)
+                onePhone = OnePhoneVote(
+                    people: people.filter(\.isYou) + others, movies: movies, startedAt: now()
+                )
             } else {
                 let reply = try await apiClient.startVote(with: ids, on: listId)
                 show(reply.vote)

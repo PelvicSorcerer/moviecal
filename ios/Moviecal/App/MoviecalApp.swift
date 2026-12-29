@@ -18,6 +18,7 @@ private struct AppDependencies {
     let openingPage: OpeningPageSetting
     let firstSteps: FirstSteps
     let friends: FriendsViewModel
+    let votes: TonightsVotes
     let notifications: PlanNotifications
     let siriLibrary: SiriLibrary
 
@@ -42,8 +43,11 @@ private struct AppDependencies {
         let friends = FriendsViewModel(apiClient: apiClient)
         self.friends = friends
         friends.plans.onOpened = NotificationSystem.live.clearPlan
+        let votes = TonightsVotes(apiClient: apiClient)
+        self.votes = votes
         let opener = PlanNotificationOpener(
-            friends: friends, navigator: navigator, isCovered: { UIApplication.shared.isCovered }
+            friends: friends, votes: votes, navigator: navigator,
+            recipient: { [weak notifications] in notifications?.lastRecipient }, isCovered: { UIApplication.shared.isCovered }
         )
         AppDelegate.onTap = opener.tapped
         AppDelegate.onArrival = opener.arrived
@@ -126,7 +130,8 @@ struct MoviecalApp: App {
                     navigator: dependencies.navigator,
                     openingPage: dependencies.openingPage,
                     firstSteps: dependencies.firstSteps,
-                    friends: dependencies.friends
+                    friends: dependencies.friends,
+                    votes: dependencies.votes
                 )
                 .environment(dependencies.siriLibrary)
                 .environment(dependencies.notifications)
