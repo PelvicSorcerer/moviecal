@@ -195,6 +195,42 @@ describe('the friends on a movie page', () => {
     await world.repositoryFor(ANA).setListCounts(world.circleIdOf(ANA), list, true);
     await world.repositoryFor('ben').setListCounts(world.circleIdOf('ben'), list, true);
     expect(await renderBox()).toMatch(/Friends who want to see it<.*>Ben</);
+    expect(await renderBox()).not.toContain('Film club');
+  });
+
+  it('has a row for each circle with a friend who wants to see it', async () => {
+    signIn();
+    const world = await circleOfTwo();
+    const ana = world.repositoryFor(ANA);
+    const club = world.circleIdOf(ANA);
+    const family = await ana.createAnotherCircle('Family', 'Mum');
+    await ana.rotateInviteLink(family, 'family-hash');
+    await world.repositoryFor('ben').joinAnotherCircle('family-hash', 'Son');
+    await world.repositoryFor('dad').joinAnotherCircle('family-hash', 'Dad');
+    const list = world.addSharedList('Friday', [ANA, 'ben', 'dad'], [row.movie!.id]);
+    const count = async (userId: string, circleId: string) =>
+      world.repositoryFor(userId).setListCounts(circleId, list, true);
+
+    for (const userId of [ANA, 'ben', 'dad']) await count(userId, family);
+    // Only in the second circle: it is named, and the first isn't there.
+    expect(await renderBox()).toMatch(/<li[^>]*>.*>Family<.*>Son, Dad<.*Plan a time/);
+    expect(await renderBox()).not.toContain('Film club');
+
+    for (const userId of [ANA, 'ben']) await count(userId, club);
+    const rows = (await renderBox()).split('<li').slice(1);
+    expect(rows).toHaveLength(2);
+    expect(rows[0]).toMatch(/>Film club<.*>Ben</);
+    expect(rows[0]).not.toMatch(/Son|Dad/);
+    expect(rows[1]).toMatch(/>Family<.*>Son, Dad</);
+
+    // The list of circles can't be read a moment later.
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const listOwnCircles = vi.fn(ana.listOwnCircles).mockImplementationOnce(ana.listOwnCircles)
+      .mockRejectedValue(new Error('secret detail'));
+    mocks.createSupabaseFriendsRepository.mockReturnValue({ ...ana, listOwnCircles });
+    expect(await renderBox()).toBe('');
+    expect(JSON.stringify(log.mock.calls)).not.toContain('secret detail');
+    log.mockRestore();
   });
 
   it('is left out for someone in no circle, and when it can’t be read', async () => {

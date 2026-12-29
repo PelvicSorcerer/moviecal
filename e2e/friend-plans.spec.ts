@@ -239,3 +239,78 @@ test('someone in two circles sees which one each plan is with', async ({
   await expect(rows).toHaveText([/^The Matrix.*Family · No answers yet/, /New · Film club · No answers yet/]);
   await expect(rows.first()).not.toContainText('New');
 });
+
+test('someone in two circles plans the same movie in the second one', async ({
+  baseURL, context, page, seedAuthenticatedSession,
+}) => {
+  const state = createState();
+  state.circles[0].members.push(
+    { id: 'club-cat', joinedAt: '2026-12-28T01:00:00.000Z', name: 'Cat', userId: 'cat' },
+  );
+  const [mum, son, dad] = [
+    '88888888-8888-4888-8888-888888888881', '88888888-8888-4888-8888-888888888882',
+    '88888888-8888-4888-8888-888888888883',
+  ];
+  const joinedAt = '2026-12-29T00:00:00.000Z';
+  state.circles.push({
+    id: 'circle-2',
+    invite: null,
+    members: [
+      { id: mum, joinedAt, name: 'Mum', userId: E2E_USER.id },
+      { id: son, joinedAt, name: 'Son', userId: E2E_COLLABORATOR_USER.id },
+      { id: dad, joinedAt, name: 'Dad', userId: 'dad' },
+    ],
+    name: 'Family',
+  });
+  await page.setViewportSize({ width: 375, height: 800 });
+  await seedAuthenticatedSession();
+  await seed(context, baseURL, state);
+  await context.addCookies([{
+    name: E2E_WATCHLIST_COOKIE,
+    value: serializeE2EWatchlistItems(Object.fromEntries([E2E_USER, E2E_COLLABORATOR_USER]
+      .map(({ id }) => [getE2EPersonalWatchlistId(id), [createE2EWatchlistItem(603)]]))),
+    url: baseURL, httpOnly: true, sameSite: 'Lax',
+  }]);
+
+  await page.goto('/movies/603');
+  const rowOf = (circle: string) => page.getByRole('listitem').filter({ hasText: circle });
+  await expect(rowOf('Film club')).toContainText('Ben');
+  await expect(rowOf('Film club').getByRole('link', { name: 'See the plan with Film club' }))
+    .toHaveAttribute('href', PLAN_PATH);
+  await expect(rowOf('Family')).toContainText('Son');
+  await page.getByRole('button', { name: 'Plan a time with Family' }).click();
+  await expect(page.getByRole('heading', { name: 'Plan a time with Family' })).toBeVisible();
+  await expect(page.getByRole('checkbox')).toHaveCount(2);
+  await expect(page.getByRole('checkbox', { name: 'Son' })).toBeChecked();
+  await expect(page.getByRole('checkbox', { name: 'Dad' })).not.toBeChecked();
+  await page.getByRole('button', { name: 'Type in a time' }).click();
+  await page.getByLabel('Date').fill(dayAhead(5));
+  await page.getByLabel('Theater').fill('Malco Grill');
+  await page.getByRole('button', { name: 'Add this time' }).click();
+  expect(await fitsTheScreen(page)).toBe(true);
+
+  // The plan is made, but its answer never arrives, and nor does the look for it.
+  let isLost = true;
+  const madeIds: string[] = [];
+  await page.route('**/api/friends/plans', async (route) => {
+    if (route.request().method() !== 'POST') return route.fallback();
+    madeIds.push(route.request().postDataJSON().id);
+    if (!isLost) return route.fallback();
+    await route.fetch();
+    return route.abort();
+  });
+  await page.route('**/api/friends/plans/*', (route) => (isLost ? route.abort() : route.fallback()));
+  await page.getByRole('button', { name: 'Ask about 1 time' }).click();
+  await expect(page.getByText(/We couldn’t ask your friends/)).toBeVisible();
+  isLost = false;
+  await page.getByRole('button', { name: 'Ask about 1 time' }).click();
+
+  await expect(page.getByText('You asked Son')).toBeVisible();
+  await expect(page.getByText('With Family')).toBeVisible();
+  expect(new Set(madeIds).size).toBe(1);
+  const { plans } = await (await page.request.get('/api/friends/plans')).json();
+  expect(plans.map(({ circle }: { circle: { name: string } }) => circle.name).sort())
+    .toEqual(['Family', 'Film club']);
+  await page.goto('/movies/603');
+  await expect(page.getByRole('link', { name: /^See the plan with/ })).toHaveCount(2);
+});
