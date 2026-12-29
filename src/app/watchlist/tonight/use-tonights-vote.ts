@@ -17,10 +17,17 @@ function findVote(accountId: string, listId: string): TonightsVote {
   return vote;
 }
 
-/** Tonight's vote on a list. Read again each time the page is opened or comes back into sight. */
-export function useTonightsVote(accountId: string, listId: string): TonightsVote {
+/** Tonight's vote on a list as last read, for a place beside one that uses `useTonightsVote`. */
+export function useReadTonightsVote(accountId: string, listId: string): TonightsVote {
   const [tonight] = useState(() => findVote(accountId, listId));
   useSyncExternalStore(tonight.subscribe, tonight.getVersion, tonight.getVersion);
+
+  return tonight;
+}
+
+/** Tonight's vote on a list. Read again each time the page is opened or comes back into sight. */
+export function useTonightsVote(accountId: string, listId: string): TonightsVote {
+  const tonight = useReadTonightsVote(accountId, listId);
 
   useEffect(() => {
     const load = () => { if (!document.hidden) void tonight.load(); };

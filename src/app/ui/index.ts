@@ -5,6 +5,7 @@ export { Button, ButtonLink, buttonClasses, type ButtonLinkProps, type ButtonPro
 export { Card, type CardProps } from './card';
 export { cx } from './cx';
 export { EmptyState, type EmptyStateProps } from './empty-state';
+export { Menu, MenuGroup, MenuItem, type MenuItemProps, type MenuProps } from './menu';
 export { MovieCard, type MovieCardProps } from './movie-card';
 export { OpeningIndicator } from './opening-indicator';
 export { BackLink, PageHeader, type PageHeaderProps } from './page-header';

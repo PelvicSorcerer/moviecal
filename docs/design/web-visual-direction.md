@@ -192,6 +192,26 @@ Use it for every password box. It takes the same props as `TextField` except
 password** or **Hide password** for screen readers (only once JavaScript runs).
 Do not ask people to type a password twice.
 
+### Menu
+
+```tsx
+<Menu label="More">
+  <MenuItem onSelect={startRenaming}>Rename</MenuItem>
+  <MenuItem href="#invite">Invite people</MenuItem>
+</Menu>
+```
+
+A button that opens a list of actions, links and choices. It handles the arrow
+keys, Escape, a press beside it and where the focus goes.
+
+- Use it for what people need now and then. Keep the page's main action a button.
+- `checked` makes an item a choice, announced as chosen or not. `detail` is a
+  smaller line under it.
+- `MenuGroup` puts a line between groups. Its `label` is for screen readers;
+  `showLabel` shows it too.
+- `variant` and `className` style the button; `buttonRef` is for moving the focus
+  to it.
+
 ### Alert
 
 ```tsx
@@ -288,6 +308,9 @@ page the person is on so the back link returns there.
 - **Every list has the same page.** Personal, shared and view-only lists all use
   `WatchlistDetailClient`, with sorting and filtering from `WatchlistBrowser`.
   Add a new way to look at a list there, not on one kind of list.
+- **Little stands above the movies.** What people need now and then goes in the More
+  menu beside Add movies. A row above the card is only for a vote that is open or a
+  movie that is picked.
 - **Arranging a list** (`ArrangeList`) swaps the movie cards for short rows. Drag
   only by the handle, so that a finger anywhere else scrolls, and give every drag
   a button that does the same and an announcement of where the movie went.

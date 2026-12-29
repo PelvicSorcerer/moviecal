@@ -33,7 +33,7 @@ export function WatchedSwitch({
     <div
       role="group"
       aria-label="Movies to show"
-      className="flex w-full gap-1 rounded-lg border border-line p-1 sm:w-auto"
+      className="flex w-full gap-1 rounded-lg border border-line p-1 sm:w-max"
     >
       {WATCHLIST_SHOWS.map((value) => (
         <button

@@ -9,6 +9,7 @@ import {
   buildWatchlistMovie,
   buildWatchlistSummary,
 } from './support';
+import { chooseFromMenu } from './support/menus';
 
 const leftTheaters = buildWatchlistItem({
   movie: buildWatchlistMovie(undefined, { theaterStatus: 'left' }),
@@ -379,7 +380,7 @@ describe('WatchlistDetailClient', () => {
       />,
     );
 
-    fireEvent.click(screen.getByRole('button', { name: 'Rename' }));
+    chooseFromMenu('Rename', 'More');
     fireEvent.change(screen.getByLabelText('List name'), {
       target: { value: 'Saturday movie night' },
     });
@@ -423,7 +424,7 @@ describe('WatchlistDetailClient', () => {
       />,
     );
 
-    fireEvent.click(screen.getByRole('button', { name: 'Rename' }));
+    chooseFromMenu('Rename', 'More');
     fireEvent.change(screen.getByLabelText('List name'), {
       target: { value: 'Hijacked name' },
     });
@@ -440,33 +441,21 @@ describe('WatchlistDetailClient', () => {
     expect(refresh).not.toHaveBeenCalled();
   });
 
-  it('hides the rename control for a personal watchlist', () => {
+  it.each([
+    ['the owner of a shared list', { kind: 'shared' }, '#invite', ['Rename', 'Invite people', 'Import a list']],
+    ['an editor', { kind: 'shared' }, undefined, ['Rename', 'Import a list']],
+    ['one’s own list', { kind: 'personal' }, undefined, ['Import a list']],
+    ['someone who can only view it', { canEdit: false, kind: 'shared' }, undefined, null],
+  ] as const)('offers under More what %s can do', (_who, summary, inviteHref, offered) => {
     render(
       <WatchlistDetailClient
-        initialItems={[]}
-        watchlist={buildWatchlistSummary({
-          canEdit: true,
-          kind: 'personal',
-          name: 'My watchlist',
-        })}
+        initialItems={[buildWatchlistItem()]}
+        inviteHref={inviteHref}
+        watchlist={buildWatchlistSummary(summary)}
       />,
     );
-
-    expect(screen.queryByRole('button', { name: 'Rename' })).toBeNull();
-  });
-
-  it('hides the rename control for a read-only shared membership', () => {
-    render(
-      <WatchlistDetailClient
-        initialItems={[]}
-        watchlist={buildWatchlistSummary({
-          canEdit: false,
-          kind: 'shared',
-          name: 'Curated picks',
-        })}
-      />,
-    );
-
-    expect(screen.queryByRole('button', { name: 'Rename' })).toBeNull();
+    const more = screen.queryByRole('button', { name: 'More' });
+    if (more) fireEvent.click(more);
+    expect(more && screen.getAllByRole('menuitem').map(({ textContent }) => textContent)).toEqual(offered);
   });
 });

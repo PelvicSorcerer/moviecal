@@ -36,7 +36,6 @@ import {
   type WatchlistMemberProfile,
 } from '../../../lib/watchlist';
 import { Alert, PageHeader } from '../../ui';
-import { TonightRow } from '../tonight/tonight-row';
 import { WatchlistDetailClient } from '../watchlist-detail-client';
 import { SharedWatchlistPageClient } from './shared-watchlist-page-client';
 
@@ -212,7 +211,7 @@ export default async function WatchlistDetailPage({
         inviteHref={ownerCanManage ? '#invite' : undefined}
         onlyOwnerCanChangeOrder={detail.listOrder.onlyOwnerCanChange}
         showtimesEnabled={areShowtimesConfigured()}
-        tonight={canVote ? <TonightRow accountId={user.id} listId={watchlistId} /> : undefined}
+        voterId={canVote ? user.id : undefined}
         watchlist={detail.watchlist}
       />
 

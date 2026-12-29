@@ -1,4 +1,4 @@
-import { useEffect, useEffectEvent, useRef, useState } from 'react';
+import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from 'react';
 
 import type {
   ChangeableOrder,
@@ -52,6 +52,7 @@ export function WatchlistBrowser({
   order,
   orders,
   showtimesEnabled,
+  tonightButton,
   view,
   watched,
 }: {
@@ -70,6 +71,8 @@ export function WatchlistBrowser({
   order: ListOrderEditor;
   orders: OrderStates;
   showtimesEnabled?: boolean;
+  /** The way to tonight's vote while there is none. */
+  tonightButton?: ReactNode;
   view: WatchlistView;
   watched: WatchedMoviesState;
 }) {
@@ -114,6 +117,7 @@ export function WatchlistBrowser({
     watched.settle();
     setAsksFor(null);
     if (arranging) onStopArranging();
+    if (view.filter !== 'all') onViewChange({ ...view, filter: 'all' });
     setHelping(next);
   }
 
@@ -140,21 +144,33 @@ export function WatchlistBrowser({
     }
   }
 
+  const watchedNote = kind === 'shared' ? (
+    <p className="-mt-1 px-4 pb-4 text-sm text-muted sm:px-6">Only you can see what you’ve watched.</p>
+  ) : null;
+
   if (shownItems.length === 0) {
-    return <WatchedEmptyState className="border-t border-line" show={view.show} />;
+    return (
+      <>
+        {view.show === 'watched' ? watchedNote : <div className="px-4 pb-2 empty:hidden sm:px-6">{tonightButton}</div>}
+        <WatchedEmptyState className="border-t border-line" show={view.show} />
+      </>
+    );
   }
 
   // Watched keeps its own order, most recently watched first.
   if (view.show === 'watched') {
     return (
-      <WatchlistMovies
-        className="px-4 sm:px-6"
-        isRemoving={isRemoving}
-        items={shownItems}
-        listHref={listHref}
-        onRemove={onRemove}
-        watched={watched}
-      />
+      <>
+        {watchedNote}
+        <WatchlistMovies
+          className="px-4 sm:px-6"
+          isRemoving={isRemoving}
+          items={shownItems}
+          listHref={listHref}
+          onRemove={onRemove}
+          watched={watched}
+        />
+      </>
     );
   }
 
@@ -283,21 +299,17 @@ export function WatchlistBrowser({
               label="Filter movies"
               value={view.filter}
               onChange={(event) => onViewChange({ ...view, filter: event.target.value as WatchlistView['filter'] })}
-              hint={view.filter === 'all'
-                ? undefined
-                : 'A movie counts as released from its release date. Movies with no release date only show under All.'}
             >
               <option value="all">All</option>
               <option value="upcoming">Upcoming</option>
               <option value="released">Released</option>
             </Select>
           </div>
-          {changeableOrder || offersHelp ? (
+          {changeableOrder || offersHelp || tonightButton ? (
             <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
               {changeableOrder ? (
                 <Button
                   className="w-full sm:w-auto"
-                  disabled={view.filter !== 'all'}
                   onClick={() => onStartArranging(changeableOrder)}
                 >
                   Change order
@@ -306,15 +318,12 @@ export function WatchlistBrowser({
               {offersHelp ? (
                 <Button
                   className="w-full sm:w-auto"
-                  disabled={view.filter !== 'all'}
                   onClick={() => (helpable.length > 1 ? setAsksFor('help') : startHelping(helpable[0]))}
                 >
                   Help me order
                 </Button>
               ) : null}
-              {view.filter !== 'all' ? (
-                <p className="text-sm text-muted">Choose All to move movies.</p>
-              ) : null}
+              {tonightButton}
             </div>
           ) : null}
           {shownOrder === 'list' && onlyOwnerCanChangeOrder && !orders.list.canChange ? (
@@ -351,6 +360,11 @@ export function WatchlistBrowser({
             }
           />
         </div>
+      ) : null}
+      {view.filter !== 'all' ? (
+        <p className="border-t border-line p-4 text-sm text-muted sm:px-6">
+          A movie counts as released from its release date. Movies with no release date only show under All.
+        </p>
       ) : null}
     </>
   );

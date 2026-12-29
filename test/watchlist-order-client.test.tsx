@@ -223,13 +223,24 @@ it('asks before clearing the order for everyone on a shared list', async () => {
   expect(headings()).toBe('Left theaters A B');
 });
 
-it('arranges only while the filter is All, and says why', () => {
+it.each(['Change order', 'Help me order'])('shows all movies again for "%s" while a filter is on', (action) => {
   render(page({ initialItems: build('AB', 'BA') }));
   fireEvent.change(screen.getByLabelText('Filter movies'), { target: { value: 'upcoming' } });
-
   expect(headings()).toBe('B A');
-  expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Change order' }).disabled).toBe(true);
-  expect(screen.getByText('Choose All to move movies.')).toBeTruthy();
+  expect(screen.getByText(/^A movie counts as released/)).toBeTruthy();
+
+  press(action);
+  expect(window.location.search).toBe('');
+  expect(screen.queryByText(/^A movie counts as released/)).toBeNull();
+  press(action === 'Change order' ? 'Done' : 'Stop');
+  expect(screen.getByLabelText<HTMLSelectElement>('Filter movies').value).toBe('all');
+});
+
+it('has the note about release dates also when the filter leaves no movies', () => {
+  render(page({}));
+  fireEvent.change(screen.getByLabelText('Filter movies'), { target: { value: 'released' } });
+  expect(screen.getByText('No movies match this filter')).toBeTruthy();
+  expect(screen.getByText(/^A movie counts as released/)).toBeTruthy();
 });
 
 it('puts a watched movie back in its place on Undo', async () => {
