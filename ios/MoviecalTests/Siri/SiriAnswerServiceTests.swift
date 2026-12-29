@@ -13,7 +13,7 @@ final class SiriAnswerServiceTests: XCTestCase {
     /// Replies by path after `/api/v1/`.
     private var replies: [String: (Int, String)] = [:]
 
-    private typealias Film = (id: Int, title: String, date: String?, watched: Bool)
+    private typealias Film = (id: Int, title: String, date: String?, watched: Bool, place: Int?)
 
     override func setUp() async throws {
         authClient = MockSupabaseAuthClient()
@@ -54,8 +54,8 @@ final class SiriAnswerServiceTests: XCTestCase {
         try? FileManager.default.removeItem(at: storeURL)
     }
 
-    private func film(_ id: Int, _ title: String, _ date: String?, watched: Bool = false) -> Film {
-        (id, title, date, watched)
+    private func film(_ id: Int, _ title: String, _ date: String?, watched: Bool = false, at place: Int? = nil) -> Film {
+        (id, title, date, watched, place)
     }
 
     private func facts(_ film: Film) -> String {
@@ -75,6 +75,7 @@ final class SiriAnswerServiceTests: XCTestCase {
             let items = films.map { film in
                 let watched = film.watched ? #""2026-12-02T00:00:00Z""# : "null"
                 return #"{"id":"i\#(film.id)","addedAt":"2026-12-0\#(film.id)T00:00:00Z","watchedAt":\#(watched),"#
+                    + #""listPlace":\#(film.place.map { #"{"position":\#($0)}"# } ?? "null"),"#
                     + #""movie":{"id":\#(film.id),\#(facts(film))}}"#
             }
             replies["watchlists/\(id)"] = (200, #"{"watchlist":\#(list),"items":[\#(items.joined(separator: ","))],\#(page)}"#)
@@ -182,6 +183,34 @@ final class SiriAnswerServiceTests: XCTestCase {
         let answer = try await answers.whatsOn()
 
         XCTAssertEqual(answer.spoken, "There are 2 movies to watch on your MovieCal watchlist: Alien and Next Year.")
+    }
+
+    func testAnArrangedListIsReadInItsOwnOrder() async throws {
+        stub(horror: [
+            film(1, "Third", nil, at: 9), film(2, "Waiting", nil), film(3, "First", nil, at: 2),
+            film(4, "Seen", nil, watched: true, at: 1), film(5, "Second", nil, at: 5), film(6, "Fourth", nil, at: 11),
+        ])
+
+        let answer = try await answers.whatsOn(listID: "h")
+
+        XCTAssertEqual(
+            answer.spoken, "There are 5 movies to watch on the list Horror. The first are First, Second, and Third."
+        )
+        XCTAssertEqual(answer.lines.map(\.title), ["First", "Second", "Third", "Fourth", "Waiting"])
+    }
+
+    func testAMovieNobodyPlacedIsNeverCalledFirst() async throws {
+        stub(personal: [film(1, "Heat", nil, at: 1), film(2, "Alien", nil), film(3, "Jaws", nil)])
+        let short = try await answers.whatsOn()
+        XCTAssertEqual(
+            short.spoken,
+            "There are 3 movies to watch on your MovieCal watchlist. The first is Heat. Not placed yet: Alien and Jaws."
+        )
+
+        // Every movie with a place has been watched, so nothing on the list comes first.
+        stub(personal: [film(1, "Heat", nil, watched: true, at: 1), film(2, "Alien", nil), film(3, "Jaws", nil)])
+        let unplaced = try await answers.whatsOn()
+        XCTAssertEqual(unplaced.spoken, "There are 2 movies to watch on your MovieCal watchlist: Jaws and Alien.")
     }
 
     func testAnEmptyListAndAllWatchedEachSaySo() async throws {
