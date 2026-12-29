@@ -1,6 +1,6 @@
 import { WatchlistInputError, WatchlistNotFoundError } from './errors';
 import { readId } from '../friends/read-id';
-import type { ListedWatchlistItem, OrderTarget, WatchlistDetail, WatchlistRepository } from './types';
+import type { ListedWatchlistItem, ListOrderState, OrderTarget, WatchlistRepository } from './types';
 
 /** The most movies one request can place. */
 export const MAX_ITEMS_PLACED_AT_ONCE = 1000;
@@ -10,7 +10,7 @@ export const MAX_ITEMS_PLACED_AT_ONCE = 1000;
  * person's, then soonest first. Never everyone's order.
  */
 export function findOpeningOrder(
-  { listOrder, ownOrder }: Pick<WatchlistDetail, 'listOrder' | 'ownOrder'>,
+  { listOrder, ownOrder }: Record<'listOrder' | 'ownOrder', Pick<ListOrderState, 'arranged'>>,
 ): 'list' | 'own' | 'soonest' {
   if (listOrder.arranged) return 'list';
 
@@ -148,4 +148,24 @@ export async function clearListOrder(args: ListOrderTarget): Promise<void> {
     order: args.order,
     watchlistId: readPathId(args.watchlistId, 'Watchlist'),
   });
+}
+
+/**
+ * Sets the owner's choice: whether only they can change the list's own order, or
+ * everyone who can edit the list. For the owner of a shared list. Safe to repeat, and
+ * the order stays as it is.
+ */
+export async function setListOrderOwnerOnly(args: {
+  /** Unchecked. */
+  onlyOwnerCanChange: unknown;
+  repository: WatchlistRepository;
+  watchlistId: string;
+}): Promise<void> {
+  const watchlistId = readPathId(args.watchlistId, 'Watchlist');
+
+  if (typeof args.onlyOwnerCanChange !== 'boolean') {
+    throw new WatchlistInputError('onlyOwnerCanChange must be true or false.');
+  }
+
+  await args.repository.setListOrderOwnerOnly({ onlyOwner: args.onlyOwnerCanChange, watchlistId });
 }

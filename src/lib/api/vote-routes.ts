@@ -1,12 +1,14 @@
-import { NextResponse } from 'next/server';
+import { NextResponse, after } from 'next/server';
 
 import { resolveBearerIdentity } from '../auth/bearer-identity';
 import { FriendsError } from '../friends';
+import { sendVoteNews } from '../notifications/send-vote-news';
 import { createServerSupabaseServiceRoleClient, type ServerSupabaseClient } from '../supabase/server';
 import { createSupabaseVoteRepository } from '../supabase/watchlist-vote';
 import {
   VoteError, addMoreMovies, chooseForOnePhone, endVote, finishVote, getPick, getVote, listPeople,
-  saveAnswers, setOwnName, setPick, startVote, type VoteRepository,
+  saveAnswers, setOwnName, setPick, startVote, voteNews, type VoteNews,
+  type VoteRepository,
 } from '../watchlist-vote';
 import { readBodyFields } from './friends';
 import { apiError, handleDomainError } from './response';
@@ -15,6 +17,15 @@ type Operation = (repository: VoteRepository) => Promise<NextResponse>;
 type Handler<R, P> = (request: R, context: { params: Promise<P> }) => Promise<NextResponse>;
 type OnList = { watchlistId: string };
 type OnVote = OnList & { voteId: string };
+
+/** Tells people on their phones once the request has been answered. Never fails. */
+function notifyLater(news: VoteNews | null): void {
+  try {
+    if (news) after(() => sendVoteNews(news));
+  } catch (error) {
+    console.error('Could not schedule notifications about a vote.', error);
+  }
+}
 
 /** `userClient` must be signed in as the person the request comes from. */
 export async function answerVotes(
@@ -57,8 +68,18 @@ export function createVoteRoutes<R extends Request>(
 
       return new NextResponse(null, { status: 204 });
     }),
-    finish: route<OnVote>(async (args) => NextResponse.json({ vote: await finishVote(args) })),
-    more: route<OnVote>(async (args) => NextResponse.json(await addMoreMovies(args))),
+    finish: route<OnVote>(async (args) => {
+      const { openedResult, vote } = await finishVote(args);
+      if (openedResult) notifyLater(voteNews('vote-finished', vote));
+
+      return NextResponse.json({ vote });
+    }),
+    more: route<OnVote>(async (args) => {
+      const answer = await addMoreMovies(args);
+      if (answer.added) notifyLater(voteNews('vote-more', answer.vote));
+
+      return NextResponse.json(answer);
+    }),
     people: route<OnList>(async (args) => NextResponse.json({ people: await listPeople(args) })),
     pick: route<OnList>(async (args) => NextResponse.json({ pick: await getPick(args) })),
     setName: route<OnList>(async ({ body: { name }, ...args }) =>
@@ -67,6 +88,7 @@ export function createVoteRoutes<R extends Request>(
       NextResponse.json({ pick: await setPick({ ...args, tmdbId }) })),
     start: route<OnList>(async ({ body: { memberIds }, ...args }) => {
       const answer = await startVote({ ...args, memberIds });
+      if (answer.started) notifyLater(voteNews('vote-started', answer.vote));
 
       return NextResponse.json(answer, { status: answer.started ? 201 : 200 });
     }),

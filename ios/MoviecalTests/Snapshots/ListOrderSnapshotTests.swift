@@ -2,12 +2,12 @@ import SwiftUI
 import XCTest
 @testable import Moviecal
 
-/// A list in its own order. An extension, so the lane without a simulator skips
-/// these with the other snapshots.
+/// A list in its own order, and while it is being arranged. An extension, so the
+/// lane without a simulator skips these with the other snapshots.
 extension AppShellSnapshotTests {
     private func orderedList(
         _ kind: WatchlistSummary.Kind = .personal, placed: Int = 3, canChange: Bool = true,
-        filter: WatchlistFilter = .all
+        filter: WatchlistFilter = .all, isArranging: Bool = false
     ) -> some View {
         let movies = [
             ("Paper Lanterns", "2027-02-05"), ("Autumn Road", "2026-10-02"), ("The Night Train", "2026-12-18"),
@@ -30,6 +30,7 @@ extension AppShellSnapshotTests {
                 state: .loaded(WatchlistDetail(watchlist: list, items: items, canChangeOrder: canChange)),
                 onRetry: {},
                 arrangement: WatchlistArrangement(sort: .custom, filter: filter),
+                isArranging: isArranging,
                 today: "2026-12-28"
             )
             .navigationTitle(kind == .shared ? "Movie Night" : "My Watchlist")
@@ -44,6 +45,16 @@ extension AppShellSnapshotTests {
         assertSnapshot(
             of: orderedList(.shared).dynamicTypeSize(.accessibility5), named: "Order-Custom-LargeText",
             size: CGSize(width: 390, height: 2400)
+        )
+    }
+
+    func testArrangingSnapshots() {
+        assertSnapshot(of: orderedList(isArranging: true), named: "Order-Arranging")
+        assertSnapshot(of: orderedList(isArranging: true).preferredColorScheme(.dark), named: "Order-Arranging-Dark")
+        assertSnapshot(of: orderedList(placed: 0, isArranging: true), named: "Order-Arranging-NothingPlaced")
+        assertSnapshot(
+            of: orderedList(placed: 0, isArranging: true).dynamicTypeSize(.accessibility5),
+            named: "Order-Arranging-LargeText", size: CGSize(width: 390, height: 2400)
         )
     }
 }

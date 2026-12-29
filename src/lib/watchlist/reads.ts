@@ -7,6 +7,7 @@ import type {
   ListedWatchlistItem,
   ListOrderState,
   ListPlace,
+  OwnerControlledOrderState,
   WatchlistItem,
   WatchlistKind,
   WatchlistMembershipRole,
@@ -38,7 +39,7 @@ export interface AuthorizedWatchlistDetailPage {
   items: AuthorizedWatchlistItem[];
   /** The three orders are about the whole list, not only this page of it. */
   everyonesOrder: EveryonesOrderState | null;
-  listOrder: ListOrderState;
+  listOrder: OwnerControlledOrderState;
   ownOrder: ListOrderState;
   page: PageMetadata;
   watchlist: AuthorizedWatchlistView;

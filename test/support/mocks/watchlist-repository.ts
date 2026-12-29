@@ -68,6 +68,10 @@ export function createWatchlistRepository(
     async canChangeListOrder() {
       return true;
     },
+    async isListOrderOwnerOnly() {
+      return false;
+    },
+    async setListOrderOwnerOnly() {},
     async listOwnPlaces() {
       return {};
     },

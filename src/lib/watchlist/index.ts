@@ -9,6 +9,7 @@ export {
   WatchlistInputError,
   WatchlistNotFoundError,
   WatchlistOrderChangedError,
+  WatchlistOrderOwnerOnlyError,
 } from './errors';
 export {
   addPersonalWatchlistItem,
@@ -29,6 +30,7 @@ export {
   findOpeningOrder,
   placeItemInListOrder,
   placeItemsLastInListOrder,
+  setListOrderOwnerOnly,
   sortByEveryonesOrder,
   sortByListOrder,
   sortByOwnOrder,
@@ -91,6 +93,7 @@ export type {
   EveryonesOrderState,
   ListedWatchlistItem,
   ListOrderState,
+  OwnerControlledOrderState,
   ListPlace,
   MovieListState,
   OrderTarget,

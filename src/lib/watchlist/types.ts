@@ -62,6 +62,12 @@ export interface ListOrderState {
   canChange: boolean;
 }
 
+/** The list's own order, whose owner decides who can change it. */
+export interface OwnerControlledOrderState extends ListOrderState {
+  /** The owner's choice. False is everyone who can edit the list, and always so on a personal list. */
+  onlyOwnerCanChange: boolean;
+}
+
 /**
  * How many people's orders everyone's order is made from, and how many people are on
  * the list. Never who.
@@ -309,6 +315,13 @@ export interface WatchlistRepository {
    * client: the database decides who may.
    */
   canChangeListOrder(watchlistId: string): Promise<boolean>;
+  /** Whether the owner keeps changes to the list's order to themselves. False when the person can't see the list. */
+  isListOrderOwnerOnly(watchlistId: string): Promise<boolean>;
+  /**
+   * Throws `WatchlistAccessError` for anyone but the owner, also when there is no such
+   * list, and `WatchlistInputError` for a list that isn't shared.
+   */
+  setListOrderOwnerOnly(args: { onlyOwner: boolean; watchlistId: string }): Promise<void>;
   /** The user's own places on a list, keyed by item id. */
   listOwnPlaces(userId: string, watchlistId: string): Promise<Record<string, ListPlace>>;
   /**
@@ -320,7 +333,8 @@ export interface WatchlistRepository {
   ): Promise<(EveryonesOrderState & { itemIds: string[] }) | null>;
   /**
    * The four that change an order throw `WatchlistAccessError` for someone who can't
-   * change it, also when there is no such list. Placing and unplacing throw
+   * change it, also when there is no such list. It is a `WatchlistOrderOwnerOnlyError`
+   * when the owner's choice is why. Placing and unplacing throw
    * `WatchlistNotFoundError` for a movie that isn't on the list.
    */
   clearListOrder(target: OrderTarget): Promise<void>;
@@ -347,7 +361,7 @@ export interface WatchlistDetail {
   /** Null while fewer than two people on the list have an order of their own. */
   everyonesOrder: EveryonesOrderState | null;
   items: ListedWatchlistItem[];
-  listOrder: ListOrderState;
+  listOrder: OwnerControlledOrderState;
   /** The signed-in person's. They can keep one only on a shared list. */
   ownOrder: ListOrderState;
   watchlist: WatchlistSummary;

@@ -2,8 +2,10 @@ import type { PostgrestSingleResponse } from '@supabase/supabase-js';
 
 import {
   WatchlistAccessError,
+  WatchlistInputError,
   WatchlistNotFoundError,
   WatchlistOrderChangedError,
+  WatchlistOrderOwnerOnlyError,
   type ListPlace,
   type OrderTarget,
   type WatchlistRepository,
@@ -15,11 +17,19 @@ import { throwSupabaseError } from './shared';
 /** Makes one call, and turns the database's refusals into the domain's. */
 async function callOrderFunction<T>(
   query: () => PromiseLike<PostgrestSingleResponse<T>>,
+  /** What to say for a code that means the request can't be right. */
+  inputErrors: Partial<Record<string, string>> = {},
 ): Promise<T> {
   const { data, error } = await retryWhenBusy(query);
 
   if (!error) {
     return data;
+  }
+
+  const inputError = inputErrors[error.code];
+
+  if (inputError) {
+    throw new WatchlistInputError(inputError);
   }
 
   switch (error.code) {
@@ -55,7 +65,47 @@ const FUNCTIONS = {
  * functions go by who that is, and refuse the service role.
  */
 export function createListOrderAggregate({ userClient }: { userClient: ServerSupabaseClient }) {
+  async function isListOrderOwnerOnly(watchlistId: string): Promise<boolean> {
+    // Row level security shows the row only to the people on the list.
+    const { data, error } = await userClient
+      .from('watchlists')
+      .select('only_owner_orders')
+      .eq('id', watchlistId)
+      .maybeSingle();
+
+    if (error) {
+      throwSupabaseError(error);
+    }
+
+    return data?.only_owner_orders ?? false;
+  }
+
+  /** The database refuses alike whatever the reason, so this looks up whether it is the owner's choice. */
+  async function changeOrder<T>(
+    { order, watchlistId }: OrderTarget,
+    query: () => PromiseLike<PostgrestSingleResponse<T>>,
+  ): Promise<T> {
+    try {
+      return await callOrderFunction(query);
+    } catch (error) {
+      if (order === 'list' && error instanceof WatchlistAccessError && await isListOrderOwnerOnly(watchlistId)) {
+        throw new WatchlistOrderOwnerOnlyError();
+      }
+
+      throw error;
+    }
+  }
+
   return {
+    isListOrderOwnerOnly,
+
+    async setListOrderOwnerOnly(args: { onlyOwner: boolean; watchlistId: string }): Promise<void> {
+      await callOrderFunction(() => userClient.rpc('set_only_owner_orders', {
+        only_owner: args.onlyOwner,
+        target_watchlist_id: args.watchlistId,
+      }), { 22023: 'Only a shared list has this choice.' });
+    },
+
     async canChangeListOrder(watchlistId: string): Promise<boolean> {
       const { data, error } = await userClient.rpc('can_change_list_order', {
         target_watchlist_id: watchlistId,
@@ -105,7 +155,7 @@ export function createListOrderAggregate({ userClient }: { userClient: ServerSup
       itemId: string;
       roughly: boolean;
     }): Promise<void> {
-      await callOrderFunction(() => userClient.rpc(FUNCTIONS[args.order].place, {
+      await changeOrder(args, () => userClient.rpc(FUNCTIONS[args.order].place, {
         after_item_id: args.afterItemId,
         roughly: args.roughly,
         target_item_id: args.itemId,
@@ -114,21 +164,21 @@ export function createListOrderAggregate({ userClient }: { userClient: ServerSup
     },
 
     async placeItemsLastInListOrder(args: OrderTarget & { itemIds: string[] }): Promise<number> {
-      return callOrderFunction(() => userClient.rpc(FUNCTIONS[args.order].placeLast, {
+      return changeOrder(args, () => userClient.rpc(FUNCTIONS[args.order].placeLast, {
         target_item_ids: args.itemIds,
         target_watchlist_id: args.watchlistId,
       }));
     },
 
     async unplaceItemInListOrder(args: OrderTarget & { itemId: string }): Promise<void> {
-      await callOrderFunction(() => userClient.rpc(FUNCTIONS[args.order].unplace, {
+      await changeOrder(args, () => userClient.rpc(FUNCTIONS[args.order].unplace, {
         target_item_id: args.itemId,
         target_watchlist_id: args.watchlistId,
       }));
     },
 
     async clearListOrder(args: OrderTarget): Promise<void> {
-      await callOrderFunction(() => userClient.rpc(FUNCTIONS[args.order].clear, {
+      await changeOrder(args, () => userClient.rpc(FUNCTIONS[args.order].clear, {
         target_watchlist_id: args.watchlistId,
       }));
     },

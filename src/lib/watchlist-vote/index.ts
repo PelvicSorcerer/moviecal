@@ -4,10 +4,11 @@ import { mapWatchlistMovieRow, toUtcIsoString } from '../watchlist';
 import { VoteError, listNotFound, tryAgain, voteOver } from './errors';
 import { chooseMovies, rankMovies, toOfferedMovie } from './movies';
 import type {
-  ListPerson, OfferedMovie, PickView, StoredVote, VoteAnswer, VoteRepository, VoteView,
+  ListPerson, MoviePlace, OfferedMovie, PickView, StoredVote, VoteAnswer, VoteRepository, VoteView,
 } from './types';
 
 export { VoteError } from './errors';
+export { voteNews, type VoteNews } from './news';
 export type * from './types';
 
 /** `repository` acts for the person who is asking. */
@@ -35,13 +36,21 @@ function requireListId({ watchlistId }: OnList): string {
   return id;
 }
 
-async function toView(repository: VoteRepository, vote: StoredVote): Promise<VoteView> {
-  const rows = new Map((await repository.listMovies(vote.movies.map(({ movieId }) => movieId)))
-    .map((row) => [row.id, row]));
+/** The movies keep the order they were offered in. Their places are as they are now. */
+async function toView(
+  repository: VoteRepository,
+  listId: string,
+  vote: StoredVote,
+): Promise<VoteView> {
+  const [found, places] = await Promise.all([
+    repository.listMovies(vote.movies.map(({ movieId }) => movieId)),
+    vote.movies.length > 0 ? repository.listPlaces(listId) : new Map<number, MoviePlace>(),
+  ]);
+  const rows = new Map(found.map((row) => [row.id, row]));
   const movies = vote.movies.flatMap(({ movieId, totals, yourAnswer }) => {
     const row = rows.get(movieId);
 
-    return row ? [{ offered: toOfferedMovie(row), totals, yourAnswer }] : [];
+    return row ? [{ offered: toOfferedMovie(row, places), totals, yourAnswer }] : [];
   });
 
   return {
@@ -96,17 +105,20 @@ async function requireVoters(args: OnList & { memberIds: unknown }) {
   return { listId, me, memberIds };
 }
 
-/** Refuses when there is nothing left to offer. */
+/** The next movies to offer, and the places they were chosen by. Refuses when none are left. */
 async function requireMovies({ listId, memberIds, offeredTmdbIds, repository }: {
   listId: string;
   memberIds: string[];
   offeredTmdbIds: ReadonlySet<number>;
   repository: VoteRepository;
 }) {
-  const items = await repository.listItems(listId);
+  const [items, places] = await Promise.all([
+    repository.listItems(listId), repository.listPlaces(listId),
+  ]);
   const movies = chooseMovies({
     items,
     offeredTmdbIds,
+    places,
     watchedMovieIds: await repository.listWatchedMovieIds(
       listId, memberIds, items.flatMap(({ movie }) => movie?.id ?? []),
     ),
@@ -116,14 +128,15 @@ async function requireMovies({ listId, memberIds, offeredTmdbIds, repository }: 
     throw noMovies();
   }
 
-  return movies;
+  return { movies, places };
 }
 
 /** Tonight's vote on a list, or null when none is open. */
 export async function getVote(args: OnList): Promise<VoteView | null> {
-  const vote = await args.repository.readVote(requireListId(args));
+  const listId = requireListId(args);
+  const vote = await args.repository.readVote(listId);
 
-  return vote && toView(args.repository, vote);
+  return vote && toView(args.repository, listId, vote);
 }
 
 /** Starts a vote, or opens the one that is already going, whoever was asked this time. */
@@ -143,7 +156,9 @@ export async function startVote(
     throw nameRequired();
   }
 
-  const movies = await requireMovies({ listId, memberIds, offeredTmdbIds: new Set(), repository });
+  const { movies } = await requireMovies({
+    listId, memberIds, offeredTmdbIds: new Set(), repository,
+  });
   const started = await repository.start(
     listId, memberIds.filter((id) => id !== me.id), movies.map(({ id }) => id),
   );
@@ -170,9 +185,11 @@ export async function chooseForOnePhone(
     throw new VoteError('invalid_input', 'The movies offered so far must be a list of TMDb ids.');
   }
 
-  return (await requireMovies({
+  const { movies, places } = await requireMovies({
     listId, memberIds, offeredTmdbIds: new Set(offered), repository: args.repository,
-  })).map(toOfferedMovie);
+  });
+
+  return movies.map((row) => toOfferedMovie(row, places));
 }
 
 /** The list's open vote, if it is this one and the caller is in it. */
@@ -239,12 +256,17 @@ export async function saveAnswers(args: OnVote & { answers: unknown }): Promise<
   return requireCurrentView(args);
 }
 
-/** Says that the caller has answered everything. The result opens once everyone has. */
-export async function finishVote(args: OnVote): Promise<VoteView> {
-  const { id } = await requireVote(args);
+/**
+ * Says that the caller has answered everything. The result opens once everyone has.
+ * `openedResult` is whether that happened with this request, and never for a repeat.
+ */
+export async function finishVote(args: OnVote): Promise<{ openedResult: boolean; vote: VoteView }> {
+  const { id, people } = await requireVote(args);
   await args.repository.finish(id);
+  const vote = await requireCurrentView(args);
+  const hadFinished = people.some(({ finished, isYou }) => isYou && finished);
 
-  return requireCurrentView(args);
+  return { openedResult: vote.id === id && vote.everyoneFinished && !hadFinished, vote };
 }
 
 /**
@@ -258,7 +280,7 @@ export async function addMoreMovies(args: OnVote): Promise<{ added: boolean; vot
 
   if (vote.everyoneFinished) {
     const offered = await repository.listMovies(vote.movies.map(({ movieId }) => movieId));
-    const movies = await requireMovies({
+    const { movies } = await requireMovies({
       listId: requireListId(args),
       memberIds: vote.people.map(({ id }) => id),
       offeredTmdbIds: new Set(offered.map((row) => row.tmdb_id)),

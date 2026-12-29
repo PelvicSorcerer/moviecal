@@ -12,18 +12,21 @@ export interface ListPerson {
   name: string | null;
 }
 
-/** Where a movie is in an order that people made for the list. */
+/** Where a movie is in an order that people made for the list. Never in one person's own. */
 export interface MoviePlace {
   order: 'everyone' | 'list';
   /** 1 for the first. */
   position: number;
 }
 
+/** By movie id. A movie nobody placed isn't in it. */
+export type MoviePlaces = ReadonlyMap<number, MoviePlace>;
+
 /** A movie as a vote offers it. */
 export interface OfferedMovie {
   genres: string[];
   movie: WatchlistMovie;
-  /** Always null until votes use the list's orders (MOV-720). */
+  /** Null when the list has no order, or nobody placed this movie in it. */
   place: MoviePlace | null;
   runtimeMinutes: number | null;
 }
@@ -74,6 +77,11 @@ export interface VoteRepository {
   listItems(listId: string): Promise<WatchlistRow[]>;
   listMovies(movieIds: number[]): Promise<WatchlistMovieRow[]>;
   listPeople(listId: string): Promise<ListPerson[]>;
+  /**
+   * The places in the one order votes go by now: everyone's when the list has it, else
+   * the list's own, else none. Call it only for a list the person was found to be on.
+   */
+  listPlaces(listId: string): Promise<MoviePlaces>;
   /**
    * Which of these movies any of these people has watched, never who. Checks no
    * access, like `listItems`.
