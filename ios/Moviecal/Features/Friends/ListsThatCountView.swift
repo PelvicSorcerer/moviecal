@@ -10,7 +10,7 @@ struct ListsThatCountView: View {
         // Empty for a moment while the screen closes, once the circle is gone.
         if let lists = viewModel.lists[id] {
             ListsThatCountContentView(
-                circleName: viewModel.circles.count > 1 ? viewModel.circle(id)?.name : nil,
+                circleName: viewModel.isInSeveral ? viewModel.circle(id)?.name : nil,
                 lists: lists.lists,
                 isOn: lists.isOn,
                 loadFailed: lists.loadFailed,
