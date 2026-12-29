@@ -771,3 +771,22 @@ describe('own list order migration (MOV-728)', () => {
     expect(sql).not.toMatch(/target_user_id/);
   });
 });
+
+describe('list order owner choice migration (MOV-733)', () => {
+  const sql = readFileSync('supabase/migrations/20261229050000_mov_733_order_owner_choice.sql', 'utf8');
+
+  it('adds one column that starts with everyone, and replaces only the rule', () => {
+    expect(sql).not.toMatch(/^(drop|update|delete|truncate|insert)\b/im);
+    expect(sql.match(/(?<=^alter table public\.)\w+/gm)).toEqual(['watchlists']);
+    expect(sql.match(/add column .*/g)).toEqual(['add column only_owner_orders boolean not null default false,']);
+    expect(sql.match(/(?<=^create or replace function public\.)\w+/gm)).toEqual(['can_change_list_order']);
+  });
+
+  it('opens one function to signed-in people, and nothing on the table', () => {
+    expect(sql.match(/(?<=^create function public\.)\w+/gm)).toEqual(['set_only_owner_orders']);
+    expect(sql).toMatch(/^revoke all on function public\.set_only_owner_orders\(uuid, boolean\)\nfrom public, anon, authenticated, service_role;$/m);
+    expect(sql.match(/^grant .*$/gm))
+      .toEqual(['grant execute on function public.set_only_owner_orders(uuid, boolean) to authenticated;']);
+    expect(sql.match(/^set search_path = ''$/gm)).toHaveLength(2);
+  });
+});

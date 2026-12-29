@@ -1,7 +1,8 @@
 /**
  * MOV-715: two people on a shared list choose names, get movies to vote on and pick one
- * through the v1 routes, against a real database. MOV-745: they vote. MOV-720: the movies
- * come in the orders people made for the list.
+ * through the v1 routes, against a real database. MOV-745: they vote.
+ * MOV-719: each step reaches the phones it should. Apple is stubbed.
+ * MOV-720: the movies come in the orders people made for the list.
  *
  * Lane: real-stack (npm run lane:real-stack)
  */
@@ -9,6 +10,12 @@ import { randomInt, randomUUID } from 'node:crypto';
 
 import { createClient } from '@supabase/supabase-js';
 import { afterAll, beforeAll, expect, it } from 'vitest';
+
+const push = vi.hoisted(() => ({ after: vi.fn(), sendPushes: vi.fn() }));
+vi.mock('next/server', async (load) => ({ ...await load<object>(), after: push.after }));
+vi.mock('../src/lib/notifications/apple-push', () => ({
+  getProviderToken: () => 'provider-token', sendPushes: push.sendPushes,
+}));
 
 import * as onePhone from '../src/app/api/v1/watchlists/[watchlistId]/one-phone-vote/route';
 import * as me from '../src/app/api/v1/watchlists/[watchlistId]/people/me/route';
@@ -50,6 +57,21 @@ async function call(person: Person, handler: Handler, body?: unknown, voteId = '
   }
 
   return { body: text ? JSON.parse(text) : null, status: response.status };
+}
+
+/** Lets the server send what it has to, and returns which phones got what. */
+async function pushesSent(): Promise<string[]> {
+  const sent: string[] = [];
+  push.sendPushes.mockImplementation(async (pushes) => pushes.map(
+    ({ deviceToken, payload }: { deviceToken: string; payload: { kind: string; watchlistId: string } }) => {
+      expect(payload.watchlistId).toBe(listId);
+      sent.push(`${payload.kind} ${deviceToken}`);
+      return { status: 200 };
+    },
+  ));
+  for (const [send] of push.after.mock.calls.splice(0)) await send();
+
+  return sent.sort();
 }
 
 const offered = (movies: Array<{ movie: { tmdbId: number } }>) =>
@@ -137,6 +159,12 @@ it('runs a whole vote by two people', async () => {
   expect(offered(started.body.vote.movies)).toEqual([0, 2, 3, 4, 5, 6, 7, 8]);
   expect(started.body.vote.movies[0]).toMatchObject({ genres: ['Drama'], runtimeMinutes: 100, yourAnswer: null });
   const voteId = started.body.vote.id;
+  // Hexadecimal, and no other test's.
+  const [anaPhone, benPhone] = [ana, ben].map(({ id }) => id.replaceAll('-', ''));
+  expect((await admin.from('push_devices').insert([
+    { token: anaPhone, user_id: ana.id }, { token: benPhone, user_id: ben.id },
+  ])).error).toBeNull();
+  expect(await pushesSent()).toEqual([`vote-started ${benPhone}`]);
   expect(await call(ben, vote.POST, { memberIds: [] })).toMatchObject({
     body: { started: false, vote: { id: voteId } }, status: 200,
   });
@@ -147,6 +175,7 @@ it('runs a whole vote by two people', async () => {
   await call(ben, answers.PUT, sameAnswer([0, 2, 3, 4, 5, 6, 7, 8], 'yes'), voteId);
   const nothing = await call(ben, finish.PUT, undefined, voteId);
   expect(nothing.body.vote.result.nothingSuitsEveryone).toBe(true);
+  expect(await pushesSent()).toEqual([`vote-finished ${anaPhone}`]);
   expect((await call(ben, answers.PUT, sameAnswer([0], 'no'), voteId)).body.code).toBe('answers_closed');
 
   // One more is left: the last one isn't out yet.
@@ -154,6 +183,7 @@ it('runs a whole vote by two people', async () => {
   expect(added.body).toMatchObject({ added: true, vote: { result: null } });
   expect(offered(added.body.vote.movies)).toEqual([0, 2, 3, 4, 5, 6, 7, 8, 9]);
   expect((await call(ana, more.POST, undefined, voteId)).body.added).toBe(false);
+  expect(await pushesSent()).toEqual([`vote-more ${anaPhone}`]);
   for (const person of [ana, ben]) {
     await call(person, answers.PUT, sameAnswer([9], 'fine'), voteId);
     await call(person, finish.PUT, undefined, voteId);

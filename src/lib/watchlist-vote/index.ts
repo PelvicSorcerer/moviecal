@@ -8,6 +8,7 @@ import type {
 } from './types';
 
 export { VoteError } from './errors';
+export { voteNews, type VoteNews } from './news';
 export type * from './types';
 
 /** `repository` acts for the person who is asking. */
@@ -255,12 +256,17 @@ export async function saveAnswers(args: OnVote & { answers: unknown }): Promise<
   return requireCurrentView(args);
 }
 
-/** Says that the caller has answered everything. The result opens once everyone has. */
-export async function finishVote(args: OnVote): Promise<VoteView> {
-  const { id } = await requireVote(args);
+/**
+ * Says that the caller has answered everything. The result opens once everyone has.
+ * `openedResult` is whether that happened with this request, and never for a repeat.
+ */
+export async function finishVote(args: OnVote): Promise<{ openedResult: boolean; vote: VoteView }> {
+  const { id, people } = await requireVote(args);
   await args.repository.finish(id);
+  const vote = await requireCurrentView(args);
+  const hadFinished = people.some(({ finished, isYou }) => isYou && finished);
 
-  return requireCurrentView(args);
+  return { openedResult: vote.id === id && vote.everyoneFinished && !hadFinished, vote };
 }
 
 /**

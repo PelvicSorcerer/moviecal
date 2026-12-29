@@ -1,14 +1,18 @@
-/** MOV-715: names, movies for a vote on one phone, tonight's vote (MOV-745) and tonight's pick, on /api/v1 and on the website's routes. */
+/** MOV-715: names, movies for a vote on one phone, tonight's vote (MOV-745), who is told about it (MOV-719) and tonight's pick, on /api/v1 and on the website's routes. */
 import { NextRequest } from 'next/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { LIST, createVotesWorld, votableMovie } from './support/mocks/votes-world';
 
 const mocks = vi.hoisted(() => ({
+  after: vi.fn(),
+  sendVoteNews: vi.fn(),
   createSupabaseVoteRepository: vi.fn(),
   resolveAuthTokensWithClient: vi.fn(),
 }));
 
+vi.mock('next/server', async (load) => ({ ...await load<object>(), after: mocks.after }));
+vi.mock('../src/lib/notifications/send-vote-news', () => ({ sendVoteNews: mocks.sendVoteNews }));
 vi.mock('../src/lib/auth/identity', () => ({
   resolveAuthTokensWithClient: mocks.resolveAuthTokensWithClient,
 }));
@@ -281,6 +285,71 @@ describe.each<Surface>(['v1', 'web'])('voting together on the %s routes', (curre
     await vote(BEN, voteId, 'yyyyyyyyyyy');
     expect(await more()).toEqual(refused(409, 'no_movies'));
     expect((await call(ANA, 'vote')).body.vote.result.movies[0].tmdbId).toBe(609);
+  });
+
+  /** What is sent after the answers so far, as who hears what. */
+  async function told() {
+    // Nothing is sent before the request has been answered.
+    expect(mocks.sendVoteNews).not.toHaveBeenCalled();
+    for (const [send] of mocks.after.mock.calls.splice(0)) await send();
+    const news = mocks.sendVoteNews.mock.calls.splice(0).map(([sent]) => sent);
+    // No answer, movie or result is even passed on.
+    for (const sent of news) {
+      expect(Object.keys(sent).sort())
+        .toEqual(['actorId', 'actorName', 'kind', 'recipientIds', 'startedAt', 'voteId']);
+    }
+
+    return news.map(({ actorName, kind, recipientIds }) => [actorName, kind, recipientIds]);
+  }
+
+  it('tells the others once about a start, more movies and the result', async () => {
+    const [ana, ben, cat] = [ANA, BEN, CAT].map(world.idOf);
+    await call(CAT, 'setName', { name: 'Cat' });
+    await start(ANA, []);
+    expect(await told()).toEqual([]);
+    const voteId = (await start(ANA, [BEN, CAT])).body.vote.id;
+    expect(await told()).toEqual([['Ana', 'vote-started', [ben, cat]]]);
+    await start(ANA, [BEN, CAT]);
+    await start(BEN, [ANA]);
+    expect(await told()).toEqual([]);
+
+    await vote(ANA, voteId, 'nnnnnnnn');
+    await vote(BEN, voteId, 'yyyyyyyy');
+    await call(ANA, 'more', undefined, { voteId });
+    await call(CAT, 'finish', undefined, { voteId });
+    expect(await told()).toEqual([]);
+    await vote(CAT, voteId, 'yyyyyyyy');
+    expect(await told()).toEqual([['Cat', 'vote-finished', [ana, ben]]]);
+    for (const who of [CAT, ANA]) await call(who, 'finish', undefined, { voteId });
+    expect(await told()).toEqual([]);
+
+    await call(BEN, 'more', undefined, { voteId });
+    expect(await told()).toEqual([['Ben', 'vote-more', [ana, cat]]]);
+    await call(BEN, 'more', undefined, { voteId });
+    await call(ANA, 'more', undefined, { voteId });
+    expect(await told()).toEqual([]);
+    for (const who of [CAT, BEN, ANA]) await vote(who, voteId, 'yyyyyyyyyyy');
+    expect(await told()).toEqual([['Ana', 'vote-finished', [ben, cat]]]);
+    await call(ANA, 'more', undefined, { voteId });
+    await call(ANA, 'end', undefined, { voteId });
+    expect(await told()).toEqual([]);
+  });
+
+  it('tells nobody about a vote on one phone, a name or a pick', async () => {
+    await call(ANA, 'onePhone', { memberIds: [world.idOf(BEN)] });
+    await call(ANA, 'setName', { name: 'Anna' });
+    await call(ANA, 'setPick', { tmdbId: 602 });
+    expect(mocks.after).not.toHaveBeenCalled();
+  });
+
+  it('starts the vote also when telling people can’t be scheduled', async () => {
+    const [onError] = consoleSpies;
+    onError.mockImplementation(() => {});
+    mocks.after.mockImplementation(() => { throw new Error('No request scope.'); });
+    expect((await start()).status).toBe(201);
+    expect(onError).toHaveBeenCalledTimes(1);
+    mocks.after.mockReset();
+    onError.mockReset();
   });
 
   it('refuses changes to a vote that is over or that someone is not in', async () => {
