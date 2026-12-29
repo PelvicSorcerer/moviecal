@@ -6,6 +6,7 @@ import {
   WatchlistInputError,
   WatchlistNotFoundError,
   WatchlistOrderChangedError,
+  WatchlistOrderOwnerOnlyError,
 } from '../watchlist';
 
 /**
@@ -19,8 +20,8 @@ export function apiError(message: string, status: number, code?: string): NextRe
 /**
  * Maps known watchlist domain errors to the appropriate HTTP error response.
  * Returns 400 for WatchlistInputError, 404 for WatchlistNotFoundError,
- * 403 for WatchlistAccessError, 409 with a `code` for
- * WatchlistOrderChangedError, 500 for WatchlistDataError, and a generic
+ * 403 for WatchlistAccessError, with a `code` for WatchlistOrderOwnerOnlyError,
+ * 409 with a `code` for WatchlistOrderChangedError, 500 for WatchlistDataError, and a generic
  * 500 for any other error.
  *
  * Unexpected exceptions are absorbed here and mapped to a generic 500 JSON response.
@@ -28,6 +29,11 @@ export function apiError(message: string, status: number, code?: string): NextRe
  * If monitoring is added later, instrument this fallback branch.
  */
 export function handleDomainError(error: unknown): NextResponse {
+  // Before WatchlistAccessError, which it is a kind of.
+  if (error instanceof WatchlistOrderChangedError || error instanceof WatchlistOrderOwnerOnlyError) {
+    return apiError(error.message, error.status, error.code);
+  }
+
   if (
     error instanceof WatchlistInputError
     || error instanceof WatchlistNotFoundError
@@ -35,10 +41,6 @@ export function handleDomainError(error: unknown): NextResponse {
     || error instanceof WatchlistDataError
   ) {
     return apiError(error.message, error.status);
-  }
-
-  if (error instanceof WatchlistOrderChangedError) {
-    return apiError(error.message, error.status, error.code);
   }
 
   return apiError('Internal server error.', 500);

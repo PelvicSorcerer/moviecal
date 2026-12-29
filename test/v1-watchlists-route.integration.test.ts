@@ -343,6 +343,7 @@ describe('v1 shared watchlist read routes (mobile Bearer surface)', () => {
               : { ...row, placed_at: null, placed_roughly: false, position: null }
           ));
         },
+        isListOrderOwnerOnly: async () => true,
         listOwnPlaces: async () => ({
           [TEST_ITEM_IDS.INCEPTION]: { placedAt: '2026-12-29T02:00:00+00:00', position: 7, roughly: false },
         }),
@@ -355,7 +356,9 @@ describe('v1 shared watchlist read routes (mobile Bearer surface)', () => {
         query: `?limit=2&cursor=${first.page.nextCursor}`,
       })).json();
 
-      expect([first.listOrder, second.listOrder]).toEqual(Array(2).fill({ arranged: true, canChange: true }));
+      expect([first.listOrder, second.listOrder]).toEqual(Array(2).fill({
+        arranged: true, canChange: true, onlyOwnerCanChange: true,
+      }));
       expect([first.ownOrder, second.ownOrder]).toEqual(Array(2).fill({ arranged: true, canChange: true }));
       expect([first.everyonesOrder, second.everyonesOrder]).toEqual(Array(2).fill({ orderCount: 2, peopleCount: 3 }));
       expect(first.items.map((item: { id: string }) => item.id)).toEqual([NEWEST_SHARED_ITEM_ID, TEST_ITEM_IDS.MATRIX]);
