@@ -259,8 +259,11 @@ final class HelpMeOrder: Identifiable {
         notice = nil
         let changes = pair.changes(swapping: swapping, in: detail.items, order: order)
         run(.savingCheck(pair)) {
-            await self.earlierSaves?.value
-            guard !self.isStopped else { return }
+            if let earlierSaves = self.earlierSaves {
+                await earlierSaves.value
+                // The list doesn't wait for this answer then.
+                guard !self.isStopped else { return }
+            }
             await self.save(changes, for: pair)
         }
     }
