@@ -1,7 +1,7 @@
 import type { PostgrestError, PostgrestSingleResponse } from '@supabase/supabase-js';
 
 import { WatchlistDataError } from '../watchlist';
-import { listNotFound, tryAgain } from '../watchlist-vote/errors';
+import { VoteError, listNotFound, tryAgain, voteOver } from '../watchlist-vote/errors';
 import type { VoteRepository } from '../watchlist-vote/types';
 import { retryWhenBusy } from './retry-busy';
 import type { ServerSupabaseClient } from './server';
@@ -12,15 +12,21 @@ import { assertWatchlistMovieRow } from './watchlist/items';
 const MOVIE_ID_BATCH_SIZE = 200;
 
 /** The refusals in `docs/technical/data-model.md`. Never logged: they are about votes. */
-function toVoteError(error: PostgrestError): Error {
+function toVoteError(error: PostgrestError, denied: () => Error): Error {
   switch (error.code) {
     case '42501':
-      return listNotFound();
+      return denied();
     // What was sent has been checked, so a person or a movie went just now.
     case '22023':
     case '55P03':
     case '40P01':
       return tryAgain();
+    case 'MC007':
+      return voteOver();
+    case 'MC008':
+      return new VoteError('answers_closed', 'Everyone has finished, so answers can’t change.');
+    case 'MC010':
+      return new VoteError('answers_missing', 'Answer every movie first.');
     default:
       return new WatchlistDataError('Supabase request failed.');
   }
@@ -28,11 +34,12 @@ function toVoteError(error: PostgrestError): Error {
 
 async function run<T>(
   query: () => PromiseLike<PostgrestSingleResponse<T>>,
+  denied: () => Error = listNotFound,
 ): Promise<T> {
   const { data, error } = await retryWhenBusy(query);
 
   if (error) {
-    throw toVoteError(error);
+    throw toVoteError(error, denied);
   }
 
   return data;
@@ -47,8 +54,30 @@ export function createSupabaseVoteRepository(clients: {
   userClient: ServerSupabaseClient;
 }): VoteRepository {
   const { adminClient, userClient } = clients;
+  /** The vote was read just before, so being refused now means that it is gone. */
+  const change = <T>(query: () => PromiseLike<PostgrestSingleResponse<T>>) => run(query, voteOver);
 
   return {
+    async addMovies(voteId, movieIds) {
+      const { error } = await retryWhenBusy(() => userClient.rpc('add_watchlist_vote_movies', {
+        target_movie_ids: movieIds, target_vote_id: voteId,
+      }));
+
+      if (error && error.code !== 'MC009') {
+        throw toVoteError(error, voteOver);
+      }
+
+      return !error;
+    },
+
+    async end(voteId) {
+      await change(() => userClient.rpc('end_watchlist_vote', { target_vote_id: voteId }));
+    },
+
+    async finish(voteId) {
+      await change(() => userClient.rpc('finish_watchlist_vote', { target_vote_id: voteId }));
+    },
+
     async listItems(listId) {
       return createSupabaseWatchlistRepository(clients).listItemsForWatchlist(listId);
     },
@@ -93,6 +122,33 @@ export function createSupabaseVoteRepository(clients: {
         : null;
     },
 
+    async readVote(listId) {
+      const vote = await run(() =>
+        userClient.rpc('read_watchlist_vote', { target_watchlist_id: listId }));
+
+      return vote && {
+        everyoneFinished: vote.everyone_finished,
+        id: vote.id,
+        movies: vote.movies.map((movie) => ({
+          movieId: movie.movie_id, totals: movie.totals, yourAnswer: movie.your_answer,
+        })),
+        people: vote.people.map((person) => ({
+          finished: person.finished,
+          id: person.membership_id,
+          isYou: person.is_you,
+          name: person.display_name,
+        })),
+        startedAt: vote.started_at,
+        youAreInIt: vote.you_are_in_it,
+      };
+    },
+
+    async saveAnswers(voteId, answers) {
+      await change(() => userClient.rpc('save_watchlist_vote_answers', {
+        new_answers: answers, target_vote_id: voteId,
+      }));
+    },
+
     async setName(listId, name) {
       await run(() => userClient.rpc('set_watchlist_member_name', {
         member_name: name, target_watchlist_id: listId,
@@ -103,6 +159,14 @@ export function createSupabaseVoteRepository(clients: {
       await run(() => userClient.rpc('set_watchlist_pick', {
         target_movie_id: movieId, target_watchlist_id: listId,
       }));
+    },
+
+    async start(listId, memberIds, movieIds) {
+      const [vote] = await run(() => userClient.rpc('start_watchlist_vote', {
+        asked_membership_ids: memberIds, target_movie_ids: movieIds, target_watchlist_id: listId,
+      }));
+
+      return vote?.started ?? false;
     },
   };
 }
