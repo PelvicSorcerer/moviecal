@@ -46,7 +46,7 @@ extension AppShellSnapshotTests {
             )
             .navigationTitle(kind == .shared ? "Movie Night" : "My Watchlist")
             .navigationBarTitleDisplayMode(.inline)
-            .listSubtitle(list)
+            .listSubtitle(list, isShown: !isArranging)
         }
     }
 

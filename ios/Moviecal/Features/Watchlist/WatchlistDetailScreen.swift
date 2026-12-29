@@ -90,7 +90,8 @@ struct WatchlistDetailScreen: View {
             )
         }
         .navigationTitle(displayName)
-        .listSubtitle(viewModel.loadedDetail?.watchlist ?? summary, isShown: viewModel.state != .unavailable)
+        // While arranging, the rows' own header says whose order it is.
+        .listSubtitle(viewModel.loadedDetail?.watchlist ?? summary, isShown: offersListActions)
         .navigationBarTitleDisplayMode(.inline)
         .navigationBarBackButtonHidden(viewModel.isArranging)
         .toolbar {

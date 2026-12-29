@@ -64,6 +64,8 @@ struct TonightRow: View {
             }
             .padding(.vertical, 4)
         }
+        // The first row, so there is nothing above to be apart from.
+        .listRowSeparator(.hidden, edges: .top)
         .accessibilityIdentifier("pick-for-tonight")
     }
 }
