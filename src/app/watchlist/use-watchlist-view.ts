@@ -2,43 +2,40 @@
 
 import { useEffect, useEffectEvent, useRef, useState } from 'react';
 
+import type { ChangeableOrder } from '../../lib/watchlist';
 import {
   DEFAULT_WATCHLIST_VIEW,
   openingSort,
+  orderShownBy,
   parseWatchlistView,
   serializeWatchlistView,
+  SORT_FOR_ORDER,
+  type OrderStates,
   type WatchlistView,
 } from '../../lib/watchlist-view';
 
 /** How a list is shown, kept in the page address so it survives a reload. */
-export function useWatchlistView({
-  canArrange,
-  isArranged,
-}: {
-  /** Whether this person can change the list's order. */
-  canArrange: boolean;
-  /** Whether the list has an order of its own now. */
-  isArranged: boolean;
-}) {
-  const defaultSort = openingSort(isArranged);
+export function useWatchlistView(orders: OrderStates) {
+  const defaultSort = openingSort(orders);
   /** Null until the address has been read, which only the browser can do. */
   const [chosen, setChosen] = useState<WatchlistView | null>(null);
-  const [wantsToArrange, setWantsToArrange] = useState(false);
+  const [wantsToArrange, setWantsToArrange] = useState<ChangeableOrder | null>(null);
   const pagePath = useRef<string | null>(null);
 
   const { filter, show, sort } = chosen ?? { ...DEFAULT_WATCHLIST_VIEW, sort: defaultSort };
-  const isArranging = wantsToArrange && canArrange
-    && show === 'to-watch' && filter === 'all' && sort === 'custom';
+  const order = orderShownBy(sort);
+  const arranging = wantsToArrange && wantsToArrange === order && orders[order].canChange
+    && show === 'to-watch' && filter === 'all' ? wantsToArrange : null;
   // Without a placed movie there is no order to show, except while making one.
   const view: WatchlistView = {
     filter,
     show,
-    sort: sort === 'custom' && !isArranged && !isArranging ? DEFAULT_WATCHLIST_VIEW.sort : sort,
+    sort: order && !orders[order].arranged && !arranging ? defaultSort : sort,
   };
 
   const readView = useEffectEvent(() => {
     setChosen(parseWatchlistView(new URLSearchParams(window.location.search), defaultSort));
-    setWantsToArrange(false);
+    setWantsToArrange(null);
   });
 
   useEffect(() => {
@@ -70,26 +67,27 @@ export function useWatchlistView({
     window.history.replaceState(null, '', url);
   }, [chosen, defaultSort, view.filter, view.show, view.sort]);
 
-  function startArranging() {
-    setChosen({ filter: 'all', show: 'to-watch', sort: 'custom' });
-    setWantsToArrange(true);
+  function startArranging(next: ChangeableOrder) {
+    setChosen({ filter: 'all', show: 'to-watch', sort: SORT_FOR_ORDER[next] });
+    setWantsToArrange(next);
   }
 
   return {
-    isArranging,
+    /** The order being changed, if any. */
+    arranging,
     /** The address of the list as it is shown now, without its path. */
     query: serializeWatchlistView(view, undefined, defaultSort).toString(),
     startArranging,
-    stopArranging: () => setWantsToArrange(false),
+    stopArranging: () => setWantsToArrange(null),
     updateView(nextView: WatchlistView) {
       // Choosing the list's own order before anyone has made one starts it.
-      if (nextView.sort === 'custom' && view.sort !== 'custom' && !isArranged) {
-        startArranging();
+      if (nextView.sort === 'custom' && view.sort !== 'custom' && !orders.list.arranged) {
+        startArranging('list');
         return;
       }
 
       setChosen(nextView);
-      setWantsToArrange(false);
+      setWantsToArrange(null);
     },
     view,
   };

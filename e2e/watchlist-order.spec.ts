@@ -1,13 +1,21 @@
 import type { Page } from '@playwright/test';
 
-import { E2E_PERSONAL_WATCHLIST_ID, E2E_WATCHLIST_COOKIE } from '../src/lib/e2e/fixtures';
+import {
+  createE2ESharedWatchlist,
+  createE2EWatchlistMember,
+  E2E_COLLABORATOR_USER,
+  E2E_PERSONAL_WATCHLIST_ID,
+  E2E_WATCHLIST_COOKIE,
+} from '../src/lib/e2e/fixtures';
 import { TEST_TMDB_IDS } from '../src/lib/test-data/catalog';
 import { expect, test } from './test-fixtures';
 
 const LIST_PATH = `/watchlist/${E2E_PERSONAL_WATCHLIST_ID}`;
 
-/** Puts these movies on the personal list, oldest added first and soonest first. */
-async function seedMovies(page: Page, baseURL: string, titles: string[]) {
+/** Puts these movies on a list, oldest added first and soonest first. */
+async function seedMovies(
+  page: Page, baseURL: string, titles: string[], watchlistId = E2E_PERSONAL_WATCHLIST_ID,
+) {
   const items = titles.map((title, index) => ({
     addedAt: `2026-06-${10 + index}T00:00:00.000Z`,
     id: `item-${title.toLowerCase()}`,
@@ -17,7 +25,7 @@ async function seedMovies(page: Page, baseURL: string, titles: string[]) {
   await page.context().addCookies([{
     name: E2E_WATCHLIST_COOKIE,
     url: baseURL,
-    value: JSON.stringify({ [E2E_PERSONAL_WATCHLIST_ID]: items }),
+    value: JSON.stringify({ [watchlistId]: items }),
   }]);
 }
 
@@ -85,6 +93,73 @@ for (const viewport of [{ width: 1280, height: 900 }, { width: 382, height: 844 
     await expect(movieTitles(page)).toHaveText(['Alpha', 'Bravo', 'Charlie', 'Delta']);
   });
 }
+
+test('people on a shared list keep their own order beside the list order', async ({
+  baseURL, page, seedAuthenticatedSession, switchAuthenticatedUser,
+}) => {
+  const list = createE2ESharedWatchlist('Movie night');
+  const path = `/watchlist/${list.id}`;
+  const sort = page.getByLabel('Sort movies');
+  const arrangeFor = async (who: 'Everyone on the list' | 'Just me', title: string) => {
+    await sort.selectOption({ label: 'Arrange this list…' }, { timeout: 20_000 });
+    await expect(page.getByRole('heading', { name: 'Who is this order for?' })).toBeFocused();
+    // With the keyboard alone.
+    const answer = page.getByRole('button', { name: who });
+    for (let presses = 0; presses < (who === 'Just me' ? 2 : 1); presses += 1) await page.keyboard.press('Tab');
+    await expect(answer).toBeFocused();
+    await page.keyboard.press('Enter');
+    await page.getByRole('button', { name: `Move ${title} to the top` }).press('Enter');
+    await expect(page.getByText('Saving…')).toHaveCount(0);
+    await page.getByRole('button', { name: 'Done' }).press('Enter');
+  };
+
+  await page.setViewportSize({ width: 382, height: 844 });
+  await seedAuthenticatedSession({
+    sharedState: {
+      inviteLinks: [],
+      memberships: [createE2EWatchlistMember({ userId: E2E_COLLABORATOR_USER.id, watchlistId: list.id })],
+    },
+    watchlists: [list],
+  });
+  await seedMovies(page, baseURL!, ['Alpha', 'Bravo', 'Charlie'], list.id);
+  await page.goto(path);
+  await arrangeFor('Just me', 'Charlie');
+
+  await page.reload();
+  await expect(sort).toHaveValue('own', { timeout: 20_000 });
+  await expect(movieTitles(page)).toHaveText(['Charlie', 'Not placed yet']);
+  await expect(sort.getByRole('option', { name: /^List order/ })).toHaveCount(0);
+
+  // The other person sees no sign of it, and then makes one too.
+  await switchAuthenticatedUser('collaborator');
+  await page.goto(`${path}?sort=own`);
+  await expect(sort).toHaveValue('release-soonest', { timeout: 20_000 });
+  await expect(page).toHaveURL(path);
+  await expect(sort.getByRole('option', { name: /order/ })).toHaveCount(0);
+  await expect(movieTitles(page)).toHaveText(['Alpha', 'Bravo', 'Charlie']);
+  await arrangeFor('Just me', 'Bravo');
+  await sort.selectOption('everyones');
+  await expect(page.getByText('Made from 2 of 2 people’s orders')).toBeVisible();
+  await expect(movieTitles(page)).toHaveText(['Bravo', 'Charlie', 'Not placed yet']);
+  await expect(page.getByRole('button', { name: 'Change order' })).toHaveCount(0);
+
+  await arrangeFor('Everyone on the list', 'Alpha');
+  await expect(sort).toHaveValue('custom');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+
+  await switchAuthenticatedUser('owner');
+  await page.goto(path);
+  await expect(sort).toHaveValue('custom', { timeout: 20_000 });
+  await expect(movieTitles(page)).toHaveText(['Alpha', 'Not placed yet']);
+  await sort.selectOption('own');
+  await expect(movieTitles(page)).toHaveText(['Charlie', 'Not placed yet']);
+
+  await page.getByRole('button', { name: 'Change order' }).click();
+  await page.getByRole('button', { name: 'Clear my order' }).click();
+  await page.getByRole('button', { name: 'Clear my order' }).click();
+  await expect(sort).toHaveValue('custom');
+  await expect(sort.getByRole('option', { name: /^(My|Everyone’s) order/ })).toHaveCount(0);
+});
 
 test('a finger drags a movie past the edge of the screen, which scrolls only then', async ({
   baseURL, browser,

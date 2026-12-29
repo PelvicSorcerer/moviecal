@@ -3,17 +3,28 @@ import { describe, expect, it } from 'vitest';
 import type { TheaterStatus } from '../src/lib/showtimes/shared';
 import {
   DEFAULT_WATCHLIST_VIEW,
+  offeredOrders,
   openingSort,
+  ordersToStart,
   parseWatchlistView,
   selectWatchlistItems,
   serializeWatchlistView,
   WATCHLIST_FILTERS,
   WATCHLIST_SHOWS,
   WATCHLIST_SORTS,
+  type OrderStates,
 } from '../src/lib/watchlist-view';
 import { buildWatchlistItem, buildWatchlistMovie } from './support';
 
 const today = '2026-06-20';
+
+/** The orders that exist, and the ones the person can change. */
+function orders(arranged: string, canChange: string): OrderStates {
+  const state = (name: string) => ({ arranged: arranged.includes(name), canChange: canChange.includes(name) });
+
+  return { everyones: state('everyones'), list: state('list'), own: state('own') };
+}
+
 const items = [
   buildWatchlistItem({
     id: 'future', addedAt: '2026-06-19T12:00:00.000Z',
@@ -66,6 +77,20 @@ describe('watchlist view', () => {
 
     expect(shown('all')).toEqual(['unknown', 'future', 'past', 'today']);
     expect(shown('released')).toEqual(['past', 'today']);
+  });
+
+  it('sorts by each person’s own order and by everyone’s, apart from the list’s', () => {
+    const arranged = items.map((item) => ({
+      ...item,
+      everyonesPlace: { past: 1, today: 2 }[item.id] ?? null,
+      listPlace: { unknown: { position: 1 } }[item.id] ?? null,
+      ownPlace: { today: { position: 4 }, future: { position: 9 } }[item.id] ?? null,
+    }));
+    const shown = (sort: 'everyones' | 'own') =>
+      selectWatchlistItems(arranged, { sort, filter: 'all' }, today).map((item) => item.id).slice(0, 2);
+
+    expect(shown('own')).toEqual(['today', 'future']);
+    expect(shown('everyones')).toEqual(['past', 'today']);
   });
 
   it('uses the injected date rather than the system clock', () => {
@@ -140,6 +165,25 @@ describe('watchlist view', () => {
   });
 });
 
+describe('the orders in the sort menu', () => {
+  it.each([
+    // A list that isn't shared: choosing its order is how it is started.
+    ['', 'list', ['list'], []],
+    ['', '', [], []],
+    // A shared one.
+    ['', 'list own', [], ['list', 'own']],
+    ['own', 'list own', ['own'], ['list', 'own']],
+    ['list', 'list own', ['list'], ['list', 'own']],
+    ['list own everyones', 'list own', ['list', 'own', 'everyones'], []],
+    // Someone who can't change the list's order.
+    ['list', 'own', ['list'], ['own']],
+    ['own', 'own', ['own'], []],
+  ])('with "%s" made and "%s" changeable', (arranged, canChange, offered, startable) => {
+    expect(offeredOrders(orders(arranged, canChange))).toEqual(offered);
+    expect(ordersToStart(orders(arranged, canChange))).toEqual(startable);
+  });
+});
+
 describe('watchlist URL state', () => {
   it('opens on soonest first and keeps newest first in the address', () => {
     expect(parseWatchlistView(new URLSearchParams()).sort).toBe('release-soonest');
@@ -148,12 +192,13 @@ describe('watchlist URL state', () => {
   });
 
   it('opens an arranged list on its order, and keeps any other sort in the address', () => {
-    const sort = openingSort(true);
+    const sort = openingSort(orders('list own', ''));
     const read = (query: string) => parseWatchlistView(new URLSearchParams(query), sort).sort;
     const write = (view: Partial<typeof DEFAULT_WATCHLIST_VIEW>) =>
       serializeWatchlistView({ ...DEFAULT_WATCHLIST_VIEW, ...view }, undefined, sort).toString();
 
-    expect(openingSort(false)).toBe('release-soonest');
+    expect(openingSort(orders('own everyones', ''))).toBe('own');
+    expect(openingSort(orders('everyones', ''))).toBe('release-soonest');
     expect(['', 'sort=bad', 'sort=release-soonest', 'sort=title'].map(read))
       .toEqual(['custom', 'custom', 'release-soonest', 'title']);
     expect(write({ sort: 'custom' })).toBe('');

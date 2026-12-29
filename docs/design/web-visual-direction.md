@@ -291,6 +291,9 @@ page the person is on so the back link returns there.
 - **Arranging a list** (`ArrangeList`) swaps the movie cards for short rows. Drag
   only by the handle, so that a finger anywhere else scrolls, and give every drag
   a button that does the same and an announcement of where the movie went.
+- **Say whose order it is.** A shared list can have a list order, the person's own
+  and everyone's. Name the one on screen, ask before starting a new one
+  (`OrderQuestion`), and never show or hint at another person's own order.
 
 ## Shared states
 

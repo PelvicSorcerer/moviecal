@@ -75,6 +75,8 @@ describe('watchlist detail page', () => {
         ownerUserId: 'user-2',
       },
       listOrder: { arranged: false, canChange: true, onlyOwnerCanChange: false },
+      ownOrder: { arranged: false, canChange: true },
+      everyonesOrder: null,
       items: [
         {
           id: 'watchlist-item-1',
