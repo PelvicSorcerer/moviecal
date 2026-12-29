@@ -5,7 +5,8 @@ import { FriendsError } from '../friends';
 import { createServerSupabaseServiceRoleClient, type ServerSupabaseClient } from '../supabase/server';
 import { createSupabaseVoteRepository } from '../supabase/watchlist-vote';
 import {
-  VoteError, chooseForOnePhone, getPick, listPeople, setOwnName, setPick, type VoteRepository,
+  VoteError, addMoreMovies, chooseForOnePhone, endVote, finishVote, getPick, getVote, listPeople,
+  saveAnswers, setOwnName, setPick, startVote, type VoteRepository,
 } from '../watchlist-vote';
 import { readBodyFields } from './friends';
 import { apiError, handleDomainError } from './response';
@@ -13,6 +14,7 @@ import { apiError, handleDomainError } from './response';
 type Operation = (repository: VoteRepository) => Promise<NextResponse>;
 type Handler<R, P> = (request: R, context: { params: Promise<P> }) => Promise<NextResponse>;
 type OnList = { watchlistId: string };
+type OnVote = OnList & { voteId: string };
 
 /** `userClient` must be signed in as the person the request comes from. */
 export async function answerVotes(
@@ -32,7 +34,7 @@ export async function answerVotes(
 }
 
 /**
- * Names, movies to vote on and tonight's pick, once for the app and once for the
+ * Names, tonight's vote and tonight's pick, once for the app and once for the
  * website. `run` finds the person a request comes from, or answers it itself.
  */
 export function createVoteRoutes<R extends Request>(
@@ -46,14 +48,29 @@ export function createVoteRoutes<R extends Request>(
   }));
 
   return {
+    answers: route<OnVote>(async ({ body: { answers }, ...args }) =>
+      NextResponse.json({ vote: await saveAnswers({ ...args, answers }) })),
     chooseForOnePhone: route<OnList>(async ({ body: { memberIds, offered }, ...args }) =>
       NextResponse.json({ movies: await chooseForOnePhone({ ...args, memberIds, offered }) })),
+    end: route<OnVote>(async (args) => {
+      await endVote(args);
+
+      return new NextResponse(null, { status: 204 });
+    }),
+    finish: route<OnVote>(async (args) => NextResponse.json({ vote: await finishVote(args) })),
+    more: route<OnVote>(async (args) => NextResponse.json(await addMoreMovies(args))),
     people: route<OnList>(async (args) => NextResponse.json({ people: await listPeople(args) })),
     pick: route<OnList>(async (args) => NextResponse.json({ pick: await getPick(args) })),
     setName: route<OnList>(async ({ body: { name }, ...args }) =>
       NextResponse.json({ people: await setOwnName({ ...args, name }) })),
     setPick: route<OnList>(async ({ body: { tmdbId }, ...args }) =>
       NextResponse.json({ pick: await setPick({ ...args, tmdbId }) })),
+    start: route<OnList>(async ({ body: { memberIds }, ...args }) => {
+      const answer = await startVote({ ...args, memberIds });
+
+      return NextResponse.json(answer, { status: answer.started ? 201 : 200 });
+    }),
+    vote: route<OnList>(async (args) => NextResponse.json({ vote: await getVote(args) })),
   };
 }
 

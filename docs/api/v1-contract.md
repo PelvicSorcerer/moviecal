@@ -280,6 +280,68 @@ Refusals carry a `code` beside `error`:
 
 `401` and `500` are as everywhere, without a `code`.
 
+### Tonight's vote on a shared list
+
+Bearer-only (MOV-745), for accepted members of a shared list. People each say yes, fine or no to a few movies, and see the totals once everyone has finished. It uses the names, movies and refusals of the section above. All paths start with `/api/v1/watchlists/{id}`.
+
+| Request | Body | Answer |
+| --- | --- | --- |
+| `GET /vote` | | `200` `{ vote: Vote \| null }`: `null` when none is open |
+| `POST /vote` | `{ memberIds }` | `201` `{ started: true, vote }`, or `200` `{ started: false, vote }` with the vote that was already open, whoever was asked this time |
+| `PUT /vote/{voteId}/answers` | `{ answers: { "<tmdbId>": "yes" \| "fine" \| "no" } }` | `200` `{ vote }` |
+| `PUT /vote/{voteId}/finish` | | `200` `{ vote }` |
+| `POST /vote/{voteId}/more` | | `200` `{ added, vote }` |
+| `DELETE /vote/{voteId}` | | `204`; ends it for everyone and deletes the answers, also `204` when it is over already |
+
+A `Vote` is what the caller sees of it:
+
+```json
+{
+  "id": "11111111-1111-4111-8111-111111111111",
+  "startedAt": "2026-12-29T01:00:00.000Z",
+  "youAreInIt": true,
+  "everyoneFinished": true,
+  "people": [{ "id": "membership-id", "name": "Ana", "isYou": true, "finished": true }],
+  "movies": [
+    {
+      "movie": {
+        "id": 12, "tmdbId": 603, "title": "The Matrix", "releaseDate": "1999-03-31",
+        "posterPath": "/matrix.jpg", "overview": "A hacker discovers the truth."
+      },
+      "runtimeMinutes": 136,
+      "genres": ["Action", "Science Fiction"],
+      "place": null,
+      "yourAnswer": "yes"
+    }
+  ],
+  "result": {
+    "nothingSuitsEveryone": false,
+    "movies": [{ "tmdbId": 603, "yes": 2, "fine": 0, "no": 0 }]
+  }
+}
+```
+
+- `people` are `Person`s with `finished`, and `movies` are `OfferedMovie`s with `yourAnswer`, up to eight at a time, chosen as above.
+- `movies` comes in the order offered, and `yourAnswer` is `null` until the caller answers, so a client can go on where the person stopped. A movie taken off the list disappears from the vote.
+- `result` is `null` until everyone has finished. Its movies come best first: those nobody turned down, then the most yes, then the order offered. `nothingSuitsEveryone` means someone turned down each of them. No answer ever says who said what.
+- Someone on the list who wasn't asked gets `youAreInIt: false`, `movies: []` and `result: null`.
+- A vote is over, and reads as `null`, 12 hours after it started, when someone in it ends it, or with fewer than two people left. Starting a vote ends the last pick, and ending one leaves it.
+- **Starting.** `memberIds` are the others who are watching, at least one. The caller is always in it.
+- **Answering.** Send one answer or several. Movies not named keep theirs, and ones not in the vote are skipped. An answer can change until everyone has finished.
+- **More.** Offers the next movies to the same people, once everyone has finished, and opens the vote again for all of them. Earlier answers stay and no movie comes twice. Before that, `added` is `false` and nothing changes, so two people who ask at once get one set.
+- Every request is safe to send again. To follow a vote, read `GET /vote` again while the screen is open.
+
+Besides the refusals above:
+
+| Status | `code` | When |
+| --- | --- | --- |
+| `403` | `not_in_vote` | Answering, finishing, adding to or ending a vote without having been asked |
+| `409` | `name_required` | Starting or answering before choosing a name |
+| `409` | `no_movies` | No movie on the list can be offered, or none is left |
+| `409` | `vote_over` | The vote is over, or another one has replaced it. Read `GET /vote` again |
+| `409` | `answers_closed` | Changing an answer after everyone has finished |
+| `409` | `answers_missing` | Finishing before answering every movie |
+
 ### Shared invite link management
 
 Bearer-only, owner-only (MOV-344). Calls the same shared-domain operations as the cookie-session `/api/watchlist/shared/[watchlistId]/invite` route — `createSharedWatchlistInviteLink` and `revokeSharedWatchlistInviteLink` — which in turn call the transaction-safe `rotate_watchlist_invite_link` RPC (MOV-331). At most one live seven-day link exists per shared list at any time; a failed rotation rolls back and leaves the previous link exactly as it was, never stranded half-revoked.
