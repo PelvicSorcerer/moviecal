@@ -39,6 +39,37 @@ struct MovieDetails: Decodable, Equatable {
     }
 }
 
+extension Movie {
+    /// With the freshest facts, keeping what the details leave out.
+    func updated(with details: MovieDetails?) -> Movie {
+        guard let details else { return self }
+        return Movie(
+            id: id,
+            tmdbId: tmdbId,
+            title: details.title,
+            releaseDate: details.releaseDate ?? releaseDate,
+            posterPath: details.posterPath ?? posterPath,
+            overview: details.overview ?? overview,
+            imdbId: details.imdbId ?? imdbId,
+            // Once loaded, no days means no showtimes.
+            showtimesDates: details.showtimesDates,
+            theaterStatus: details.theaterStatus
+        )
+    }
+
+    /// The date, runtime and genres, without the ones TMDb doesn't have.
+    func facts(with details: MovieDetails?) -> [(shown: String, spoken: String)] {
+        let date = releaseDate.map { _ in formattedReleaseDate }
+        let genres = details?.genres.joined(separator: ", ")
+        return [
+            (date, date), (details?.runtimeText, details?.spokenRuntime), (genres, genres),
+        ].compactMap { shown, spoken in
+            guard let shown, let spoken, !shown.isEmpty else { return nil }
+            return (shown, spoken)
+        }
+    }
+}
+
 /// One of the person's lists that has the movie.
 struct MoviePlacement: Decodable, Hashable {
     let watchlistId: String

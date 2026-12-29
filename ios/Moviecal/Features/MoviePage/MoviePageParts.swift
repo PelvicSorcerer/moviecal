@@ -51,6 +51,39 @@ struct MoviePagePoster: View {
     }
 }
 
+/// What the movie is about.
+struct MoviePageOverview: View {
+    let text: String?
+    /// Whether a missing overview is known to be missing.
+    let isComplete: Bool
+
+    var body: some View {
+        let overview = text ?? ""
+        if !overview.isEmpty || isComplete {
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Overview")
+                    .font(.title3.bold())
+                    .accessibilityAddTraits(.isHeader)
+                Text(overview.isEmpty ? "No overview yet." : overview)
+                    .foregroundStyle(overview.isEmpty ? .secondary : .primary)
+            }
+        }
+    }
+}
+
+struct MoviePageLoadFailure: View {
+    var reason: String?
+    let onRetry: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(["Couldn't load everything about this movie.", reason].compactMap { $0 }.joined(separator: " "))
+            Button("Retry", action: onRetry)
+                .frame(minWidth: 44, minHeight: 44, alignment: .leading)
+        }
+    }
+}
+
 /// Rows grouped on one rounded background.
 struct MoviePageCard<Content: View>: View {
     @ViewBuilder let content: Content

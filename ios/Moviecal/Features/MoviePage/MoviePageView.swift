@@ -156,17 +156,7 @@ struct MoviePageContentView: View {
         }
     }
 
-    /// The date, runtime and genres, without the ones TMDb doesn't have.
-    private var facts: [(shown: String, spoken: String)] {
-        let date = movie.releaseDate.map { _ in movie.formattedReleaseDate }
-        let genres = viewModel.details?.genres.joined(separator: ", ")
-        return [
-            (date, date), (viewModel.details?.runtimeText, viewModel.details?.spokenRuntime), (genres, genres),
-        ].compactMap { shown, spoken in
-            guard let shown, let spoken, !shown.isEmpty else { return nil }
-            return (shown, spoken)
-        }
-    }
+    private var facts: [(shown: String, spoken: String)] { movie.facts(with: viewModel.details) }
 
     @ViewBuilder private var friendsBox: some View {
         if !viewModel.friendCircles.isEmpty {
@@ -340,28 +330,12 @@ struct MoviePageContentView: View {
     // MARK: - About the movie
 
     @ViewBuilder private var about: some View {
-        let overview = movie.overview ?? ""
-        if !overview.isEmpty || viewModel.details != nil {
-            VStack(alignment: .leading, spacing: 8) {
-                Text("Overview")
-                    .font(.title3.bold())
-                    .accessibilityAddTraits(.isHeader)
-                Text(overview.isEmpty ? "No overview yet." : overview)
-                    .foregroundStyle(overview.isEmpty ? .secondary : .primary)
-            }
-        }
+        MoviePageOverview(text: movie.overview, isComplete: viewModel.details != nil)
         if viewModel.isLoading {
             ProgressView("Loading details…")
                 .frame(maxWidth: .infinity)
         } else if viewModel.loadFailed {
-            VStack(alignment: .leading, spacing: 4) {
-                Text(["Couldn't load everything about this movie.", viewModel.tooManyLookupsText]
-                    .compactMap { $0 }.joined(separator: " "))
-                Button("Retry") {
-                    Task { await viewModel.load() }
-                }
-                .frame(minWidth: 44, minHeight: 44, alignment: .leading)
-            }
+            MoviePageLoadFailure(reason: viewModel.tooManyLookupsText) { Task { await viewModel.load() } }
         }
         if let details = viewModel.details {
             MoviePageCredits(cast: details.cast, directors: details.directors, isFullWidth: !isWide)

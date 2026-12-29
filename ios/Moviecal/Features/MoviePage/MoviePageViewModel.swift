@@ -68,20 +68,7 @@ final class MoviePageViewModel {
     }
 
     /// The freshest facts, falling back to what the row already had.
-    var movie: Movie {
-        Movie(
-            id: known.id,
-            tmdbId: known.tmdbId,
-            title: details?.title ?? known.title,
-            releaseDate: details?.releaseDate ?? known.releaseDate,
-            posterPath: details?.posterPath ?? known.posterPath,
-            overview: details?.overview ?? known.overview,
-            imdbId: details?.imdbId ?? known.imdbId,
-            // Once loaded, no days means no showtimes.
-            showtimesDates: details == nil ? known.showtimesDates : details?.showtimesDates,
-            theaterStatus: details == nil ? known.theaterStatus : details?.theaterStatus
-        )
-    }
+    var movie: Movie { known.updated(with: details) }
 
     var isLoading: Bool { !loadFailed && (details == nil || editableLists == nil) }
 
