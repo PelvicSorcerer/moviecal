@@ -21,7 +21,7 @@ const AUDIENCES: Record<ChangeableOrder, string> = {
 };
 
 /** The second click of a double click would answer the next question. */
-const once = (action: () => void) => (event: { detail: number }) => {
+export const once = (action: () => void) => (event: { detail: number }) => {
   if (event.detail < 2) action();
 };
 
@@ -240,7 +240,7 @@ export function Question({
 
 const ORDINAL_ENDINGS: Partial<Record<Intl.LDMLPluralRule, string>> = { few: 'rd', one: 'st', two: 'nd' };
 const ordinalRules = new Intl.PluralRules('en-US', { type: 'ordinal' });
-const toOrdinal = (value: number) => `${value}${ORDINAL_ENDINGS[ordinalRules.select(value)] ?? 'th'}`;
+export const toOrdinal = (value: number) => `${value}${ORDINAL_ENDINGS[ordinalRules.select(value)] ?? 'th'}`;
 
 /** "Still the right way round?", for two neighbours in the order. */
 function CheckPair({
