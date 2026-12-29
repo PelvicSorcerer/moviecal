@@ -20,6 +20,8 @@ final class AppNavigator {
     var watchlistPath = NavigationPath()
     /// The plan to show on the Friends tab, which takes it and clears it.
     var planToOpen: MoviePlan.ID?
+    /// The same for a circle's own screen.
+    var circleToOpen: FriendCircle.ID?
     /// Whether Settings is open, over whichever tab is showing.
     var isShowingSettings = false
     /// Whether Settings has to stay when something is opened behind it, as while
@@ -87,9 +89,10 @@ final class AppNavigator {
         arrive()
     }
 
-    /// Goes to the plan, or to the tab's first page.
-    func openFriends(plan: MoviePlan.ID? = nil) {
+    /// Goes to the plan or the circle, or to the tab's first page.
+    func openFriends(plan: MoviePlan.ID? = nil, circle: FriendCircle.ID? = nil) {
         planToOpen = plan
+        circleToOpen = circle
         friendsOpenings += 1
         tab = .friends
         arrive()
@@ -120,6 +123,7 @@ final class AppNavigator {
         searchPath = []
         searchTerm = nil
         planToOpen = nil
+        circleToOpen = nil
         watchlistPath = NavigationPath()
     }
 }

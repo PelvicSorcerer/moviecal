@@ -145,12 +145,16 @@ struct JoinCircleView: View {
     @State private var viewModel: JoinCircleViewModel
     @Environment(\.dismiss) private var dismiss
 
-    init(friends: FriendsViewModel) {
+    /// The person is in the circle, after closing. With an id, it is the one to open.
+    private let onJoined: (FriendCircle.ID?) -> Void
+
+    init(friends: FriendsViewModel, onJoined: @escaping (FriendCircle.ID?) -> Void) {
+        self.onJoined = onJoined
         _viewModel = State(initialValue: JoinCircleViewModel(friends: friends))
     }
 
     var body: some View {
-        JoinCircleSheet(viewModel: viewModel, onClose: { dismiss() })
+        JoinCircleSheet(viewModel: viewModel, onClose: { dismiss() }, onJoined: onJoined)
             .makesWayForInvite(hasUnsavedWork: viewModel.isJoining || !viewModel.text.isEmpty)
     }
 }
@@ -159,8 +163,8 @@ struct JoinCircleView: View {
 struct JoinCircleSheet: View {
     let viewModel: JoinCircleViewModel
     let onClose: () -> Void
-    /// For a tapped link: the person is in the circle, after closing.
-    var onJoined: () -> Void = {}
+    /// The person is in the circle, after closing. With an id, it is the one to open.
+    var onJoined: (FriendCircle.ID?) -> Void = { _ in }
     /// For a tapped link: brings up the sign-in screen.
     var onSignIn: () -> Void = {}
 
@@ -186,7 +190,7 @@ struct JoinCircleSheet: View {
 struct JoinCircleContentView: View {
     @Bindable var viewModel: JoinCircleViewModel
     let onClose: () -> Void
-    var onJoined: () -> Void = {}
+    var onJoined: (FriendCircle.ID?) -> Void = { _ in }
     var onSignIn: () -> Void = {}
 
     var body: some View {
@@ -212,15 +216,6 @@ struct JoinCircleContentView: View {
                 Button("Sign In", action: onSignIn)
                     .buttonStyle(.borderedProminent)
                     .accessibilityIdentifier("join-circle.sign-in")
-            }
-        case .inAnotherCircle(let name, let invitedTo):
-            ContentUnavailableView {
-                Label("You’re in \(name)", systemImage: "person.2")
-            } description: {
-                Text("This invite is to \(invitedTo). \(FriendsViewModel.alreadyInCircleMessage)")
-            } actions: {
-                Button("Done", action: onClose)
-                    .accessibilityIdentifier("join-circle.done")
             }
         }
     }
@@ -278,11 +273,12 @@ struct JoinCircleContentView: View {
             Section {
                 FormProblem(message: viewModel.errorMessage)
                 FormButton(
-                    title: preview.alreadyJoined ? "Done" : "Join", working: "Joining…", isWorking: viewModel.isJoining
+                    title: preview.alreadyJoined ? "Open Circle" : "Join",
+                    working: preview.alreadyJoined ? "Opening…" : "Joining…", isWorking: viewModel.isJoining
                 ) {
                     if await viewModel.join() {
                         onClose()
-                        onJoined()
+                        onJoined(viewModel.circleToOpen)
                     }
                 }
                 .disabled(!preview.alreadyJoined && !CircleNameLimit.person.allows(viewModel.name))

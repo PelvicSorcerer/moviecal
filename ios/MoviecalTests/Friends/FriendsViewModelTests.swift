@@ -63,21 +63,11 @@ final class FriendsViewModelTests: XCTestCase {
             (400, FakeCircleServer.refusal("invalid_input"), "The server’s words."),
             (401, "{}", "Your session expired. Sign in again to continue."),
         ] {
-            server.refusals["POST "] = (status, body)
+            server.refusals["POST /circles"] = (status, body)
             let problem = await viewModel.start(name: "Film Club", memberName: "Ana")
             XCTAssertEqual(problem, expected)
             XCTAssertEqual(viewModel.state, .noCircle)
         }
-    }
-
-    func testStartingWhileInACircleElsewhereShowsThatCircle() async {
-        let server = FakeCircleServer()
-        let viewModel = await loaded(server)
-        server.members = ["Sam", "Ana"]
-        server.refusals["POST "] = (409, FakeCircleServer.refusal("already_in_circle"))
-        let problem = await viewModel.start(name: "Film Club", memberName: "Ana")
-        XCTAssertEqual(problem, "You’re already in a circle. To start or join another, leave that one first.")
-        XCTAssertEqual(viewModel.circle?.name, "Friday Crew")
     }
 
     func testChangingNames() async {

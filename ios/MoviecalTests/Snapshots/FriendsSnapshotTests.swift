@@ -74,6 +74,10 @@ extension AppShellSnapshotTests {
         assertSnapshot(
             of: several.dynamicTypeSize(.accessibility5), named: "Friends-SeveralCircles-LargeText", size: Self.tall
         )
+        let ten = (1...10).map {
+            FriendCircle(id: "\($0)", name: "Circle \($0)", isInCharge: false, members: Self.family.members)
+        }
+        assertSnapshot(of: tab(.inCircles(ten)), named: "Friends-TenCircles", size: CGSize(width: 390, height: 1100))
     }
 
     func testMoviesInSeveralCirclesSnapshots() {
@@ -171,9 +175,19 @@ extension AppShellSnapshotTests {
     func testTappedLinkInAnotherCircleSnapshot() async {
         let server = FakeCircleServer(members: ["Ana", "Leo"])
         server.name = "Book Club"
-        let viewModel = JoinCircleViewModel(friends: server.makeViewModel(), tapped: FakeCircleServer.link)
+        let friends = server.makeViewModel()
         defer { MockURLProtocol.requestHandler = nil }
-        await viewModel.checkTapped()
-        assertSnapshot(of: JoinCircleSheet(viewModel: viewModel, onClose: {}), named: "Circle-InAnother")
+        await friends.load()
+        let another = JoinCircleViewModel(friends: friends, tapped: FakeCircleServer.link)
+        await another.checkTapped()
+        assertSnapshot(
+            of: JoinCircleSheet(viewModel: another, onClose: {}), named: "Circle-InAnother",
+            size: CGSize(width: 390, height: 1100)
+        )
+
+        (server.invitedTo, server.alreadyJoined) = ("Book Club", true)
+        let own = JoinCircleViewModel(friends: friends, tapped: FakeCircleServer.link)
+        await own.checkTapped()
+        assertSnapshot(of: JoinCircleSheet(viewModel: own, onClose: {}), named: "Circle-AlreadyJoined")
     }
 }

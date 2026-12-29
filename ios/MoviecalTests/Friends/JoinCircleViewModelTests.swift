@@ -35,7 +35,7 @@ final class JoinCircleViewModelTests: XCTestCase {
         XCTAssertEqual(viewModel.name, "", "No name is suggested.")
         let nameless = await join()
         XCTAssertFalse(nameless)
-        XCTAssertFalse(server.requests.contains("POST /join"))
+        XCTAssertFalse(server.requests.contains("POST /circles/join"))
 
         viewModel.name = "Ana"
         let joined = await join()
@@ -68,7 +68,7 @@ final class JoinCircleViewModelTests: XCTestCase {
 
         // Replaced after the preview.
         viewModel.text = FakeCircleServer.link
-        server.refusals = ["POST /join": (404, FakeCircleServer.refusal("invite_unavailable"))]
+        server.refusals = ["POST /circles/join": (404, FakeCircleServer.refusal("invite_unavailable"))]
         await viewModel.check()
         viewModel.name = "Ana"
         let joined = await join()
@@ -81,11 +81,11 @@ final class JoinCircleViewModelTests: XCTestCase {
         viewModel.name = "Ana"
         for (status, body, expected) in [
             (409, FakeCircleServer.refusal("circle_full"), "This circle is full. It can have 20 people."),
-            (409, FakeCircleServer.refusal("already_in_circle"),
-             "You’re already in a circle. To start or join another, leave that one first."),
+            (409, FakeCircleServer.refusal("too_many_circles"),
+             "You’re in 10 circles, which is the most you can be in. To start or join another, leave one first."),
             (500, "{}", "We couldn’t add you to this circle. Try again."),
         ] {
-            server.refusals["POST /join"] = (status, body)
+            server.refusals["POST /circles/join"] = (status, body)
             let joined = await join()
             XCTAssertFalse(joined)
             XCTAssertEqual(viewModel.errorMessage, expected)
@@ -111,8 +111,8 @@ final class JoinCircleViewModelTests: XCTestCase {
         await viewModel.check()
         let done = await join()
         XCTAssertTrue(done)
-        XCTAssertEqual(friends.circle?.name, "Friday Crew")
-        XCTAssertFalse(server.requests.contains("POST /join"))
+        XCTAssertEqual(viewModel.circleToOpen, "c1")
+        XCTAssertFalse(server.requests.contains("POST /circles/join"))
     }
 
     func testNameLimitsCountLikeTheServer() {

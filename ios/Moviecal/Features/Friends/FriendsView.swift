@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// The Friends tab: start or join a circle, or open one the person is in.
+/// The Friends tab: open a circle the person is in, or start or join one.
 struct FriendsView: View {
     let viewModel: FriendsViewModel
     let apiClient: APIClient
@@ -86,8 +86,9 @@ struct FriendsView: View {
             // It runs again whenever the tab comes back to the front.
             guard openings != handledOpenings else { return }
             handledOpenings = openings
-            path = navigator?.planToOpen.map { [.plan($0)] } ?? []
+            path = navigator?.planToOpen.map { [.plan($0)] } ?? navigator?.circleToOpen.map { [.circle($0)] } ?? []
             navigator?.planToOpen = nil
+            navigator?.circleToOpen = nil
         }
         .onChange(of: viewModel.circles.map(\.id)) { _, new in
             path = Self.path(path, whenCirclesChangeTo: new)
@@ -116,7 +117,7 @@ struct FriendsView: View {
         case .start:
             StartCircleView { await viewModel.start(name: $0, memberName: $1) }
         case .join:
-            JoinCircleView(friends: viewModel)
+            JoinCircleView(friends: viewModel) { if let id = $0 { path = [.circle(id)] } }
         case .renameCircle(let id):
             CircleNameView(
                 title: "Rename Circle", label: "Name", footer: "Everyone in the circle sees the new name.",
@@ -182,6 +183,7 @@ struct FriendsContentView: View {
                         Button { onOpen(circle.id) } label: { CircleRow(circle: circle) }
                             .accessibilityIdentifier("friends.circle")
                     }
+                    anotherCircle(isPossible: circles.count < FriendsViewModel.mostCircles)
                 }
                 // One question at a time.
                 if let circle = listsQuestion {
@@ -215,6 +217,23 @@ struct FriendsContentView: View {
         }
         .listStyle(.insetGrouped)
         .refreshable { await onRetry() }
+    }
+
+    @ViewBuilder private func anotherCircle(isPossible: Bool) -> some View {
+        if isPossible {
+            Menu("Start or Join Another Circle") {
+                Button("Start a Circle", systemImage: "person.2", action: onStart)
+                    .accessibilityIdentifier("friends.start")
+                Button("Join with an Invite Link", systemImage: "link", action: onJoin)
+                    .accessibilityIdentifier("friends.join")
+            }
+            .accessibilityIdentifier("friends.another")
+        } else {
+            Text(FriendsViewModel.tooManyMessage)
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+                .accessibilityIdentifier("friends.too-many")
+        }
     }
 
     private var noCircle: some View {

@@ -70,7 +70,7 @@ struct RootView: View {
                         viewModel: circle,
                         onClose: { joinList.isPresented = false },
                         // The session may have ended while joining.
-                        onJoined: { if isSignedIn { navigator.openFriends() } },
+                        onJoined: { if isSignedIn { navigator.openFriends(circle: $0) } },
                         onSignIn: {
                             joinList.waitForSignIn()
                             Task { await authStore.endSession() }
