@@ -2,6 +2,7 @@
  * MOV-715: two people on a shared list choose names, get movies to vote on and pick one
  * through the v1 routes, against a real database. MOV-745: they vote.
  * MOV-719: each step reaches the phones it should. Apple is stubbed.
+ * MOV-720: the movies come in the orders people made for the list.
  *
  * Lane: real-stack (npm run lane:real-stack)
  */
@@ -200,4 +201,55 @@ it('runs a whole vote by two people', async () => {
   expect((await call(ana, end.DELETE, undefined, voteId)).status).toBe(204);
   expect((await call(ana, vote.GET)).body).toEqual({ vote: null });
   expect(await call(ana, pick.GET)).toEqual(picked);
+}, 60_000);
+
+it('goes by the list’s order, and by everyone’s once two people have one', async () => {
+  const [ana, ben, eve] = accounts;
+  const { body: { people: members } } = await call(ana, people.GET);
+  const memberIds = [members.find(({ isYou }: { isYou: boolean }) => !isYou).id];
+  const rows = await admin.from('watchlist_items')
+    .select('id, movie:movies!watchlist_items_movie_id_fkey (tmdb_id)').eq('watchlist_id', listId);
+  const itemIds = (...indexes: number[]) => indexes.map((index) =>
+    rows.data!.find(({ movie }) => movie!.tmdb_id === tmdbIds[index])!.id);
+  const as = ({ token }: Person) => createClient<Database>(url, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!, {
+    ...options, global: { headers: { Authorization: `Bearer ${token}` } },
+  });
+  const arrange = async (person: Person, order: 'list' | 'own', ...indexes: number[]) =>
+    expect((await as(person).rpc(
+      order === 'list' ? 'place_watchlist_items_last' : 'place_own_watchlist_items_last',
+      { target_item_ids: itemIds(...indexes), target_watchlist_id: listId },
+    )).error).toBeNull();
+  const ask = async () => (await call(ana, onePhone.POST, { memberIds })).body.movies;
+  const placesOf = (movies: Array<{ place: { order: string; position: number } | null }>) =>
+    movies.map(({ place }) => place && `${place.order} ${place.position}`);
+
+  await arrange(ana, 'list', 9, 8, 1, 7);
+  // One place is taken away again, which leaves a gap. Ben has watched 1.
+  expect((await as(ana).rpc('unplace_watchlist_item', {
+    target_item_id: itemIds(8)[0], target_watchlist_id: listId,
+  })).error).toBeNull();
+  const byList = await ask();
+  expect(offered(byList)).toEqual([9, 7, 0, 2, 3, 4, 5, 6]);
+  expect(placesOf(byList)).toEqual(['list 1', 'list 3', ...Array(6).fill(null)]);
+
+  // One person's own order is theirs alone, so it changes nothing.
+  await arrange(ben, 'own', 6, 5);
+  expect(await ask()).toEqual(byList);
+
+  // 5 is on both, second and first. 6 is only Ben’s and 4 only Ana’s.
+  await arrange(ana, 'own', 5, 4);
+  const byEveryone = await ask();
+  expect(offered(byEveryone)).toEqual([5, 6, 4, 0, 2, 3, 7, 8]);
+  expect(placesOf(byEveryone)).toEqual(['everyone 1', 'everyone 2', 'everyone 3', ...Array(5).fill(null)]);
+
+  const { body: { vote: started } } = await call(ben, vote.POST, {
+    memberIds: members.filter(({ isYou }: { isYou: boolean }) => isYou).map(({ id }: { id: string }) => id),
+  });
+  expect(offered(started.movies)).toEqual([5, 6, 4, 0, 2, 3, 7, 8]);
+  // Without a second own order the places are the list's again. The movies stay.
+  expect((await as(ana).rpc('clear_own_list_order', { target_watchlist_id: listId })).error).toBeNull();
+  const { body: { vote: after } } = await call(ana, vote.GET);
+  expect(offered(after.movies)).toEqual([5, 6, 4, 0, 2, 3, 7, 8]);
+  expect(placesOf(after.movies)).toEqual([...Array(6).fill(null), 'list 3', null]);
+  expect((await call(eve, vote.GET)).body.code).toBe('list_not_found');
 }, 60_000);

@@ -47,7 +47,8 @@ async function run<T>(
 
 /**
  * Everything about a vote goes through `userClient`, so the database decides what the
- * person may see. `adminClient` is for the list's movies and who has watched them.
+ * person may see. `adminClient` is for the list's movies, the list's own order and who
+ * has watched them.
  */
 export function createSupabaseVoteRepository(clients: {
   adminClient: ServerSupabaseClient;
@@ -96,6 +97,25 @@ export function createSupabaseVoteRepository(clients: {
 
       return people.map((person) => ({
         id: person.membership_id, isYou: person.is_you, name: person.display_name,
+      }));
+    },
+
+    async listPlaces(listId) {
+      const [everyones, items] = await Promise.all([
+        run(() => userClient.rpc('read_everyones_list_order', { target_watchlist_id: listId })),
+        run(() => adminClient.from('watchlist_items').select('id, movie_id, position')
+          .eq('watchlist_id', listId).order('position', { nullsFirst: false })),
+      ]);
+      const order = everyones ? 'everyone' : 'list';
+      // Counted from 1, because positions have gaps.
+      const positions = new Map((
+        everyones?.item_ids ?? items.flatMap(({ id, position }) => (position === null ? [] : [id]))
+      ).map((itemId, index) => [itemId, index + 1]));
+
+      return new Map(items.flatMap(({ id, movie_id: movieId }) => {
+        const position = positions.get(id);
+
+        return position ? [[movieId, { order, position }] as const] : [];
       }));
     },
 
