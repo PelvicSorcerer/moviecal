@@ -1,38 +1,144 @@
-import {
-  E2E_LIST_ORDERS_COOKIE,
-  E2E_PERSONAL_WATCHLIST_ID,
-} from '../src/lib/e2e/fixtures';
+import type { Page } from '@playwright/test';
+
+import { E2E_PERSONAL_WATCHLIST_ID, E2E_WATCHLIST_COOKIE } from '../src/lib/e2e/fixtures';
 import { TEST_TMDB_IDS } from '../src/lib/test-data/catalog';
 import { expect, test } from './test-fixtures';
 
 const LIST_PATH = `/watchlist/${E2E_PERSONAL_WATCHLIST_ID}`;
 
-test('an arranged list opens in its order, and an import goes below it', async ({
-  baseURL, context, page, seedAuthenticatedSession,
+/** Puts these movies on the personal list, oldest added first and soonest first. */
+async function seedMovies(page: Page, baseURL: string, titles: string[]) {
+  const items = titles.map((title, index) => ({
+    addedAt: `2026-06-${10 + index}T00:00:00.000Z`,
+    id: `item-${title.toLowerCase()}`,
+    movie: { id: index + 1, releaseDate: `2099-01-${10 + index}`, title, tmdbId: index + 1 },
+  }));
+
+  await page.context().addCookies([{
+    name: E2E_WATCHLIST_COOKIE,
+    url: baseURL,
+    value: JSON.stringify({ [E2E_PERSONAL_WATCHLIST_ID]: items }),
+  }]);
+}
+
+const rowTitles = (page: Page) => page.getByRole('list', { name: 'Movies in order' })
+  .getByRole('listitem').locator('p:first-child, h4');
+const movieTitles = (page: Page) => page.getByRole('main').getByRole('heading', { level: 3 });
+const handleOf = (page: Page, title: string) =>
+  page.getByRole('listitem').filter({ hasText: title }).getByTestId('drag-handle');
+
+/** Drags by the handle, letting go on the middle of another row. */
+async function drag(page: Page, title: string, ontoTitle: string) {
+  const from = (await handleOf(page, title).boundingBox())!;
+  const onto = (await handleOf(page, ontoTitle).boundingBox())!;
+
+  await page.mouse.move(from.x + 10, from.y + from.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(from.x + 10, onto.y + onto.height / 2, { steps: 8 });
+  await page.mouse.up();
+}
+
+for (const viewport of [{ width: 1280, height: 900 }, { width: 382, height: 844 }]) {
+  test(`a list is arranged by buttons and dragging at ${viewport.width} wide, and stays so`, async ({
+    baseURL, page, seedAuthenticatedSession,
+  }) => {
+    await page.setViewportSize(viewport);
+    await seedAuthenticatedSession();
+    await seedMovies(page, baseURL!, ['Alpha', 'Bravo', 'Charlie', 'Delta']);
+    await page.goto(LIST_PATH);
+    await expect(movieTitles(page)).toHaveText(['Alpha', 'Bravo', 'Charlie', 'Delta'], { timeout: 20_000 });
+
+    await page.getByLabel('Sort movies').selectOption('custom');
+    await page.getByRole('button', { name: 'Start with all, soonest first' }).click();
+    await expect(rowTitles(page)).toHaveText(['Alpha', 'Bravo', 'Charlie', 'Delta']);
+    await page.getByRole('button', { name: 'Move Charlie to the top' }).click();
+    const down = page.getByRole('button', { name: 'Move Alpha down' });
+    await down.focus();
+    await page.keyboard.press('Enter');
+    await expect(rowTitles(page)).toHaveText(['Charlie', 'Bravo', 'Alpha', 'Delta']);
+    await expect(down).toBeFocused();
+
+    await drag(page, 'Delta', 'Charlie');
+    await expect(rowTitles(page)).toHaveText(['Delta', 'Charlie', 'Bravo', 'Alpha']);
+    await page.getByRole('button', { name: 'Move Alpha to Not placed yet' }).click();
+    await drag(page, 'Delta', 'Alpha');
+    await expect(rowTitles(page)).toHaveText(['Charlie', 'Bravo', 'Not placed yet', 'Alpha', 'Delta']);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+    await expect(page.getByText('Saving…')).toHaveCount(0);
+
+    await page.reload();
+    await expect(page.getByLabel('Sort movies')).toHaveValue('custom');
+    await expect(movieTitles(page)).toHaveText(['Charlie', 'Bravo', 'Not placed yet']);
+    await expect(page.getByRole('list', { name: 'Not placed yet' }).getByRole('heading'))
+      .toHaveText(['Alpha', 'Delta']);
+
+    // Another sort is for this visit only.
+    await page.getByLabel('Sort movies').selectOption('release-soonest');
+    await expect(page).toHaveURL(`${LIST_PATH}?sort=release-soonest`);
+    await page.getByLabel('Sort movies').selectOption('custom');
+    await expect(page).toHaveURL(LIST_PATH);
+
+    await page.getByRole('button', { name: 'Change order' }).click();
+    await page.getByRole('button', { name: 'Clear custom order' }).click();
+    await page.getByRole('button', { name: 'Clear custom order' }).click();
+    await expect(page.getByLabel('Sort movies')).toHaveValue('release-soonest');
+    await expect(movieTitles(page)).toHaveText(['Alpha', 'Bravo', 'Charlie', 'Delta']);
+  });
+}
+
+test('a finger drags a movie past the edge of the screen, which scrolls only then', async ({
+  baseURL, browser,
+}) => {
+  const context = await browser.newContext({
+    baseURL, hasTouch: true, isMobile: true, viewport: { width: 382, height: 600 },
+  });
+  const page = await context.newPage();
+  await context.addCookies([{ name: 'moviecal-e2e-auth', url: baseURL!, value: 'authenticated' }]);
+  await seedMovies(page, baseURL!, ['One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten']);
+  await page.goto(LIST_PATH);
+  await page.getByLabel('Sort movies').selectOption('custom', { timeout: 20_000 });
+  await page.getByRole('button', { name: 'Start with all, soonest first' }).tap();
+  await expect(page.getByText('Saving…')).toHaveCount(0);
+
+  const touch = await context.newCDPSession(page);
+  const send = (type: 'touchEnd' | 'touchMove' | 'touchStart', x: number, y: number) =>
+    touch.send('Input.dispatchTouchEvent', { touchPoints: type === 'touchEnd' ? [] : [{ x, y }], type });
+  const scrollY = () => page.evaluate(() => window.scrollY);
+
+  await handleOf(page, 'Two').evaluate((handle) => handle.scrollIntoView({ block: 'center' }));
+  const handle = (await handleOf(page, 'Two').boundingBox())!;
+  const x = handle.x + 20;
+  const y = handle.y + 20;
+  const before = await scrollY();
+
+  await send('touchStart', x, y);
+  await send('touchMove', x, y + 15);
+  // Held in the middle of the screen, nothing scrolls.
+  await page.waitForTimeout(200);
+  expect(await scrollY()).toBe(before);
+  await send('touchMove', x, 590);
+  await expect.poll(scrollY).toBeGreaterThan(before + 100);
+  await expect(page.getByRole('button', { name: 'Clear custom order' })).toBeInViewport();
+  await send('touchEnd', x, 590);
+  await expect(rowTitles(page).last()).toHaveText('Two');
+
+  await context.close();
+});
+
+test('a list imported into an arranged one keeps the pasted order below it', async ({
+  page, seedAuthenticatedSession,
 }) => {
   await seedAuthenticatedSession([TEST_TMDB_IDS.MATRIX]);
-  await context.addCookies([{
-    name: E2E_LIST_ORDERS_COOKIE,
-    url: baseURL!,
-    value: JSON.stringify({ [E2E_PERSONAL_WATCHLIST_ID]: [`e2e-watchlist-item-${TEST_TMDB_IDS.MATRIX}`] }),
-  }]);
+  await page.goto(LIST_PATH);
+  await page.getByLabel('Sort movies').selectOption('custom', { timeout: 20_000 });
+  await page.getByRole('button', { name: 'Move The Matrix to the top' }).click();
+  await expect(page.getByText('Saving…')).toHaveCount(0);
 
   await page.goto(`/watchlist/import?list=${E2E_PERSONAL_WATCHLIST_ID}`);
   await page.getByLabel('Movie titles').fill('Inception (2010)');
   await page.getByRole('button', { name: 'Find matches' }).click();
   await page.getByRole('button', { name: 'Save 1 movie' }).click();
   await page.getByRole('link', { name: 'View list' }).click();
-
-  const titles = page.getByRole('main').getByRole('heading', { level: 3 });
-  await expect(titles).toHaveText(['The Matrix', 'Not placed yet'], { timeout: 20_000 });
+  await expect(movieTitles(page)).toHaveText(['The Matrix', 'Not placed yet'], { timeout: 20_000 });
   await expect(page.getByRole('list', { name: 'Not placed yet' })).toContainText('Inception');
-  await expect(page.getByLabel('Sort movies')).toHaveValue('custom');
-
-  // Another sort is for this visit only, unless the address names it.
-  await page.getByLabel('Sort movies').selectOption('release-soonest');
-  await expect(page).toHaveURL(`${LIST_PATH}?sort=release-soonest`);
-  await page.reload();
-  await expect(titles).toHaveText(['Inception', 'Left theaters']);
-  await page.goto(LIST_PATH);
-  await expect(titles).toHaveText(['The Matrix', 'Not placed yet']);
 });
