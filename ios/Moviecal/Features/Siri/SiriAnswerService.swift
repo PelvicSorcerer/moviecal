@@ -124,13 +124,23 @@ final class SiriAnswerService {
             return SiriAnswer(spoken: spoken, heading: heading)
         }
 
-        // Not the order the app opens a list in: the answer names the latest added.
-        let movies = WatchlistArrangement(sort: .addedNewest).apply(to: items, today: today()).map(\.movie)
+        // Without an order of its own, the answer names the latest added, which is
+        // not how the app opens the list.
+        let rows = ListOrderRows(items)
+        let isArranged = !rows.placed.isEmpty
+        let movies = (isArranged
+            ? rows.placed + rows.waiting
+            : WatchlistArrangement(sort: .addedNewest).apply(to: items, today: today())).map(\.movie)
         let count = movies.count == 1 ? "There’s 1 movie" : "There are \(movies.count) movies"
-        let titles = movies.prefix(Self.spokenLimit).map(\.title).formatted(.list(type: .and))
-        let lead = movies.count > Self.spokenLimit ? ". The latest added are " : ": "
+        let named: String
+        if isArranged, movies.count > 1 {
+            named = Self.inOrder(rows)
+        } else {
+            let lead = movies.count > Self.spokenLimit ? ". The latest added are " : ": "
+            named = "\(lead)\(Self.titles(movies.prefix(Self.spokenLimit)))."
+        }
         return SiriAnswer(
-            spoken: "\(count) to watch on \(list.spokenName)\(lead)\(titles).",
+            spoken: "\(count) to watch on \(list.spokenName)\(named)",
             heading: heading,
             lines: movies.prefix(Self.cardLimit).map {
                 .init(title: $0.title, detail: Movie.formattedReleaseDate(Self.releaseDay($0.releaseDate)))
@@ -162,6 +172,18 @@ final class SiriAnswerService {
     }
 
     // MARK: - Wording
+
+    private static func titles(_ movies: some Sequence<Movie>) -> String {
+        movies.map(\.title).formatted(.list(type: .and))
+    }
+
+    /// Only a placed movie is said to be first. A short list still gets all its titles.
+    private static func inOrder(_ rows: ListOrderRows) -> String {
+        let first = rows.placed.prefix(spokenLimit).map(\.movie)
+        let said = ". The first \(first.count == 1 ? "is" : "are") \(titles(first))."
+        guard !rows.waiting.isEmpty, rows.placed.count + rows.waiting.count <= spokenLimit else { return said }
+        return said + " Not placed yet: \(titles(rows.waiting.map(\.movie)))."
+    }
 
     /// Release dates stay plain `yyyy-MM-dd` text, so no time zone can shift them.
     /// Anything else counts as no date.
