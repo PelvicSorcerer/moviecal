@@ -3,8 +3,15 @@
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 
-import type { ItemInList, WatchedMovies, WatchlistItem, WatchlistSummary } from '../../lib/watchlist';
-import type { WatchlistShow, WatchlistView } from '../../lib/watchlist-view';
+import type {
+  EveryonesOrderState,
+  ItemInList,
+  WatchedMovies,
+  WatchlistItem,
+  WatchlistSummary,
+} from '../../lib/watchlist';
+import { isPlacedIn } from '../../lib/watchlist/list-order';
+import type { OrderStates, WatchlistShow, WatchlistView } from '../../lib/watchlist-view';
 import {
   Alert,
   Button,
@@ -29,27 +36,44 @@ const NAME_ERROR_MESSAGE = 'Enter a name of up to 80 characters.';
 
 export function WatchlistDetailClient({
   canChangeOrder = false,
+  canChangeOwnOrder = false,
+  everyonesOrder = null,
   initialItems,
   initialWatched = {},
   inviteHref,
+  onlyOwnerCanChangeOrder = false,
   showtimesEnabled,
   watchlist,
 }: {
   /** Whether this person can change the list's own order. */
   canChangeOrder?: boolean;
+  /** Whether this person can keep an order of their own, as on a shared list. */
+  canChangeOwnOrder?: boolean;
+  /** Null while there is none. */
+  everyonesOrder?: EveryonesOrderState | null;
   initialItems: ItemInList[];
   initialWatched?: WatchedMovies;
   /** Where the "Invite people" link goes. Only passed for the list's owner. */
   inviteHref?: string;
+  /** The owner's choice of who can change the list's own order. */
+  onlyOwnerCanChangeOrder?: boolean;
   showtimesEnabled?: boolean;
   watchlist: WatchlistSummary;
 }) {
   const router = useRouter();
   const [savedItems, setItems] = useState(initialItems);
-  const { shownItems: items, ...order } = useListOrder({
+  const { shownItems, ...order } = useListOrder({
     initialItems, items: savedItems, setItems, watchlistId: watchlist.id,
   });
-  const isArranged = items.some((item) => item.listPlace);
+  // Nobody moves movies in everyone's order here, so it is always the latest one read.
+  const everyonesPlaces = new Map(initialItems.map((item) => [item.id, item.everyonesPlace]));
+  const items = shownItems.map((item) => ({ ...item, everyonesPlace: everyonesPlaces.get(item.id) }));
+  const isArranged = (kind: 'list' | 'own') => items.some((item) => isPlacedIn(item, kind));
+  const orders: OrderStates = {
+    everyones: { arranged: everyonesOrder !== null, canChange: false },
+    list: { arranged: isArranged('list'), canChange: canChangeOrder },
+    own: { arranged: isArranged('own'), canChange: canChangeOwnOrder },
+  };
   const [name, setName] = useState(watchlist.name);
   const [renameInput, setRenameInput] = useState(watchlist.name);
   const [isEditingName, setIsEditingName] = useState(false);
@@ -62,8 +86,8 @@ export function WatchlistDetailClient({
   );
 
   const {
-    isArranging, query: viewQuery, startArranging, stopArranging, updateView, view,
-  } = useWatchlistView({ canArrange: canChangeOrder, isArranged });
+    arranging, query: viewQuery, startArranging, stopArranging, updateView, view,
+  } = useWatchlistView(orders);
   const watched = useWatchedMovies({ initialWatched, items, watchlistId: watchlist.id });
 
   function showMovies(show: WatchlistShow) {
@@ -267,20 +291,21 @@ export function WatchlistDetailClient({
           }
         >
           <WatchlistBrowser
-            canArrange={canChangeOrder}
-            isArranged={isArranged}
-            isArranging={isArranging}
+            arranging={arranging}
+            everyonesOrder={everyonesOrder}
             isRemoving={(item) => removingItemIds[item.id] ?? false}
             kind={watchlist.kind}
             listHref={listHref}
             onRemove={watchlist.canEdit ? (item) => void removeItem(item) : undefined}
-            onStartArranging={() => {
+            onStartArranging={(next) => {
               watched.settle();
-              startArranging();
+              startArranging(next);
             }}
             onStopArranging={stopArranging}
             onViewChange={changeView}
+            onlyOwnerCanChangeOrder={onlyOwnerCanChangeOrder}
             order={order}
+            orders={orders}
             showtimesEnabled={showtimesEnabled}
             view={view}
             watched={watched}

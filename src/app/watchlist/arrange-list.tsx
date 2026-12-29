@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 
 import { formatReleaseDate } from '../../lib/format-release-date';
-import type { ItemInList, WatchlistKind } from '../../lib/watchlist';
+import type { ChangeableOrder, ItemInList, WatchlistKind } from '../../lib/watchlist';
 import {
   changeForDrop,
   changeForStep,
@@ -12,6 +12,21 @@ import {
 import { Button } from '../ui';
 import { cx } from '../ui/cx';
 import { useRowDrag } from './use-row-drag';
+
+const ORDER_TEXT = {
+  list: {
+    audience: 'Everyone on the list sees this order.',
+    clear: 'Clear list order',
+    clearQuestion: 'Clear the list order for everyone? Orders people made for themselves stay.',
+    title: 'Change list order',
+  },
+  own: {
+    audience: 'Only you see this order. It counts toward everyone’s order.',
+    clear: 'Clear my order',
+    clearQuestion: 'Clear my order? This clears only the order you made for yourself.',
+    title: 'Change my order',
+  },
+};
 
 const TITLE_ROW = 'not-placed-title';
 
@@ -85,7 +100,7 @@ function MovieRow({
 }
 
 /**
- * Puts a list in order, by dragging or with buttons. The movies nobody has placed
+ * Puts a list in order, for everyone or for one person, by dragging or with buttons. The movies nobody has placed
  * wait at the end, and moving one up places it.
  */
 export function ArrangeList({
@@ -95,6 +110,7 @@ export function ArrangeList({
   onChange,
   onDone,
   onPlaceAll,
+  order,
   rows,
 }: {
   /** False while no movie on the list has a place, also none that is hidden here. */
@@ -104,6 +120,7 @@ export function ArrangeList({
   onChange(change: OrderChange): void;
   onDone(): void;
   onPlaceAll(): void;
+  order: ChangeableOrder;
   rows: OrderRows;
 }) {
   const [isConfirmingClear, setIsConfirmingClear] = useState(false);
@@ -124,7 +141,12 @@ export function ArrangeList({
     },
     rowKey: allRows.map((row) => (row === TITLE_ROW ? row : row.id)).join(' '),
   });
-  const orderName = kind === 'shared' ? 'list order' : 'custom order';
+  // A shared list can have more than one, so there the title says which this is.
+  const text = kind === 'personal' ? {
+    clear: 'Clear custom order',
+    clearQuestion: 'Clear your custom order? The list goes back to soonest first.',
+    title: 'Change order',
+  } : ORDER_TEXT[order];
 
   // What opened this is gone, so the focus comes here.
   useEffect(() => headingRef.current?.focus({ preventScroll: true }), []);
@@ -132,14 +154,14 @@ export function ArrangeList({
   return (
     <div className="border-t border-line">
       <div className="sticky top-0 z-20 flex items-center justify-between gap-4 border-b border-line bg-surface px-4 py-3 sm:px-6">
-        <h3 ref={headingRef} tabIndex={-1} className="font-semibold text-ink">Change order</h3>
+        <h3 ref={headingRef} tabIndex={-1} className="font-semibold text-ink">{text.title}</h3>
         <div className="flex items-center gap-3">
           {isSaving ? <span className="text-sm text-muted">Saving…</span> : null}
           <Button variant="primary" onClick={onDone}>Done</Button>
         </div>
       </div>
-      {kind === 'shared' ? (
-        <p className="px-4 pt-3 text-sm text-muted sm:px-6">Everyone on the list sees this order.</p>
+      {'audience' in text ? (
+        <p className="px-4 pt-3 text-sm text-muted sm:px-6">{text.audience}</p>
       ) : null}
 
       <ul ref={listRef} aria-label="Movies in order" className="px-4 sm:px-6">
@@ -201,21 +223,18 @@ export function ArrangeList({
           {isConfirmingClear ? (
             <div className="flex flex-col gap-3">
               <p className="text-sm text-ink">
-                {kind === 'shared'
-                  ? 'Clear the list order for everyone? The list goes back to soonest first for everyone on it.'
-                  : 'Clear your custom order? The list goes back to soonest first.'}
-                {' No movie is removed. This cannot be undone.'}
+                {`${text.clearQuestion} No movie is removed. This cannot be undone.`}
               </p>
               <div className="flex flex-wrap gap-2">
                 <Button variant="danger" onClick={() => onChange({ kind: 'clear' })}>
-                  {`Clear ${orderName}`}
+                  {text.clear}
                 </Button>
                 <Button autoFocus onClick={() => setIsConfirmingClear(false)}>Cancel</Button>
               </div>
             </div>
           ) : (
             <Button variant="quiet" className="-ml-4" onClick={() => setIsConfirmingClear(true)}>
-              {`Clear ${orderName}`}
+              {text.clear}
             </Button>
           )}
         </div>

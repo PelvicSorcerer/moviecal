@@ -204,7 +204,10 @@ export default async function WatchlistDetailPage({
         initialItems={detail.items}
         initialWatched={watched}
         canChangeOrder={detail.listOrder.canChange}
+        canChangeOwnOrder={detail.ownOrder.canChange}
+        everyonesOrder={detail.everyonesOrder}
         inviteHref={ownerCanManage ? '#invite' : undefined}
+        onlyOwnerCanChangeOrder={detail.listOrder.onlyOwnerCanChange}
         showtimesEnabled={areShowtimesConfigured()}
         watchlist={detail.watchlist}
       />
