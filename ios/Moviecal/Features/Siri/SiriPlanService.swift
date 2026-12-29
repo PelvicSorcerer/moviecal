@@ -2,7 +2,8 @@ import Foundation
 
 /// The work behind Siri's questions about movie plans and the person's answer to
 /// one. Plans are read from the server at that moment, and nothing here searches
-/// for showtimes. The names are other people's, so never log, save or donate them.
+/// for showtimes. The names, of circles too, are other people's, so never log, save
+/// or donate them.
 ///
 /// Marking a time is no promise, and no wording here may sound like one.
 @MainActor
@@ -28,12 +29,35 @@ final class SiriPlanService {
         case ask(String, among: [String])
     }
 
-    fileprivate struct Candidate {
+    /// A plan with the words that tell it apart.
+    @dynamicMemberLookup
+    fileprivate struct FoundPlan {
         let plan: MoviePlan
+        /// Only when another of the person's circles has a plan for the same movie, or
+        /// the person named another circle.
+        let circleName: String?
+
+        subscript<T>(dynamicMember path: KeyPath<MoviePlan, T>) -> T { plan[keyPath: path] }
+
+        /// "Dune: Part Three with Family"
+        var name: String { plan.movie.title + ending }
+        var nameAndYear: String { plan.titleAndYear + ending }
+        var ending: String { circleName.map { " with \($0)" } ?? "" }
+    }
+
+    fileprivate struct Candidate {
+        let plan: FoundPlan
         let time: MoviePlan.Time
 
-        var text: String { "\(time.whenText), \(time.place)" }
-        var textWithMovie: String { "\(plan.name), \(text)" }
+        private var showing: String { "\(time.whenText), \(time.place)" }
+        var text: String { plan.circleName.map { "\(showing), with \($0)" } ?? showing }
+        var textWithMovie: String { "\(plan.movie.title), \(text)" }
+
+        /// Everything an earlier question may have called it, as the other plan for
+        /// the movie can come or go before the answer.
+        var choices: [String] {
+            [showing, "\(showing), with \(plan.circle.name)"].flatMap { [$0, "\(plan.movie.title), \($0)"] }
+        }
     }
 
     private let apiClient: APIClient
@@ -62,7 +86,7 @@ final class SiriPlanService {
         var found = try await self.plans(titled: title)
         var spoken: [String]
         if title.isBlank {
-            func isSet(_ plan: MoviePlan) -> Bool { plan.picked?.isPast == false }
+            func isSet(_ plan: FoundPlan) -> Bool { plan.picked?.isPast == false }
             found = found.filter(isSet) + found.filter { !isSet($0) }
             spoken = [found[0].spokenWhen]
             let more = found.count - 1
@@ -76,10 +100,10 @@ final class SiriPlanService {
         return SiriAnswer(
             spoken: spoken.joined(separator: " "),
             heading: "Movie plans",
-            lines: shown.map { .init(title: $0.name, detail: $0.shownWhen) },
+            lines: shown.map { .init(title: $0.movie.title, detail: $0.shownWhen) },
             hidden: found.count - shown.count,
             putsDetailsBelow: true,
-            credits: Self.credits(of: shown.filter { $0.picked != nil })
+            credits: Self.credits(of: shown.filter { $0.picked != nil }.map(\.plan))
         )
     }
 
@@ -105,10 +129,10 @@ final class SiriPlanService {
         func answer(_ spoken: String) -> SiriAnswer {
             SiriAnswer(
                 spoken: spoken, heading: "A time that works for you",
-                lines: [.init(title: plan.name, detail: found.text)], putsDetailsBelow: true, credits: plan.credits
+                lines: [.init(title: plan.movie.title, detail: found.text)], putsDetailsBelow: true, credits: plan.credits
             )
         }
-        guard !plan.isMarked(time) else {
+        guard !plan.plan.isMarked(time) else {
             return .answer(answer("You already marked \(which) for \(plan.name). \(Self.noPromise)"))
         }
         let replacing = plan.you?.answer == .notThisTime ? " It replaces your Not This Time." : ""
@@ -116,7 +140,7 @@ final class SiriPlanService {
             "Mark \(which) as a time that works for you, for \(plan.name)? Friends in the plan will see it.\(replacing) "
                 + Self.noPromise
         ))
-        try await send(to: plan, as: account) { $0.answer(marking: time.id) }
+        try await send(to: plan.plan, as: account) { $0.answer(marking: time.id) }
         return .answer(answer("I marked \(which) for \(plan.name). \(Self.noPromise)"))
     }
 
@@ -128,12 +152,18 @@ final class SiriPlanService {
         let plans = try await self.plans(titled: title)
         let open = plans.filter(\.canAnswer)
         guard let plan = open.first else { return .answer(Self.closed(plans)) }
-        let movies = open.reduce(into: [MoviePlan]()) { all, plan in
-            if !all.contains(where: { $0.movie.tmdbId == plan.movie.tmdbId }) { all.append(plan) }
+        // Two names that sound the same count as one.
+        let names = open.reduce(into: [String]()) { all, plan in
+            if !all.contains(where: { Self.soundsLike($0, plan.nameAndYear) }) { all.append(plan.nameAndYear) }
         }
-        if movies.count > 1 { return .ask("Which movie?", among: movies.map(\.nameAndYear)) }
-        // No words tell two plans for one movie apart, even if only one is open.
-        guard plans.count(where: { $0.movie.tmdbId == plan.movie.tmdbId }) == 1 else { throw SiriError.plansLookAlike }
+        if names.count > 1 {
+            let isOneMovie = Set(open.map(\.movie.tmdbId)).count == 1
+            return .ask(isOneMovie ? "Which plan?" : "Which movie?", among: names)
+        }
+        // No words tell two plans in one circle apart, even if only one is open.
+        guard plans.count(where: { Self.soundsLike($0.nameAndYear, plan.nameAndYear) }) == 1 else {
+            throw SiriError.plansLookAlike
+        }
 
         guard plan.you?.answer != .notThisTime else {
             return .answer(Self.said("You already said not this time to \(plan.name). You can change your mind."))
@@ -147,7 +177,7 @@ final class SiriPlanService {
         try await confirm(Self.said(
             "Say not this time to \(plan.name)? Friends in the plan will see it.\(losing) You can change your mind later."
         ))
-        try await send(to: plan, as: account) { now in
+        try await send(to: plan.plan, as: account) { now in
             // The question named what would go, so nothing else may.
             guard now.yourAnswer == plan.yourAnswer else { throw SiriError.planChanged }
             return PlanAnswer(notThisTime: true)
@@ -191,7 +221,7 @@ final class SiriPlanService {
             navigator.openFriends()
             return title.isBlank ? "Here are your plans." : "More than one plan fits. Here are your plans."
         }
-        onPlan(found[0])
+        onPlan(found[0].plan)
         navigator.openFriends(plan: found[0].id)
         return "Opening the plan for \(found[0].name)."
     }
@@ -201,28 +231,47 @@ final class SiriPlanService {
     // MARK: - Finding
 
     /// The current plans a title could mean, or all without one. Never empty.
-    private func plans(titled title: String?) async throws -> [MoviePlan] {
-        let all = try await friends.forOneAccount { try await apiClient.fetchPlans() }
-        guard !all.isEmpty else { throw SiriError.noPlans }
+    private func plans(titled title: String?) async throws -> [FoundPlan] {
+        let plans = try await friends.forOneAccount { try await apiClient.fetchPlans() }
+        guard !plans.isEmpty else { throw SiriError.noPlans }
+        let all = plans.map { plan in
+            let hasTwin = plans.contains { $0.movie.tmdbId == plan.movie.tmdbId && $0.circle.id != plan.circle.id }
+            return FoundPlan(plan: plan, circleName: hasTwin ? plan.circle.name : nil)
+        }
         guard let title, !title.isBlank else { return all }
 
         let wanted = SiriWatchlistService.comparable(title)
-        // With the year, as in an answer to "Which movie?".
-        let named = all.filter { SiriWatchlistService.comparable($0.nameAndYear) == wanted }
+        // With the year or the circle, as in an answer to "Which movie?" or "Which plan?".
+        let named = all.filter { found in
+            let circle = " with \(found.circle.name)"
+            return [found.plan.titleAndYear, found.plan.titleAndYear + circle, found.movie.title + circle]
+                .contains { SiriWatchlistService.comparable($0) == wanted }
+        }
         if !named.isEmpty { return named }
-        let similar = all.filter { SiriWatchlistService.isSimilar(title, $0.name) }
+        let similar = all.filter { SiriWatchlistService.isSimilar(title, $0.movie.title) }.map { found in
+            // They named a circle whose plan is gone, so say which one this is with.
+            let namesAnother = [found.movie.title, found.plan.titleAndYear].contains {
+                wanted.hasPrefix(SiriWatchlistService.comparable("\($0) with"))
+            }
+            return namesAnother ? FoundPlan(plan: found.plan, circleName: found.circle.name) : found
+        }
         guard !similar.isEmpty else { throw SiriError.noPlanForMovie }
         // Those with exactly this title leave out the ones that only resemble it.
-        let exact = similar.filter { SiriWatchlistService.comparable($0.name) == wanted }
+        let exact = similar.filter { SiriWatchlistService.comparable($0.movie.title) == wanted }
         return exact.isEmpty ? similar : exact
+    }
+
+    private static func soundsLike(_ left: String, _ right: String) -> Bool {
+        SiriWatchlistService.comparable(left) == SiriWatchlistService.comparable(right)
     }
 
     /// The movie is named only when the times are for different ones.
     private static func choices(from candidates: [Candidate]) throws -> [String] {
         let isOneMovie = Set(candidates.map(\.plan.movie.tmdbId)).count == 1
         let texts = candidates.map { isOneMovie ? $0.text : $0.textWithMovie }
-        // The same time in two plans can't be told apart in words.
-        guard Set(texts).count == texts.count else { throw SiriError.plansLookAlike }
+        // The same time in two plans in one circle can't be told apart in words, nor
+        // in two circles with one name.
+        guard Set(texts.map(SiriWatchlistService.comparable)).count == texts.count else { throw SiriError.plansLookAlike }
         return Array(texts.prefix(SiriWatchlistService.matchLimit))
     }
 
@@ -236,12 +285,12 @@ final class SiriPlanService {
     private static func whichTime(_ candidates: [Candidate]) -> String {
         let limit = SiriWatchlistService.matchLimit
         let more = candidates.count > limit ? ["These are the first \(limit) of \(candidates.count). You can also say a day."] : []
-        let credits = credits(of: candidates.map(\.plan)).map { "Some showtimes by \($0.name)." }
+        let credits = credits(of: candidates.map(\.plan.plan)).map { "Some showtimes by \($0.name)." }
         return (["Which time?"] + more + credits).joined(separator: " ")
     }
 
     /// None of the plans takes an answer.
-    private static func closed(_ plans: [MoviePlan]) -> SiriAnswer {
+    private static func closed(_ plans: [FoundPlan]) -> SiriAnswer {
         let shown = plans.prefix(cardLimit)
         return SiriAnswer(
             spoken: shown.map { plan in
@@ -250,15 +299,15 @@ final class SiriPlanService {
                     : "A time is already picked. \(plan.spokenWhen) You can join or drop out in MovieCal."
             }.joined(separator: " "),
             heading: "Movie plans",
-            lines: shown.map { .init(title: $0.name, detail: $0.shownWhen) },
+            lines: shown.map { .init(title: $0.movie.title, detail: $0.shownWhen) },
             hidden: plans.count - shown.count,
             putsDetailsBelow: true,
-            credits: credits(of: shown.filter { $0.picked != nil })
+            credits: credits(of: shown.filter { $0.picked != nil }.map(\.plan))
         )
     }
 
     /// Lists the times there are, on the day that was said if it has any.
-    private static func noFit(for wanted: WantedTime, in plans: [MoviePlan], _ all: [Candidate]) -> SiriAnswer {
+    private static func noFit(for wanted: WantedTime, in plans: [FoundPlan], _ all: [Candidate]) -> SiriAnswer {
         let coming = all.filter { !$0.time.isPast }
         let sameDay = coming.filter { $0.time.day == wanted.day.map { WatchlistArrangement.day($0) } }
         let times = sameDay.isEmpty ? coming : sameDay
@@ -272,10 +321,10 @@ final class SiriPlanService {
         return SiriAnswer(
             spoken: spoken.joined(separator: " "),
             heading: "Times in \(isOnePlan ? "the plan" : "your plans")",
-            lines: shown.map { .init(title: $0.plan.name, detail: $0.text) },
+            lines: shown.map { .init(title: $0.plan.movie.title, detail: $0.text) },
             hidden: times.count - shown.count,
             putsDetailsBelow: true,
-            credits: credits(of: shown.map(\.plan))
+            credits: credits(of: shown.map(\.plan.plan))
         )
     }
 
@@ -291,7 +340,7 @@ private extension SiriPlanService.WantedTime {
         let time = candidate.time
         if let choice, !choice.isBlank {
             let wanted = SiriWatchlistService.comparable(choice)
-            return [candidate.text, candidate.textWithMovie].contains { SiriWatchlistService.comparable($0) == wanted }
+            return candidate.choices.contains { SiriWatchlistService.comparable($0) == wanted }
         }
         if let day, WatchlistArrangement.day(day) != time.day { return false }
         if let hour = self.time, TheaterClock.write(hour).suffix(5) != time.startsAt.suffix(5) { return false }
@@ -301,11 +350,9 @@ private extension SiriPlanService.WantedTime {
 }
 
 private extension MoviePlan {
-    var name: String { movie.title }
-
-    var nameAndYear: String {
-        guard let day = SiriAnswerService.releaseDay(movie.releaseDate) else { return name }
-        return "\(name) (\(day.prefix(4)))"
+    var titleAndYear: String {
+        guard let day = SiriAnswerService.releaseDay(movie.releaseDate) else { return movie.title }
+        return "\(movie.title) (\(day.prefix(4)))"
     }
 
     /// The person's marks with one more.
@@ -313,26 +360,30 @@ private extension MoviePlan {
         PlanAnswer(timeIds: times.filter { isMarked($0) || $0.id == id }.map(\.id))
     }
 
-    private var goers: [String] { goingFirst.filter { $0.going == true }.map(\.shownName) }
+    var goers: [String] { goingFirst.filter { $0.going == true }.map(\.shownName) }
+}
 
+private extension SiriPlanService.FoundPlan {
     var spokenWhen: String {
-        guard let picked else { return "No time is picked for \(name) yet. \(answeredText)." }
-        let past = picked.isPast
+        guard let picked = plan.picked else { return "No time is picked for \(name) yet. \(plan.answeredText)." }
+        let (past, goers) = (picked.isPast, plan.goers)
         var sentences = ["\(name) \(past ? "was" : "is") set for \(picked.whenText) at \(picked.place)."]
         let isOne = goers.count == 1 && goers != ["You"]
         sentences.append(goers.isEmpty
             ? "Nobody \(past ? "was" : "is") going."
             : "\(goers.inWords) \(past ? isOne ? "was" : "were" : isOne ? "is" : "are") going.")
-        if let you, you.going != true {
+        if let you = plan.you, you.going != true {
             sentences.append(you.answer == .none ? "You haven’t answered." : "You’re not going.")
         }
         return sentences.joined(separator: " ")
     }
 
+    /// The circle comes first, where a long title or many names can't push it out.
     var shownWhen: String {
-        guard let picked else { return answeredText }
-        let when = "\(TheaterClock.text(picked.startsAt, "EEE, MMM d, h:mm a")), \(picked.place)"
-        return goers.isEmpty ? when : "\(when) · Going: \(goers.joined(separator: ", "))"
+        let circle = circleName.map { "\($0) · " } ?? ""
+        guard let picked = plan.picked else { return circle + plan.answeredText }
+        let when = "\(circle)\(TheaterClock.text(picked.startsAt, "EEE, MMM d, h:mm a")), \(picked.place)"
+        return plan.goers.isEmpty ? when : "\(when) · Going: \(plan.goers.joined(separator: ", "))"
     }
 }
 

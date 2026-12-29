@@ -118,7 +118,8 @@ struct SayNotThisTimeIntent: AppIntent {
         """
         Tells the friends in a MovieCal movie plan that the person won't join this time, as in \
         "Not this time for Dune in MovieCal". It takes off any times they marked, and asks them to \
-        confirm. Only before a time is picked. Never ask for a reason.
+        confirm. Only before a time is picked. If several plans fit, it asks which one. Never choose \
+        for them, and never ask for a reason.
         """,
         searchKeywords: ["plan", "friends", "can't make it", "decline", "skip", "pass", "film"]
     )
@@ -127,7 +128,7 @@ struct SayNotThisTimeIntent: AppIntent {
 
     @Parameter(
         title: "Title",
-        description: "The movie's full title, such as Dune: Part Three. Add the year only if the person says it, as in Dune (1984). Leave empty if the person names no movie."
+        description: "The movie's full title, such as Dune: Part Three. Add the year only if the person says it, as in Dune (1984). If this action asked which movie or plan, pass on the answer word for word. Leave empty if the person names no movie."
     )
     var movieTitle: String?
 

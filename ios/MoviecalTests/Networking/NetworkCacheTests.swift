@@ -49,7 +49,6 @@ final class NetworkCacheTests: XCTestCase {
 
         let members = try await client.fetchMembers(watchlistId: "s1")
         XCTAssertEqual(members.map(\.email), ["sam@example.com"])
-        _ = try await client.fetchSharedMovies()
         _ = try await client.fetchMoviesInCommon()
         _ = try await client.fetchPlans()
         // This body isn't a movie's details, which doesn't matter to the cache.
@@ -62,7 +61,7 @@ final class NetworkCacheTests: XCTestCase {
             try await Task.sleep(for: .milliseconds(100))
         }
         XCTAssertNotNil(cache.cachedResponse(for: watchlist))
-        for path in ["watchlists/s1/members", "friends/movies", "friends/movies-by-circle", "friends/plans", "movies/603"] {
+        for path in ["watchlists/s1/members", "friends/movies-by-circle", "friends/plans", "movies/603"] {
             XCTAssertNil(cache.cachedResponse(for: try XCTUnwrap(requests["/api/v1/\(path)"])), path)
         }
     }

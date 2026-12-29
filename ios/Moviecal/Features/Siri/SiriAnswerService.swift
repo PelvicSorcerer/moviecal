@@ -4,7 +4,19 @@ import Foundation
 struct SiriAnswer: Equatable {
     struct Line: Equatable {
         let title: String
-        let detail: String
+        /// One for each circle, for someone in several. Otherwise only one.
+        let details: [String]
+
+        var detail: String { details.joined(separator: "\n") }
+
+        init(title: String, details: [String]) {
+            self.title = title
+            self.details = details
+        }
+
+        init(title: String, detail: String) {
+            self.init(title: title, details: [detail])
+        }
     }
 
     /// The whole answer, kept short for someone who only hears it.

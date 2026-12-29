@@ -66,19 +66,44 @@ final class SiriFriendsServiceTests: XCTestCase {
             + #""posterPath":null,"overview":null}"#
     }
 
+    /// The person's second circle, in which they are Mum.
+    private struct Family {
+        var friends = ["Jo", "Lee"]
+        var shared: [(Film, [String])] = []
+        var known: Set<Int> = []
+        var countsHorror = false
+        var name = "Family"
+    }
+
     /// `circle` holds the friends' names, or nil for no circle.
     private func stub(
-        circle: [String]?, shared: [(Film, [String])] = [], known: Set<Int> = [], own: [Film] = [], horror: [Film] = [], countsHorror: Bool = false
+        circle: [String]?, shared: [(Film, [String])] = [], known: Set<Int> = [], own: [Film] = [], horror: [Film] = [],
+        countsHorror: Bool = false, family: Family? = nil
     ) {
-        let members = (["Ana"] + (circle ?? [])).map { #"{"id":"id-\#($0)","name":"\#($0)","isYou":\#($0 == "Ana")}"# }
-        let body = #"{"id":"c1","name":"Friday Crew","isInCharge":true,"members":[\#(members.joined(separator: ","))]}"#
-        replies["friends"] = (200, #"{"circle":\#(circle == nil ? "null" : body)}"#)
-        let movies = shared.map { film, names in
-            #"{"movie":\#(movie(film)),"alreadyKnown":\#(known.contains(film.id)),"memberIds":[\#(names.map { "\"id-\($0)\"" }.joined(separator: ","))]}"#
+        var circles: [(id: String, crew: Family)] = []
+        if let circle {
+            circles.append(("c1", Family(friends: circle, shared: shared, known: known, countsHorror: countsHorror, name: "Friday Crew")))
         }
-        replies["friends/movies"] = (200, #"{"movies":[\#(movies.joined(separator: ","))]}"#)
-
-        replies["friends/lists"] = (200, #"{"lists":[{"id":"h","name":"My Watchlist","counts":\#(countsHorror)}]}"#)
+        if let family { circles.append(("c2", family)) }
+        let bodies = circles.map { id, crew in
+            let you = id == "c1" ? "Ana" : "Mum"
+            let members = ([you] + crew.friends).map { #"{"id":"\#(id)-\#($0)","name":"\#($0)","isYou":\#($0 == you)}"# }
+            replies["friends/circles/\(id)/lists"] = (200, #"{"lists":[{"id":"h","name":"My Watchlist","counts":\#(crew.countsHorror)}]}"#)
+            return #"{"id":"\#(id)","name":"\#(crew.name)","isInCharge":true,"members":[\#(members.joined(separator: ","))]}"#
+        }
+        replies["friends/circles"] = (200, #"{"circles":[\#(bodies.joined(separator: ","))]}"#)
+        var films: [Film] = []
+        for (film, _) in circles.flatMap(\.crew.shared) where !films.contains(where: { $0.id == film.id }) { films.append(film) }
+        let movies = films.map { film in
+            let entries = circles.flatMap { id, crew in
+                crew.shared.filter { $0.0.id == film.id }.map { _, names in
+                    let ids = names.map { "\"\(id)-\($0)\"" }.joined(separator: ",")
+                    return #"{"circleId":"\#(id)","alreadyKnown":\#(crew.known.contains(film.id)),"memberIds":[\#(ids)]}"#
+                }
+            }
+            return #"{"movie":\#(movie(film)),"circles":[\#(entries.joined(separator: ","))]}"#
+        }
+        replies["friends/movies-by-circle"] = (200, #"{"movies":[\#(movies.joined(separator: ","))]}"#)
 
         let page = #""page":{"limit":100,"nextCursor":null}"#
         func list(_ id: String, _ kind: String, _ name: String) -> String {
@@ -152,7 +177,7 @@ final class SiriFriendsServiceTests: XCTestCase {
         let answer = try await friends.whatFriendsWant()
 
         XCTAssertEqual(answer.spoken, "Sam wants to see Dune: Part Three too.")
-        XCTAssertEqual(requests, ["friends/movies", "friends"], "The circle comes last, so it knows who left")
+        XCTAssertEqual(requests, ["friends/movies-by-circle", "friends/circles"], "The circle comes last, so it knows who left")
     }
 
     func testNoCircleAloneAndNothingSharedEachSaySo() async throws {
@@ -261,12 +286,135 @@ final class SiriFriendsServiceTests: XCTestCase {
         XCTAssertEqual(answer.spoken, "The movies you and your friends have in common are all on MovieCal lists you share.")
     }
 
+    // MARK: - Several circles
+
+    func testEachCircleIsNamedWithItsFriends() async throws {
+        stub(
+            circle: ["Sam", "Ben", "Leo"], shared: [(dune, ["Sam", "Ben"])], own: [dune],
+            family: Family(shared: [(dune, ["Jo"])])
+        )
+        let said = "In Friday Crew, Sam and Ben want to see Dune: Part Three. In Family, Jo does."
+
+        var answer = try await friends.whatFriendsWant()
+        XCTAssertEqual(answer.spoken, said)
+        XCTAssertEqual(answer.lines, [.init(title: "Dune: Part Three", details: ["Friday Crew: Sam and Ben", "Family: Jo"])])
+        answer = try await friends.whoWants(movieTitled: "Dune: Part Three")
+        XCTAssertEqual(answer.spoken, said)
+        XCTAssertEqual(answer.lines, [.init(title: "Dune: Part Three", details: ["Friday Crew: Sam, Ben", "Family: Jo"])])
+    }
+
+    func testTheListOfMoviesMatchesTheFriendsTab() async throws {
+        let crew = ["Sam", "Ben", "Leo", "Nina"]
+        stub(
+            circle: crew, shared: [(dune, crew), (heat, ["Sam"])], known: [2],
+            family: Family(shared: [(dune, ["Jo", "Lee"]), (heat, ["Lee"])])
+        )
+        let answer = try await friends.whatFriendsWant()
+        XCTAssertEqual(
+            answer.spoken,
+            "Your friends want to see 2 of the movies on your MovieCal lists. In Friday Crew, everyone wants to see "
+                + "Dune: Part Three. In Family, Jo and Lee do. In Family, Lee wants to see Heat."
+        )
+        XCTAssertEqual(answer.lines.map(\.details), [["Friday Crew: Everyone", "Family: Everyone"], ["Family: Lee"]])
+
+        stub(circle: ["Sam"], shared: [(dune, ["Sam"])], known: [1], family: Family(shared: [(dune, ["Jo"])], known: [1]))
+        let known = try await friends.whatFriendsWant().spoken
+        XCTAssertEqual(known, "The movies you and your friends have in common are all on MovieCal lists you share.")
+    }
+
+    /// The same answer whether or not a friend in the other circle has it, even if a
+    /// server mistake sent the name.
+    func testAMovieThatCountsInOneCircleRevealsNothingAboutTheOther() async throws {
+        for shared in [[], [(dune, ["Jo"])]] {
+            stub(
+                circle: ["Sam"], shared: [(dune, ["Sam"])], own: [heat], horror: [dune], countsHorror: true,
+                family: Family(shared: shared)
+            )
+            var answer = try await friends.whoWants(movieTitled: "Dune: Part Three")
+            XCTAssertEqual(
+                answer.spoken,
+                "In Friday Crew, Sam wants to see Dune: Part Three. It isn’t on a list you compare with Family."
+            )
+            XCTAssertEqual(answer.lines.map(\.details), [["Friday Crew: Sam"]])
+
+            stub(circle: ["Sam"], own: [heat], horror: [dune], countsHorror: true, family: Family(shared: shared))
+            answer = try await friends.whoWants(movieTitled: "Dune: Part Three")
+            XCTAssertEqual(
+                answer.spoken,
+                "Nobody else in Friday Crew wants to see Dune: Part Three yet. It isn’t on a list you compare with Family."
+            )
+            XCTAssertEqual(answer.lines.map(\.detail), ["Friday Crew: Nobody else yet"])
+
+            stub(circle: ["Sam"], own: [heat], horror: [dune], family: Family(shared: shared))
+            await assertThrows(.notOnCountedLists) { _ = try await self.friends.whoWants(movieTitled: "Dune: Part Three") }
+        }
+    }
+
+    func testAListThatCountsInBothIsReadOnceAndNobodyMeansBoth() async throws {
+        stub(
+            circle: ["Sam"], own: [heat], horror: [dune], countsHorror: true,
+            family: Family(shared: [(dune, ["Jo"])], countsHorror: true)
+        )
+        var spoken = try await friends.whoWants(movieTitled: "Dune: Part Three").spoken
+        XCTAssertEqual(spoken, "In Family, Jo wants to see Dune: Part Three.")
+        XCTAssertEqual(requests.filter { $0 == "watchlists/h" }.count, 1)
+        spoken = try await friends.whoWants(movieTitled: "Heat").spoken
+        XCTAssertEqual(spoken, "Nobody else in your circles wants to see Heat yet.")
+    }
+
+    func testAloneMeansAloneInAllOfThem() async throws {
+        stub(circle: [], family: Family(friends: []))
+        let alone = "It’s only you in your circles so far. You can invite friends on the Friends tab in MovieCal."
+        var spoken = try await friends.whatFriendsWant().spoken
+        XCTAssertEqual(spoken, alone)
+        spoken = try await friends.whoWants(movieTitled: "Dune").spoken
+        XCTAssertEqual(spoken, alone)
+
+        stub(circle: [], horror: [dune], family: Family(shared: [(dune, ["Jo"])], countsHorror: true))
+        spoken = try await friends.whoWants(movieTitled: "Dune: Part Three").spoken
+        XCTAssertEqual(spoken, "In Family, Jo wants to see Dune: Part Three.", "Nobody to compare with in the other")
+    }
+
+    func testSomeoneElseSigningInWhileTheSecondCircleIsReadGetsNoAnswer() async {
+        stub(circle: ["Sam"], shared: [(dune, ["Sam"])], own: [dune], family: Family(shared: [(dune, ["Jo"])]))
+        onRequest = { [authClient] in
+            if $0 == "friends/circles/c2/lists" { authClient!.emit(.signedIn, session: MockSupabaseAuthClient.makeSession()) }
+        }
+        await assertThrows(.serverTrouble) { _ = try await self.friends.whoWants(movieTitled: "Dune: Part Three") }
+    }
+
+    /// Rows with a line for each circle take more room, so fewer are shown.
+    func testManyCirclesStillFitTheCard() async throws {
+        let films = (1...5).map { ($0, "The Lord of the Rings: The Fellowship of the Ring", nil, false) as Film }
+        stub(circle: ["Sam"], shared: films.map { ($0, ["Sam"]) }, family: Family(shared: films.map { ($0, ["Jo"]) }))
+        let two = try await friends.whatFriendsWant()
+        XCTAssertEqual(two.lines.count, 5)
+
+        let circles = (1...10).map {
+            #"{"id":"\#($0)","name":"Circle \#($0)","isInCharge":false,"members":["#
+                + #"{"id":"me","name":"Ana","isYou":true},{"id":"s","name":"Sam","isYou":false}]}"#
+        }
+        let shares = (1...10).map { #"{"circleId":"\#($0)","memberIds":["s"],"alreadyKnown":false}"# }.joined(separator: ",")
+        replies["friends/circles"] = (200, #"{"circles":[\#(circles.joined(separator: ","))]}"#)
+        replies["friends/movies-by-circle"] = (200, #"{"movies":["#
+            + films.map { #"{"movie":\#(movie($0)),"circles":[\#(shares)]}"# }.joined(separator: ",") + "]}")
+        let many = try await friends.whatFriendsWant()
+        XCTAssertEqual(many.lines.map(\.details.count), [10])
+        XCTAssertEqual(many.hidden, 4)
+        XCTAssertTrue(many.spoken.contains("In Circle 3, Sam does. So do friends in 7 more circles."), many.spoken)
+
+        for answer in [two, many] {
+            let card = AnswerCard(answer: answer).frame(width: 340)
+            XCTAssertLessThanOrEqual(try XCTUnwrap(ImageRenderer(content: card).uiImage).size.height, 400)
+        }
+    }
+
     // MARK: - Accounts and trouble
 
     func testSomeoneElseSigningInMeanwhileGetsNoAnswer() async {
         stub(circle: ["Sam"], shared: [(dune, ["Sam"])], own: [dune])
         let first = authClient.currentSession
-        for path in ["friends/movies", "friends"] {
+        for path in ["friends/movies-by-circle", "friends/circles"] {
             authClient.emit(.signedIn, session: first)
             onRequest = { [authClient] in
                 if $0 == path { authClient!.emit(.signedIn, session: MockSupabaseAuthClient.makeSession()) }
@@ -281,12 +429,12 @@ final class SiriFriendsServiceTests: XCTestCase {
     }
 
     func testFailuresSaySo() async {
-        for path in ["friends/movies", "friends", "friends/lists", "watchlists", "watchlists/p"] {
+        for path in ["friends/movies-by-circle", "friends/circles", "friends/circles/c1/lists", "watchlists", "watchlists/p"] {
             stub(circle: ["Sam"], shared: [(dune, ["Sam"])], own: [dune])
             replies[path] = (500, #"{"error":"No."}"#)
             await assertThrows(.serverTrouble) { _ = try await self.friends.whoWants(movieTitled: "Dune: Part Three") }
         }
-        replies["friends"] = (500, #"{"error":"No."}"#)
+        replies["friends/circles"] = (500, #"{"error":"No."}"#)
         await assertThrows(.serverTrouble) { _ = try await self.friends.whatFriendsWant() }
         MockURLProtocol.requestHandler = { _ in throw URLError(.notConnectedToInternet) }
         await assertThrows(.offline) { _ = try await self.friends.whatFriendsWant() }
