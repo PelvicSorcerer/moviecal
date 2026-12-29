@@ -73,4 +73,61 @@ final class TonightBannerTests: XCTestCase {
         XCTAssertEqual(navigator.watchlistPath.count, 2, "The list is behind the vote")
         XCTAssertFalse(navigator.isShowingSettings)
     }
+
+    // MARK: - Another account, and a vote replaced meanwhile
+
+    func testAnswersNeverGoOutAsTheNextPerson() async {
+        server.open()
+        server.start()
+        let votes = TonightsVotes(apiClient: FakeImportServer.makeClient())
+        let list = WatchlistSummary(id: "s1", kind: .shared, name: "s1", ownerUserId: "u", role: .owner, canEdit: true)
+        let first = votes.vote(on: list)!
+        await first.load()
+        server.failures = [1: (0, "")]
+        first.answer(.no)
+        let deadline = Date().addingTimeInterval(10)
+        while !first.cantSave, Date() < deadline { await Task.yield() }
+        XCTAssertTrue(first.cantSave, "One answer is waiting to be sent")
+
+        let saving = first.saving
+        votes.clear()
+        await saving?.value
+        first.answer(.yes)
+        await first.load()
+        await first.choose(0)
+        XCTAssertEqual(server.changes.count, 1, "Only the try before the switch")
+        XCTAssertEqual(server.answers["me"] ?? [:], [:])
+
+        let second = votes.vote(on: list)!
+        XCTAssertFalse(first === second)
+        XCTAssertEqual(votes.account, 1)
+        await second.load()
+        second.answer(.fine)
+        await second.saving?.value
+        XCTAssertEqual(server.answers["me"], [0: "fine"])
+    }
+
+    func testAVoteReplacedWhileSavingSaysSo() async {
+        server.open()
+        let tonight = server.makeVote()
+        await tonight.load()
+        server.failures = [1: (0, "")]
+        tonight.answer(.yes)
+        let deadline = Date().addingTimeInterval(10)
+        while !tonight.cantSave, Date() < deadline { await Task.yield() }
+        server.open()
+        await tonight.load()
+        await tonight.saving?.value
+        XCTAssertEqual(tonight.message, "That vote is over, and there’s a new one.")
+        XCTAssertEqual(tonight.vote?.id, "v2")
+        XCTAssertEqual(server.answers["me"] ?? [:], [:], "The old answer isn't put in the new vote")
+    }
+
+    func testAMissingNameDoesNotBlameTheConnection() async {
+        let tonight = server.makeVote()
+        await tonight.load()
+        server.failures = [1: (409, "name_required")]
+        await tonight.start(with: tonight.people.filter { !$0.isYou }, onOnePhone: false)
+        XCTAssertEqual(tonight.message, "Choose the name others see first, then try again.")
+    }
 }

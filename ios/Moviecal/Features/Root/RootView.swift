@@ -16,6 +16,8 @@ struct RootView: View {
 
     /// Kept here, above the sign-in screen, so an invite survives signing in.
     @State private var joinList: JoinListViewModel
+    /// Cleared with `friends`, so answers never go out as someone else's.
+    @State private var votes: TonightsVotes
     /// Signing out clears it.
     let friends: FriendsViewModel
     @Environment(PlanNotifications.self) private var notifications: PlanNotifications?
@@ -39,6 +41,7 @@ struct RootView: View {
         self.openingPage = openingPage
         self.firstSteps = firstSteps
         self.friends = friends
+        _votes = State(initialValue: TonightsVotes(apiClient: apiClient))
         _joinList = State(initialValue: JoinListViewModel(apiClient: apiClient, friends: friends))
     }
 
@@ -60,6 +63,7 @@ struct RootView: View {
             // iOS hands over invite links here too, also when one starts the app.
             .onOpenURL { open($0) }
             .environment(joinList)
+            .environment(votes)
             .environment(friends)
             .environment(navigator)
             .environment(openingPage)
@@ -94,12 +98,14 @@ struct RootView: View {
                     // Another account, with no signing out in between.
                     if case .signedIn = old {
                         friends.clear()
+                        votes.clear()
                         Task { await friends.load() }
                     }
                     joinList.resumeAfterSignIn()
                 case .signedOut:
                     navigator.reset()
                     friends.clear()
+                    votes.clear()
                     joinList.signedOut()
                     if authStore.deletedAccount != nil {
                         openingPage.forget()

@@ -277,9 +277,15 @@ private struct VoteMovieView: View {
     let tonight: TonightsVote
     let ballot: VoteBallot
 
+    @Environment(\.dynamicTypeSize) private var typeSize
     @AccessibilityFocusState private var isOnTitle: Bool
 
     var body: some View {
+        // Measured around the list: a row doesn't grow when its poster does.
+        GeometryReader { page($0.size.height) }
+    }
+
+    @ViewBuilder private func page(_ height: CGFloat) -> some View {
         if let index = ballot.index {
             let offered = ballot.movies[index]
             VotePage(tonight: tonight) {
@@ -299,7 +305,7 @@ private struct VoteMovieView: View {
                     }
                     .aspectRatio(2 / 3, contentMode: .fit)
                     .clipShape(.rect(cornerRadius: 12))
-                    .containerRelativeFrame(.vertical) { height, _ in min(300, max(150, height * 0.4)) }
+                    .frame(height: typeSize.isAccessibilitySize ? 150 : min(300, max(150, height * 0.36)))
                     .accessibilityHidden(true)
                     Text(verbatim: offered.movie.title)
                         .font(.title2.bold())
@@ -429,7 +435,11 @@ private struct VoteResultView: View {
                     Text(verbatim: place.text).font(.subheadline).foregroundStyle(.secondary)
                 }
                 if total.tmdbId == pickedId {
-                    Label("Tonight’s pick", systemImage: "popcorn.fill").font(.subheadline).foregroundStyle(.tint)
+                    // Not a label, which a list would indent and start its line at.
+                    Text("\(Image(systemName: "popcorn.fill")) Tonight’s pick")
+                        .font(.subheadline)
+                        .foregroundStyle(.tint)
+                        .accessibilityLabel("Tonight’s pick")
                 }
             } control: {
                 MovieRowSymbol(

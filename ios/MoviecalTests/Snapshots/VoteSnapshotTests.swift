@@ -48,7 +48,7 @@ extension AppShellSnapshotTests {
     func testVoteMovieSnapshots() async {
         let server = makeServer()
         server.open()
-        let tonight = server.makeVote()
+        let tonight = server.makeVote(retryDelay: .seconds(600))
         await tonight.load()
         await give([.yes, .fine], to: tonight)
         assertSnapshot(of: screen(tonight), named: "Vote-Movie")
@@ -56,13 +56,14 @@ extension AppShellSnapshotTests {
         assertSnapshot(of: screen(tonight), named: "Vote-Movie-SmallPhone", size: CGSize(width: 375, height: 667))
         large(screen(tonight), height: 1500, named: "Vote-Movie-LargeText")
 
-        server.failures = [3: (500, "")]
+        server.failures = [server.changes.count + 1: (500, "")]
         tonight.goBack()
         tonight.answer(.no)
         tonight.goBack()
         let deadline = Date().addingTimeInterval(10)
         while !tonight.cantSave, Date() < deadline { await Task.yield() }
         assertSnapshot(of: screen(tonight), named: "Vote-Movie-NotSaved")
+        tonight.stop()
     }
 
     func testVoteResultSnapshots() async {

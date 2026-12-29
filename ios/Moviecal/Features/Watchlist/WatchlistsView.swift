@@ -31,17 +31,17 @@ struct WatchlistsIndexScreen: View {
     @Environment(AppNavigator.self) private var navigator: AppNavigator?
     @Environment(FirstSteps.self) private var firstSteps: FirstSteps?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var votes: TonightsVotes
+    @Environment(TonightsVotes.self) private var votes: TonightsVotes?
     private let apiClient: APIClient
 
     init(apiClient: APIClient, path: Binding<NavigationPath>) {
-        _votes = State(initialValue: TonightsVotes(apiClient: apiClient))
         _path = path
         self.apiClient = apiClient
         _viewModel = State(initialValue: WatchlistsViewModel(apiClient: apiClient))
     }
 
     var body: some View {
+        let account = votes?.account
         WatchlistsContentView(
             state: viewModel.state,
             overviews: viewModel.overviews,
@@ -81,10 +81,10 @@ struct WatchlistsIndexScreen: View {
             .closesWhenNavigating()
         }
         // Siri can put another list in this one's place.
-        .navigationDestination(for: WatchlistSummary.self) { detail($0).id($0.id) }
+        .navigationDestination(for: WatchlistSummary.self) { detail($0).id([$0.id, "\(account ?? 0)"]) }
         .navigationDestination(for: VoteOpening.self) { opening in
-            if let tonight = votes.vote(on: opening.list) {
-                VoteScreen(tonight: tonight).id(opening.list.id)
+            if let tonight = votes?.vote(on: opening.list) {
+                VoteScreen(tonight: tonight).id([opening.list.id, "\(account ?? 0)"])
             }
         }
         .task(id: joinList?.joined) {
@@ -137,7 +137,7 @@ struct WatchlistsIndexScreen: View {
         WatchlistDetailScreen(
             summary: summary,
             apiClient: apiClient,
-            tonight: votes.vote(on: summary),
+            tonight: votes?.vote(on: summary),
             onListChanged: { await load() }
         )
     }
