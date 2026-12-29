@@ -636,9 +636,36 @@ The token is as private as a password. Send it only in the body, and don't log i
 | `cancelled` | A plan that isn't over is cancelled | The same people as `changed` |
 
 - `planId` is the plan's id, in lowercase. It is also the notification's `apns-collapse-id`, so newer news about a plan replaces older on the phone. After `cancelled`, reading the plan answers `plan_not_found`.
-- Expect other kinds later: open the plan for a `kind` you don't know. The text is for people to read, so don't take anything from it.
+- Expect other kinds later: open the plan for a `kind` you don't know, if there is a `planId`. The text is for people to read, so don't take anything from it.
 - Each is sent once and never again. One can get lost or come late, so always load the plan rather than trust the notification.
 - Only Apple's production service is used. A build run from Xcode gets a token for the other one, so it must not register.
+
+**About tonight's vote** (MOV-719), sent to the others in the vote, never to the person who did it:
+
+```json
+{
+  "aps": {
+    "alert": { "title": "Ana wants to pick a movie for tonight", "body": "Vote on movies from “Movie night”." },
+    "category": "tonights-vote",
+    "sound": "default"
+  },
+  "kind": "vote-started",
+  "voteId": "11111111-1111-4111-8111-111111111111",
+  "watchlistId": "22222222-2222-4222-8222-222222222222"
+}
+```
+
+| `kind` | When |
+| --- | --- |
+| `vote-started` | Someone starts a vote |
+| `vote-more` | Someone asks for more movies once everyone had finished, so there is more to answer |
+| `vote-finished` | The last person finishes, so the result is ready. Again after `vote-more` |
+
+- `voteId` is also the `apns-collapse-id`. Both ids are in lowercase. Read `GET /vote` of the list: it is `null`, or another vote, when this one is over.
+- The text has the list's name and, for `vote-started`, the name of who started. It never says or hints at an answer, a movie or the result, and doesn't say who finished or asked for more.
+- Repeating a request tells nobody again. If two people ask for more, or one person's request is sent twice, at the same instant, a phone can be told twice; the second replaces the first.
+- There is no `planId`. Apps that know only movie plans show the notification, and a tap opens their Friends tab.
+- A vote on one phone, a name, a pick and ending a vote tell nobody.
 
 ### Calendar
 
