@@ -24,7 +24,7 @@ All errors use `{ "error": string }` with an appropriate HTTP status:
 | `401` | Missing, malformed, expired, or otherwise invalid bearer token — `{ "error": "Unauthorized." }`. |
 | `403` | Access denied by domain/RLS (`WatchlistAccessError`). |
 | `404` | Item or watchlist not found (`WatchlistNotFoundError`). |
-| `409` | The list's order changed, so the movie to go after has no place now (`WatchlistOrderChangedError`). |
+| `409` | The order changed, so the movie to go after has no place now (`WatchlistOrderChangedError`). |
 | `500` | Unexpected/data error. |
 | `503` | TMDb not configured (write paths that fetch movie metadata, and the movie search path), or TMDb limiting requests. |
 
@@ -87,7 +87,7 @@ Removes a movie from the personal watchlist.
 ### Shared and personal list reads
 
 `GET /api/v1/watchlists` returns `{ watchlists: WatchlistView[], page: Page }`.
-`GET /api/v1/watchlists/{id}` returns `{ watchlist: WatchlistView, items: WatchlistItem[], page: Page, listOrder: ListOrder }`. `listOrder`, and each item's `listPlace`, are under [The list's own order](#the-lists-own-order).
+`GET /api/v1/watchlists/{id}` returns `{ watchlist: WatchlistView, items: WatchlistItem[], page: Page, listOrder: ListOrder, ownOrder: ListOrder, everyonesOrder: EveryonesOrder | null }`. `listOrder`, and each item's `listPlace`, are under [The list's own order](#the-lists-own-order). The rest is under [My order and everyone's order](#my-order-and-everyones-order).
 Neither endpoint accepts a body.
 
 - `WatchlistView`: `{ id: string, kind: "personal" | "shared", name: string, ownerUserId: string, role: "owner" | "editor", canEdit: boolean }`.
@@ -185,6 +185,34 @@ The items still come newest first, page by page. To show the order, read every p
 
 The website's own routes do the same with its session cookie: `PUT` and `DELETE /api/watchlist/{itemId}/place?watchlist_id=`, and `POST` and `DELETE /api/watchlist/order?watchlist_id=`.
 
+### My order and everyone's order
+
+On a shared list, each person can also keep an order that only they see, and the server works out everyone's order from those (MOV-729). None of these orders changes another.
+
+`GET /api/v1/watchlists/{id}` also has:
+
+- `ownOrder`: `{ "arranged": boolean, "canChange": boolean }`, the caller's. `arranged` says whether they have placed any movie on the list. `canChange` is `true` on a shared list and `false` on any other, where the four endpoints below refuse.
+- `everyonesOrder`: `null`, or `{ "orderCount": number, "peopleCount": number }`, as in "Made from 2 of 3 people's orders". It is `null` for a list that isn't shared, and while fewer than two people have placed a movie. It can also be `null` for a while when someone who has an order is no longer accepted on the list.
+- on every item, `ownPlace`: `null`, or the same fields as `listPlace`, about the caller's own order.
+- on every item, `everyonesPlace`: `null`, or the movie's place in everyone's order, counted from 1. `null` means that nobody placed it, or that there is no such order.
+
+As with `listOrder`, `ownOrder` and `everyonesOrder` are about the whole list on every page. Show either order the way the list's own is shown: read every page, sort by `ownPlace.position` or `everyonesPlace`, lowest first, then the rest by `addedAt`, oldest first, and ties by `id`. Everyone's order counts movies the caller has watched, so hide those after sorting, and don't show the number.
+
+A list opens on its own order when `listOrder.arranged`, then on the caller's when `ownOrder.arranged`, then on soonest first. It never opens on everyone's.
+
+| Request | Body | Answer |
+|---|---|---|
+| `PUT /api/v1/watchlists/{watchlistId}/items/{itemId}/own-place` | `{ "afterItemId": string \| null, "roughly"?: boolean }` | `204` |
+| `DELETE /api/v1/watchlists/{watchlistId}/items/{itemId}/own-place` | none | `204` |
+| `POST /api/v1/watchlists/{watchlistId}/own-order` | `{ "itemIds": string[] }` | `200` `{ "placedCount": number }` |
+| `DELETE /api/v1/watchlists/{watchlistId}/own-order` | none | `204` |
+
+They work like the four for the list's own order, with the same bodies, rules and refusals, but only in the caller's own order. The movie to go after must have a place in that order, or the answer is the same `409`. Everyone on a shared list may use them. For a list that isn't shared they answer `403` to its owner.
+
+No answer holds another person's places or says who has made an order. With two people on a list, everyone's order can often be used to guess the other's, which is accepted.
+
+The website's own routes are `PUT` and `DELETE /api/watchlist/{itemId}/own-place?watchlist_id=`, and `POST` and `DELETE /api/watchlist/own-order?watchlist_id=`.
+
 ### `DELETE /api/v1/watchlists/{id}`
 
 Permanently deletes a shared watchlist the caller owns, with its items, memberships, and invite links. There is no undo. It calls the same `deleteSharedWatchlist` domain operation as the web surface, so authorization and cascade behavior are identical.
@@ -251,6 +279,68 @@ Refusals carry a `code` beside `error`:
 | `503` | `try_again` | Someone or something was leaving the list at that moment; nothing changed |
 
 `401` and `500` are as everywhere, without a `code`.
+
+### Tonight's vote on a shared list
+
+Bearer-only (MOV-745), for accepted members of a shared list. People each say yes, fine or no to a few movies, and see the totals once everyone has finished. It uses the names, movies and refusals of the section above. All paths start with `/api/v1/watchlists/{id}`.
+
+| Request | Body | Answer |
+| --- | --- | --- |
+| `GET /vote` | | `200` `{ vote: Vote \| null }`: `null` when none is open |
+| `POST /vote` | `{ memberIds }` | `201` `{ started: true, vote }`, or `200` `{ started: false, vote }` with the vote that was already open, whoever was asked this time |
+| `PUT /vote/{voteId}/answers` | `{ answers: { "<tmdbId>": "yes" \| "fine" \| "no" } }` | `200` `{ vote }` |
+| `PUT /vote/{voteId}/finish` | | `200` `{ vote }` |
+| `POST /vote/{voteId}/more` | | `200` `{ added, vote }` |
+| `DELETE /vote/{voteId}` | | `204`; ends it for everyone and deletes the answers, also `204` when it is over already |
+
+A `Vote` is what the caller sees of it:
+
+```json
+{
+  "id": "11111111-1111-4111-8111-111111111111",
+  "startedAt": "2026-12-29T01:00:00.000Z",
+  "youAreInIt": true,
+  "everyoneFinished": true,
+  "people": [{ "id": "membership-id", "name": "Ana", "isYou": true, "finished": true }],
+  "movies": [
+    {
+      "movie": {
+        "id": 12, "tmdbId": 603, "title": "The Matrix", "releaseDate": "1999-03-31",
+        "posterPath": "/matrix.jpg", "overview": "A hacker discovers the truth."
+      },
+      "runtimeMinutes": 136,
+      "genres": ["Action", "Science Fiction"],
+      "place": null,
+      "yourAnswer": "yes"
+    }
+  ],
+  "result": {
+    "nothingSuitsEveryone": false,
+    "movies": [{ "tmdbId": 603, "yes": 2, "fine": 0, "no": 0 }]
+  }
+}
+```
+
+- `people` are `Person`s with `finished`, and `movies` are `OfferedMovie`s with `yourAnswer`, up to eight at a time, chosen as above.
+- `movies` comes in the order offered, and `yourAnswer` is `null` until the caller answers, so a client can go on where the person stopped. A movie taken off the list disappears from the vote.
+- `result` is `null` until everyone has finished. Its movies come best first: those nobody turned down, then the most yes, then the order offered. `nothingSuitsEveryone` means someone turned down each of them. No answer ever says who said what.
+- Someone on the list who wasn't asked gets `youAreInIt: false`, `movies: []` and `result: null`.
+- A vote is over, and reads as `null`, 12 hours after it started, when someone in it ends it, or with fewer than two people left. Starting a vote ends the last pick, and ending one leaves it.
+- **Starting.** `memberIds` are the others who are watching, at least one. The caller is always in it.
+- **Answering.** Send one answer or several. Movies not named keep theirs, and ones not in the vote are skipped. An answer can change until everyone has finished.
+- **More.** Offers the next movies to the same people, once everyone has finished, and opens the vote again for all of them. Earlier answers stay and no movie comes twice. Before that, `added` is `false` and nothing changes, so two people who ask at once get one set.
+- Every request is safe to send again. To follow a vote, read `GET /vote` again while the screen is open.
+
+Besides the refusals above:
+
+| Status | `code` | When |
+| --- | --- | --- |
+| `403` | `not_in_vote` | Answering, finishing, adding to or ending a vote without having been asked |
+| `409` | `name_required` | Starting or answering before choosing a name |
+| `409` | `no_movies` | No movie on the list can be offered, or none is left |
+| `409` | `vote_over` | The vote is over, or another one has replaced it. Read `GET /vote` again |
+| `409` | `answers_closed` | Changing an answer after everyone has finished |
+| `409` | `answers_missing` | Finishing before answering every movie |
 
 ### Shared invite link management
 

@@ -92,6 +92,7 @@ public final class APIClient {
     /// caller lost access; callers should treat it as such.
     public func fetchWatchlistDetail(id: String) async throws -> WatchlistDetail {
         var summary: WatchlistSummary?
+        var canChangeOrder = false
         var items: [WatchlistItem] = []
         var cursor: String?
         var seenCursors: Set<String> = []
@@ -103,6 +104,7 @@ public final class APIClient {
             )
             let body: WatchlistDetailResponseBody = try await send(request)
             summary = body.watchlist
+            canChangeOrder = body.listOrder?.canChange ?? false
             items.append(contentsOf: body.items)
             cursor = body.page.nextCursor
             // A repeated cursor would otherwise page forever.
@@ -110,7 +112,7 @@ public final class APIClient {
         guard let summary else {
             throw APIClientError.decodingFailed(message: "Missing watchlist.")
         }
-        return WatchlistDetail(watchlist: summary, items: items)
+        return WatchlistDetail(watchlist: summary, items: items, canChangeOrder: canChangeOrder)
     }
 
     /// Which of the caller's lists each movie is on: TMDb ID, then list ID,
@@ -800,7 +802,13 @@ private struct WatchlistOverviewsResponseBody: Decodable {
 }
 
 private struct WatchlistDetailResponseBody: Decodable {
+    struct ListOrder: Decodable {
+        let canChange: Bool
+    }
+
     let watchlist: WatchlistSummary
+    /// Missing from a reply saved on the phone before lists had an order.
+    let listOrder: ListOrder?
     let items: [WatchlistItem]
     let page: WatchlistPage
 }

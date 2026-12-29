@@ -1,30 +1,54 @@
 import { WatchlistInputError, WatchlistNotFoundError } from './errors';
 import { readId } from '../friends/read-id';
-import type { ListedWatchlistItem, WatchlistRepository } from './types';
+import type { ListedWatchlistItem, OrderTarget, WatchlistDetail, WatchlistRepository } from './types';
 
 /** The most movies one request can place. */
 export const MAX_ITEMS_PLACED_AT_ONCE = 1000;
 
 /**
- * The one rule for showing a list in its own order: the movies someone placed, by
+ * The one rule for what a list opens on: its own order when it has one, then the
+ * person's, then soonest first. Never everyone's order.
+ */
+export function findOpeningOrder(
+  { listOrder, ownOrder }: Pick<WatchlistDetail, 'listOrder' | 'ownOrder'>,
+): 'list' | 'own' | 'soonest' {
+  if (listOrder.arranged) return 'list';
+
+  return ownOrder.arranged ? 'own' : 'soonest';
+}
+
+/**
+ * The one rule for showing any of the orders: the movies that have a place in it, by
  * place, then the rest, oldest added first. A position is only for comparing.
  */
-export function sortByListOrder<T extends Pick<ListedWatchlistItem, 'addedAt' | 'id' | 'listPlace'>>(
+function sortByPlace<T extends Pick<ListedWatchlistItem, 'addedAt' | 'id'>>(
   items: readonly T[],
+  positionOf: (item: T) => number | null | undefined,
 ): T[] {
   const compare = <V extends number | string>(left: V, right: V) =>
     (left === right ? 0 : left < right ? -1 : 1);
 
   return [...items].sort((left, right) => (
-    compare(left.listPlace?.position ?? Infinity, right.listPlace?.position ?? Infinity)
+    compare(positionOf(left) ?? Infinity, positionOf(right) ?? Infinity)
     || compare(left.addedAt, right.addedAt)
     || compare(left.id, right.id)
   ));
 }
 
-interface ListOrderTarget {
+type Sortable<Place extends keyof ListedWatchlistItem> =
+  Pick<ListedWatchlistItem, 'addedAt' | 'id' | Place>;
+
+export const sortByListOrder = <T extends Sortable<'listPlace'>>(items: readonly T[]): T[] =>
+  sortByPlace(items, (item) => item.listPlace?.position);
+
+export const sortByOwnOrder = <T extends Sortable<'ownPlace'>>(items: readonly T[]): T[] =>
+  sortByPlace(items, (item) => item.ownPlace?.position);
+
+export const sortByEveryonesOrder = <T extends Sortable<'everyonesPlace'>>(items: readonly T[]): T[] =>
+  sortByPlace(items, (item) => item.everyonesPlace);
+
+interface ListOrderTarget extends OrderTarget {
   repository: WatchlistRepository;
-  watchlistId: string;
 }
 
 function readPathId(value: string, thing: 'Watchlist' | 'Watchlist item'): string {
@@ -38,7 +62,7 @@ function readPathId(value: string, thing: 'Watchlist' | 'Watchlist item'): strin
 }
 
 /*
- * None of these checks who is asking. The repository acts as the signed-in person,
+ * Each changes only the order it is given. None checks who is asking. The repository acts as the signed-in person,
  * and the database decides whether they can change the order.
  */
 
@@ -69,6 +93,7 @@ export async function placeItemInListOrder(args: ListOrderTarget & {
   await args.repository.placeItemInListOrder({
     afterItemId,
     itemId,
+    order: args.order,
     roughly: args.roughly ?? false,
     watchlistId,
   });
@@ -100,20 +125,27 @@ export async function placeItemsLastInListOrder(args: ListOrderTarget & {
     return id;
   });
 
-  return args.repository.placeItemsLastInListOrder(watchlistId, itemIds);
+  return args.repository.placeItemsLastInListOrder({ itemIds, order: args.order, watchlistId });
 }
 
 /** Puts one movie back to not placed. Safe to repeat. */
 export async function unplaceItemInListOrder(
   args: ListOrderTarget & { itemId: string },
 ): Promise<void> {
-  await args.repository.unplaceItemInListOrder(
-    readPathId(args.watchlistId, 'Watchlist'),
-    readPathId(args.itemId, 'Watchlist item'),
-  );
+  await args.repository.unplaceItemInListOrder({
+    order: args.order,
+    watchlistId: readPathId(args.watchlistId, 'Watchlist'),
+    itemId: readPathId(args.itemId, 'Watchlist item'),
+  });
 }
 
-/** Puts every movie back to not placed, for everyone on the list. Safe to repeat. */
+/**
+ * Puts every movie back to not placed, for everyone on the list when it is the list's
+ * own order. Safe to repeat.
+ */
 export async function clearListOrder(args: ListOrderTarget): Promise<void> {
-  await args.repository.clearListOrder(readPathId(args.watchlistId, 'Watchlist'));
+  await args.repository.clearListOrder({
+    order: args.order,
+    watchlistId: readPathId(args.watchlistId, 'Watchlist'),
+  });
 }

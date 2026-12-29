@@ -150,6 +150,17 @@ watchlist_vote_people
 - finished_at TIMESTAMP WITH TIME ZONE NULL
 - PRIMARY KEY (vote_id, membership_id)
 
+watchlist_own_places
+- item_id UUID NOT NULL REFERENCES watchlist_items(id)
+- user_id UUID NOT NULL (private: each person's own order)
+- watchlist_id UUID NOT NULL
+- position INTEGER NOT NULL
+- placed_at TIMESTAMP WITH TIME ZONE NOT NULL
+- placed_roughly BOOLEAN NOT NULL DEFAULT false
+- PRIMARY KEY (item_id, user_id)
+- FOREIGN KEY (watchlist_id, user_id) REFERENCES watchlist_memberships(watchlist_id, user_id)
+- UNIQUE(watchlist_id, user_id, position), deferrable
+
 watchlist_picks
 - watchlist_id UUID PRIMARY KEY REFERENCES watchlists(id)
 - item_id UUID NOT NULL
@@ -352,6 +363,28 @@ List order (MOV-706, `20261229030000_mov_706_custom_list_order.sql`):
 - Each function locks the list's row first, so changes to one order happen one at a time. Adding a movie doesn't wait for it. Removing one doesn't take it, so placing also locks the movie and its neighbour. If a move and a deletion of several of the list's movies at once deadlock, for example with an account, Postgres cancels one; nothing is half done, and it can be tried again.
 - The unique position is deferrable, so an insert with `ON CONFLICT` on this table must name its columns.
 - To undo it, a new migration drops the five functions, `lock_list_order()`, the trigger and its function, and the three columns, and grants `insert` and `update` on the whole table to `authenticated` again. That deletes every order.
+
+My order and everyone's order (MOV-728, `20261229040000_mov_728_own_list_order.sql`):
+
+- On a shared list each person can have an order of their own, separate from the list order and from other people's. A row in `watchlist_own_places` is one movie one person placed. No row means not placed yet. `position`, `placed_at` and `placed_roughly` follow the list order's rules above.
+- **Nobody can read another person's places.** Row level security gives a signed-in person their own rows, while they are an accepted member. The service role can't read the table, so server code must use the caller's own client.
+- Changes go only through these functions, which act as the JWT subject. The service role can't call them:
+
+  | Function | Does |
+  | --- | --- |
+  | `place_own_watchlist_item(target_watchlist_id, target_item_id, after_item_id, roughly)` | Puts one movie right after another one the person placed, or first when `after_item_id` is null. `after_item_id` must always be sent; `roughly` is false when left out. |
+  | `place_own_watchlist_items_last(target_watchlist_id, target_item_ids)` | Places movies after the person's last one, in the order given, and returns how many. Skips ids that aren't on the list, repeats, and movies that already have a place. |
+  | `unplace_own_watchlist_item(target_watchlist_id, target_item_id)` | Puts one movie back to not placed. Safe to repeat. |
+  | `clear_own_list_order(target_watchlist_id)` | Removes the person's own order. Safe to repeat. |
+  | `read_everyones_list_order(target_watchlist_id)` | Everyone's order, or null when there is none. |
+
+- Refusals: `42501` not allowed, the same for a personal list, a list the caller isn't on and one that doesn't exist, and without waiting for a lock; `MC011`, `MC012` and `22023` as for the list order; `55P03` a movie is being removed at this very moment, so nothing changed and it can be tried again.
+- Everyone's order has `item_ids`, the movies at least one person placed, in order; `not_placed_item_ids`, the rest, longest on the list first; `order_count`, how many people's orders are in it; and `people_count`, how many people are on the list. It never has places, averages or names. The function reads nobody's watched marks, so the caller hides their own watched movies afterwards.
+  - Lowest average place first. A movie someone didn't place counts for them as one below their last one. A tie goes to the movie whose worst place is better, then to the one longest on the list.
+  - It is null with fewer than two people's orders, and also while someone with an order is on the list but not accepted. Otherwise a list's owner could unaccept someone for a moment and compare.
+- A person's order goes when they leave, are removed or delete their account, and when the list is deleted. A place goes when its movie leaves the list. Foreign keys do all of that. Two triggers cover a membership that is handed to another account or list (`remove_own_places_of_changed_membership`) and a row that becomes another movie or moves to another list (`unplace_changed_watchlist_item_for_people`).
+- Each change waits only for the list's row (`FOR SHARE`) and then the caller's membership, so one person's changes happen one at a time and don't hold up other people's. It takes everything else with `NOWAIT`, for the reason given under movie plans. A change to the list order and one to an own order wait for each other.
+- To undo it, a new migration drops the two triggers, the table and the functions the migration names in its last section. That deletes every own order. Nothing else refers to them.
 
 Shared-list creation and RETURNING policy audit (MOV-407):
 
