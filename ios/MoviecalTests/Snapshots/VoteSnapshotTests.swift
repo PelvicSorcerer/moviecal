@@ -83,6 +83,34 @@ extension AppShellSnapshotTests {
         large(screen(tonight), height: 2700, named: "Vote-Picked-LargeText")
     }
 
+    func testVoteCrossingOutSnapshots() async throws {
+        let server = makeServer()
+        server.open()
+        server.finish("sam", ["yes", "yes", "fine", "no"])
+        let tonight = server.makeVote()
+        await tonight.load()
+        await give([.yes, .yes, .fine, .yes], to: tonight)
+        let result = try XCTUnwrap(tonight.vote?.result)
+        var crossing = try XCTUnwrap(
+            CrossingOut(people: tonight.voters, movies: tonight.movies, result: result, first: 0)
+        )
+        func screen() -> some View {
+            NavigationStack {
+                VoteCrossingOutView(tonight: tonight, crossing: crossing, onChange: { _ in }, onClose: {})
+                    .navigationTitle("Pick for Tonight")
+                    .navigationBarTitleDisplayMode(.inline)
+            }
+        }
+        assertSnapshot(of: screen(), named: "Vote-CrossOut-Start")
+        crossing.crossOut(2)
+        assertSnapshot(of: screen(), named: "Vote-CrossOut-Turn")
+        assertSnapshot(of: screen().preferredColorScheme(.dark), named: "Vote-CrossOut-Turn-Dark")
+        large(screen(), height: 2600, named: "Vote-CrossOut-Turn-LargeText")
+        crossing.crossOut(1)
+        assertSnapshot(of: screen(), named: "Vote-CrossOut-Last")
+        large(screen(), height: 2600, named: "Vote-CrossOut-Last-LargeText")
+    }
+
     func testVoteNothingSuitsSnapshot() async {
         let server = makeServer()
         server.open()
