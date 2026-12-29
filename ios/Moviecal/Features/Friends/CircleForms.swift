@@ -33,7 +33,7 @@ struct WhatFriendsSee: View {
 }
 
 /// A name's field, with nothing suggested.
-private struct CircleNameField: View {
+struct CircleNameField: View {
     let label: String
     let limit: CircleNameLimit
     @Binding var name: String
@@ -47,7 +47,7 @@ private struct CircleNameField: View {
     }
 }
 
-private struct FormProblem: View {
+struct FormProblem: View {
     let message: String?
 
     var body: some View {
@@ -61,7 +61,7 @@ private struct FormProblem: View {
 }
 
 /// The large button at the end of a form, past what friends will see.
-private struct FormButton: View {
+struct FormButton: View {
     let title: String
     let working: String
     let isWorking: Bool
