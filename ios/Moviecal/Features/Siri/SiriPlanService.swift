@@ -33,7 +33,8 @@ final class SiriPlanService {
     @dynamicMemberLookup
     fileprivate struct FoundPlan {
         let plan: MoviePlan
-        /// Only when another of the person's circles has a plan for the same movie.
+        /// Only when another of the person's circles has a plan for the same movie, or
+        /// the person named another circle.
         let circleName: String?
 
         subscript<T>(dynamicMember path: KeyPath<MoviePlan, T>) -> T { plan[keyPath: path] }
@@ -247,7 +248,13 @@ final class SiriPlanService {
                 .contains { SiriWatchlistService.comparable($0) == wanted }
         }
         if !named.isEmpty { return named }
-        let similar = all.filter { SiriWatchlistService.isSimilar(title, $0.movie.title) }
+        let similar = all.filter { SiriWatchlistService.isSimilar(title, $0.movie.title) }.map { found in
+            // They named a circle whose plan is gone, so say which one this is with.
+            let namesAnother = [found.movie.title, found.plan.titleAndYear].contains {
+                wanted.hasPrefix(SiriWatchlistService.comparable("\($0) with"))
+            }
+            return namesAnother ? FoundPlan(plan: found.plan, circleName: found.circle.name) : found
+        }
         guard !similar.isEmpty else { throw SiriError.noPlanForMovie }
         // Those with exactly this title leave out the ones that only resemble it.
         let exact = similar.filter { SiriWatchlistService.comparable($0.movie.title) == wanted }

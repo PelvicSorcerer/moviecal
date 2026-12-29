@@ -404,6 +404,18 @@ final class SiriPlanServiceTests: XCTestCase {
         XCTAssertTrue(asked.last!.contains("with Family?"), "Only one takes an answer, and it is named")
     }
 
+    /// Such as when it was cancelled just before the answer, or in a saved shortcut.
+    func testAnotherCirclesPlanIsNamedWhenTheOneSaidIsGone() async throws {
+        for title in ["Dune: Part Three (2026) with Family", "Dune: Part Three with Family"] {
+            server.plans = [.dune()]
+            _ = try await notThisTime(title)
+            XCTAssertTrue(asked.last!.hasPrefix("Say not this time to Dune: Part Three with Friday Crew?"), asked.last!)
+            server.plans = [.dune()]
+            _ = try await mark(friday(title))
+            XCTAssertTrue(asked.last!.contains("for Dune: Part Three with Friday Crew?"), asked.last!)
+        }
+    }
+
     func testCirclesWithOneNameCannotBeToldApart() async {
         for name in ["Friday Crew", "friday crew!"] {
             server.plans = [.dune(), family(name)]
