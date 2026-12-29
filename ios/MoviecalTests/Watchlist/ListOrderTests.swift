@@ -116,7 +116,7 @@ final class ListOrderTests: XCTestCase {
         func menu(
             _ kind: WatchlistSummary.Kind, list: Bool = false, own: Bool = false, everyones: Bool = false,
             canChange: Bool = true
-        ) -> (orders: [WatchlistSort], offersNew: Bool) {
+        ) -> (orders: [WatchlistSort], missing: ListOrderKind?) {
             let item = WatchlistItem(
                 id: "a", addedAt: "", movie: Movie(id: 1, tmdbId: 1, title: "A", releaseDate: nil, posterPath: nil, overview: nil),
                 listPlace: list ? ListPlace(position: 1) : nil, ownPlace: own ? ListPlace(position: 1) : nil
@@ -127,15 +127,86 @@ final class ListOrderTests: XCTestCase {
                 everyonesOrder: everyones ? EveryonesOrder(orderCount: 2, peopleCount: 2) : nil
             )
             XCTAssertEqual(detail.offeredSorts.filter { $0.order == nil }.count, 5)
-            return (detail.offeredSorts.filter { $0.order != nil }, detail.offersNewOrder)
+            return (detail.offeredSorts.filter { $0.order != nil }, detail.missingOrder)
         }
 
-        XCTAssertTrue(menu(.personal) == ([.custom], false))
-        XCTAssertTrue(menu(.shared) == ([], true))
-        XCTAssertTrue(menu(.shared, list: true) == ([.custom], true))
-        XCTAssertTrue(menu(.shared, own: true) == ([.own], true))
-        XCTAssertTrue(menu(.shared, own: true, canChange: false) == ([.own], false))
-        XCTAssertTrue(menu(.shared, list: true, own: true, everyones: true) == ([.custom, .own, .everyones], false))
+        XCTAssertTrue(menu(.personal) == ([.custom], nil))
+        XCTAssertTrue(menu(.shared) == ([], nil))
+        XCTAssertTrue(menu(.shared, list: true) == ([.custom], .own))
+        XCTAssertTrue(menu(.shared, own: true) == ([.own], .list))
+        XCTAssertTrue(menu(.shared, own: true, canChange: false) == ([.own], nil))
+        XCTAssertTrue(menu(.shared, list: true, own: true, everyones: true) == ([.custom, .own, .everyones], nil))
+    }
+
+    func testWhatTheSortMenuOffers() {
+        typealias Action = OrderMenuContents.Action
+        /// Two movies to watch, both placed in each order that exists.
+        func menu(
+            _ sort: WatchlistSort, _ kind: WatchlistSummary.Kind = .shared, list: Bool = false, own: Bool = false,
+            everyones: Bool = false, canChange: Bool = true, keptByOwner: Bool = false, canMakeOwn: Bool = true,
+            movies: Int = 2
+        ) -> OrderMenuContents {
+            let items = (0..<movies).map { index in
+                WatchlistItem(
+                    id: "\(index)", addedAt: "",
+                    movie: Movie(id: index, tmdbId: index, title: "A", releaseDate: nil, posterPath: nil, overview: nil),
+                    listPlace: list ? ListPlace(position: index) : nil, ownPlace: own ? ListPlace(position: index) : nil
+                )
+            }
+            return OrderMenuContents(WatchlistDetail(
+                watchlist: WatchlistSummary(id: "l", kind: kind, name: "L", ownerUserId: "u", role: .editor, canEdit: true),
+                items: items, canChangeOrder: canChange && !keptByOwner, onlyOwnerCanChangeOrder: keptByOwner,
+                canChangeOwnOrder: kind == .shared && canMakeOwn,
+                everyonesOrder: everyones ? EveryonesOrder(orderCount: 2, peopleCount: 3) : nil
+            ), showing: sort)
+        }
+        let everyone = OrderMenuContents.Order.show(.custom, note: "The same for everyone")
+        let mine = OrderMenuContents.Order.show(.own, note: "Only you see it")
+
+        // One's own list. Choosing the order that doesn't exist yet starts it.
+        XCTAssertEqual(menu(.custom, .personal, list: true).orders, [.show(.custom, note: nil)])
+        XCTAssertEqual(menu(.custom, .personal, list: true).arrange, Action(title: "Arrange", order: .list))
+        XCTAssertEqual(menu(.title, .personal).orders, [.show(.custom, note: nil)])
+        XCTAssertEqual(menu(.title, .personal).arrange, Action(title: "Arrange Custom Order", order: .list))
+        XCTAssertEqual(menu(.title, .personal).help, Action(title: "Help Me Order", order: .list))
+
+        // Nobody has made an order.
+        let new = menu(.releaseSoonest)
+        XCTAssertEqual(new.orders, [])
+        XCTAssertEqual(new.arrange, Action(title: "Arrange…", order: nil))
+        XCTAssertEqual(new.help, Action(title: "Help Me Order…", order: nil))
+
+        // One of the two exists, and the other can be made in its place.
+        XCTAssertEqual(menu(.custom, list: true).orders, [everyone, .make(.own)])
+        XCTAssertEqual(menu(.own, own: true).orders, [.make(.list), mine])
+        XCTAssertEqual(menu(.own, own: true, canChange: false).orders, [mine])
+
+        // All three. The actions are for the one on screen, unless nobody can change it.
+        for (sort, order) in [(WatchlistSort.custom, ListOrderKind.list), (.own, .own)] {
+            let all = menu(sort, list: true, own: true, everyones: true)
+            XCTAssertEqual(all.orders, [everyone, mine, .show(.everyones, note: "Made from 2 of 3 people’s orders")])
+            XCTAssertEqual(all.arrange, Action(title: "Arrange", order: order))
+            XCTAssertEqual(all.help, Action(title: "Help Me Order", order: order))
+        }
+        XCTAssertEqual(menu(.everyones, list: true, own: true, everyones: true).arrange, new.arrange)
+        XCTAssertEqual(menu(.title, list: true, own: true).help, new.help)
+
+        // The owner keeps the list order.
+        let kept = menu(.custom, list: true, own: true, keptByOwner: true)
+        XCTAssertEqual(kept.orders, [.show(.custom, note: "Only the owner can change it"), mine])
+        XCTAssertEqual(kept.arrange, Action(title: "Arrange My Order", order: .own))
+        XCTAssertEqual(kept.help, Action(title: "Help Me Order", order: .own))
+        XCTAssertEqual(menu(.custom, list: true, keptByOwner: true).orders.last, .make(.own))
+        XCTAssertEqual(menu(.title, list: true, canMakeOwn: false).arrange, Action(title: "Arrange List Order", order: .list))
+
+        // Nothing to change, and nothing to help with.
+        let readOnly = menu(.custom, list: true, canChange: false, canMakeOwn: false)
+        XCTAssertNil(readOnly.arrange)
+        XCTAssertNil(readOnly.help)
+        let single = menu(.custom, list: true, own: true, movies: 1)
+        XCTAssertNotNil(single.arrange)
+        XCTAssertNil(single.help)
+        XCTAssertNil(menu(.title, list: true, own: true, movies: 1).help)
     }
 
     func testDraggingTheTitleUpNeverTakesOutOnesOwnOrder() {

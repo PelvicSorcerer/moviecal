@@ -8,7 +8,7 @@ extension AppShellSnapshotTests {
     private func orderedList(
         _ kind: WatchlistSummary.Kind = .personal, placed: Int = 3, canChange: Bool = true,
         filter: WatchlistFilter = .all, isArranging: Bool = false, sort: WatchlistSort = .custom,
-        ownPlaced: Int = 0, keptByOwner: Bool = false
+        ownPlaced: Int = 0, keptByOwner: Bool = false, allWatched: Bool = false
     ) -> some View {
         let movies = [
             ("Paper Lanterns", "2027-02-05"), ("Autumn Road", "2026-10-02"), ("The Night Train", "2026-12-18"),
@@ -20,6 +20,7 @@ extension AppShellSnapshotTests {
                 movie: Movie(
                     id: index, tmdbId: index, title: movie.0, releaseDate: movie.1, posterPath: nil, overview: nil
                 ),
+                watchedAt: allWatched ? "2026-12-20T00:00:00.000Z" : nil,
                 listPlace: index < placed ? ListPlace(position: index) : nil,
                 // The other way round, so that the orders look different.
                 ownPlace: index < ownPlaced ? ListPlace(position: -index) : nil,
@@ -40,21 +41,30 @@ extension AppShellSnapshotTests {
                 onRetry: {},
                 arrangement: WatchlistArrangement(sort: sort, filter: filter),
                 isArranging: isArranging,
+                tonight: kind == .shared ? .offer : nil,
                 today: "2026-12-28"
             )
             .navigationTitle(kind == .shared ? "Movie Night" : "My Watchlist")
             .navigationBarTitleDisplayMode(.inline)
+            .listSubtitle(list, isShown: !isArranging)
         }
     }
+
+    /// The unfolded iPhone Duo's.
+    private var duo: CGSize { CGSize(width: 466, height: 678) }
 
     func testListOrderSnapshots() {
         assertSnapshot(of: orderedList(), named: "Order-Custom")
         assertSnapshot(of: orderedList(.shared, canChange: false), named: "Order-Shared-ReadOnly")
-        assertSnapshot(of: orderedList(filter: .upcoming), named: "Order-Filtered")
+        assertSnapshot(of: orderedList(.shared, filter: .upcoming, sort: .releaseSoonest), named: "Order-Filtered")
         assertSnapshot(
             of: orderedList(.shared).dynamicTypeSize(.accessibility5), named: "Order-Custom-LargeText",
             size: CGSize(width: 390, height: 2400)
         )
+    }
+
+    func testAllWatchedKeepsPickForTonightSnapshot() {
+        assertSnapshot(of: orderedList(.shared, allWatched: true), named: "Order-AllWatched")
     }
 
     func testArrangingSnapshots() {
@@ -68,7 +78,7 @@ extension AppShellSnapshotTests {
     }
 
     func testMyOrderAndEveryonesOrderSnapshots() {
-        assertSnapshot(of: orderedList(.shared, ownPlaced: 2), named: "Order-Shared-WithMine")
+        assertSnapshot(of: orderedList(.shared, ownPlaced: 2), named: "Order-Shared-WithMine", size: duo)
         assertSnapshot(of: orderedList(.shared, sort: .own, ownPlaced: 2), named: "Order-Mine")
         assertSnapshot(of: orderedList(.shared, isArranging: true, sort: .own, ownPlaced: 2), named: "Order-Mine-Arranging")
         assertSnapshot(of: orderedList(.shared, sort: .everyones), named: "Order-Everyones")

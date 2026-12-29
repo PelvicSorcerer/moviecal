@@ -76,7 +76,8 @@ struct WatchlistDetailScreen: View {
             },
             onPlaceAll: { viewModel.placeAllSoonestFirst() },
             onHelp: { viewModel.startHelping(with: $0) },
-            tonight: tonight?.banner
+            tonight: tonight?.banner,
+            onTonight: { navigator?.watchlistPath.append(VoteOpening(list: $0)) }
         )
         .navigationDestination(for: WatchlistItem.self) { item in
             let placement = MoviePlacement(watchlistId: summary.id, name: displayName, itemId: item.id)
@@ -89,6 +90,8 @@ struct WatchlistDetailScreen: View {
             )
         }
         .navigationTitle(displayName)
+        // While arranging, the rows' own header says whose order it is.
+        .listSubtitle(viewModel.loadedDetail?.watchlist ?? summary, isShown: offersListActions)
         .navigationBarTitleDisplayMode(.inline)
         .navigationBarBackButtonHidden(viewModel.isArranging)
         .toolbar {
@@ -109,6 +112,13 @@ struct WatchlistDetailScreen: View {
                     }
                     .accessibilityIdentifier("add-movies-button")
                     .disabled(isEnding)
+                }
+            }
+            if summary.kind == .shared && offersListActions && !WatchlistSummary.showsRoleUnderTitle {
+                ToolbarItem(placement: .secondaryAction) {
+                    // Says what the title area can't before iOS 26. There is nothing to tap.
+                    Button((viewModel.loadedDetail?.watchlist ?? summary).roleDescription) {}
+                        .disabled(true)
                 }
             }
             if summary.kind == .shared && summary.canEdit && offersListActions {
@@ -433,6 +443,7 @@ struct WatchlistDetailContentView: View {
     var onPlaceAll: () -> Void = {}
     var onHelp: (ListOrderKind?) -> Void = { _ in }
     var tonight: TonightBanner?
+    var onTonight: (WatchlistSummary) -> Void = { _ in }
     var today = WatchlistArrangement.day()
 
     var body: some View {
@@ -455,14 +466,6 @@ struct WatchlistDetailContentView: View {
                     if let onAdd {
                         Button("Add Movies", action: onAdd)
                             .buttonStyle(.borderedProminent)
-                    }
-                }
-                .safeAreaInset(edge: .top) {
-                    if detail.watchlist.kind == .shared {
-                        Text(detail.watchlist.roleDescription)
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
-                            .padding(.top, 8)
                     }
                 }
             case .loaded(let detail) where isArranging:
@@ -501,12 +504,13 @@ struct WatchlistDetailContentView: View {
         let (items, leftTheaters, notPlaced) = arranges
             ? arrangement.groups(of: shownItems, today: today)
             : (current: shownItems, leftTheaters: [], notPlaced: [])
+        let offersTonight = show == .toWatch && tonight?.isOffer == true
         // Movies move only while all of them are on screen.
         let movingOrder = arranges && arrangement.filter == .all ? arrangement.sort.order : nil
         let orderRows = movingOrder.flatMap { detail.canChange($0) ? ListOrderRows(shownItems, in: $0) : nil }
         return List {
             Section {
-                if let tonight, show == .toWatch {
+                if let tonight, !tonight.isOffer, show == .toWatch {
                     TonightRow(banner: tonight, list: detail.watchlist)
                 }
                 Picker("Movies to show", selection: Binding(get: { show }, set: onShow)) {
@@ -516,14 +520,16 @@ struct WatchlistDetailContentView: View {
                 }
                 .pickerStyle(.segmented)
                 .listRowSeparator(.hidden)
-                if arranges {
-                    WatchlistArrangementMenu(
+                if arranges || offersTonight {
+                    ListControlsRow(
                         arrangement: arrangement,
                         detail: detail,
+                        showsSort: arranges,
                         onArrangeList: onArrangeList,
                         onNewOrder: onNewOrder,
                         onHelp: onHelp,
-                        onChange: onArrange
+                        onChange: onArrange,
+                        onTonight: offersTonight ? { onTonight(detail.watchlist) } : nil
                     )
                 }
                 ForEach(items) { item in
@@ -531,10 +537,6 @@ struct WatchlistDetailContentView: View {
                 }
                 if arranges && items.isEmpty && leftTheaters.isEmpty && notPlaced.isEmpty {
                     ArrangementEmptyRow { onArrange(WatchlistArrangement(sort: arrangement.sort)) }
-                }
-            } header: {
-                if detail.watchlist.kind == .shared {
-                    Text(detail.watchlist.roleDescription)
                 }
             }
             if !leftTheaters.isEmpty {
@@ -550,6 +552,9 @@ struct WatchlistDetailContentView: View {
                         row(item, canEdit: detail.watchlist.canEdit, orderRows: orderRows)
                     }
                 }
+            }
+            if arranges && arrangement.filter != .all {
+                Section { FilterNote() }
             }
         }
         .listStyle(.plain)
@@ -624,6 +629,25 @@ struct WatchlistDetailContentView: View {
             Task { await onRemove(item) }
         } label: {
             Label("Remove", systemImage: "trash")
+        }
+    }
+}
+
+extension WatchlistSummary {
+    /// Whether the title area has room for a second line.
+    static var showsRoleUnderTitle: Bool {
+        if #available(iOS 26.0, *) { true } else { false }
+    }
+}
+
+extension View {
+    /// Says under a shared list's name whose it is. Before iOS 26 the More menu says it.
+    @ViewBuilder
+    func listSubtitle(_ list: WatchlistSummary, isShown: Bool = true) -> some View {
+        if #available(iOS 26.0, *), list.kind == .shared {
+            navigationSubtitle(isShown ? list.roleDescription : "")
+        } else {
+            self
         }
     }
 }

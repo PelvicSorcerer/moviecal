@@ -10,6 +10,10 @@ struct TonightBanner: Equatable {
     var pick: Movie?
     let detail: String
 
+    /// Nothing is picked and no vote is open, so one can be started.
+    static let offer = TonightBanner(detail: "Vote on what to watch")
+    var isOffer: Bool { self == .offer }
+
     var title: String { pick.map { "Tonight: \($0.title)" } ?? "Pick for Tonight" }
 }
 
@@ -24,7 +28,7 @@ extension TonightsVote {
         if let onePhone {
             return onePhone.isFinished ? pickedText ?? Self.finishedText : "You’re voting on this phone"
         }
-        guard let vote, vote.result == nil || pick == nil else { return pickedText ?? "Vote on what to watch" }
+        guard let vote, vote.result == nil || pick == nil else { return pickedText ?? TonightBanner.offer.detail }
         if !vote.youAreInIt { return "\(vote.people.names) are voting" }
         if vote.result != nil { return Self.finishedText }
         let others = vote.unfinished.filter { !$0.isYou }
@@ -43,7 +47,7 @@ extension TonightsVote {
     }
 }
 
-/// The row at the top of a shared list that opens the vote.
+/// The row at the top of a shared list that opens the vote, once there is something to say about it.
 struct TonightRow: View {
     let banner: TonightBanner
     let list: WatchlistSummary
@@ -60,6 +64,43 @@ struct TonightRow: View {
             }
             .padding(.vertical, 4)
         }
+        // The first row, so there is nothing above to be apart from.
+        .listRowSeparator(.hidden, edges: .top)
         .accessibilityIdentifier("pick-for-tonight")
+    }
+}
+
+/// The same way in while there is no vote yet, as short as the room asks for.
+struct TonightButton: View {
+    let action: () -> Void
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    var body: some View {
+        Button(action: action) {
+            Group {
+                if dynamicTypeSize.isAccessibilitySize {
+                    label("Pick for Tonight").multilineTextAlignment(.leading)
+                } else {
+                    ViewThatFits(in: .horizontal) {
+                        label("Pick for Tonight")
+                        label("Tonight")
+                        label(nil)
+                    }
+                }
+            }
+            .font(.subheadline.weight(.semibold))
+            .frame(minWidth: 44, minHeight: 44, alignment: .trailing)
+            .contentShape(.rect)
+        }
+        .accessibilityLabel("Pick for Tonight")
+        .accessibilityHint(TonightBanner.offer.detail)
+        .accessibilityIdentifier("pick-for-tonight")
+    }
+
+    private func label(_ text: String?) -> some View {
+        HStack(spacing: 6) {
+            Image(systemName: "popcorn")
+            if let text { Text(text) }
+        }
     }
 }

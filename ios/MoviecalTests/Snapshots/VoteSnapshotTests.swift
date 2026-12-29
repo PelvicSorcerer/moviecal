@@ -143,9 +143,11 @@ extension AppShellSnapshotTests {
                 )
                 .navigationTitle("Movie Night")
                 .navigationBarTitleDisplayMode(.inline)
+                .listSubtitle(list)
             }
         }
-        assertSnapshot(of: screen(), named: "Vote-List-Waiting")
+        // The unfolded iPhone Duo's size.
+        assertSnapshot(of: screen(), named: "Vote-List-Waiting", size: CGSize(width: 466, height: 678))
         await give([.yes, .yes, .yes, .yes], to: tonight)
         await tonight.choose(0)
         assertSnapshot(of: screen(), named: "Vote-List-Picked")

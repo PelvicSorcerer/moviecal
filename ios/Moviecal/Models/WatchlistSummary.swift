@@ -153,8 +153,11 @@ public struct WatchlistDetail: Equatable {
         return canChange(order) && (!rows.waiting.isEmpty || rows.placed.count > 1)
     }
 
-    /// Whether the menu needs a way to start an order that isn't in it yet.
-    var offersNewOrder: Bool {
-        canChangeOwnOrder && !changeableOrders.allSatisfy(isArranged)
+    /// The list order or this person's own, where only the other exists and they
+    /// could make this one too.
+    var missingOrder: ListOrderKind? {
+        guard canChangeOwnOrder, isArranged(.list) != isArranged(.own) else { return nil }
+        let missing: ListOrderKind = isArranged(.list) ? .own : .list
+        return canChange(missing) ? missing : nil
     }
 }
