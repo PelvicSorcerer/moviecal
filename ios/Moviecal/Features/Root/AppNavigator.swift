@@ -18,6 +18,8 @@ final class AppNavigator {
     var searchTerm: String?
     /// The list open on the Watchlists tab, and what was opened from it.
     var watchlistPath = NavigationPath()
+    /// The list to open Help Me Order on, once its screen has loaded. The screen clears it.
+    var listToOrder: WatchlistSummary.ID?
     /// The plan to show on the Friends tab, which takes it and clears it.
     var planToOpen: MoviePlan.ID?
     /// The same for a circle's own screen.
@@ -91,6 +93,12 @@ final class AppNavigator {
         arrive()
     }
 
+    /// Opens the list, and Help Me Order over it.
+    func openHelpMeOrder(on list: WatchlistSummary) {
+        open(list)
+        listToOrder = list.id
+    }
+
     /// Opens tonight's vote on a shared list, with the list behind it. The vote's
     /// screen reads whether one is open, and says so if the list is gone. My
     /// Watchlist has no vote, so it opens nothing.
@@ -128,6 +136,7 @@ final class AppNavigator {
 
     private func arrive() {
         hasArrived = true
+        listToOrder = nil
         closeSheets()
     }
 
@@ -144,6 +153,7 @@ final class AppNavigator {
         tab = .watchlist
         searchPath = []
         searchTerm = nil
+        listToOrder = nil
         planToOpen = nil
         circleToOpen = nil
         watchlistPath = NavigationPath()

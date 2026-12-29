@@ -10,6 +10,7 @@ struct ArrangeListView: View {
     var kind = WatchlistSummary.Kind.personal
     let onChange: (ListOrderChange) -> Void
     let onPlaceAll: () -> Void
+    var onHelp: () -> Void = {}
     /// A drop that changes nothing, shown for a moment so the row can slide back.
     /// Without it the list leaves the row where it was dropped.
     @State private var droppedInVain: (source: IndexSet, destination: Int)?
@@ -95,6 +96,10 @@ struct ArrangeListView: View {
                             .frame(minHeight: 44)
                             .accessibilityIdentifier("place-all-button")
                     }
+                    Button("Help Me Order", action: onHelp)
+                        .font(.subheadline)
+                        .frame(minHeight: 44)
+                        .accessibilityIdentifier("help-me-order-button")
                 }
                 .buttonStyle(.borderless)
                 .multilineTextAlignment(.center)

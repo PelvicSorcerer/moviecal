@@ -79,6 +79,7 @@ Apple says that any tool in the app makes **all** of its set phrases unavailable
 | What comes out next on a list | `WhatComesOutNextIntent` | The same intent, with a gated `ToolIntent` extension |
 | What's on a list | `WhatsOnListIntent` (Shortcuts only, no set phrase) | The same intent, likewise |
 | Open a list | `OpenListIntent` | The same intent, likewise |
+| Help Me Order, for a list | `HelpMeOrderIntent` (Shortcuts only, no set phrase) | The same intent, likewise |
 | Add the movie on screen | None | `AddThisMovieIntent` |
 | Search in the app | None | `SearchMoviesIntent`, through `.system.searchInApp` instead of a tool |
 | When a movie comes out | `MovieReleaseDateIntent` (Shortcuts only, no set phrase) | The same intent, likewise |
@@ -112,6 +113,7 @@ Apple allows an app ten App Shortcuts, and all ten are now in use. A new action 
   - On a shared list the answer says which order it read. It can also be asked for the list order, "my order" or "everyone's order" (`OrderToRead`), and says plainly when there is none. It never says who has made an order.
   - Release dates stay plain `yyyy-MM-dd` text and are compared with the phone's own day, so a time zone can't shift them.
 - **Opening a list** takes an optional list, so someone signed out gets the sign-in screen rather than a question. Without one it shows all lists. A list the app knows opens at once and reloads itself, and its screen says so if the person has lost it.
+- **Help Me Order** opens the app on its first step for the list named, or for the person's own. On a shared list that step asks whom the order is for. The movies are picked and the questions answered in the app, never by voice, so the action changes nothing itself. It goes through `AppNavigator.listToOrder`, which the list's screen takes once the list has loaded and any other sheet has closed.
 - **Questions about friends** (`SiriFriendsService`) say other people's names, so they always need an unlocked phone. The names, of circles too, are never logged, saved, donated or put into Spotlight.
   - Both read the movies in common and then all the person's circles from the server each time. An answer is dropped if another account signed in while it was being read.
   - Someone in several circles hears which circle each friend is in: "In Friday Crew, Sam and Ben want to see Dune: Part Three. In Family, Jo does." The card has a line for each circle, and fewer movies when that takes more room. Someone in one circle hears no circle's name. Alone means alone in all of them.
@@ -186,6 +188,7 @@ The checks compile the iOS 27.3 code but never run it, because the hosted Mac is
 - [ ] Move a movie: a title two movies share shows a list. One tap picks a movie, and only a second tap moves it.
 - [ ] My order: "Move Dune: Part Three to the top of my order on" and a shared list's name moves it without asking, and the list order in the app stays the same. Without "my order" it asks first, for everyone. Siri doesn't take "my list" for "my order".
 - [ ] "What's first in my order on" and "What's first in everyone's order on", with a shared list's name, each say which order it is, or that there is none yet.
+- [ ] Help Me Order: "Help me order my MovieCal watchlist" opens the app on the grid of posters, with the app closed, in the background and open on another tab. With the phone locked, it asks to unlock first.
 - [ ] "What's on my MovieCal watchlist?" names the first movies of an arranged list in order.
 - [ ] The link in the showtimes card's credit opens.
 - [ ] Open a movie: "Show Dune: Part Three in MovieCal" opens its page with the app closed, in the background and open on another tab. Apple doesn't say whether a tool may end with `opensIntent`, or whether a tap on a card may bring up the app, so check both.
