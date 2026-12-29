@@ -343,6 +343,12 @@ describe('v1 shared watchlist read routes (mobile Bearer surface)', () => {
               : { ...row, placed_at: null, placed_roughly: false, position: null }
           ));
         },
+        listOwnPlaces: async () => ({
+          [TEST_ITEM_IDS.INCEPTION]: { placedAt: '2026-12-29T02:00:00+00:00', position: 7, roughly: false },
+        }),
+        readEveryonesOrder: async () => ({
+          itemIds: [TEST_ITEM_IDS.MATRIX, TEST_ITEM_IDS.INCEPTION], orderCount: 2, peopleCount: 3,
+        }),
       }));
       const first = await (await readWatchlist(TEST_WATCHLIST_IDS.SHARED, { query: '?limit=2' })).json();
       const second = await (await readWatchlist(TEST_WATCHLIST_IDS.SHARED, {
@@ -350,10 +356,14 @@ describe('v1 shared watchlist read routes (mobile Bearer surface)', () => {
       })).json();
 
       expect([first.listOrder, second.listOrder]).toEqual(Array(2).fill({ arranged: true, canChange: true }));
+      expect([first.ownOrder, second.ownOrder]).toEqual(Array(2).fill({ arranged: true, canChange: true }));
+      expect([first.everyonesOrder, second.everyonesOrder]).toEqual(Array(2).fill({ orderCount: 2, peopleCount: 3 }));
       expect(first.items.map((item: { id: string }) => item.id)).toEqual([NEWEST_SHARED_ITEM_ID, TEST_ITEM_IDS.MATRIX]);
       expect(second.items).toEqual([expect.objectContaining({
+        everyonesPlace: 2,
         id: TEST_ITEM_IDS.INCEPTION,
         listPlace: { placedAt: '2026-12-29T01:00:00.000Z', position: 4, roughly: true },
+        ownPlace: { placedAt: '2026-12-29T02:00:00.000Z', position: 7, roughly: false },
       })]);
     });
 

@@ -1,6 +1,6 @@
 /**
  * MOV-715: two people on a shared list choose names, get movies to vote on and pick one
- * through the v1 routes, against a real database.
+ * through the v1 routes, against a real database. MOV-745: they vote.
  *
  * Lane: real-stack (npm run lane:real-stack)
  */
@@ -13,6 +13,11 @@ import * as onePhone from '../src/app/api/v1/watchlists/[watchlistId]/one-phone-
 import * as me from '../src/app/api/v1/watchlists/[watchlistId]/people/me/route';
 import * as people from '../src/app/api/v1/watchlists/[watchlistId]/people/route';
 import * as pick from '../src/app/api/v1/watchlists/[watchlistId]/pick/route';
+import * as answers from '../src/app/api/v1/watchlists/[watchlistId]/vote/[voteId]/answers/route';
+import * as finish from '../src/app/api/v1/watchlists/[watchlistId]/vote/[voteId]/finish/route';
+import * as more from '../src/app/api/v1/watchlists/[watchlistId]/vote/[voteId]/more/route';
+import * as end from '../src/app/api/v1/watchlists/[watchlistId]/vote/[voteId]/route';
+import * as vote from '../src/app/api/v1/watchlists/[watchlistId]/vote/route';
 import type { Database } from '../src/lib/supabase/database';
 
 const url = process.env.NEXT_PUBLIC_SUPABASE_URL!;
@@ -30,13 +35,13 @@ let listId = '';
 
 type Person = typeof accounts[number];
 type Handler = (request: Request, context: {
-  params: Promise<{ watchlistId: string }>;
+  params: Promise<{ voteId: string; watchlistId: string }>;
 }) => Promise<Response>;
 
-async function call(person: Person, handler: Handler, body?: unknown) {
+async function call(person: Person, handler: Handler, body?: unknown, voteId = '') {
   const response = await handler(new Request('https://moviecal.test/api/v1/watchlists', {
     body: JSON.stringify(body), headers: { authorization: `Bearer ${person.token}` }, method: 'POST',
-  }), { params: Promise.resolve({ watchlistId: listId }) });
+  }), { params: Promise.resolve({ voteId, watchlistId: listId }) });
   const text = await response.text();
   for (const { email, id } of accounts) {
     expect(text).not.toContain(id);
@@ -48,6 +53,9 @@ async function call(person: Person, handler: Handler, body?: unknown) {
 
 const offered = (movies: Array<{ movie: { tmdbId: number } }>) =>
   movies.map(({ movie }) => movie.tmdbId - firstTmdbId);
+const sameAnswer = (indexes: number[], answer: string) =>
+  ({ answers: Object.fromEntries(indexes.map((index) => [tmdbIds[index], answer])) });
+
 beforeAll(async () => {
   for (let index = 0; index < 3; index += 1) {
     const runId = randomUUID();
@@ -115,5 +123,51 @@ it('chooses names and movies, and picks one', async () => {
   expect((await call(ana, pick.GET)).body).toEqual({ pick: null });
   const picked = await call(ben, pick.PUT, { tmdbId: tmdbIds[9] });
   expect(picked.body.pick).toMatchObject({ movie: { tmdbId: tmdbIds[9] }, pickedBy: memberIds[0] });
+  expect(await call(ana, pick.GET)).toEqual(picked);
+}, 60_000);
+
+it('runs a whole vote by two people', async () => {
+  const [ana, ben, eve] = accounts;
+  expect((await call(eve, vote.GET)).body.code).toBe('list_not_found');
+  const { body: { people: members } } = await call(ana, people.GET);
+  const memberIds = [members.find(({ isYou }: { isYou: boolean }) => !isYou).id];
+  const started = await call(ana, vote.POST, { memberIds });
+  expect(started.status).toBe(201);
+  expect(offered(started.body.vote.movies)).toEqual([0, 2, 3, 4, 5, 6, 7, 8]);
+  expect(started.body.vote.movies[0]).toMatchObject({ genres: ['Drama'], runtimeMinutes: 100, yourAnswer: null });
+  const voteId = started.body.vote.id;
+  expect(await call(ben, vote.POST, { memberIds: [] })).toMatchObject({
+    body: { started: false, vote: { id: voteId } }, status: 200,
+  });
+
+  await call(ana, answers.PUT, sameAnswer([0, 2, 3, 4, 5, 6, 7, 8], 'no'), voteId);
+  expect((await call(ana, finish.PUT, undefined, voteId)).body.vote.result).toBeNull();
+  expect((await call(ben, finish.PUT, undefined, voteId)).body.code).toBe('answers_missing');
+  await call(ben, answers.PUT, sameAnswer([0, 2, 3, 4, 5, 6, 7, 8], 'yes'), voteId);
+  const nothing = await call(ben, finish.PUT, undefined, voteId);
+  expect(nothing.body.vote.result.nothingSuitsEveryone).toBe(true);
+  expect((await call(ben, answers.PUT, sameAnswer([0], 'no'), voteId)).body.code).toBe('answers_closed');
+
+  // One more is left: the last one isn't out yet.
+  const added = await call(ben, more.POST, undefined, voteId);
+  expect(added.body).toMatchObject({ added: true, vote: { result: null } });
+  expect(offered(added.body.vote.movies)).toEqual([0, 2, 3, 4, 5, 6, 7, 8, 9]);
+  expect((await call(ana, more.POST, undefined, voteId)).body.added).toBe(false);
+  for (const person of [ana, ben]) {
+    await call(person, answers.PUT, sameAnswer([9], 'fine'), voteId);
+    await call(person, finish.PUT, undefined, voteId);
+  }
+  const { body: { vote: done } } = await call(ana, vote.GET);
+  expect(done.result.nothingSuitsEveryone).toBe(false);
+  expect(done.result.movies[0]).toEqual({ fine: 2, no: 0, tmdbId: tmdbIds[9], yes: 0 });
+  expect(done.result.movies[1]).toEqual({ fine: 0, no: 1, tmdbId: tmdbIds[0], yes: 1 });
+  expect((await call(ana, more.POST, undefined, voteId)).body.code).toBe('no_movies');
+
+  // Starting ended the last pick. Ending the vote leaves this one.
+  expect((await call(ana, pick.GET)).body).toEqual({ pick: null });
+  const picked = await call(ben, pick.PUT, { tmdbId: tmdbIds[9] });
+  expect((await call(ben, end.DELETE, undefined, voteId)).status).toBe(204);
+  expect((await call(ana, end.DELETE, undefined, voteId)).status).toBe(204);
+  expect((await call(ana, vote.GET)).body).toEqual({ vote: null });
   expect(await call(ana, pick.GET)).toEqual(picked);
 }, 60_000);

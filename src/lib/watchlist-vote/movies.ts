@@ -2,7 +2,7 @@ import { mayHaveShowtimes } from '../showtimes/shared';
 import { readGenres, readRuntimeMinutes } from '../tmdb/client';
 import { mapWatchlistMovieRow, type WatchlistMovieRow, type WatchlistRow } from '../watchlist';
 import { hasLeftTheaters } from '../watchlist-view';
-import type { OfferedMovie } from './types';
+import type { OfferedMovie, RankedMovie } from './types';
 
 /** How many movies a vote offers at a time. */
 export const MOVIES_AT_A_TIME = 8;
@@ -52,6 +52,20 @@ export function chooseMovies({ items, offeredTmdbIds, watchedMovieIds }: {
     .sort(compareForVote)
     .slice(0, MOVIES_AT_A_TIME)
     .map(({ row }) => row);
+}
+
+/**
+ * The result, best first: movies nobody turned down, then the most yes, then the
+ * order they were offered in, which is the order given.
+ */
+export function rankMovies(
+  offered: RankedMovie[],
+): { movies: RankedMovie[]; nothingSuitsEveryone: boolean } {
+  return {
+    movies: [...offered].sort((left, right) =>
+      Number(left.no > 0) - Number(right.no > 0) || right.yes - left.yes),
+    nothingSuitsEveryone: offered.every(({ no }) => no > 0),
+  };
 }
 
 export const toOfferedMovie = (row: WatchlistMovieRow): OfferedMovie => ({

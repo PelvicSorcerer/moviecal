@@ -26,9 +26,12 @@ export {
 export {
   MAX_ITEMS_PLACED_AT_ONCE,
   clearListOrder,
+  findOpeningOrder,
   placeItemInListOrder,
   placeItemsLastInListOrder,
+  sortByEveryonesOrder,
   sortByListOrder,
+  sortByOwnOrder,
   unplaceItemInListOrder,
 } from './list-order';
 export {
@@ -82,12 +85,15 @@ export type {
   AuthorizedWatchlistAccess,
   CalendarWatchlistItem,
   CalendarWatchlistItemCandidate,
+  ChangeableOrder,
   CreatedWatchlistInviteLinkResult,
   DeletedSharedWatchlistResult,
+  EveryonesOrderState,
   ListedWatchlistItem,
   ListOrderState,
   ListPlace,
   MovieListState,
+  OrderTarget,
   ResolvedWatchlistInvite,
   SavedMovies,
   WatchedMovies,
