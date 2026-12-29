@@ -28,7 +28,8 @@ struct PickTimeView: View {
                     ) { dismiss() }
                 } else if let plan = plans.plan(id) {
                     PickTimeContentView(
-                        plan: plan, circle: friends.circle, chosen: $chosen, isBusy: isBusy, problem: plans.problems[id]
+                        plan: plan, circle: friends.circle(plan.circle.id), chosen: $chosen, isBusy: isBusy,
+                        problem: plans.problems[id]
                     ) {
                         // Someone going now would lose their place, so ask first.
                         if plan.pickedTimeId == nil { Task { await pick() } } else { isConfirming = true }

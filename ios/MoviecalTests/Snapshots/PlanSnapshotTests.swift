@@ -27,7 +27,8 @@ extension AppShellSnapshotTests {
         let draft = PlanDraft(
             movie: Movie(id: 1, tmdbId: 603, title: "The Matrix", releaseDate: releaseDate, posterPath: nil, overview: nil,
                          showtimesDates: Make.dates(releaseDate)),
-            people: ["Sam", "Priya", "Leo", "Nina"].map { MovieFriend(id: $0, name: $0) }, wanting: ["Sam", "Priya"],
+            circleId: "c1", people: ["Sam", "Priya", "Leo", "Nina"].map { MovieFriend(id: $0, name: $0) },
+            wanting: ["Sam", "Priya"],
             apiClient: FakeImportServer.makeClient(), savedZip: SavedZipCode(defaults: defaults), today: "2026-12-26",
             now: { TheaterClock.read("2026-12-26T12:00")! }
         )
@@ -64,11 +65,11 @@ extension AppShellSnapshotTests {
         let draft = PlanDraft(
             movie: Movie(id: 1, tmdbId: 603, title: "The Matrix", releaseDate: "2027-03-19", posterPath: nil, overview: nil,
                          showtimesDates: Make.dates("2027-03-19")),
-            people: [], wanting: [], addingTo: Self.plan, apiClient: FakeImportServer.makeClient(),
+            circleId: "c1", people: [], wanting: [], addingTo: Self.plan, apiClient: FakeImportServer.makeClient(),
             today: "2026-12-26", now: { TheaterClock.read("2026-12-26T12:00")! }
         )
         draft.add(theater: "Paradiso", at: TheaterClock.read("2027-03-20T19:30")!)
-        let adding = NavigationStack { PlanTimesView(draft: draft, circle: Self.planCircle) }
+        let adding = NavigationStack { PlanTimesView(draft: draft, friends: FriendsViewModel(apiClient: FakeImportServer.makeClient())) }
         assertSnapshot(of: adding, named: "Plan-AddTimes")
     }
 
@@ -80,7 +81,7 @@ extension AppShellSnapshotTests {
     }
 
     private static let plan = MoviePlan(
-        id: "p", movie: Make.movie,
+        id: "p", circle: .init(id: "c1", name: "Friday Crew"), movie: Make.movie,
         people: zip(
             ["Adam", "Sam", "Priya", "Leo", "Nina"],
             [.none, .times, .times, .none, .notThisTime] as [MoviePlan.Person.Answer]
@@ -148,7 +149,7 @@ extension AppShellSnapshotTests {
         let friends = FriendsViewModel(apiClient: FakeImportServer.makeClient())
         FakePlanServer().start()
         defer { MockURLProtocol.requestHandler = nil }
-        friends.plans.circleChanged(to: "Ana")
+        friends.plans.circlesChanged(to: ["c1": "Ana"])
         await friends.plans.firstLoad?.value
         assertSnapshot(of: NavigationStack { PlanScreen(id: "p", friends: friends) }, named: "Plan-Gone")
     }

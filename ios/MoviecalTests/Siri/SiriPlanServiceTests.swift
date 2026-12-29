@@ -402,13 +402,13 @@ final class SiriPlanServiceTests: XCTestCase {
         plans.received(changed)
         XCTAssertNil(plans.plans, "In no circle")
 
-        plans.circleChanged(to: "Ana")
+        plans.circlesChanged(to: ["c1": "Ana"])
         await plans.firstLoad?.value
         XCTAssertEqual(plans.plan("dune")?.yourAnswer.timeIds, [])
         plans.received(changed)
         XCTAssertEqual(plans.plan("dune")?.yourAnswer.timeIds, ["t0"])
 
-        plans.circleChanged(to: "Leo")
+        plans.circlesChanged(to: ["c1": "Leo"])
         await plans.firstLoad?.value
         plans.received(changed)
         XCTAssertEqual(plans.plan("dune")?.yourAnswer.timeIds, [], "It was read for someone else")
@@ -473,7 +473,8 @@ private final class PlanServer {
 
         var json: [String: Any] {
             [
-                "id": id, "canManage": !isAsked, "isOver": false, "pickedTimeId": picked ?? NSNull(),
+                "id": id, "circle": ["id": "c1", "name": "Friday Crew"], "canManage": !isAsked,
+                "isOver": false, "pickedTimeId": picked ?? NSNull(),
                 "movie": ["id": title.count, "tmdbId": title.count, "title": title, "releaseDate": released],
                 "credits": [["name": "API Cinéma", "url": "https://api-cinema.com"]],
                 "people": (isAsked ? ["Ana", "Sam", "Leo"] : ["Sam", "Leo"]).map { name -> [String: Any] in
