@@ -1,5 +1,5 @@
 {
-  "about": "Which questions Help Me Order asks to place one movie, for the iPhone app and the website. placed: the movies that have a place, first one first. answers: movie (the one being placed), other (the placed one) or cantChoose. asks: the placed movie in each question. after: the movie it goes below, or null for the top. roughly: the exact spot wasn't settled. rounds: the most questions for all the picked movies together.",
+  "about": "Which questions Help Me Order asks to place one movie, for the iPhone app and the website. placed: the movies that have a place, first one first. answers: movie (the one being placed), other (the placed one), cantChoose, or closeEnough, which only the questions after adding a movie offer. asks: the placed movie in each question. after: the movie it goes below, or null for the top. roughly: the exact spot wasn't settled. rounds: the most questions for all the picked movies together.",
   "examples": [
     { "placed": "", "answers": [], "asks": "", "after": null, "roughly": false },
     { "placed": "a", "answers": ["movie"], "asks": "a", "after": null, "roughly": false },
@@ -18,7 +18,10 @@
     { "placed": "abcdefgh", "answers": ["movie", "movie", "movie"], "asks": "ecb", "after": null, "roughly": true },
     { "placed": "abcdefghijklmnopqrst", "answers": ["movie", "movie", "movie"], "asks": "kfc", "after": "a", "roughly": true },
     { "placed": "abcdefghijklmnopqrst", "answers": ["other", "other", "other"], "asks": "kps", "after": "s", "roughly": true },
-    { "placed": "abcdefghijklmnopqrst", "answers": ["other", "movie", "cantChoose"], "asks": "kpn", "after": "n", "roughly": true }
+    { "placed": "abcdefghijklmnopqrst", "answers": ["other", "movie", "cantChoose"], "asks": "kpn", "after": "n", "roughly": true },
+    { "placed": "ab", "answers": ["closeEnough"], "asks": "b", "after": "a", "roughly": true },
+    { "placed": "abcdefgh", "answers": ["other", "closeEnough"], "asks": "eg", "after": "f", "roughly": true },
+    { "placed": "abcdefghijklmnopqrst", "answers": ["movie", "movie", "closeEnough"], "asks": "kfc", "after": "b", "roughly": true }
   ],
   "rounds": [
     { "placed": 0, "picked": 5, "mostQuestions": 8 },

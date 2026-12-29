@@ -34,5 +34,14 @@ extension AppShellSnapshotTests {
         }
         await viewModel.save()
         importSnapshot(viewModel, named: "Import-Done")
+
+        viewModel.startOver()
+        server.isArranged = true
+        viewModel.text = "Alien\nSolaris"
+        viewModel.findMatches()
+        await viewModel.matchTask?.value
+        await viewModel.save()
+        importSnapshot(viewModel, named: "Import-Done-Ordered")
+        importSnapshot(viewModel, named: "Import-Done-Ordered-LargeText", size: .accessibility3)
     }
 }

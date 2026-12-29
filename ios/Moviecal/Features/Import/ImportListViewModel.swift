@@ -302,19 +302,21 @@ final class ImportListViewModel {
             savingDone = (savingDone ?? 0) + 1
         }
 
+        if added > 0, list?.placingOrder != nil {
+            orderedList = try? await apiClient.fetchWatchlistDetail(id: listId)
+        }
+
         // Saved lines leave. Unsettled and failed ones stay to be finished.
         rows?.removeAll { row in row.movie.map { saved.contains($0.tmdbId) } ?? false }
         for row in matched {
             update(row.id) { $0.saveFailed = true }
-        }
-        if added > 0, list?.placingOrder != nil {
-            orderedList = try? await apiClient.fetchWatchlistDetail(id: listId)
         }
         saveResult = SaveResult(
             added: added, existing: saved.count - added, listName: name, tooManyLookupsText: tooManyLookupsText
         )
         savingDone = nil
     }
+
     // MARK: - Help Me Order
 
     /// Several movies at once never bring questions by themselves.

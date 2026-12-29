@@ -201,6 +201,8 @@ final class SearchViewModel {
                 }
             }
             record(nil, at: placement)
+            addedTo[tmdbId]?.remove(list.id)
+            placedText = nil
             if list.kind == .personal { siriDonations.removed(tmdbId: tmdbId) }
             return "Removed from \(list.name)."
         } catch APIClientError.notFound, APIClientError.accessDenied {

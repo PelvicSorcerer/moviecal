@@ -243,6 +243,9 @@ final class SearchViewModelTests: XCTestCase {
             switch (request.httpMethod, url.path) {
             case ("GET", "/api/v1/movies/search"):
                 return (self.response(statusCode: 200, url: url), self.resultsJSON())
+            // Read after adding, to see whether the movie can be placed.
+            case ("GET", "/api/v1/watchlists/list-personal"), ("GET", "/api/v1/watchlists/list-shared"):
+                return (self.response(statusCode: 404, url: url), Data())
             case ("GET", "/api/v1/watchlists"):
                 return (self.response(statusCode: 200, url: url), self.listsJSON(lists()))
             case ("GET", "/api/v1/movies/saved"):
