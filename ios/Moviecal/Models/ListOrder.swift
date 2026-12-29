@@ -4,9 +4,20 @@ import Foundation
 /// with the other places of one reading of the list; see `docs/api/v1-contract.md`.
 public struct ListPlace: Codable, Hashable {
     public let position: Int
+    /// When someone last placed the movie, in the server's one UTC format, so text
+    /// order is date order.
+    public let placedAt: String?
+    /// A close call, or a spot that Help Me Order didn't settle.
+    public let roughly: Bool?
 
     public init(position: Int) {
+        self.init(position: position, placedAt: nil, roughly: nil)
+    }
+
+    public init(position: Int, placedAt: String?, roughly: Bool?) {
         self.position = position
+        self.placedAt = placedAt
+        self.roughly = roughly
     }
 }
 
@@ -83,17 +94,22 @@ enum ListOrderMove: CaseIterable {
 
 extension Array where Element == WatchlistItem {
     /// What the server's own rule for the same change gives.
-    func applying(_ change: ListOrderChange, to order: ListOrderKind = .list) -> [WatchlistItem] {
+    func applying(
+        _ change: ListOrderChange, to order: ListOrderKind = .list,
+        at now: String = Date.ISO8601FormatStyle(includingFractionalSeconds: true).format(.now)
+    ) -> [WatchlistItem] {
         let known = Set(map(\.id))
         var placed = filter { $0.isPlaced(in: order) }
             .sorted { WatchlistItem.isEarlier($0, $1, in: order) }.map(\.id)
+        var moved: (id: String, roughly: Bool)?
         switch change {
-        case .place(let id, let after, _):
+        case .place(let id, let after, let roughly):
             guard known.contains(id), id != after else { return self }
             // The movie to go after is gone, which the server will say too.
             if let after, !placed.contains(after) { return self }
             placed.removeAll { $0 == id }
             placed.insert(id, at: after.flatMap { placed.firstIndex(of: $0) }.map { $0 + 1 } ?? 0)
+            moved = (id, roughly)
         case .unplace(let id):
             placed.removeAll { $0 == id }
         case .placeLast(let ids):
@@ -104,7 +120,13 @@ extension Array where Element == WatchlistItem {
         let positions = Dictionary(uniqueKeysWithValues: placed.enumerated().map { ($1, $0) })
         return map { item in
             var item = item
-            let place = positions[item.id].map(ListPlace.init)
+            let place = positions[item.id].map { position in
+                // Being shifted by another movie's move doesn't count as being placed.
+                if item.id != moved?.id, let old = item.place(in: order) {
+                    return ListPlace(position: position, placedAt: old.placedAt, roughly: old.roughly)
+                }
+                return ListPlace(position: position, placedAt: now, roughly: item.id == moved?.id && moved?.roughly == true)
+            }
             switch order {
             case .list: item.listPlace = place
             case .own: item.ownPlace = place
@@ -122,6 +144,15 @@ extension WatchlistItem {
         case .list: listPlace?.position
         case .own: ownPlace?.position
         case .everyones: everyonesPlace
+        }
+    }
+
+    /// Nil for everyone's order too, which nobody places movies in.
+    func place(in order: ListOrderKind) -> ListPlace? {
+        switch order {
+        case .list: listPlace
+        case .own: ownPlace
+        case .everyones: nil
         }
     }
 
