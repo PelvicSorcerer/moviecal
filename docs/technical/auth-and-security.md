@@ -122,6 +122,10 @@ The question about a new account, and creating or connecting one, are the same c
 - A person's answers in tonight's vote (MOV-714) are private from everyone else on the list, its owner and the server: no API role can read `watchlist_vote_people.answers`. Never log answers or pass on anything finer than the totals from `read_watchlist_vote()`.
 - People on a list see each other's membership id and chosen name, never an account id or email. The rules are in `docs/technical/data-model.md`.
 
+### The order of a list
+
+- Whoever can edit a list can change its order (MOV-706), only through the database functions in `docs/technical/data-model.md`. `authenticated` can't write `position`, `placed_at` or `placed_roughly` directly. Server code must call them with the person's own client, so that `can_change_list_order()` decides.
+
 ## Invite links
 
 - Watchlist invite links are bearer credentials and must be treated with the same care as calendar tokens.
