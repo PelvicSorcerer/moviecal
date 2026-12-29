@@ -169,14 +169,14 @@ export default function PrivacyPage() {
           <li>
             We compare your lists with your friends’ to find movies you both want to see. We take a movie
             as one you want to see if it is on your My Watchlist, or on a shared list you chose to
-            compare in that circle, and you have not marked it as watched. Friends in it who want to see the same movie see your
-            name on it. When you mark it as watched, or it is no longer on a list you compare, your name
-            stops showing on it.
+            compare in that circle, and you have not marked it as watched. Friends in it who want to see
+            the same movie see your name on it. When you mark it as watched, or it is no longer on a list
+            you compare, your name stops showing on it.
           </li>
           <li>
-            A shared list is compared only if you turn it on, separately for each circle. Then every movie on it is one you want to
-            see, whoever added it, until you mark it as watched. Only you choose this for yourself, and
-            we do not tell the list’s other members. Leaving that circle or the list ends it.
+            A shared list is compared only if you turn it on, separately for each circle. Then every
+            movie on it is one you want to see, whoever added it, until you mark it as watched. Only you
+            choose this for yourself, and we do not tell the list’s other members. Leaving that circle or the list ends it.
           </li>
           <li>
             Being in a circle does not show friends your email address, your other movies, what you have
