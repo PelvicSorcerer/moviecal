@@ -157,6 +157,28 @@ public final class APIClient {
         return body.watchedAt
     }
 
+    /// Changes the list's own order, for everyone on it. Safe to repeat. Send one
+    /// person's changes one at a time, in order. A `409` means the movie to go
+    /// after has no place any more.
+    func changeOrder(_ change: ListOrderChange, ofWatchlist watchlistId: String) async throws {
+        let list = "/api/v1/watchlists/\(watchlistId)"
+        var request: URLRequest
+        switch change {
+        case .place(let itemId, let after):
+            request = try await makeRequest(path: "\(list)/items/\(itemId)/place", method: "PUT")
+            // The server needs the null that means the top.
+            request.httpBody = try encoder.encode(["afterItemId": after] as [String: String?])
+        case .unplace(let itemId):
+            request = try await makeRequest(path: "\(list)/items/\(itemId)/place", method: "DELETE")
+        case .placeLast(let itemIds):
+            request = try await makeRequest(path: "\(list)/order", method: "POST")
+            request.httpBody = try encoder.encode(["itemIds": itemIds])
+        case .clear:
+            request = try await makeRequest(path: "\(list)/order", method: "DELETE")
+        }
+        try await sendExpectingNoContent(request)
+    }
+
     /// Creates a shared list owned by the caller. Not idempotent, so callers
     /// must not blindly retry after an unknown outcome; reload the lists first.
     public func createSharedWatchlist(name: String) async throws -> WatchlistSummary {
@@ -652,12 +674,14 @@ public final class APIClient {
         }
     }
 
-    /// Marking a movie watched and making an invite link change neither.
+    /// Marking a movie watched, making an invite link and changing a list's order
+    /// change neither.
     static func changesLists(_ request: URLRequest, _ response: URLResponse) -> Bool {
         guard let path = request.url?.path, request.httpMethod != "GET",
               let status = (response as? HTTPURLResponse)?.statusCode, 200..<300 ~= status
         else { return false }
-        if path.hasSuffix("/watched") || path.hasSuffix("/invite") || path.contains("/members/") { return false }
+        if ["/watched", "/invite", "/place", "/order"].contains(where: path.hasSuffix) { return false }
+        if path.contains("/members/") { return false }
         return path.contains("/v1/watchlist") || path.hasSuffix("/invites/accept")
     }
 

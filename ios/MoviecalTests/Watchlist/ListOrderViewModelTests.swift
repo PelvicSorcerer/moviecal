@@ -1,7 +1,7 @@
 import XCTest
 @testable import Moviecal
 
-/// Opening a list that someone may have put in order.
+/// Opening and arranging a list against a server that keeps its order.
 @MainActor
 final class ListOrderViewModelTests: XCTestCase {
     private struct Stub: AuthTokenProviding {
@@ -17,8 +17,12 @@ final class ListOrderViewModelTests: XCTestCase {
 
     /// Oldest addition first.
     private var movies: [Movie] = []
+    private var canChange = true
     private var knowsOrders = true
     private var requests: [String] = []
+    /// Answers the change with this number, counted from 1, with a status (0 for no connection).
+    private var failures: [Int: Int] = [:]
+    private var isOffline = false
 
     override func setUp() {
         super.setUp()
@@ -31,14 +35,35 @@ final class ListOrderViewModelTests: XCTestCase {
     }
 
     private func answer(_ request: URLRequest) throws -> (HTTPURLResponse, Data) {
-        func respond(_ body: String) -> (HTTPURLResponse, Data) {
-            (HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!, Data(body.utf8))
+        func respond(_ status: Int, _ body: String = "") -> (HTTPURLResponse, Data) {
+            (HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: nil)!, Data(body.utf8))
         }
-        if request.httpMethod == "GET" { return respond(listBody) }
-        requests.append("\(request.httpMethod!) \(request.url!.path)")
-        // The only change these tests make: marking the second movie.
-        movies[1].watched = request.httpMethod == "PUT"
-        return respond(#"{"id":"b","watchedAt":\#(movies[1].watched ? #""2026-06-20T00:00:00.000Z""# : "null")}"#)
+        if isOffline { throw URLError(.notConnectedToInternet) }
+        let path = request.url!.path.replacingOccurrences(of: "/api/v1/watchlists/s1", with: "")
+        if request.httpMethod == "GET" { return respond(200, listBody) }
+        let body = String(decoding: FakeImportServer.body(of: request), as: UTF8.self)
+        requests.append("\(request.httpMethod!) \(path)\(body.isEmpty ? "" : " \(body)")")
+        if let status = failures[requests.count] {
+            if status == 0 { throw URLError(.timedOut) }
+            return respond(status, #"{"error":"No.","code":"after_item_not_placed"}"#)
+        }
+
+        let id = path.split(separator: "/").dropFirst().first.map(String.init) ?? ""
+        let sent = (try? JSONSerialization.jsonObject(with: Data(body.utf8))) as? [String: Any]
+        var order = movies.filter { $0.position != nil }.sorted { $0.position! < $1.position! }.map(\.id)
+        switch (request.httpMethod!, path.hasSuffix("/order")) {
+        case ("PUT", _):
+            order.removeAll { $0 == id }
+            order.insert(id, at: (sent?["afterItemId"] as? String).map { order.firstIndex(of: $0)! + 1 } ?? 0)
+        case ("DELETE", false): order.removeAll { $0 == id }
+        case ("POST", _): order += sent?["itemIds"] as? [String] ?? []
+        default: order = []
+        }
+        for index in movies.indices {
+            // With gaps, as the server has them.
+            movies[index].position = order.firstIndex(of: movies[index].id).map { $0 * 10 + 5 }
+        }
+        return request.httpMethod == "POST" ? respond(200, #"{"placedCount":1}"#) : respond(204)
     }
 
     private var listBody: String {
@@ -51,7 +76,7 @@ final class ListOrderViewModelTests: XCTestCase {
                 + #","movie":{"id":1,"tmdbId":603,"title":"\#(movie.id)","releaseDate":\#(movie.release),"posterPath":null,"overview":null}}"#
         }.joined(separator: ",")
         let isArranged = movies.contains { $0.position != nil }
-        let order = knowsOrders ? #","listOrder":{"arranged":\#(isArranged),"canChange":true}"# : ""
+        let order = knowsOrders ? #","listOrder":{"arranged":\#(isArranged),"canChange":\#(canChange)}"# : ""
         return #"{"watchlist":{"id":"s1","kind":"shared","name":"Movie Night","ownerUserId":"u2","role":"editor","canEdit":true},"items":[\#(items)],"page":{"limit":50,"nextCursor":null}\#(order)}"#
     }
 
@@ -78,6 +103,8 @@ final class ListOrderViewModelTests: XCTestCase {
         return rows.placed.map(\.id).joined() + "|" + rows.waiting.map(\.id).joined()
     }
 
+    // MARK: - Opening
+
     func testAnArrangedListOpensInItsOrderAndAnyOtherOnSoonestFirst() async {
         let first = await opened(arranged)
         XCTAssertEqual(first.arrangement.sort, .custom)
@@ -93,6 +120,8 @@ final class ListOrderViewModelTests: XCTestCase {
 
         XCTAssertEqual(order(viewModel), "|abcd")
         XCTAssertEqual(viewModel.arrangement.sort, .releaseSoonest)
+        viewModel.arrange(WatchlistArrangement(sort: .custom))
+        XCTAssertFalse(viewModel.isArranging)
     }
 
     func testAnotherSortIsKeptAndDoesNotChangeTheOrder() async {
@@ -104,7 +133,7 @@ final class ListOrderViewModelTests: XCTestCase {
         XCTAssertEqual(viewModel.arrangement.sort, .title)
         XCTAssertEqual(requests, [])
         viewModel.arrange(WatchlistArrangement(sort: .custom))
-        XCTAssertEqual(order(viewModel), "abc|d")
+        XCTAssertFalse(viewModel.isArranging, "It has an order to show")
     }
 
     func testAnOrderThatIsClearedMeanwhileGoesBackToSoonestFirst() async {
@@ -116,10 +145,178 @@ final class ListOrderViewModelTests: XCTestCase {
         XCTAssertEqual(viewModel.arrangement.sort, .releaseSoonest)
     }
 
+    func testAFailedRemovalOfTheOnlyPlacedMovieKeepsTheOrder() async {
+        let viewModel = await opened([Movie(id: "a", position: 1), Movie(id: "b")])
+        guard case .loaded(let detail) = viewModel.state, let a = detail.items.first(where: { $0.id == "a" })
+        else { return XCTFail("Not loaded") }
+        failures = [1: 500]
+
+        await viewModel.remove(item: a)
+
+        XCTAssertEqual(order(viewModel), "a|b")
+        XCTAssertEqual(viewModel.arrangement.sort, .custom)
+    }
+
+    func testChoosingCustomOrderOnAnUnarrangedListStartsArranging() async {
+        let viewModel = await opened(unarranged)
+
+        viewModel.arrange(WatchlistArrangement(sort: .custom, filter: .upcoming))
+        XCTAssertTrue(viewModel.isArranging)
+        XCTAssertEqual(viewModel.arrangement, WatchlistArrangement(sort: .custom, filter: .all))
+
+        // Nothing was placed, so there is no order to show.
+        await viewModel.finishArranging()
+        XCTAssertFalse(viewModel.isArranging)
+        XCTAssertEqual(viewModel.arrangement.sort, .releaseSoonest)
+        XCTAssertEqual(requests, [])
+    }
+
+    func testArrangingNeedsTheServersLeaveAndEveryMovieOnScreen() async {
+        let viewModel = await opened(arranged)
+        viewModel.arrange(WatchlistArrangement(sort: .custom, filter: .upcoming))
+        viewModel.startArranging()
+        XCTAssertFalse(viewModel.isArranging)
+
+        canChange = false
+        let reader = await opened(arranged)
+        reader.startArranging()
+        reader.changeOrder(.place("c", after: nil))
+        XCTAssertFalse(reader.isArranging)
+        XCTAssertNil(reader.orderTask)
+        XCTAssertEqual(order(reader), "abc|d")
+    }
+
+    // MARK: - Moving
+
+    func testAMoveShowsAtOnceAndPlacesOnlyThatMovie() async {
+        let viewModel = await opened(unarranged)
+        viewModel.arrange(WatchlistArrangement(sort: .custom))
+
+        viewModel.changeOrder(.place("c", after: nil))
+
+        XCTAssertEqual(order(viewModel), "c|ab")
+        await viewModel.orderTask?.value
+        XCTAssertEqual(requests, [#"PUT /items/c/place {"afterItemId":null}"#])
+        await viewModel.finishArranging()
+        XCTAssertEqual(viewModel.arrangement.sort, .custom)
+        XCTAssertEqual(order(viewModel), "c|ab")
+    }
+
+    func testQuickMovesAreSavedOneAfterAnother() async {
+        let viewModel = await opened(arranged)
+
+        viewModel.changeOrder(.place("d", after: "b"))
+        viewModel.changeOrder(.place("a", after: "d"))
+        viewModel.changeOrder(.unplace("b"))
+        XCTAssertEqual(order(viewModel), "dac|b")
+        await viewModel.orderTask?.value
+
+        XCTAssertEqual(requests, [
+            #"PUT /items/d/place {"afterItemId":"b"}"#, #"PUT /items/a/place {"afterItemId":"d"}"#, "DELETE /items/b/place",
+        ])
+        XCTAssertEqual(order(viewModel), "dac|b")
+    }
+
+    func testARefreshWhileArrangingLosesNoMove() async {
+        let viewModel = await opened(arranged)
+        viewModel.startArranging()
+
+        viewModel.changeOrder(.place("c", after: nil))
+        viewModel.changeOrder(.place("d", after: "c"))
+        await viewModel.load()
+        XCTAssertEqual(order(viewModel), "cdab|")
+        await viewModel.orderTask?.value
+
+        XCTAssertEqual(order(viewModel), "cdab|")
+        XCTAssertTrue(viewModel.isArranging)
+        isOffline = true
+        await viewModel.load()
+        XCTAssertEqual(order(viewModel), "cdab|", "A failed refresh keeps the list too")
+    }
+
+    func testAFailedSaveGoesBackToTheServersOrderAndSaysSo() async {
+        for status in [0, 409, 500] {
+            requests = []
+            failures = [2: status]
+            let viewModel = await opened(arranged)
+
+            viewModel.changeOrder(.place("b", after: nil))
+            viewModel.changeOrder(.place("c", after: nil))
+            viewModel.changeOrder(.place("d", after: "c"))
+            await viewModel.orderTask?.value
+
+            XCTAssertEqual(order(viewModel), "bac|d", "\(status)")
+            XCTAssertEqual(requests.count, 2, "Later moves were made on top of the lost one")
+            XCTAssertNotNil(viewModel.orderErrorMessage)
+            viewModel.changeOrder(.place("c", after: nil))
+            XCTAssertNil(viewModel.orderErrorMessage)
+            await viewModel.orderTask?.value
+            XCTAssertEqual(order(viewModel), "cba|d")
+        }
+    }
+
+    func testAMoveMadeOfflineGoesBack() async {
+        let viewModel = await opened(arranged)
+        isOffline = true
+
+        viewModel.changeOrder(.place("c", after: nil))
+        XCTAssertEqual(order(viewModel), "cab|d")
+        await viewModel.orderTask?.value
+
+        XCTAssertEqual(order(viewModel), "abc|d")
+        XCTAssertNotNil(viewModel.orderErrorMessage)
+    }
+
+    func testClearingShowsSoonestFirst() async {
+        let viewModel = await opened(arranged)
+
+        viewModel.changeOrder(.clear)
+        await viewModel.orderTask?.value
+
+        XCTAssertEqual(requests, ["DELETE /order"])
+        XCTAssertEqual(order(viewModel), "|abcd")
+        XCTAssertEqual(viewModel.arrangement.sort, .releaseSoonest)
+    }
+
+    func testAFailedClearKeepsTheOrder() async {
+        failures = [1: 500]
+        let viewModel = await opened(arranged)
+
+        viewModel.changeOrder(.clear)
+        await viewModel.orderTask?.value
+
+        XCTAssertEqual(order(viewModel), "abc|d")
+        XCTAssertEqual(viewModel.arrangement.sort, .custom)
+    }
+
+    /// Leaving the watched one out would tell the others that it is watched.
+    func testStartWithAllPlacesEveryMovieAlsoWatchedOnes() async {
+        let viewModel = await opened([
+            Movie(id: "a", release: #""2026-08-01""#),
+            Movie(id: "w", watched: true, release: #""2026-07-01""#),
+            Movie(id: "c", release: #""2026-06-21""#),
+        ])
+        viewModel.arrange(WatchlistArrangement(sort: .custom))
+
+        viewModel.placeAllSoonestFirst(today: "2026-06-20")
+        await viewModel.orderTask?.value
+
+        XCTAssertEqual(requests, [#"POST /order {"itemIds":["c","w","a"]}"#])
+        XCTAssertEqual(order(viewModel), "ca|")
+    }
+
     func testAWatchedMovieComesBackToItsPlace() async {
         let viewModel = await opened(arranged)
         guard case .loaded(let detail) = viewModel.state, let b = detail.items.first(where: { $0.id == "b" })
         else { return XCTFail("Not loaded") }
+        MockURLProtocol.requestHandler = { [unowned self] request in
+            guard request.url!.path.hasSuffix("/watched") else { return try self.answer(request) }
+            let watched = request.httpMethod == "PUT"
+            self.movies[1].watched = watched
+            let body = #"{"id":"b","watchedAt":\#(watched ? #""2026-06-20T00:00:00.000Z""# : "null")}"#
+            return (HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!, Data(body.utf8))
+        }
+
         await viewModel.setWatched(true, item: b)
         XCTAssertEqual(order(viewModel), "ac|d")
         await viewModel.setWatched(false, item: b)

@@ -4,18 +4,39 @@ import SwiftUI
 struct WatchlistArrangementMenu: View {
     let arrangement: WatchlistArrangement
     var kind = WatchlistSummary.Kind.personal
-    /// Whether the list has an order of its own to choose.
+    /// Whether the list's own order can be chosen: it has one, or this person
+    /// may make one.
     var offersListOrder = false
+    /// Starts arranging, or nil for someone who can't change the order.
+    var onArrangeList: (() -> Void)?
     let onChange: (WatchlistArrangement) -> Void
 
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
     var body: some View {
+        let layout = dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4)) : AnyLayout(HStackLayout(spacing: 12))
         VStack(alignment: .leading, spacing: 4) {
-            menu
+            layout {
+                menu
+                if let onArrangeList, arrangement.sort == .custom {
+                    Button("Arrange", action: onArrangeList)
+                        .font(.subheadline.weight(.semibold))
+                        .frame(minHeight: 44)
+                        .disabled(arrangement.filter != .all)
+                        .accessibilityIdentifier("arrange-list-button")
+                }
+            }
 
             if arrangement.filter != .all {
                 Text("A movie counts as released from its release date. Movies with no release date only show under All.")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
+                if arrangement.sort == .custom, onArrangeList != nil {
+                    Text("Choose All to move movies.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
             }
         }
         // Only the control itself responds, not the whole row.
