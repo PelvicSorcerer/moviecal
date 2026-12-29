@@ -1,20 +1,21 @@
 import SwiftUI
 
-/// The Friends tab: start or join a circle, or open the one the person is in.
+/// The Friends tab: start or join a circle, or open one the person is in.
 struct FriendsView: View {
     let viewModel: FriendsViewModel
     let apiClient: APIClient
 
     private enum Place: Hashable {
-        case circle
+        case circle(FriendCircle.ID)
         case lists
         case movie(MovieOpening)
         case plan(MoviePlan.ID)
     }
 
-    private enum Sheet: Int, Identifiable {
-        case start, join, renameCircle, changeName
-        var id: Int { rawValue }
+    private enum Sheet: Hashable, Identifiable {
+        case start, join
+        case renameCircle(FriendCircle.ID), changeName(FriendCircle.ID)
+        var id: Self { self }
     }
 
     @Environment(AppNavigator.self) private var navigator: AppNavigator?
@@ -41,10 +42,11 @@ struct FriendsView: View {
                 plansFailed: viewModel.plans.loadFailed,
                 onStart: { sheet = .start },
                 onJoin: { sheet = .join },
-                onOpen: { path = [.circle] },
-                onInvite: {
-                    path = [.circle]
-                    if viewModel.invite == nil, !viewModel.mayHaveSentLink { Task { await viewModel.makeLink() } }
+                onOpen: { path = [.circle($0)] },
+                onInvite: { id in
+                    path = [.circle(id)]
+                    let link = viewModel.link(to: id)
+                    if link.invite == nil, !link.mayHaveBeenSent { Task { await viewModel.makeLink(to: id) } }
                 },
                 onLists: { path = [.lists] },
                 onJustMyWatchlist: viewModel.lists.answer,
@@ -58,12 +60,14 @@ struct FriendsView: View {
             .toolbar { AccountButton() }
             .navigationDestination(for: Place.self) { place in
                 switch place {
-                case .circle:
+                case .circle(let id):
                     CircleView(
+                        id: id,
                         viewModel: viewModel,
-                        onLists: { path.append(.lists) },
-                        onRename: { sheet = .renameCircle },
-                        onChangeName: { sheet = .changeName }
+                        // The lists are still only the first circle's.
+                        onLists: id == viewModel.circle?.id ? { path.append(.lists) } : nil,
+                        onRename: { sheet = .renameCircle(id) },
+                        onChangeName: { sheet = .changeName(id) }
                     )
                 case .lists:
                     ListsThatCountView(viewModel: viewModel)
@@ -86,8 +90,8 @@ struct FriendsView: View {
             path = navigator?.planToOpen.map { [.plan($0)] } ?? []
             navigator?.planToOpen = nil
         }
-        .onChange(of: viewModel.circle == nil) { _, isGone in
-            if isGone { path = [] }
+        .onChange(of: viewModel.circles.map(\.id)) { old, new in
+            path = Self.path(path, whenCirclesChangeFrom: old, to: new)
         }
         .onChange(of: viewModel.notice) { _, notice in
             if let notice { AccessibilityNotification.Announcement(notice).post() }
@@ -97,21 +101,36 @@ struct FriendsView: View {
         }
     }
 
+    /// Closes the screens of a circle that is gone, and what was opened from them.
+    private static func path(
+        _ path: [Place], whenCirclesChangeFrom old: [FriendCircle.ID], to new: [FriendCircle.ID]
+    ) -> [Place] {
+        if new.isEmpty { return [] }
+        return Array(path.prefix { place in
+            switch place {
+            case .circle(let id): new.contains(id)
+            case .lists: old.first == new.first
+            case .movie, .plan: true
+            }
+        })
+    }
+
     @ViewBuilder private func form(_ sheet: Sheet) -> some View {
         switch sheet {
         case .start:
             StartCircleView { await viewModel.start(name: $0, memberName: $1) }
         case .join:
             JoinCircleView(friends: viewModel)
-        case .renameCircle:
+        case .renameCircle(let id):
             CircleNameView(
                 title: "Rename Circle", label: "Name", footer: "Everyone in the circle sees the new name.",
-                limit: .circle, name: viewModel.circle?.name ?? "", onSave: viewModel.rename
+                limit: .circle, name: viewModel.circle(id)?.name ?? "", onSave: { await viewModel.rename(id, to: $0) }
             )
-        case .changeName:
+        case .changeName(let id):
             CircleNameView(
                 title: "Change Your Name", label: "Your name", footer: "Friends in the circle see this name.",
-                limit: .person, name: viewModel.circle?.you?.name ?? "", onSave: viewModel.changeOwnName
+                limit: .person, name: viewModel.circle(id)?.you?.name ?? "",
+                onSave: { await viewModel.changeOwnName(in: id, to: $0) }
             )
         }
     }
@@ -134,8 +153,8 @@ struct FriendsContentView: View {
     var today = WatchlistArrangement.day()
     var onStart: () -> Void = {}
     var onJoin: () -> Void = {}
-    var onOpen: () -> Void = {}
-    var onInvite: () -> Void = {}
+    var onOpen: (FriendCircle.ID) -> Void = { _ in }
+    var onInvite: (FriendCircle.ID) -> Void = { _ in }
     var onLists: () -> Void = {}
     var onJustMyWatchlist: () -> Void = {}
     var onTurnOnNotifications: () -> Void = {}
@@ -159,11 +178,13 @@ struct FriendsContentView: View {
             }
         case .noCircle:
             list { noCircle }
-        case .inCircle(let circle):
+        case .inCircles(let circles):
             list {
                 Section {
-                    Button(action: onOpen) { CircleRow(circle: circle) }
-                        .accessibilityIdentifier("friends.circle")
+                    ForEach(circles) { circle in
+                        Button { onOpen(circle.id) } label: { CircleRow(circle: circle) }
+                            .accessibilityIdentifier("friends.circle")
+                    }
                 }
                 // One question at a time.
                 if asksForLists {
@@ -174,12 +195,15 @@ struct FriendsContentView: View {
                 PlansSection(
                     plans: plans ?? [], news: planNews, loadFailed: plansFailed, onOpen: onPlan, onRetry: onRetry
                 )
-                SharedMoviesSection(
-                    circle: circle, movies: shared, newIds: newIds, loadFailed: sharedFailed,
-                    // The question above leads there too.
-                    offersLists: hasListsOff && !asksForLists, today: today,
-                    onInvite: onInvite, onLists: onLists, onOpen: onMovie, onRetry: onRetry
-                )
+                // Still only the first circle's (MOV-699).
+                if let first = circles.first {
+                    SharedMoviesSection(
+                        circle: first, movies: shared, newIds: newIds, loadFailed: sharedFailed,
+                        // The question above leads there too.
+                        offersLists: hasListsOff && !asksForLists, today: today,
+                        onInvite: { onInvite(first.id) }, onLists: onLists, onOpen: onMovie, onRetry: onRetry
+                    )
+                }
             }
         }
     }

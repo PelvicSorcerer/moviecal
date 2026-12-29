@@ -12,7 +12,7 @@ extension AppShellSnapshotTests {
             .init(id: "1", name: "Adam", isYou: true), .init(id: "2", name: "Sam", isYou: false),
         ])
         let tab = NavigationStack {
-            FriendsContentView(state: .inCircle(circle), shared: [], offersNotifications: true, today: "2026-12-26")
+            FriendsContentView(state: .inCircles([circle]), shared: [], offersNotifications: true, today: "2026-12-26")
                 .mainTabTitle("Friends")
                 .toolbar { AccountButton() }
         }

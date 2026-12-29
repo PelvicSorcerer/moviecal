@@ -1,9 +1,9 @@
 import Foundation
 import Observation
 
-/// The person's friends circle and what they can do with it
+/// The person's friends circles and what they can do with each
 /// (`docs/api/v1-contract.md`, "Friends circles"). It lives above the sign-in
-/// screen so that signing out clears it. Friends' names and the invite link are
+/// screen so that signing out clears it. Friends' names and the invite links are
 /// only ever in memory.
 @Observable
 @MainActor
@@ -11,7 +11,8 @@ final class FriendsViewModel {
     enum State: Equatable {
         case loading
         case noCircle
-        case inCircle(FriendCircle)
+        /// Never empty. The one joined first is at the top.
+        case inCircles([FriendCircle])
         case failed
     }
 
@@ -26,14 +27,27 @@ final class FriendsViewModel {
     private static let goneMessage = "You’re no longer in this circle."
     static let deadLinkNote = " The link you had may no longer work."
 
+    /// What the app knows of a circle's invite link.
+    struct Link: Equatable {
+        /// The one made since the app opened. The server never shows one again.
+        var invite: CircleInvite?
+        /// Whether making one could turn off another that was already sent.
+        var mayHaveBeenSent = true
+    }
+
+    /// Something to say, about one circle or, with none, for every screen.
+    private struct Message {
+        let text: String
+        var circle: FriendCircle.ID?
+    }
+
     private(set) var state = State.loading
-    private(set) var activity: Activity?
-    /// The link made since the app opened. The server never shows one again.
-    private(set) var invite: CircleInvite?
-    /// Whether making a link could turn off one that was already sent.
-    private(set) var mayHaveSentLink = true
-    private(set) var notice: String?
-    private(set) var errorMessage: String?
+    private var activities: [FriendCircle.ID: Activity] = [:]
+    private var links: [FriendCircle.ID: Link] = [:]
+    private var latestNotice: Message?
+    private var latestError: Message?
+
+    // Movies, lists and plans still know only the first circle (MOV-699, MOV-700).
 
     /// The movies they all want to see.
     let shared: SharedMovies
@@ -51,8 +65,11 @@ final class FriendsViewModel {
     private(set) var planRead: PlanRead?
 
     let apiClient: APIClient
-    /// Answers that were asked for before a newer change are ignored.
-    private var latestLoad = 0
+    /// Counts the reads of all circles, to keep an older answer from replacing a newer one.
+    private var latestRead = 0
+    private var shownRead = 0
+    /// Counts the changes shown. An answer that was asked for before one is out of date.
+    private var changes = 0
     /// Answers for someone who has since signed out are ignored.
     private var visit = 0
 
@@ -63,29 +80,54 @@ final class FriendsViewModel {
         plans = MoviePlans(apiClient: apiClient, defaults: defaults)
     }
 
-    var circle: FriendCircle? {
-        if case .inCircle(let circle) = state { circle } else { nil }
+    var circles: [FriendCircle] {
+        if case .inCircles(let circles) = state { circles } else { [] }
     }
 
-    /// Leaves nothing of the circle behind for the next person.
+    /// The first circle, which movies, lists and plans go by.
+    var circle: FriendCircle? { circles.first }
+
+    func circle(_ id: FriendCircle.ID) -> FriendCircle? { circles.first { $0.id == id } }
+
+    func activity(in id: FriendCircle.ID) -> Activity? { activities[id] }
+
+    func link(to id: FriendCircle.ID) -> Link { links[id] ?? Link() }
+
+    /// For the tab. With several circles it says which one it is about.
+    var notice: String? { text(latestNotice) }
+    var errorMessage: String? { text(latestError) }
+
+    /// For a circle's own screen, which says nothing about another circle that is still there.
+    func notice(in id: FriendCircle.ID) -> String? { text(latestNotice, in: id) }
+    func errorMessage(in id: FriendCircle.ID) -> String? { text(latestError, in: id) }
+
+    private func text(_ message: Message?) -> String? {
+        guard let message, let id = message.circle, circles.count > 1, let circle = circle(id) else { return message?.text }
+        return "\(circle.name): \(message.text)"
+    }
+
+    private func text(_ message: Message?, in id: FriendCircle.ID) -> String? {
+        message?.circle == nil || message?.circle == id ? message?.text : nil
+    }
+
+    /// Leaves nothing of the circles behind for the next person.
     func clear() {
         visit += 1
-        latestLoad += 1
         state = .loading
-        activity = nil
-        notice = nil
-        errorMessage = nil
+        activities = [:]
+        links = [:]
+        latestNotice = nil
+        latestError = nil
         planRead = nil
-        dropLink()
         shared.clear()
         lists.clear()
         plans.clear()
     }
 
-    /// Loads the circle, then its plans, the movies its people have in common and
-    /// the lists that count.
+    /// Loads the circles, then the plans, the movies in common and the lists that
+    /// count.
     func load() async {
-        guard activity == nil else { return }
+        guard activities.isEmpty else { return }
         if state == .failed { state = .loading }
         let known = shared.membership
         await refresh()
@@ -103,11 +145,11 @@ final class FriendsViewModel {
         // Someone joined in between, so their name isn't known yet.
         let ids = Set(circle?.members.map(\.id) ?? [])
         if circle != nil, shared.movies?.contains(where: { !ids.isSuperset(of: $0.memberIds) }) == true {
-            await refresh()
+            await refresh(keepingNotice: true)
         }
     }
 
-    /// Reads the circle and then this plan again, to show it as it is now.
+    /// Reads the circles and then this plan again, to show it as it is now.
     func read(plan id: MoviePlan.ID) async {
         let current = visit
         // One that is already on screen stays, with anything open over it.
@@ -151,25 +193,21 @@ final class FriendsViewModel {
 
     /// These return what went wrong, for the form to show, or nil when done.
     func start(name: String, memberName: String) async -> String? {
-        let current = visit
-        let problem = await change("We couldn’t start your circle. Try again.") {
-            try await self.apiClient.startCircle(name: name, memberName: memberName)
-        }
-        if problem == nil, visit == current { mayHaveSentLink = false }
-        return problem
-    }
-
-    func rename(_ name: String) async -> String? {
-        guard let id = circle?.id else { return Self.goneMessage }
-        return await change("We couldn’t rename the circle. Try again.") {
-            try await self.apiClient.renameCircle(id, to: name)
+        await change("We couldn’t start your circle. Try again.") {
+            let started = try await self.apiClient.startCircle(name: name, memberName: memberName)
+            return (started, Link(mayHaveBeenSent: false))
         }
     }
 
-    func changeOwnName(_ name: String) async -> String? {
-        guard let id = circle?.id else { return Self.goneMessage }
-        return await change("We couldn’t change your name. Try again.") {
-            try await self.apiClient.changeOwnName(in: id, to: name)
+    func rename(_ id: FriendCircle.ID, to name: String) async -> String? {
+        await change("We couldn’t rename the circle. Try again.", in: id) {
+            (try await self.apiClient.renameCircle(id, to: name), nil)
+        }
+    }
+
+    func changeOwnName(in id: FriendCircle.ID, to name: String) async -> String? {
+        await change("We couldn’t change your name. Try again.", in: id) {
+            (try await self.apiClient.changeOwnName(in: id, to: name), nil)
         }
     }
 
@@ -185,115 +223,120 @@ final class FriendsViewModel {
         let current = visit
         let joined = try await apiClient.joinCircle(token, memberName: memberName)
         guard visit == current else { return }
-        show(joined)
-        notice = "You’re in \(joined.name)."
+        changed(joined, isNew: true)
+        latestNotice = Message(text: "You’re in \(joined.name).")
     }
 
-    // MARK: - The circle's own screen
+    // MARK: - A circle's own screen
 
-    /// Makes a link, which turns off any earlier one.
-    func makeLink() async {
-        guard let id = circle?.id, let current = begin(.makingLink) else { return }
-        defer { if visit == current { activity = nil } }
-        let hadLink = invite != nil
+    /// Makes a link, which turns off any earlier one to this circle.
+    func makeLink(to id: FriendCircle.ID) async {
+        guard let current = begin(.makingLink, in: id) else { return }
+        defer { if visit == current { activities[id] = nil } }
+        let hadLink = link(to: id).invite != nil
         do {
             let new = try await apiClient.makeInvite(to: id)
-            guard visit == current else { return }
-            invite = new
-            notice = hadLink ? "Your new invite link is ready. The old one no longer works." : "Your invite link is ready."
-            mayHaveSentLink = true
+            guard visit == current, circle(id) != nil else { return }
+            links[id] = Link(invite: new)
+            say(hadLink ? "Your new invite link is ready. The old one no longer works." : "Your invite link is ready.", in: id)
         } catch {
             guard visit == current else { return }
-            let message = await explain(error, "We couldn’t make an invite link. Try again.")
+            let message = await explain(error, "We couldn’t make an invite link. Try again.", in: id)
             guard visit == current else { return }
-            fail(message, linkMayBeDead: hadLink && error.mayHaveWorked)
+            fail(message, in: id, linkMayBeDead: hadLink && error.mayHaveWorked)
         }
     }
 
     /// Takes someone out. The server replaces the link too.
-    func remove(_ member: FriendCircle.Member) async {
-        guard !member.isYou, let id = circle?.id, let current = begin(.removing(member.id)) else { return }
-        defer { if visit == current { activity = nil } }
-        let hadLink = invite != nil
+    func remove(_ member: FriendCircle.Member, from id: FriendCircle.ID) async {
+        guard !member.isYou, let current = begin(.removing(member.id), in: id) else { return }
+        defer { if visit == current { activities[id] = nil } }
+        let hadLink = link(to: id).invite != nil
         do {
             let new = try await apiClient.remove(memberId: member.id, from: id)
-            guard visit == current else { return }
-            if var circle {
-                circle.members.removeAll { $0.id == member.id }
-                show(circle)
-            }
-            invite = new
-            mayHaveSentLink = new != nil
-            notice = "\(member.name) is no longer in the circle."
-                + (new == nil ? "" : " There’s a new invite link, and the old one no longer works.")
+            guard visit == current, var circle = circle(id) else { return }
+            circle.members.removeAll { $0.id == member.id }
+            changed(circle)
+            links[id] = Link(invite: new, mayHaveBeenSent: new != nil)
+            say("\(member.name) is no longer in the circle."
+                + (new == nil ? "" : " There’s a new invite link, and the old one no longer works."), in: id)
         } catch {
             guard visit == current else { return }
             var linkMayBeDead = hadLink
             if case APIClientError.notFound = error { linkMayBeDead = false }
             // Tells someone who is gone after all from someone still there.
             await refresh()
-            guard visit == current else { return }
-            if let circle, !circle.members.contains(where: { $0.id == member.id }) {
-                if linkMayBeDead { dropLink() }
-                notice = "\(member.name) is no longer in the circle." + (linkMayBeDead ? Self.deadLinkNote : "")
-            } else if circle != nil {
-                let message = await explain(error, "We couldn’t remove \(member.name). Try again.")
+            guard visit == current, let circle = circle(id) else { return }
+            if !circle.members.contains(where: { $0.id == member.id }) {
+                if linkMayBeDead { links[id] = nil }
+                say("\(member.name) is no longer in the circle." + (linkMayBeDead ? Self.deadLinkNote : ""), in: id)
+            } else {
+                let message = await explain(error, "We couldn’t remove \(member.name). Try again.", in: id)
                 guard visit == current else { return }
-                fail(message, linkMayBeDead: linkMayBeDead)
+                fail(message, in: id, linkMayBeDead: linkMayBeDead)
             }
         }
     }
 
-    func leave() async {
-        guard let left = circle, let current = begin(.leaving) else { return }
-        defer { if visit == current { activity = nil } }
+    /// Leaves this circle and stays in the others.
+    func leave(_ id: FriendCircle.ID) async {
+        guard let name = circle(id)?.name, let current = begin(.leaving, in: id) else { return }
+        defer { if visit == current { activities[id] = nil } }
         do {
-            try await apiClient.leaveCircle(left.id)
+            try await apiClient.leaveCircle(id)
             guard visit == current else { return }
-            show(nil)
-            notice = "You left \(left.name)."
+            changes += 1
+            show(circles.filter { $0.id != id })
+            latestNotice = Message(text: "You left \(name).")
         } catch {
             guard visit == current else { return }
             // The person may have left, with only the reply lost.
             await refresh()
+            guard visit == current, circle(id) != nil else { return }
+            let message = await explain(error, "We couldn’t take you out of the circle. Try again.", in: id)
             guard visit == current else { return }
-            if circle != nil {
-                let message = await explain(error, "We couldn’t take you out of the circle. Try again.")
-                guard visit == current else { return }
-                fail(message, linkMayBeDead: false)
-            }
+            fail(message, in: id, linkMayBeDead: false)
         }
     }
 
     // MARK: - Private
 
-    private func begin(_ new: Activity) -> Int? {
-        guard activity == nil, circle != nil else { return nil }
-        activity = new
-        notice = nil
-        errorMessage = nil
+    private func begin(_ new: Activity, in id: FriendCircle.ID) -> Int? {
+        guard activities[id] == nil, circle(id) != nil else { return nil }
+        activities[id] = new
+        latestNotice = nil
+        latestError = nil
         return visit
     }
 
-    /// Nothing to say when the circle is gone: the notice does.
-    private func fail(_ message: String, linkMayBeDead: Bool) {
-        guard circle != nil else { return }
-        if linkMayBeDead { dropLink() }
-        errorMessage = message + (linkMayBeDead ? Self.deadLinkNote : "")
+    private func say(_ notice: String, in id: FriendCircle.ID) {
+        latestNotice = Message(text: notice, circle: id)
     }
 
-    private func change(_ failure: String, _ work: () async throws -> FriendCircle) async -> String? {
+    /// Nothing to say when the circle is gone: the notice does.
+    private func fail(_ message: String, in id: FriendCircle.ID, linkMayBeDead: Bool) {
+        guard circle(id) != nil else { return }
+        if linkMayBeDead { links[id] = nil }
+        latestError = Message(text: message + (linkMayBeDead ? Self.deadLinkNote : ""), circle: id)
+    }
+
+    /// Without an id, for a circle that is new to the person.
+    private func change(
+        _ failure: String, in id: FriendCircle.ID? = nil, _ work: () async throws -> (FriendCircle, Link?)
+    ) async -> String? {
         let current = visit
         do {
-            let changed = try await work()
-            if visit == current { show(changed) }
+            let (circle, link) = try await work()
+            guard visit == current else { return nil }
+            changed(circle, isNew: id == nil)
+            if let link { links[circle.id] = link }
             return nil
         } catch {
-            return visit == current ? await explain(error, failure) : nil
+            return visit == current ? await explain(error, failure, in: id) : nil
         }
     }
 
-    func explain(_ error: Error, _ fallback: String) async -> String {
+    func explain(_ error: Error, _ fallback: String, in id: FriendCircle.ID? = nil) async -> String {
         switch error {
         case CircleRefusal.alreadyInCircle:
             // Shows that circle, which may be new to this phone.
@@ -303,7 +346,8 @@ final class FriendsViewModel {
             return "This circle is full. It can have 20 people."
         case APIClientError.accessDenied:
             await refresh()
-            return circle == nil ? Self.goneMessage : "Only the person in charge can do this."
+            let isGone = id.map { circle($0) == nil } ?? circles.isEmpty
+            return isGone ? Self.goneMessage : "Only the person in charge can do this."
         case APIClientError.invalidRequest(let message):
             return message
         default:
@@ -311,44 +355,69 @@ final class FriendsViewModel {
         }
     }
 
-    /// Reads only the circle, not its movies and plans.
-    func refresh() async {
-        latestLoad += 1
-        let load = latestLoad
-        do {
-            // Only the first one is shown until MOV-698.
-            let fetched = try await apiClient.fetchCircles().first
-            if load == latestLoad { show(fetched) }
-        } catch {
-            guard load == latestLoad, !Task.isCancelled else { return }
-            if state == .loading {
-                state = .failed
-            } else {
-                errorMessage = Self.refreshFailedMessage
+    /// Reads only the circles, not their movies and plans. Once it returns, what
+    /// is shown is at least as new as the call, unless reading failed.
+    func refresh(keepingNotice: Bool = false) async {
+        let current = visit
+        while true {
+            latestRead += 1
+            let read = latestRead
+            let known = changes
+            do {
+                let fetched = try await apiClient.fetchCircles()
+                guard visit == current else { return }
+                // Something changed meanwhile, maybe after the server read this.
+                if changes != known { continue }
+                if read > shownRead {
+                    shownRead = read
+                    show(fetched, keepingNotice: keepingNotice)
+                }
+            } catch {
+                guard visit == current, read > shownRead, !Task.isCancelled else { return }
+                if state == .loading {
+                    state = .failed
+                } else {
+                    latestError = Message(text: Self.refreshFailedMessage)
+                }
             }
+            return
         }
     }
 
-    private func show(_ new: FriendCircle?) {
-        latestLoad += 1
-        errorMessage = nil
-        // Another circle, or this one joined again, has another link.
-        if new?.isInCharge != true || new?.you?.id != circle?.you?.id { dropLink() }
-        if let new {
-            notice = nil
-            state = .inCircle(new)
+    /// Shows the server's answer about one circle, and leaves the others alone.
+    private func changed(_ circle: FriendCircle, isNew: Bool = false) {
+        changes += 1
+        var all = circles
+        if let index = all.firstIndex(where: { $0.id == circle.id }) {
+            all[index] = circle
+        } else if isNew {
+            // The one joined last comes last.
+            all.append(circle)
         } else {
-            if let circle { notice = "You’re no longer in \(circle.name)." }
-            state = .noCircle
+            // The person left it meanwhile.
+            return
         }
-        shared.circleChanged(to: new?.you?.id)
-        lists.circleChanged(to: new?.you?.id)
-        plans.circleChanged(to: new?.you?.id)
+        show(all)
     }
 
-    private func dropLink() {
-        invite = nil
-        mayHaveSentLink = true
+    private func show(_ new: [FriendCircle], keepingNotice: Bool = false) {
+        latestError = nil
+        let gone = circles.filter { old in !new.contains { $0.id == old.id } }
+        for old in circles {
+            let now = new.first { $0.id == old.id }
+            // This one joined again has another link.
+            if now?.isInCharge != true || now?.you?.id != old.you?.id { links[old.id] = nil }
+        }
+        if !gone.isEmpty {
+            latestNotice = Message(text: "You’re no longer in \(gone.map(\.name).formatted(.list(type: .and))).")
+        } else if !new.isEmpty, !keepingNotice {
+            latestNotice = nil
+        }
+        state = new.isEmpty ? .noCircle : .inCircles(new)
+        let membership = circle?.you?.id
+        shared.circleChanged(to: membership)
+        lists.circleChanged(to: membership)
+        plans.circleChanged(to: membership)
     }
 }
 
