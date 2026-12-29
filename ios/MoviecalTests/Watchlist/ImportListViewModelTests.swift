@@ -92,6 +92,16 @@ final class ImportListViewModelTests: XCTestCase {
         XCTAssertTrue(viewModel.isDone)
     }
 
+    /// There, new movies go to the bottom, oldest addition first.
+    func testAnArrangedListGetsTheFirstLineFirst() async {
+        server.isArranged = true
+        let viewModel = await pasted("Heat\nArrival\nAlien")
+
+        await viewModel.save()
+
+        XCTAssertEqual(server.added, ["Heat", "Arrival", "Alien"].map(FakeImportServer.id))
+    }
+
     func testFailedSaveStaysAndCanBeSavedAgain() async {
         server.failingAdds = [FakeImportServer.id("Arrival")]
         let viewModel = await pasted("Heat\nArrival\nAmbiguous")

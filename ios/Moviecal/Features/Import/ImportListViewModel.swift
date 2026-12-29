@@ -278,8 +278,10 @@ final class ImportListViewModel {
         saveResult = nil
 
         // One at a time, last line first: lists show the newest addition on
-        // top, so the saved list then reads in the pasted order.
-        for tmdbId in ids.reversed() {
+        // top, so the saved list then reads in the pasted order. An arranged
+        // list has its new movies at the bottom, oldest addition first.
+        let isArranged = (try? await apiClient.fetchWatchlistDetail(id: listId))?.isArranged ?? false
+        for tmdbId in isArranged ? ids : ids.reversed() {
             do {
                 if try await apiClient.importItem(tmdbId: tmdbId, toWatchlist: listId) { added += 1 }
                 saved.insert(tmdbId)

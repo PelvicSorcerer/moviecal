@@ -76,10 +76,17 @@ public struct WatchlistPage: Codable, Equatable {
 /// A list together with its items, from `GET /api/v1/watchlists/{id}`.
 public struct WatchlistDetail: Equatable {
     public let watchlist: WatchlistSummary
-    public let items: [WatchlistItem]
+    public var items: [WatchlistItem]
+    /// Whether this person may change the list's own order. Go by this, not by
+    /// `canEdit`.
+    public let canChangeOrder: Bool
 
-    public init(watchlist: WatchlistSummary, items: [WatchlistItem]) {
+    public init(watchlist: WatchlistSummary, items: [WatchlistItem], canChangeOrder: Bool = false) {
         self.watchlist = watchlist
         self.items = items
+        self.canChangeOrder = canChangeOrder
     }
+
+    /// Whether anyone has placed a movie.
+    var isArranged: Bool { items.contains { $0.listPlace != nil } }
 }
