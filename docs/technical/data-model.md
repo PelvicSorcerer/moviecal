@@ -322,7 +322,7 @@ Tonight's vote (MOV-714, `20261229010000_mov_714_tonights_vote.sql` and `2026122
   | `end_watchlist_vote(target_vote_id)` | Deletes the vote and its answers. False if the caller has no such open vote. Leaves the pick. |
   | `set_watchlist_pick(target_watchlist_id, target_movie_id)`, `read_watchlist_pick(target_watchlist_id)` | Tonight's pick, with or without a vote, by any member. |
 
-- Only people in the vote can save, finish, add or end. Which movies to offer, how to rank them and whether people have names is the server's business.
+- Only people in the vote can save, finish, add or end. Which movies to offer, how to rank them and whether people have names is up to the server (`src/lib/watchlist-vote`, MOV-715).
 - Answers are never returned to anyone else, and the service role can't read them. Totals come once everyone has finished. If someone leaves or is removed, their answers go and the vote stops waiting for them, so whoever saw the totals before and after can work out what they said. Removing the people who haven't finished opens the totals of those who have. With two people left, each can always work out the other's.
 - A vote is over 12 hours after it started, when it is ended, or with fewer than two people left. A pick is over after 12 hours or when a new vote starts. Rows that are over stay, unread, until the next vote or pick, or until the list goes.
 - A place counts only while the membership is accepted and still for the same account and list, because a list's owner can update memberships. While someone in a vote has a place that doesn't count, the vote is over, so changing one for a moment opens no totals.
