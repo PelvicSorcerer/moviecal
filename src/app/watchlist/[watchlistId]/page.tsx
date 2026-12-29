@@ -14,9 +14,8 @@ import {
   readE2EUser,
   findE2EWatchlist,
   readE2EWatchedMovies,
-  readE2EWatchlistItemsForWatchlist,
 } from '../../../lib/e2e/fixtures';
-import { readE2EListOrder } from '../../../lib/e2e/list-order';
+import { readE2EWatchlistDetail } from '../../../lib/e2e/list-order';
 import { areShowtimesConfigured } from '../../../lib/showtimes/sources';
 import { SupabaseEnvironmentError } from '../../../lib/supabase/env';
 import {
@@ -95,24 +94,7 @@ export default async function WatchlistDetailPage({
         notFound();
       }
 
-      const placedIds = readE2EListOrder(cookieStore, watchlistId);
-
-      detail = {
-        watchlist,
-        items: readE2EWatchlistItemsForWatchlist(cookieStore, watchlistId)
-          .map((item) => ({
-            ...item,
-            everyonesPlace: null,
-            listPlace: placedIds.includes(item.id)
-              ? { placedAt: item.addedAt, position: placedIds.indexOf(item.id), roughly: false }
-              : null,
-            ownPlace: null,
-          })),
-        everyonesOrder: null,
-        listOrder: { arranged: placedIds.length > 0, canChange: watchlist.canEdit, onlyOwnerCanChange: false },
-        ownOrder: { arranged: false, canChange: watchlist.kind === 'shared' },
-      };
-
+      detail = readE2EWatchlistDetail(cookieStore, watchlist, user.id);
       watched = readE2EWatchedMovies(cookieStore);
 
       if (watchlist.kind === 'shared') {

@@ -95,7 +95,7 @@ export function WatchlistBrowser({
   );
 
   if (isArranging) {
-    const rows = toOrderRows(shownItems);
+    const rows = toOrderRows(shownItems, 'list');
 
     return (
       <>
@@ -106,13 +106,13 @@ export function WatchlistBrowser({
           kind={kind}
           onChange={(change: OrderChange) => {
             setAnnouncement(describeOrderChange(rows, change));
-            order.change(change);
+            order.change(change, 'list');
             if (change.kind === 'clear') onStopArranging();
           }}
           onDone={onStopArranging}
           onPlaceAll={() => {
             setAnnouncement('Placed every movie, soonest first.');
-            order.placeAllSoonestFirst(today);
+            order.placeAllSoonestFirst(today, 'list');
           }}
           rows={rows}
         />
