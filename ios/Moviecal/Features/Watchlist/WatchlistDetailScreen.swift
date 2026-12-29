@@ -10,6 +10,7 @@ struct WatchlistDetailScreen: View {
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.dismiss) private var dismiss
     @Environment(SiriLibrary.self) private var siriLibrary: SiriLibrary?
+    @Environment(AppNavigator.self) private var navigator: AppNavigator?
     @State private var isRenaming = false
     @State private var isAdding = false
     @State private var showtimesMovie: Movie?
@@ -73,6 +74,7 @@ struct WatchlistDetailScreen: View {
                 viewModel.changeOrder(change, in: order)
             },
             onPlaceAll: { viewModel.placeAllSoonestFirst() },
+            onHelp: { viewModel.startHelping(with: $0) },
             tonight: tonight?.banner
         )
         .navigationDestination(for: WatchlistItem.self) { item in
@@ -241,6 +243,13 @@ struct WatchlistDetailScreen: View {
             OrderAudienceView { viewModel.startArranging($0) }
                 .closesWhenNavigating()
         }
+        .sheet(item: Binding(
+            get: { viewModel.helper },
+            set: { if $0 == nil { viewModel.finishHelping() } }
+        )) { helper in
+            HelpMeOrderView(helper: helper)
+                .closesWhenNavigating()
+        }
         .sheet(isPresented: $isShowingMembers) {
             ListMembersView(
                 viewModel: ListMembersViewModel(
@@ -302,6 +311,7 @@ struct WatchlistDetailScreen: View {
                 await viewModel.load()
             }
         }
+        .task(id: siriRequest) { await openHelpForSiri() }
         // Also on the way back from the vote.
         .task(id: scenePhase) {
             if scenePhase == .active { await tonight?.load() }
@@ -314,6 +324,27 @@ struct WatchlistDetailScreen: View {
                 Task { await onListChanged() }
             }
         }
+    }
+
+    private struct SiriRequest: Equatable {
+        let number: Int?
+        let isLoaded: Bool
+    }
+
+    private var siriRequest: SiriRequest {
+        let isLoaded = if case .loaded = viewModel.state { true } else { false }
+        return SiriRequest(number: navigator?.arrivals, isLoaded: isLoaded)
+    }
+
+    /// Opens Help Me Order when Siri asked for it on this list, once the list has
+    /// loaded and any other sheet has closed: SwiftUI would drop a second one.
+    private func openHelpForSiri() async {
+        guard siriRequest.isLoaded, navigator?.listToOrder == summary.id else { return }
+        while UIApplication.shared.isCovered || viewModel.helper != nil {
+            do { try await Task.sleep(for: .milliseconds(100)) } catch { return }
+        }
+        navigator?.listToOrder = nil
+        viewModel.startHelping()
     }
 
     private var canAdd: Bool { viewModel.state.canAdd(to: summary) }
@@ -370,6 +401,7 @@ struct WatchlistDetailContentView: View {
     /// A change to one of the orders, and what VoiceOver says about it.
     var onChangeOrder: (ListOrderChange, ListOrderKind, String?) -> Void = { _, _, _ in }
     var onPlaceAll: () -> Void = {}
+    var onHelp: (ListOrderKind?) -> Void = { _ in }
     var tonight: TonightBanner?
     var today = WatchlistArrangement.day()
 
@@ -411,7 +443,8 @@ struct WatchlistDetailContentView: View {
                     isArranged: detail.isArranged(order),
                     kind: detail.watchlist.kind,
                     onChange: { onChangeOrder($0, order, rows.announcement(for: $0)) },
-                    onPlaceAll: onPlaceAll
+                    onPlaceAll: onPlaceAll,
+                    onHelp: { onHelp(order) }
                 )
             case .loaded(let detail):
                 list(detail)
@@ -459,6 +492,7 @@ struct WatchlistDetailContentView: View {
                         detail: detail,
                         onArrangeList: onArrangeList,
                         onNewOrder: onNewOrder,
+                        onHelp: onHelp,
                         onChange: onArrange
                     )
                 }
