@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
+import type { TheaterStatus } from '../src/lib/showtimes/shared';
 import {
   DEFAULT_WATCHLIST_VIEW,
   parseWatchlistView,
@@ -80,19 +81,26 @@ describe('watchlist view', () => {
   });
 
   describe('movies that have left theaters', () => {
-    const released = (id: string, releaseDate: string) => buildWatchlistItem({
-      id, movie: buildWatchlistMovie(undefined, { releaseDate }),
+    const released = (id: string, releaseDate: string, theaterStatus: TheaterStatus) => buildWatchlistItem({
+      id, movie: buildWatchlistMovie(undefined, { releaseDate, theaterStatus }),
     });
-    // 45 days before 2026-06-20 is 2026-05-06.
-    const list = [...items, released('day-45', '2026-05-06'), released('day-46', '2026-05-05'), released('old', '1999-03-31')];
+    const list = [
+      ...items,
+      // Ebenezer: still playing after 47 days.
+      released('playing', '2026-05-04', 'playing'),
+      released('unknown-old', '2020-01-01', 'unknown'),
+      released('streaming', '2026-06-01', 'left'),
+      released('old', '1999-03-31', 'left'),
+    ];
 
-    it('puts them last in soonest first, most recent first, below day 45, upcoming and undated movies', () => {
+    it('puts only them last in soonest first, most recent first, whatever the others’ age', () => {
       expect(selectWatchlistItems(list, { sort: 'release-soonest', filter: 'all' }, today)
-        .map((item) => item.id)).toEqual(['day-45', 'past', 'today', 'future', 'unknown', 'day-46', 'old']);
+        .map((item) => item.id))
+        .toEqual(['unknown-old', 'playing', 'past', 'today', 'future', 'unknown', 'streaming', 'old']);
     });
 
     it.each([
-      ['released', ['day-45', 'past', 'today', 'day-46', 'old']],
+      ['released', ['unknown-old', 'playing', 'past', 'today', 'streaming', 'old']],
       ['upcoming', ['future']],
     ] as const)('keeps that order under the %s filter', (filter, expected) => {
       expect(selectWatchlistItems(list, { sort: 'release-soonest', filter }, today)
@@ -102,7 +110,7 @@ describe('watchlist view', () => {
     it('does not move them for latest first', () => {
       expect(selectWatchlistItems(list, { sort: 'release-latest', filter: 'all' }, today)
         .map((item) => item.id))
-        .toEqual(['future', 'today', 'past', 'day-45', 'day-46', 'old', 'unknown']);
+        .toEqual(['future', 'today', 'past', 'streaming', 'playing', 'unknown-old', 'old', 'unknown']);
     });
   });
 

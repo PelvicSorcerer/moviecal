@@ -10,6 +10,9 @@ import {
   buildWatchlistSummary,
 } from './support';
 
+const leftTheaters = buildWatchlistItem({
+  movie: buildWatchlistMovie(undefined, { theaterStatus: 'left' }),
+});
 const refresh = vi.fn();
 
 vi.mock('next/navigation', () => ({
@@ -139,27 +142,39 @@ describe('WatchlistDetailClient', () => {
       render(
         <WatchlistDetailClient
           initialItems={[
-            buildWatchlistItem(),
+            leftTheaters,
+            buildWatchlistItem({
+              id: 'playing',
+              movie: buildWatchlistMovie(undefined, {
+                title: 'Ebenezer', releaseDate: '2020-11-11', theaterStatus: 'playing',
+              }),
+            }),
             buildWatchlistItem({
               id: 'upcoming',
               movie: buildWatchlistMovie(undefined, { title: 'Next Year', releaseDate: '2999-01-01' }),
             }),
           ]}
+          showtimesEnabled
           watchlist={watchlist}
         />,
       );
 
       const headings = () => screen.getAllByRole('heading')
         .map(({ tagName, textContent }) => `${tagName} ${textContent}`)
-        .slice(-3);
+        .slice(-4);
 
       expect((screen.getByLabelText('Sort movies') as HTMLSelectElement).value).toBe('release-soonest');
-      expect(headings()).toEqual(['H3 Next Year', 'H3 Left theaters', 'H4 The Matrix']);
+      expect(headings()).toEqual(['H3 Ebenezer', 'H3 Next Year', 'H3 Left theaters', 'H4 The Matrix']);
       const older = screen.getByRole('list', { name: 'Left theaters' });
       expect(within(older).getAllByRole('listitem')).toHaveLength(1);
 
+      // Only the one that is playing offers them.
+      const [showtimes, ...others] = screen.getAllByRole('button', { name: 'Showtimes' });
+      expect(others).toEqual([]);
+      expect(showtimes.closest('li')?.textContent).toContain('Ebenezer');
+
       fireEvent.change(screen.getByLabelText('Sort movies'), { target: { value: 'release-latest' } });
-      expect(headings().slice(-2)).toEqual(['H3 Next Year', 'H3 The Matrix']);
+      expect(headings().slice(-3)).toEqual(['H3 Next Year', 'H3 Ebenezer', 'H3 The Matrix']);
       expect(screen.queryByText('Left theaters')).toBeNull();
     });
 
@@ -167,7 +182,7 @@ describe('WatchlistDetailClient', () => {
       window.history.replaceState(null, '', '/watchlist/list-1');
       render(
         <WatchlistDetailClient
-          initialItems={[buildWatchlistItem()]}
+          initialItems={[leftTheaters]}
           watchlist={watchlist}
         />,
       );
@@ -195,7 +210,7 @@ describe('WatchlistDetailClient', () => {
     it('updates controls when browser history changes', () => {
       render(
         <WatchlistDetailClient
-          initialItems={[buildWatchlistItem()]}
+          initialItems={[leftTheaters]}
           watchlist={watchlist}
         />,
       );

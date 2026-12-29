@@ -36,7 +36,10 @@ const createState = (): E2EFriendsState => ({
   plans: [{
     circleId: 'circle-1',
     id: PLAN,
-    movie: { id: 1, overview: null, posterPath: null, releaseDate: '2090-01-01', title: 'The Matrix', tmdbId: 603 },
+    movie: {
+      id: 1, overview: null, posterPath: null, releaseDate: '2090-01-01', theaterStatus: 'upcoming',
+      title: 'The Matrix', tmdbId: 603,
+    },
     people: [ANA, BEN].map((memberId) => ({ answer: 'none', going: null, markedTimeIds: [], memberId })),
     pickedTimeId: null,
     startedBy: ANA,
@@ -173,8 +176,7 @@ test('a friend adds a time from showtimes to a plan', async ({
 }) => {
   const state = createState();
   state.plans![0].movie = {
-    ...state.plans![0].movie, releaseDate: dayAhead(-7),
-    showtimesDates: { from: dayAhead(-30), until: dayAhead(30) },
+    ...state.plans![0].movie, releaseDate: dayAhead(-7), theaterStatus: 'playing',
   };
   await page.setViewportSize({ width: 375, height: 800 });
   await seedAuthenticatedSession({ user: 'collaborator' });

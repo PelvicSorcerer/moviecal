@@ -13,6 +13,11 @@ const mocks = vi.hoisted(() => ({
   getOptionalPageSession: vi.fn(),
   createSupabaseFriendsRepository: vi.fn(),
   createSupabaseWatchlistRepository: vi.fn(),
+  loadTheaterCheck: vi.fn(),
+}));
+
+vi.mock('../src/lib/supabase/theater-checks', () => ({
+  loadTheaterCheck: mocks.loadTheaterCheck,
 }));
 
 vi.mock('next/headers', () => ({ cookies: async () => ({ get: () => undefined }) }));

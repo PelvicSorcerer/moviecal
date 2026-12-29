@@ -1,5 +1,6 @@
 import { readImdbId } from '../imdb';
 import { readShowtimesDates } from '../showtimes/dates';
+import { readTheaterStatus } from '../showtimes/theater-status';
 import type { NormalizedMovieDetail } from '../tmdb/client';
 
 import {
@@ -78,6 +79,10 @@ export function mapWatchlistMovieRow(row: WatchlistMovieRow): WatchlistMovie {
     title: row.title,
     releaseDate: row.release_date,
     ...(showtimesDates ? { showtimesDates } : {}),
+    theaterStatus: readTheaterStatus(
+      { releaseDate: row.release_date, title: row.title, tmdbId: row.tmdb_id },
+      row.theater_check,
+    ),
     posterPath: readOptionalString(metadata.poster_path),
     overview: readOptionalString(metadata.overview),
   };

@@ -12,6 +12,7 @@ import {
   TEST_USER_IDS,
 } from '../test-data/catalog';
 import { readShowtimesDates } from '../showtimes/dates';
+import type { TheaterStatus } from '../showtimes/shared';
 import type {
   MoviePageDetails,
   NormalizedMovieDetail,
@@ -170,6 +171,11 @@ export function getE2EMovieSummaries(
   });
 }
 
+/** Inception is playing; everything else has left. */
+export function getE2ETheaterStatus(tmdbId: number): TheaterStatus {
+  return tmdbId === TEST_TMDB_IDS.INCEPTION ? 'playing' : 'left';
+}
+
 /** The Matrix has everything a movie page can show. The others have only the basics. */
 export function getE2EMoviePageDetails(tmdbId: number): MoviePageDetails | null {
   const [movie] = getE2EMovieSummaries([tmdbId]);
@@ -258,6 +264,7 @@ export function createE2EWatchlistItem(tmdbId: number): WatchlistItem {
       overview: movie.overview,
       posterPath: movie.posterPath,
       showtimesDates: readShowtimesDates(movie.releaseDate, null) ?? undefined,
+      theaterStatus: getE2ETheaterStatus(tmdbId),
     },
   };
 }

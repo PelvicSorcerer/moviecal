@@ -20,6 +20,11 @@ const mocks = vi.hoisted(() => ({
   createServerSupabaseServiceRoleClient: vi.fn(),
   createSupabaseFriendsRepository: vi.fn(),
   createSupabaseWatchlistRepository: vi.fn(),
+  loadTheaterCheck: vi.fn(),
+}));
+
+vi.mock('../src/lib/supabase/theater-checks', () => ({
+  loadTheaterCheck: mocks.loadTheaterCheck,
 }));
 
 vi.mock('../src/lib/auth/identity', () => ({
@@ -133,6 +138,9 @@ describe('v1 movie details route (mobile Bearer surface)', () => {
   });
 
   it("returns the movie, the caller's lists and their own mark, and writes nothing", async () => {
+    mocks.loadTheaterCheck.mockResolvedValueOnce({
+      checkedAt: new Date().toISOString(), playingTmdbIds: new Set([MATRIX]), unmatchedTitles: new Set(),
+    });
     fetchMock.mockImplementation(async () => Response.json({
       id: MATRIX,
       title: 'The Matrix',
@@ -160,6 +168,7 @@ describe('v1 movie details route (mobile Bearer surface)', () => {
         title: 'The Matrix',
         releaseDate: '1999-03-31',
         showtimesDates: { from: '1999-03-01', until: '1999-06-29' },
+        theaterStatus: 'playing',
         posterPath: '/matrix.jpg',
         overview: 'A hacker discovers the truth.',
         imdbId: 'tt0133093',
@@ -188,6 +197,7 @@ describe('v1 movie details route (mobile Bearer surface)', () => {
         title: 'A movie',
         releaseDate: null,
         showtimesDates: null,
+        theaterStatus: 'upcoming',
         posterPath: null,
         overview: null,
         imdbId: null,

@@ -6,7 +6,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ListsThatCount } from '../src/app/friends/circle/lists-that-count';
 import { FriendsPageClient } from '../src/app/friends/friends-page-client';
 import type { CircleView, SharedMovie } from '../src/lib/friends';
-import { toLocalDate } from '../src/lib/local-date';
 
 const router = { push: vi.fn(), refresh: vi.fn() };
 const fetchMock = vi.fn();
@@ -18,7 +17,6 @@ const member = (id: string, name: string, isYou = false) =>
 const circleFor = (...members: CircleView['members']): CircleView =>
   ({ id: 'circle', isInCharge: true, members, name: 'Film club' });
 const [ana, ben, cat] = [member('ana', 'Ana', true), member('ben', 'Ben'), member('cat', 'Cat')];
-const today = toLocalDate(new Date());
 
 const movie = (
   tmdbId: number, title: string, releaseDate: string | null = '1999-03-31', memberIds = ['ben'], alreadyKnown = false,
@@ -27,9 +25,11 @@ const movie = (
   memberIds,
   movie: {
     id: tmdbId, overview: null, posterPath: null, releaseDate, title, tmdbId,
-    ...(releaseDate === today && { showtimesDates: { from: today, until: today } }),
+    theaterStatus: 'unknown',
   },
 });
+const playing = (shared: SharedMovie): SharedMovie =>
+  ({ ...shared, movie: { ...shared.movie, theaterStatus: 'playing' } });
 const friday = { counts: false, id: 'friday', name: 'Friday' };
 
 const titles = () => screen.getAllByRole('heading', { level: 3 }).map((heading) => heading.textContent);
@@ -62,13 +62,14 @@ describe('movies in common', () => {
   it('shows them in the app’s order, with who wants to see each', () => {
     open({
       movies: [
-        movie(1, 'Old'), movie(2, 'Undated', null), movie(3, 'Later', '2099-02-01', ['ben', 'cat']),
-        movie(4, 'Sooner', '2099-01-01', ['cat']), movie(5, 'Now', today), movie(6, 'Newer', '2005-01-01'),
+        movie(1, 'Old'), movie(2, 'Undated', null), playing(movie(3, 'Later', '2099-02-01', ['ben', 'cat'])),
+        movie(4, 'Sooner', '2099-01-01', ['cat']), playing(movie(5, 'Re-released', '1994-06-24')), movie(6, 'Newer', '2005-01-01'),
         movie(7, 'From our list', '2099-01-01', ['ben'], true), movie(8, 'Someone gone', '2099-01-01', ['dan']),
       ],
     });
 
-    expect(titles()).toEqual(['Now', 'Sooner', 'Later', 'Newer', 'Old', 'Undated']);
+    // Unknown is not "in theaters", and tickets on sale early don't make a movie out yet.
+    expect(titles()).toEqual(['Re-released', 'Sooner', 'Later', 'Newer', 'Old', 'Undated']);
     expect(screen.getByText('In theaters now')).toBeTruthy();
     expect(screen.getByText('Everyone wants to see it')).toBeTruthy();
     expect(screen.getByText('You and Cat want to see it')).toBeTruthy();
