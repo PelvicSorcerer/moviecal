@@ -6,8 +6,8 @@ import type { ChangeableOrder, ItemInList } from './types';
  * order, so people who move different movies don't undo each other.
  */
 export type OrderChange =
-  /** Right after that item, or at the top when there is none. */
-  | { afterItemId: string | null; itemId: string; kind: 'place' }
+  /** Right after that item, or at the top when there is none. `roughly` says its exact spot wasn't settled. */
+  | { afterItemId: string | null; itemId: string; kind: 'place'; roughly?: boolean }
   | { itemId: string; kind: 'unplace' }
   /** Below the last placed movie, in this order. */
   | { itemIds: string[]; kind: 'place-last' }

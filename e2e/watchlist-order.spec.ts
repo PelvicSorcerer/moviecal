@@ -254,6 +254,69 @@ test('the owner of a shared list keeps its order to themselves, and gives it bac
   await expect(movieTitles(page)).toHaveText(['Charlie', 'Not placed yet']);
 });
 
+test('an order is worked out two movies at a time, with the keyboard, and stays', async ({
+  baseURL, context, page, seedAuthenticatedSession,
+}) => {
+  const wanted = ['Delta', 'Bravo', 'Echo', 'Alpha'];
+  const asked: string[] = [];
+  const question = page.getByRole('heading', { name: /^Which would you rather watch\?/ });
+  const help = page.getByRole('button', { name: 'Help me order' });
+  const fits = () => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
+  /** Never waits, since the question can go away at any moment. */
+  const askedNow = async () => (await question.allTextContents())[0];
+  /** Answers for the order in `wanted`, until `isDone`. */
+  const answerUntil = async (isDone: () => Promise<boolean>) => {
+    let last = '';
+
+    while (true) {
+      await expect.poll(async () => await isDone() || ![undefined, last].includes(await askedNow())).toBe(true);
+      if (await isDone()) return;
+      await expect(question).toBeFocused();
+      last = (await askedNow())!;
+      const [movie, other] = /watch\? (\w+) or (\w+)\?/.exec(last)!.slice(1);
+      asked.push(`${movie} ${other}`);
+      const isFirst = wanted.indexOf(movie) < wanted.indexOf(other);
+      await page.keyboard.press('Tab');
+      if (!isFirst) await page.keyboard.press('Tab');
+      await expect(page.getByRole('button', { name: isFirst ? movie : other, exact: true })).toBeFocused();
+      await page.keyboard.press('Enter');
+    }
+  };
+
+  await page.setViewportSize({ width: 320, height: 700 });
+  await seedAuthenticatedSession();
+  await seedMovies(page, baseURL!, ['Alpha', 'Bravo', 'Charlie', 'Delta', 'Echo']);
+  await page.goto(LIST_PATH);
+  await untilPageAnswers(() => help.click(), page.getByRole('heading', { name: 'Pick up to 5 movies' }));
+  for (const title of [...wanted].sort()) {
+    await page.getByRole('button', { name: title, exact: true }).press('Enter');
+  }
+  expect(await fits()).toBe(true);
+  await page.getByRole('button', { name: 'Start with these 4' }).press('Enter');
+  await answerUntil(async () => (await askedNow())?.includes('? Delta') ?? false);
+  expect(await fits()).toBe(true);
+
+  // Meanwhile Bravo is removed in another tab. The movie after Delta starts from what is left.
+  const removal = await context.request.delete(
+    `/api/watchlist/item-bravo?watchlist_id=${E2E_PERSONAL_WATCHLIST_ID}`, { headers: { origin: baseURL! } },
+  );
+  expect(removal.ok()).toBe(true);
+  await answerUntil(async () => await help.count() > 0);
+  expect(asked.filter((pair) => pair.startsWith('Echo'))).toEqual(['Echo Alpha', 'Echo Delta']);
+
+  await expect(page.getByLabel('Sort movies')).toHaveValue('custom');
+  await expect(movieTitles(page)).toHaveText(['Delta', 'Echo', 'Alpha', 'Not placed yet']);
+  await page.reload();
+  await expect(movieTitles(page)).toHaveText(['Delta', 'Echo', 'Alpha', 'Not placed yet'], { timeout: 20_000 });
+
+  // Dragging works as usual after it.
+  await untilPageAnswers(
+    () => page.getByRole('button', { name: 'Change order' }).click(), page.getByRole('button', { name: 'Done' }),
+  );
+  await drag(page, 'Delta', 'Echo');
+  await expect(rowTitles(page)).toHaveText(['Echo', 'Delta', 'Alpha', 'Not placed yet', 'Charlie']);
+});
+
 test('a finger drags a movie past the edge of the screen, which scrolls only then', async ({
   baseURL, browser,
 }) => {

@@ -1,19 +1,21 @@
 'use client';
 
 import { useRouter } from 'next/navigation';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, useTransition } from 'react';
 
 import type { ChangeableOrder, ItemInList } from '../../lib/watchlist';
 import { applyOrderChange, type OrderChange } from '../../lib/watchlist/arrange';
 import { MAX_ITEMS_PLACED_AT_ONCE } from '../../lib/watchlist/list-order';
 import { selectWatchlistItems } from '../../lib/watchlist-view';
 
-type SaveResult = 'forbidden' | 'kept-by-owner' | 'refused' | 'saved' | 'unreachable';
+export type SaveResult = 'forbidden' | 'kept-by-owner' | 'refused' | 'saved' | 'unreachable';
 
 /** Each order is saved on its own, and none changes another. */
 interface QueuedChange {
   change: OrderChange;
   order: ChangeableOrder;
+  /** Told how it went. True when whoever asked takes it from there: no message, and no refresh. */
+  onResult?(result: SaveResult): boolean;
 }
 
 const FORBIDDEN_MESSAGES: Record<ChangeableOrder, string> = {
@@ -31,7 +33,11 @@ function toRequest({ change, order }: QueuedChange): { body?: object; method: st
 
   switch (change.kind) {
     case 'place':
-      return { body: { afterItemId: change.afterItemId }, method: 'PUT', path: `${change.itemId}/${prefix}place` };
+      return {
+        body: { afterItemId: change.afterItemId, roughly: change.roughly },
+        method: 'PUT',
+        path: `${change.itemId}/${prefix}place`,
+      };
     case 'unplace':
       return { method: 'DELETE', path: `${change.itemId}/${prefix}place` };
     case 'place-last':
@@ -72,6 +78,13 @@ export interface ListOrderEditor {
   isSaving: boolean;
   /** Places every movie. `today` is the viewer's date. */
   placeAllSoonestFirst(today: string, order: ChangeableOrder): void;
+  /** Reads the list again, once every change is saved. Null when nothing new came. */
+  readLatest(): Promise<ItemInList[] | null>;
+  /**
+   * Saves a change after the ones before it, and says how it went. While `isWaiting`, the
+   * caller then shows what went wrong and reads the list again itself.
+   */
+  saveAndWait(change: OrderChange, order: ChangeableOrder, isWaiting: () => boolean): Promise<SaveResult>;
 }
 
 /**
@@ -95,6 +108,7 @@ export function useListOrder({
   const queue = useRef<QueuedChange[]>([]);
   const [pending, setPending] = useState<QueuedChange[]>([]);
   const isRunning = useRef(false);
+  const running = useRef(Promise.resolve());
   /** Set once a save failed: the server's list may then differ from ours. */
   const mayDiffer = useRef(false);
   const [error, setError] = useState<string | null>(null);
@@ -107,6 +121,23 @@ export function useListOrder({
     }
   }, [initialItems, setItems]);
 
+  const [isReading, startReading] = useTransition();
+  const onRead = useRef<((items: ItemInList[] | null) => void) | null>(null);
+  const lastRead = useRef(initialItems);
+
+  useEffect(() => {
+    if (isReading) return;
+
+    const isNew = initialItems !== lastRead.current;
+    const answer = onRead.current;
+    lastRead.current = initialItems;
+    onRead.current = null;
+
+    if (!answer) return;
+    if (isNew && queue.current.length === 0) setItems(initialItems);
+    answer(isNew ? initialItems : null);
+  }, [initialItems, isReading, setItems]);
+
   function setQueue(changes: QueuedChange[]) {
     queue.current = changes;
     setPending(changes);
@@ -115,20 +146,25 @@ export function useListOrder({
   async function saveQueue() {
     isRunning.current = true;
     let result: SaveResult = 'saved';
+    let isTakenOver = false;
 
     while (queue.current.length > 0) {
       const queued = queue.current[0];
-      const { change, order } = queued;
+      const { change, onResult, order } = queued;
       result = await save(queued, watchlistId);
 
       if (result === 'saved') {
         setItems((current) => applyOrderChange(current, change, order));
         setQueue(queue.current.slice(1));
+        isTakenOver = onResult?.(result) ?? false;
       } else {
         // The later ones in the same order were made on top of this one.
+        const [, ...dropped] = queue.current.filter((entry) => entry.order === order);
         setQueue(queue.current.filter((entry) => entry.order !== order));
         mayDiffer.current = true;
-        setError(result === 'forbidden' ? FORBIDDEN_MESSAGES[order] : ERROR_MESSAGES[result]);
+        dropped.forEach((entry) => entry.onResult?.('refused'));
+        isTakenOver = onResult?.(result) ?? false;
+        if (!isTakenOver) setError(result === 'forbidden' ? FORBIDDEN_MESSAGES[order] : ERROR_MESSAGES[result]);
       }
     }
 
@@ -136,25 +172,27 @@ export function useListOrder({
 
     // Keeps Back and Forward from showing the old order, and after a failure
     // brings what the server has. Offline, it would replace the page with an error.
-    if (result !== 'unreachable') router.refresh();
+    if (result !== 'unreachable' && !isTakenOver) router.refresh();
   }
 
-  function change(next: OrderChange, order: ChangeableOrder) {
+  function change(
+    next: OrderChange, order: ChangeableOrder, onResult?: QueuedChange['onResult'],
+  ) {
     const [saving, ...waiting] = queue.current;
     const last = waiting[waiting.length - 1];
 
     setError(null);
 
     // A movie moved again before its last move was sent needs only the new one.
-    if (last?.order === order && 'itemId' in last.change && 'itemId' in next
+    if (last?.order === order && !last.onResult && 'itemId' in last.change && 'itemId' in next
       && last.change.itemId === next.itemId) {
       waiting.pop();
     }
 
-    const queued = { change: next, order };
+    const queued = { change: next, onResult, order };
     setQueue(saving ? [saving, ...waiting, queued] : [queued]);
 
-    if (!isRunning.current) void saveQueue();
+    if (!isRunning.current) running.current = saveQueue();
   }
 
   const shownItems = pending.reduce(
@@ -162,7 +200,7 @@ export function useListOrder({
   );
 
   return {
-    change,
+    change: (next, order) => change(next, order),
     error,
     isSaving: pending.length > 0,
     placeAllSoonestFirst(today, order) {
@@ -179,6 +217,21 @@ export function useListOrder({
         }, order);
       }
     },
+    async readLatest() {
+      await running.current;
+
+      return new Promise((resolve) => {
+        onRead.current = resolve;
+        startReading(() => router.refresh());
+      });
+    },
+    saveAndWait: (next, order, isWaiting) => new Promise((resolve) => {
+      change(next, order, (result) => {
+        resolve(result);
+
+        return isWaiting();
+      });
+    }),
     shownItems,
   };
 }
