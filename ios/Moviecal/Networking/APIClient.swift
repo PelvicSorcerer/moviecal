@@ -747,13 +747,14 @@ public final class APIClient {
         }
     }
 
-    /// Marking a movie watched, making an invite link, changing a list's order and
+    /// Marking a movie watched, making an invite link, changing an order of a list and
     /// voting change neither.
     static func changesLists(_ request: URLRequest, _ response: URLResponse) -> Bool {
         guard let path = request.url?.path, request.httpMethod != "GET",
               let status = (response as? HTTPURLResponse)?.statusCode, 200..<300 ~= status
         else { return false }
-        if ["/watched", "/invite", "/place", "/order"].contains(where: path.hasSuffix) { return false }
+        let others = ["/watched", "/invite", "/place", "/order", "/own-place", "/own-order"]
+        if others.contains(where: path.hasSuffix) { return false }
         if path.contains("/members/") || isAboutVote(path) { return false }
         return path.contains("/v1/watchlist") || path.hasSuffix("/invites/accept")
     }
