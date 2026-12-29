@@ -25,10 +25,11 @@ final class TonightBannerTests: XCTestCase {
 
         server.people = [("me", "Ana"), ("sam", "Sam"), ("jo", nil)]
         await tonight.load()
-        XCTAssertEqual(tonight.banner, TonightBanner(detail: "Vote on what to watch"))
+        XCTAssertEqual(tonight.banner?.isOffer, true, "A button beside the sort menu")
         server.open(["me", "sam", "jo"])
         await tonight.load()
         XCTAssertEqual(tonight.banner?.detail, "A vote is open")
+        XCTAssertEqual(tonight.banner?.isOffer, false, "The full row")
         server.finish("sam", ["yes", "yes"])
         server.finish("jo", ["yes", "yes"])
         await tonight.load()
@@ -46,6 +47,7 @@ final class TonightBannerTests: XCTestCase {
         await tonight.choose(0)
         XCTAssertEqual(tonight.banner?.title, "Tonight: Heat")
         XCTAssertEqual(tonight.banner?.detail, "You picked it")
+        XCTAssertEqual(tonight.banner?.isOffer, false, "The full row")
 
         server.open(["sam", "jo"])
         await tonight.load()
@@ -158,6 +160,7 @@ final class TonightBannerTests: XCTestCase {
         server.open()
         await tonight.load()
         XCTAssertEqual(tonight.banner?.detail, "You’re voting on this phone")
+        XCTAssertEqual(tonight.banner?.isOffer, false)
         tonight.openedFromNotice(isAnother: false)
         XCTAssertEqual(tonight.banner?.detail, "A vote is open")
     }

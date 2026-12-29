@@ -368,6 +368,7 @@ final class AppShellSnapshotTests: XCTestCase {
                 WatchlistDetailContentView(state: sampleDetail(sampleLists[1], items: [sampleItem]), onRetry: {}, today: matrixDay)
                     .navigationTitle("Movie Night")
                     .navigationBarTitleDisplayMode(.inline)
+                    .listSubtitle(sampleLists[1])
             },
             named: "WatchlistDetail-Owner"
         )
@@ -376,9 +377,12 @@ final class AppShellSnapshotTests: XCTestCase {
     func testSharedDetailEditorSnapshot() {
         assertSnapshot(
             of: NavigationStack {
-                WatchlistDetailContentView(state: sampleDetail(sampleLists[2], items: [sampleItem]), onRetry: {}, today: matrixDay)
-                    .navigationTitle("Family Picks")
-                    .navigationBarTitleDisplayMode(.inline)
+                WatchlistDetailContentView(
+                    state: sampleDetail(sampleLists[2], items: [sampleItem]), onRetry: {}, tonight: .offer, today: matrixDay
+                )
+                .navigationTitle("Family Picks")
+                .navigationBarTitleDisplayMode(.inline)
+                .listSubtitle(sampleLists[2])
             },
             named: "WatchlistDetail-Editor"
         )
@@ -462,7 +466,12 @@ final class AppShellSnapshotTests: XCTestCase {
 
     func testSharedDetailEmptySnapshot() {
         assertSnapshot(
-            of: WatchlistDetailContentView(state: sampleDetail(sampleLists[2], items: []), onRetry: {}),
+            of: NavigationStack {
+                WatchlistDetailContentView(state: sampleDetail(sampleLists[2], items: []), onRetry: {})
+                    .navigationTitle("Family Picks")
+                    .navigationBarTitleDisplayMode(.inline)
+                    .listSubtitle(sampleLists[2])
+            },
             named: "WatchlistDetail-Empty"
         )
     }
