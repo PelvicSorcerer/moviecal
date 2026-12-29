@@ -3,27 +3,14 @@ import SwiftUI
 /// The list row that opens the sort and filter choices, and shows the current ones.
 struct WatchlistArrangementMenu: View {
     let arrangement: WatchlistArrangement
+    var kind = WatchlistSummary.Kind.personal
+    /// Whether the list has an order of its own to choose.
+    var offersListOrder = false
     let onChange: (WatchlistArrangement) -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Menu {
-                Picker("Sort movies", selection: binding(\.sort)) {
-                    ForEach(WatchlistSort.allCases, id: \.self) { Text($0.label).tag($0) }
-                }
-                Picker("Filter movies", selection: binding(\.filter)) {
-                    ForEach(WatchlistFilter.allCases, id: \.self) { Text($0.label).tag($0) }
-                }
-            } label: {
-                Label(summary, systemImage: "arrow.up.arrow.down")
-                    .font(.subheadline)
-                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                    .multilineTextAlignment(.leading)
-            }
-            .pickerStyle(.inline)
-            .accessibilityLabel("Sort and filter")
-            .accessibilityValue(summary)
-            .accessibilityIdentifier("sort-and-filter-menu")
+            menu
 
             if arrangement.filter != .all {
                 Text("A movie counts as released from its release date. Movies with no release date only show under All.")
@@ -35,10 +22,32 @@ struct WatchlistArrangementMenu: View {
         .buttonStyle(.borderless)
     }
 
+    private var menu: some View {
+        Menu {
+            Picker("Sort movies", selection: binding(\.sort)) {
+                ForEach(WatchlistSort.allCases.filter { $0 != .custom || offersListOrder }, id: \.self) {
+                    Text($0.label(for: kind)).tag($0)
+                }
+            }
+            Picker("Filter movies", selection: binding(\.filter)) {
+                ForEach(WatchlistFilter.allCases, id: \.self) { Text($0.label).tag($0) }
+            }
+        } label: {
+            Label(summary, systemImage: "arrow.up.arrow.down")
+                .font(.subheadline)
+                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                .multilineTextAlignment(.leading)
+        }
+        .pickerStyle(.inline)
+        .accessibilityLabel("Sort and filter")
+        .accessibilityValue(summary)
+        .accessibilityIdentifier("sort-and-filter-menu")
+    }
+
     private var summary: String {
         arrangement.filter == .all
-            ? arrangement.sort.label
-            : "\(arrangement.sort.label) · \(arrangement.filter.label)"
+            ? arrangement.sort.label(for: kind)
+            : "\(arrangement.sort.label(for: kind)) · \(arrangement.filter.label)"
     }
 
     private func binding<Value>(_ keyPath: WritableKeyPath<WatchlistArrangement, Value>) -> Binding<Value> {
