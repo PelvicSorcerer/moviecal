@@ -95,10 +95,10 @@ final class SharedMoviesTests: XCTestCase {
         await viewModel.load()
         XCTAssertEqual(rows(viewModel).map(\.id), [2])
 
-        await viewModel.remove(.init(id: "id-Priya", name: "Priya", isYou: false))
+        await viewModel.remove(.init(id: "id-Priya", name: "Priya", isYou: false), from: "c1")
         XCTAssertEqual(rows(viewModel), [], "Gone at once, before the next load")
 
-        await viewModel.leave()
+        await viewModel.leave("c1")
         XCTAssertNil(viewModel.shared.movies)
     }
 

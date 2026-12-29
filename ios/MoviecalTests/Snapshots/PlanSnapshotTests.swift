@@ -111,7 +111,7 @@ extension AppShellSnapshotTests {
     func testPlansSnapshots() {
         let tab = NavigationStack {
             FriendsContentView(
-                state: .inCircle(Self.planCircle), shared: [], plans: [Self.plan], planNews: { _ in .new }, today: "2026-12-26"
+                state: .inCircles([Self.planCircle]), shared: [], plans: [Self.plan], planNews: { _ in .new }, today: "2026-12-26"
             )
                 .mainTabTitle("Friends")
         }
