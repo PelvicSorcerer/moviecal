@@ -208,6 +208,22 @@ extension ListOrderViewModelTests {
         XCTAssertEqual(order(viewModel), "abdc|")
     }
 
+    func testACheckStopsAfterFivePairsAndLeavesOutWatchedMovies() async throws {
+        var movies = "abcdefghi".enumerated().map { Movie(id: String($1), position: $0 + 1) }
+        movies[4].watched = true
+        let (_, helper) = try await opened(movies)
+        var asked = ""
+        while case .checking = helper.step {
+            asked += pair(helper)
+            await check(helper, swapping: false)
+        }
+        XCTAssertEqual(asked.count, 10)
+        XCTAssertFalse(asked.contains("e"))
+        XCTAssertEqual(helper.step, .roundDone)
+        XCTAssertEqual(helper.nextRoundSize, 2)
+        XCTAssertEqual(self.movies.sorted { $0.position! < $1.position! }.map(\.id).joined(), "abcdefghi")
+    }
+
     func testACloseCallIsCheckedFirstAndNoLongerOneAfterwards() async throws {
         var movies = allPlaced
         movies[3].roughly = true
