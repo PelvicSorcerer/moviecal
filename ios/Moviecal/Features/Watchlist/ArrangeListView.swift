@@ -40,21 +40,6 @@ struct ArrangeListView: View {
 
     var body: some View {
         List {
-            VStack(spacing: 4) {
-                Text(rows.placed.isEmpty ? "Drag a movie up here to place it" : "Drag a movie to move it")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                if !isArranged {
-                    Button("Start with All, Soonest First", action: onPlaceAll)
-                        .font(.subheadline)
-                        .frame(minHeight: 44)
-                        .accessibilityIdentifier("place-all-button")
-                }
-            }
-            .buttonStyle(.borderless)
-            .multilineTextAlignment(.center)
-            .frame(maxWidth: .infinity)
-            .listRowSeparator(.hidden)
             ForEach(allRows) { row in
                 switch row {
                 case .movie(let item):
@@ -62,10 +47,7 @@ struct ArrangeListView: View {
                         .accessibilityElement(children: .combine)
                         .movesInListOrder(item, rows: rows, onChange: onChange)
                 case .notPlacedTitle:
-                    Text("Not placed yet")
-                        .font(.headline)
-                        .foregroundStyle(.secondary)
-                        .accessibilityAddTraits(.isHeader)
+                    notPlacedTitle
                 }
             }
             .onMove { source, destination in
@@ -80,6 +62,33 @@ struct ArrangeListView: View {
         }
         .listStyle(.plain)
         .environment(\.editMode, .constant(.active))
+    }
+
+    /// Until a movie is placed, this holds the hint too. iOS takes a drop only
+    /// over one of the rows that move, so "here" has to be on one.
+    private var notPlacedTitle: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            if rows.placed.isEmpty {
+                VStack(spacing: 4) {
+                    Text("Drag a movie up here to place it")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                    if !isArranged {
+                        Button("Start with All, Soonest First", action: onPlaceAll)
+                            .font(.subheadline)
+                            .frame(minHeight: 44)
+                            .accessibilityIdentifier("place-all-button")
+                    }
+                }
+                .buttonStyle(.borderless)
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: .infinity)
+            }
+            Text("Not placed yet")
+                .font(.headline)
+                .foregroundStyle(.secondary)
+                .accessibilityAddTraits(.isHeader)
+        }
     }
 }
 
