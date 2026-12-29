@@ -125,7 +125,7 @@ The question about a new account, and creating or connecting one, are the same c
 ### The order of a list
 
 - Whoever can edit a list can change its order (MOV-706), only through the database functions in `docs/technical/data-model.md`. `authenticated` can't write `position`, `placed_at` or `placed_roughly` directly. Server code must call them with the person's own client, so that `can_change_list_order()` decides.
-- A person's own order of a shared list (MOV-728) is private from everyone else on it, its owner and the server: row level security on `watchlist_own_places` gives people only their own rows, and the service role has no access. Never log places or say who has made an order. Pass on only what `read_everyones_list_order()` returns. With two people, everyone's order can often be used to guess the other's; that is accepted.
+- A person's own order of a shared list (MOV-728) is private from everyone else on it, its owner and the server: row level security on `watchlist_own_places` gives people only their own rows, and the service role has no access. Never log places or say who has made an order. One exception is accepted: everyone's order is hidden while someone who has an order is unaccepted, so an owner who unaccepts a member can learn that they have one, never what is in it. Pass on only what `read_everyones_list_order()` returns. With two people, everyone's order can often be used to guess the other's; that is accepted.
 
 ## Invite links
 
