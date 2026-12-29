@@ -209,7 +209,8 @@ final class PlansInSeveralCirclesTests: XCTestCase {
         await plans.load()
         XCTAssertEqual(plans.plans?.map(\.id), [ids.crew])
         intercept("GET /api/v1/friends/plans/\(ids.crew)") { [plans] in plans.circlesChanged(to: ["c2": "c2-Mum"]) }
-        _ = await plans.read(ids.crew)
+        let isRead = await plans.read(ids.crew)
+        XCTAssertTrue(isRead, "The plan is gone, so there is nothing to try again")
         XCTAssertNil(plans.plan(ids.crew))
     }
 

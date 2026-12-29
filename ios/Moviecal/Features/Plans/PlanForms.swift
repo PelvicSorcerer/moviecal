@@ -48,12 +48,14 @@ struct TypeTimeView: View {
 /// start with.
 struct WhoToAskView: View {
     let draft: PlanDraft
+    /// Only for someone in several.
+    var circleName: String?
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         Form {
             section("Want to see it", draft.people.filter { draft.wanting.contains($0.id) })
-            section("Also in your circle", draft.people.filter { !draft.wanting.contains($0.id) })
+            section("Also in \(circleName ?? "your circle")", draft.people.filter { !draft.wanting.contains($0.id) })
             Section {} footer: {
                 Text("Nobody is signed up by being asked. Each friend answers for themselves.")
             }

@@ -59,7 +59,8 @@ struct PlanTimesView: View {
                 ) { dismiss() }
             } else {
                 PlanTimesContentView(
-                    draft: draft, circle: circle, onTypeTime: { sheet = .typeTime }, onPeople: { sheet = .people }
+                    draft: draft, circle: circle, namesCircle: friends.isInSeveral, onTypeTime: { sheet = .typeTime },
+                    onPeople: { sheet = .people }
                 )
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) {
@@ -76,7 +77,7 @@ struct PlanTimesView: View {
             NavigationStack {
                 switch sheet {
                 case .typeTime: TypeTimeView(date: draft.suggestedTime) { draft.add(theater: $0, at: $1) }
-                case .people: WhoToAskView(draft: draft)
+                case .people: WhoToAskView(draft: draft, circleName: friends.isInSeveral ? circle?.name : nil)
                 }
             }
         }
@@ -98,6 +99,8 @@ struct PlanTimesView: View {
 struct PlanTimesContentView: View {
     let draft: PlanDraft
     let circle: FriendCircle?
+    /// Whether to say which circle it is with.
+    var namesCircle = false
     var onTypeTime: () -> Void = {}
     var onPeople: () -> Void = {}
 
@@ -108,6 +111,9 @@ struct PlanTimesContentView: View {
             Section {
                 VStack(spacing: 2) {
                     Text(verbatim: draft.movie.title).font(.headline)
+                    if namesCircle, let circle {
+                        Text(verbatim: "With \(circle.name)").accessibilityIdentifier("plan.circle")
+                    }
                     if draft.showtimes != nil {
                         Text("Tap the times worth asking about.").foregroundStyle(.secondary)
                     }

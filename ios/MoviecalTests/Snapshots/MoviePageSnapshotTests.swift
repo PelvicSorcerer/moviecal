@@ -60,6 +60,21 @@ extension AppShellSnapshotTests {
 
     private static let fridayCrew = #"[{"id":"c1","name":"Friday Crew","friends":[{"id":"Sam","name":"Sam"},{"id":"Priya","name":"Priya"},{"id":"Nina","name":"Nina"}]}]"#
 
+    func testMoviePageTwoCirclesSnapshots() async {
+        let circles = ["c1": "Friday Crew", "c2": "Family"].sorted { $0.key < $1.key }.map {
+            FriendCircle(id: $0.key, name: $0.value, isInCharge: true, members: [])
+        }
+        let page = await moviePage(today: "1999-04-10", circles: circles, hasPlan: { $0 == "c1" }) {
+            $0.items = ["p1": "a"]
+            $0.friendCircles = Self.fridayCrew.dropLast() + #",{"id":"c2","name":"Family","friends":[{"id":"Jo","name":"Jo"}]}]"#
+        }
+        assertSnapshot(of: page, named: "MoviePage-TwoCircles", size: tall)
+        assertSnapshot(
+            of: page.dynamicTypeSize(.accessibility5), named: "MoviePage-TwoCircles-LargeText",
+            size: CGSize(width: 390, height: 2300)
+        )
+    }
+
     func testMoviePageOnNoListSnapshots() async {
         assertSnapshot(of: await moviePage(), named: "MoviePage-OnNoList", size: tall)
         assertSnapshot(of: await moviePage(today: "1999-04-10"), named: "MoviePage-OnNoList-InTheaters", size: tall)
