@@ -14,6 +14,7 @@ enum SiriError: Error, Equatable, CustomLocalizedStringResourceConvertible {
     case noZipCode, notInTheaters, pastDay
     case watchedNotMoved, orderReadOnly, orderChanged
     case listNameBlank, listNameTooLong, listUnconfirmed
+    case noListToVoteOn, nobodyToVoteWith, voteNeedsSharedList
     case noPlans, noPlanForMovie, planGone, planTimePicked, planTimePast, planChanged, plansLookAlike
 
     var localizedStringResource: LocalizedStringResource {
@@ -44,6 +45,10 @@ enum SiriError: Error, Equatable, CustomLocalizedStringResourceConvertible {
         case .listNameBlank: "The list needs a name."
         case .listNameTooLong: "That name is too long. List names can be at most 80 characters."
         case .listUnconfirmed: "I couldn't tell whether the list was made. Check MovieCal before trying again."
+        case .noListToVoteOn:
+            "To pick a movie for tonight, you need a shared MovieCal list with someone else on it. You don't have one yet."
+        case .nobodyToVoteWith: "Nobody else is on that list yet, so there's no one to vote with."
+        case .voteNeedsSharedList: "You can only pick a movie for tonight on a shared list."
         case .noPlans: "You don't have any movie plans in MovieCal right now."
         case .noPlanForMovie: "I couldn't find a plan for that movie in MovieCal. It may be over, or it was cancelled."
         case .planGone: "That plan isn't available anymore, so nothing changed. It may be over, or it was cancelled."
