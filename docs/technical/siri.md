@@ -90,6 +90,8 @@ Apple says that any tool in the app makes **all** of its set phrases unavailable
 | Mark a time in a movie plan | `MarkPlanTimeIntent` (Shortcuts only, no set phrase) | The same intent, likewise |
 | Say not this time to a plan | `SayNotThisTimeIntent` (Shortcuts only, no set phrase) | The same intent, likewise |
 | Open a movie plan | `OpenMoviePlanIntent` (Shortcuts only, no set phrase) | The same intent, likewise |
+| Pick a movie for tonight | `PickForTonightIntent` (Shortcuts only, no set phrase) | The same intent, likewise |
+| What was picked for tonight | `WhatDidWePickIntent` (Shortcuts only, no set phrase) | The same intent, likewise |
 
 Apple allows an app ten App Shortcuts, and all ten are now in use. A new action with a set phrase has to take the place of one of them.
 
@@ -126,6 +128,12 @@ Apple allows an app ten App Shortcuts, and all ten are now in use. A new action 
   - The app gets the plan as Siri left it (`MoviePlans.received`), so a later tap there can't undo the mark.
   - The card, or the question when there is no card, keeps the showtimes source's credit.
   - **Not opened to Siri:** starting a plan, adding times, picking or changing the time, joining or dropping out of a picked time, and cancelling. They need the whole plan in view, or change it for everyone. The calendar link never goes to Siri. Plans don't go into Spotlight.
+- **Tonight's vote** (`SiriVoteService`) is for shared lists. Both actions only read, and need an unlocked phone.
+  - "Pick a movie for tonight" opens the vote's screen through `AppNavigator.openVote(on:)`, which shows "Who's watching?" when none is open. With several shared lists that have someone else on them, `needsDisambiguationError` asks which one. With none, it says so.
+  - "What did we pick" gives tonight's pick, else the best match once everyone has finished, else how many people still have to answer. Without a list it covers every shared list with something for tonight, up to three, so nothing is asked. A vote on this phone counts too: `TonightsVotes` knows it, the server doesn't.
+  - Someone who wasn't asked to the vote hears that, and no result.
+  - The list is a `WatchlistEntity`. `VoteListOptions` offers only lists that can vote in Shortcuts. My Watchlist gets an answer that says why not.
+  - **Not opened to Siri:** starting a vote, because it notifies people. Voting, because answers are private and saying one aloud gives it away. Choosing the movie, trying more and starting over. Siri never says an answer, how many people gave one, who voted or who is still to answer.
 - **Searching** uses Apple's `.system.searchInApp` category, which Siri handles without a tool. It needs iOS 27.0.
 - **"Add this"** is its own tool with a movie parameter, because `AddMovieByTitleIntent` takes text. Movie rows, the movie page and rows of lists carry their entity (`showsToSiri`, iOS 18.4). Siri gets only an ID and looks it up through the entity's `defaultQuery`, so `SiriLibrary` remembers the movies shown.
 - **Spotlight** holds the person's lists and the movies on them, by title, year, overview and list name only. A movie opens its page and a list opens itself, through the two `OpenIntent`s Apple asks for.
@@ -189,3 +197,5 @@ The checks compile the iOS 27.3 code but never run it, because the hosted Mac is
 - [ ] Friends: asking who wants to see a movie that isn't on your watchlist or a list you compare says only that it isn't there. For one that is only on a shared list you compare, the names match the app's.
 - [ ] Several circles: "What do my friends want to see in MovieCal?" and "Who wants to see Dune: Part Three in MovieCal?" name the circles and friends on the Friends tab and the movie's page. An account in one circle hears no circle's name.
 - [ ] Several circles: with a plan for one movie in each of two circles, "When are we seeing Dune: Part Three in MovieCal?" answers for each with its circle. "Not this time for Dune: Part Three in MovieCal" asks which plan, and only the one picked changes.
+- [ ] Tonight's vote: "Pick a movie for tonight in MovieCal" opens the vote, or "Who's watching?", with the app closed and open. With several shared lists it asks which one first. Nobody gets a notification from it.
+- [ ] Tonight's vote: "What did we pick in MovieCal?" names the pick. While someone still has to answer, it says only how many.

@@ -87,6 +87,7 @@ private struct AppDependencies {
             apiClient: apiClient, watchlist: siriWatchlist, friends: siriFriends, navigator: navigator,
             onPlan: friends.plans.received
         )
+        let siriVotes = SiriVoteService(apiClient: apiClient, watchlist: siriWatchlist, navigator: navigator, votes: votes)
         AppDependencyManager.shared.add(dependency: siriWatchlist)
         AppDependencyManager.shared.add(dependency: siriLists)
         AppDependencyManager.shared.add(dependency: siriRemoval)
@@ -96,6 +97,7 @@ private struct AppDependencies {
         AppDependencyManager.shared.add(dependency: siriAnswers)
         AppDependencyManager.shared.add(dependency: siriFriends)
         AppDependencyManager.shared.add(dependency: siriPlans)
+        AppDependencyManager.shared.add(dependency: siriVotes)
         AppDependencyManager.shared.add(dependency: library)
     }
 
