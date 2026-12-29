@@ -372,6 +372,10 @@ final class AnotherCircleTests: XCTestCase {
         server.refusals["GET /circles"] = (500, "{}")
         let problem = await start()
         XCTAssertEqual(problem, "We couldn’t start your circle. Try again.")
+        // Still not known whether the first one is there.
+        let again = await start()
+        XCTAssertEqual(again, "We couldn’t start your circle. Try again.")
+        XCTAssertEqual(count("POST /circles"), 1)
         server.refusals = [:]
         let second = await start()
         XCTAssertNil(second)

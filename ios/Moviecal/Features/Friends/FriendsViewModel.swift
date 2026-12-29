@@ -260,10 +260,14 @@ final class FriendsViewModel {
     /// These return what went wrong, for the form to show, or nil when done.
     func start(name: String, memberName: String) async -> String? {
         let current = visit
+        let failure = "We couldn’t start your circle. Try again."
         // Trying again must not start a second one.
         if let before = beforeLostStart {
+            let earlierReads = latestRead
             await refresh()
             guard visit == current else { return nil }
+            // Without a new answer, the first one may be there.
+            guard shownRead > earlierReads else { return failure }
             if showStarted(name, since: before) { return nil }
         }
         let before = knownIds
@@ -282,7 +286,7 @@ final class FriendsViewModel {
                 guard visit == current else { return nil }
                 if showStarted(name, since: before) { return nil }
             }
-            return await explain(error, "We couldn’t start your circle. Try again.")
+            return await explain(error, failure)
         }
     }
 
