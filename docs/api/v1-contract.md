@@ -206,6 +206,52 @@ Bearer-only, actor-scoped to the shared-domain operations the web routes use (`l
 - An accepted editor attempting an owner-only action gets `403` and no member emails. Outsiders and pending invitees get the same `404` `Watchlist not found.` as an unknown list, and nothing changes. Invalid bearer returns `401` before repository construction.
 - Access and calendar contribution end on the next request after removal or leave. Emails are returned only by the owner-only listing.
 
+### Choosing a movie together on a shared list
+
+Bearer-only (MOV-715), for accepted members of a shared list. The database's rules are in `docs/technical/data-model.md`. All paths start with `/api/v1/watchlists/{id}`.
+
+| Request | Body | Answer |
+| --- | --- | --- |
+| `GET /people` | | `200` `{ people: Person[] }`: everyone who can be asked to a vote, longest on the list first |
+| `PUT /people/me` | `{ name }` | `200` `{ people }`; sets the caller's own name on this list, 1 to 40 characters |
+| `POST /one-phone-vote` | `{ memberIds, offered? }` | `200` `{ movies: OfferedMovie[] }`; saves nothing |
+| `GET /pick` | | `200` `{ pick: Pick \| null }`: tonight's pick |
+| `PUT /pick` | `{ tmdbId }` | `200` `{ pick }`; any movie on the list, by any member |
+
+- A `Person` is `{ "id": string, "name": string | null, "isYou": boolean }`. `id` is a membership id, the only id used for people here. `name` is `null` until they choose one. Nothing holds an email address or an account ID.
+- An `OfferedMovie` is:
+
+  ```json
+  {
+    "movie": {
+      "id": 12, "tmdbId": 603, "title": "The Matrix", "releaseDate": "1999-03-31",
+      "posterPath": "/matrix.jpg", "overview": "A hacker discovers the truth."
+    },
+    "runtimeMinutes": 136,
+    "genres": ["Action", "Science Fiction"],
+    "place": null
+  }
+  ```
+
+  `movie` is as in the list reads. `runtimeMinutes` is `null` and `genres` is `[]` when unknown. `place` is where the movie is in an order people made for the list: `{ "order": "list" | "everyone", "position": 1 }`, or `null`. It is always `null` for now (MOV-720). Show it when it is there.
+- A `Pick` is `{ movie, pickedAt, pickedBy }`. `pickedBy` is a membership id, or `null` once that person has left. A later pick replaces it. It is over after 12 hours.
+- **Which movies.** Up to eight at a time: out, not in theaters any more, and watched by none of the people voting. The longest on the list comes first. Whether a movie is still in theaters is an estimate from its release dates, the one "soonest first" uses, until MOV-686.
+- **One phone.** People pass one phone around, and their answers are never sent. `memberIds` are the others who are watching, at least one; the caller always counts too. For eight more, send the `tmdbId`s shown so far in `offered`. The client ranks the movies: those nobody turned down, then the most yes, then the order offered.
+- Every request is safe to send again.
+
+Refusals carry a `code` beside `error`:
+
+| Status | `code` | When |
+| --- | --- | --- |
+| `400` | `invalid_input` | A missing or bad field, or nobody else asked |
+| `404` | `list_not_found` | No such list, a personal one, or not the caller's to see: the same answer for all |
+| `404` | `member_not_found` | Someone asked isn't on the list. Read the people again |
+| `404` | `movie_not_found` | The picked movie isn't on the list |
+| `409` | `no_movies` | No movie on the list can be offered, or none is left |
+| `503` | `try_again` | Someone or something was leaving the list at that moment; nothing changed |
+
+`401` and `500` are as everywhere, without a `code`.
+
 ### Shared invite link management
 
 Bearer-only, owner-only (MOV-344). Calls the same shared-domain operations as the cookie-session `/api/watchlist/shared/[watchlistId]/invite` route — `createSharedWatchlistInviteLink` and `revokeSharedWatchlistInviteLink` — which in turn call the transaction-safe `rotate_watchlist_invite_link` RPC (MOV-331). At most one live seven-day link exists per shared list at any time; a failed rotation rolls back and leaves the previous link exactly as it was, never stranded half-revoked.
