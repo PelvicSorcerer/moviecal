@@ -130,14 +130,6 @@ final class FakeCircleServer {
             return #"{ "plans": [] }"#
         case "GET /movies-by-circle":
             return moviesByCircle
-        case "GET /lists":
-            let all = lists.map { #"{ "id": "id-\#($0.name)", "name": "\#($0.name)", "counts": \#($0.counts) }"# }
-            return #"{ "lists": [\#(all.joined(separator: ","))] }"#
-        case _ where key.hasPrefix("PUT /lists/"):
-            for index in lists.indices where key == "PUT /lists/id-\(lists[index].name)" {
-                lists[index].counts = body["counts"] == "true"
-            }
-            return ""
         case "POST ":
             (members, you, name) = ([body["memberName"]!], body["memberName"]!, body["name"]!)
         case "POST /preview":
@@ -156,6 +148,16 @@ final class FakeCircleServer {
         guard let index = circles.firstIndex(where: { $0.id == path[2] }) else { return "" }
         var circle = circles[index]
         switch path[0] + path.dropFirst(3).prefix(1).joined() {
+        case "GET lists":
+            let all = (common[circle.id]?.lists ?? []).map {
+                #"{ "id": "id-\#($0.name)", "name": "\#($0.name)", "counts": \#($0.counts) }"#
+            }
+            return #"{ "lists": [\#(all.joined(separator: ","))] }"#
+        case "PUT lists":
+            for index in (common[circle.id]?.lists ?? []).indices where common[circle.id]!.lists[index].name == path[4].dropFirst(3) {
+                common[circle.id]!.lists[index].counts = body["counts"] == "true"
+            }
+            return ""
         case "DELETE me":
             circles.remove(at: index)
             return ""

@@ -4,8 +4,7 @@ import SwiftUI
 struct CircleView: View {
     let id: FriendCircle.ID
     let viewModel: FriendsViewModel
-    /// Nil for a circle whose lists the app can't show yet.
-    let onLists: (() -> Void)?
+    let onLists: () -> Void
     let onRename: () -> Void
     let onChangeName: () -> Void
 
@@ -107,7 +106,7 @@ struct CircleContentView: View {
     var notice: String?
     var errorMessage: String?
     var onInvite: () -> Void = {}
-    var onLists: (() -> Void)? = {}
+    var onLists: () -> Void = {}
     var onRename: () -> Void = {}
     var onChangeName: () -> Void = {}
     var onRemove: (FriendCircle.Member) -> Void = { _ in }
@@ -127,7 +126,7 @@ struct CircleContentView: View {
                 }
             }
             if circle.isInCharge { inviteSection }
-            if let onLists { listsSection(onLists) }
+            listsSection
             Section {
                 Button("Change Your Name", action: onChangeName)
                     .accessibilityIdentifier("circle.change-name")
@@ -147,7 +146,7 @@ struct CircleContentView: View {
         .refreshable { await onRefresh() }
     }
 
-    private func listsSection(_ onLists: @escaping () -> Void) -> some View {
+    private var listsSection: some View {
         Section {
             Button(action: onLists) {
                 HStack {
