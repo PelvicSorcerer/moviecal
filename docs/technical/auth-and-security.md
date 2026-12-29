@@ -117,6 +117,11 @@ The question about a new account, and creating or connecting one, are the same c
 - Member email addresses are the only private account metadata a shared list holds about other people, and they are owner-only. `listSharedWatchlistMemberProfiles` proves ownership before it resolves a single account, and the lookup itself runs through the service-role admin client, which exists server-side only. `listSharedWatchlistMembers` remains the email-free listing for callers that need roles alone.
 - `ensure_personal_watchlist_for_user()` is `SECURITY DEFINER` and executable by `authenticated`, so PostgREST exposes it as an RPC; it now refuses any target other than `auth.uid()`, which stops a signed-in user creating a personal watchlist for an arbitrary account and learning its id. A null `auth.uid()` is the trusted server-only path, reachable only through the service-role client, which is never shipped to a browser. The three membership and ownership predicates also bind their user argument to `auth.uid()`, preventing cross-user RPC probes.
 
+### Names and votes on a shared list
+
+- A person's answers in tonight's vote (MOV-714) are private from everyone else on the list, its owner and the server: no API role can read `watchlist_vote_people.answers`. Never log answers or pass on anything finer than the totals from `read_watchlist_vote()`.
+- People on a list see each other's membership id and chosen name, never an account id or email. The rules are in `docs/technical/data-model.md`.
+
 ## Invite links
 
 - Watchlist invite links are bearer credentials and must be treated with the same care as calendar tokens.
