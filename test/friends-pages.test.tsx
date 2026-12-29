@@ -45,7 +45,18 @@ const openFriends = (notice: string | null = null) => render(
   <FriendsPageClient accountId="a" initialCircles={[]} lists={{}} movies={undefined} notice={notice} plans={[]} />,
 );
 
+const sent = () => fetchMock.mock.calls.map(([url, { method }]) => `${method} ${url}`);
+
 describe('friends page', () => {
+  function openAnother(circles: CircleView[]) {
+    const page = render(
+      <FriendsPageClient accountId="a" initialCircles={circles} lists={{}} movies={[]} notice={null} plans={[]} />,
+    );
+    press('Start or join another circle');
+
+    return page;
+  }
+
   const start = () => {
     fireEvent.change(screen.getByLabelText('Circle’s name'), { target: { value: 'Film club' } });
     fireEvent.change(screen.getByLabelText('Your name'), { target: { value: 'Ana' } });
@@ -71,16 +82,69 @@ describe('friends page', () => {
     expect(screen.getByText('Only you')).toBeTruthy();
   });
 
-  it('shows the circle someone turned out to be in', async () => {
-    fetchMock
-      .mockResolvedValueOnce(answer(409, { code: 'already_in_circle', error: 'x' }))
-      .mockResolvedValueOnce(answer(200, { circles: [circle] }));
-    openFriends();
+  it.each([
+    ['that was started all the same', [circle, { ...circle, id: 'new', members: [ana], name: 'Film club' }]],
+    ['only when trying again found nothing', null],
+  ])('after a lost answer, shows the circle %s, and never starts two', async (_name, found) => {
+    const family = { ...circle, id: 'family', name: 'Family' };
+    openAnother([family]);
+    fetchMock.mockRejectedValueOnce(new TypeError('offline'));
+    // Not one with friends in it, which was joined somewhere else.
+    fetchMock.mockResolvedValueOnce(answer(200, { circles: [family, ...(found ?? [circle])] }));
     start();
 
-    expect((await screen.findByRole('alert')).textContent).toContain('You’re already in a circle.');
-    expect(screen.getByRole('link', { name: 'Film club' })).toBeTruthy();
-    expect(fetchMock.mock.calls[1][0]).toBe('/api/friends/circles');
+    if (!found) {
+      expect((await screen.findByRole('alert')).textContent).toBe('We couldn’t start your circle. Try again.');
+      fetchMock.mockRejectedValueOnce(new TypeError('offline'));
+      press('Start circle');
+      await vi.waitFor(() => expect(screen.getByRole('button', { name: 'Start circle' })).toHaveProperty('disabled', false));
+      // It looked first, and couldn't tell.
+      expect(sent()).toEqual(['POST /api/friends/circles', 'GET /api/friends/circles', 'GET /api/friends/circles']);
+      fetchMock
+        .mockResolvedValueOnce(answer(200, { circles: [family] }))
+        .mockResolvedValueOnce(answer(201, { circle: { ...circle, id: 'new', members: [ana] } }));
+      press('Start circle');
+    }
+
+    expect((await screen.findByRole('link', { name: 'Film club' })).getAttribute('href')).toBe('/friends/circles/new');
+    expect(screen.getAllByRole('link', { name: 'Film club' })).toHaveLength(1);
+  });
+
+  it('starts another circle beside the ones there are, with nothing filled in', async () => {
+    fetchMock.mockResolvedValueOnce(answer(201, { circle: { ...circle, id: 'new', members: [ana] } }));
+    const { rerender } = openAnother([{ ...circle, name: 'Family' }]);
+
+    expect(screen.getByText(/invite link, and open it to join/)).toBeTruthy();
+    expect(screen.getByLabelText<HTMLInputElement>('Circle’s name').value).toBe('');
+    expect(screen.getByLabelText<HTMLInputElement>('Your name').value).toBe('');
+    start();
+
+    expect(await screen.findByText('You started Film club.')).toBeTruthy();
+    expect(screen.getAllByRole('link', { name: /^(Family|Film club)$/ }).map(({ textContent }) => textContent))
+      .toEqual(['Family', 'Film club']);
+    expect(screen.queryByLabelText('Circle’s name')).toBeNull();
+    expect(document.activeElement?.textContent).toBe('Start or join another circle');
+
+    // What the server says now wins.
+    rerender(<FriendsPageClient accountId="a" initialCircles={[circle]} lists={{}} movies={[]} notice={null} plans={[]} />);
+    expect(screen.getAllByRole('link', { name: /^(Family|Film club)$/ })).toHaveLength(1);
+  });
+
+  it('says so at 10 circles, or when the server does', async () => {
+    const some = (count: number) => Array.from({ length: count }, (_, index) => (
+      { ...circle, id: `c${index}`, members: [{ ...ana, id: `m${index}` }], name: `Circle ${index}` }
+    ));
+    const message = /^You’re in 10 circles, which is the most you can be in\./;
+    fetchMock.mockResolvedValueOnce(answer(409, { code: 'too_many_circles', error: 'x' }));
+    openAnother(some(9));
+    start();
+    expect((await screen.findByRole('alert')).textContent).toMatch(message);
+    expect(router.refresh).toHaveBeenCalled();
+
+    cleanup();
+    render(<FriendsPageClient accountId="a" initialCircles={some(10)} lists={{}} movies={[]} notice={null} plans={[]} />);
+    expect(screen.getByText(message)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Start or join another circle' })).toBeNull();
   });
 
   it('lists every circle in the order given, each opening its own page', () => {
@@ -187,7 +251,7 @@ describe('circle page', () => {
     press('Yes, leave');
 
     await vi.waitFor(() => expect(router.push).toHaveBeenCalledWith('/friends?notice=left'));
-    expect(fetchMock.mock.calls.map(([url, { method }]) => `${method} ${url}`))
+    expect(sent())
       .toEqual(['DELETE /api/friends/circles/circle/me', 'GET /api/friends/circles/circle']);
   });
 

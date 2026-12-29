@@ -26,7 +26,8 @@ for (const signedIn of [false, true]) {
 test('the privacy policy says when a shared list is compared with friends’ lists', async ({ page }) => {
   await page.goto('/privacy');
 
-  await expect(page.locator('main')).toContainText('A shared list is compared only if you turn it on.');
-  await expect(page.locator('main')).toContainText('Leaving the circle or the list ends it.');
+  await expect(page.locator('main')).toContainText('A shared list is compared only if you turn it on, separately for each circle.');
+  await expect(page.locator('main')).toContainText('Leaving that circle or the list ends it.');
+  await expect(page.locator('main')).toContainText('We do not tell friends in one that you are in another');
   await expect(page.locator('main')).not.toContainText('shared lists do not count');
 });

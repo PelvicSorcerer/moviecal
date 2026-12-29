@@ -42,7 +42,7 @@ describe('account page', () => {
 
     expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Account');
     expect(screen.getByText('me@example.com')).toBeTruthy();
-    expect(screen.getByText('Your place in your friends circle, and your name there.')).toBeTruthy();
+    expect(screen.getByText('Your place in every friends circle, and your name there.')).toBeTruthy();
     expect(screen.queryByText('Shared lists you own')).toBeNull();
     expect(screen.queryByRole('alert')).toBeNull();
   });

@@ -27,7 +27,7 @@ export function JoinCircleForm({ token, children }: { children: ReactNode; token
     setIsJoining(true);
     // Someone who was in it already, such as after a lost answer, gets the same answer.
     const answer = await sendFriends<{ circle: CircleView | null }>(
-      'POST', '/join', { memberName: name, token },
+      'POST', '/circles/join', { memberName: name, token },
     );
 
     if (answer.ok) {

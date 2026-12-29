@@ -25,14 +25,8 @@ import * as namedListsRoute from '../src/app/api/friends/circles/[circleId]/list
 import * as namedMeRoute from '../src/app/api/friends/circles/[circleId]/me/route';
 import * as namedMemberRoute from '../src/app/api/friends/circles/[circleId]/members/[memberId]/route';
 import * as namedCircleRoute from '../src/app/api/friends/circles/[circleId]/route';
+import * as joinRoute from '../src/app/api/friends/circles/join/route';
 import * as circlesRoute from '../src/app/api/friends/circles/route';
-import * as inviteRoute from '../src/app/api/friends/invite/route';
-import * as joinRoute from '../src/app/api/friends/join/route';
-import * as listRoute from '../src/app/api/friends/lists/[watchlistId]/route';
-import * as listsRoute from '../src/app/api/friends/lists/route';
-import * as meRoute from '../src/app/api/friends/me/route';
-import * as memberRoute from '../src/app/api/friends/members/[memberId]/route';
-import * as circleRoute from '../src/app/api/friends/route';
 import { FriendsError } from '../src/lib/friends';
 import { hashWatchlistInviteToken } from '../src/lib/watchlist';
 
@@ -66,12 +60,6 @@ async function call(who: string | null, handler: Handler, body?: unknown) {
   return { body: text ? JSON.parse(text) : null, status: response.status };
 }
 
-const remove = (memberId: string): Handler => (request) =>
-  memberRoute.DELETE(request, { params: Promise.resolve({ memberId }) });
-
-const choose = (watchlistId: string): Handler => (request) =>
-  listRoute.PUT(request, { params: Promise.resolve({ watchlistId }) });
-
 /** The routes of one circle. */
 function routesOf(circleId: string) {
   const at = <P extends object>(
@@ -91,27 +79,25 @@ function routesOf(circleId: string) {
   };
 }
 
+async function startCircle(who: string, memberName: string, name: string) {
+  const { body } = await call(who, circlesRoute.POST, { memberName, name });
+
+  return routesOf(body.circle.id);
+}
+
 async function circleOfTwo() {
-  await call(ANA, circleRoute.POST, { memberName: 'Ana', name: 'Film club' });
-  const { body } = await call(ANA, inviteRoute.POST);
-  const token = body.inviteUrl.split('/').pop();
+  const club = await startCircle(ANA, 'Ana', 'Film club');
+  const inviteUrl: string = (await call(ANA, club.invite)).body.inviteUrl;
+  const token = inviteUrl.split('/').pop()!;
   await world.repositoryFor(BEN).joinCircle(hashWatchlistInviteToken(token), 'Ben');
 
-  return body.inviteUrl as string;
+  return { club, inviteUrl, token };
 }
 
 const EVERY_ROUTE: Array<[string, Handler]> = [
-  ['GET', circleRoute.GET],
-  ['POST', circleRoute.POST],
-  ['PATCH', circleRoute.PATCH],
-  ['PATCH me', meRoute.PATCH],
-  ['DELETE me', meRoute.DELETE],
-  ['POST invite', inviteRoute.POST],
-  ['DELETE member', remove('x')],
-  ['GET lists', listsRoute.GET],
-  ['PUT list', choose('x')],
-  ['POST join', joinRoute.POST],
   ['GET circles', circlesRoute.GET],
+  ['POST circles', circlesRoute.POST],
+  ['POST join', joinRoute.POST],
   ['GET one circle', routesOf('x').get],
   ['PATCH one circle', routesOf('x').rename],
   ['PATCH one circle’s me', routesOf('x').renameMe],
@@ -138,85 +124,83 @@ describe('the website’s friends routes', () => {
     expect(mocks.createSupabaseFriendsRepository).not.toHaveBeenCalled();
   });
 
-  it('starts a circle and shows it, and refuses a second one', async () => {
-    expect(await call(ANA, circleRoute.GET)).toEqual({ body: { circle: null, hasInvite: false }, status: 200 });
-    const started = await call(ANA, circleRoute.POST, { memberName: ' Ana ', name: 'Film  club' });
+  it('starts a circle and shows it, and refuses a missing name', async () => {
+    expect(await call(ANA, circlesRoute.GET)).toEqual({ body: { circles: [] }, status: 200 });
+    const started = await call(ANA, circlesRoute.POST, { memberName: ' Ana ', name: 'Film  club' });
 
     expect(started.status).toBe(201);
     expect(started.body.circle).toMatchObject({
       isInCharge: true, members: [{ isYou: true, name: 'Ana' }], name: 'Film club',
     });
-    expect(await call(ANA, circleRoute.POST, { memberName: 'Ana', name: 'Another' }))
-      .toMatchObject({ body: { code: 'already_in_circle' }, status: 409 });
-    expect(await call(BEN, circleRoute.POST, { memberName: '', name: 'Another' }))
+    expect((await call(ANA, circlesRoute.GET)).body).toEqual({ circles: [started.body.circle] });
+    expect(await call(ANA, circlesRoute.POST, { memberName: '', name: 'Another' }))
       .toMatchObject({ body: { code: 'invalid_input' }, status: 400 });
   });
 
   it('gives the link once, on the public address, and then says only that there is one', async () => {
-    const inviteUrl = await circleOfTwo();
+    const { club, inviteUrl, token } = await circleOfTwo();
 
     expect(inviteUrl).toMatch(/^https:\/\/moviecal\.pelvicsorcerer\.com\/friends\/join\/[\w-]+$/);
-    const shown = await call(ANA, circleRoute.GET);
+    const shown = await call(ANA, club.get);
     expect(shown.body.hasInvite).toBe(true);
-    expect(JSON.stringify(shown.body)).not.toContain(inviteUrl.split('/').pop());
+    expect(JSON.stringify(shown.body)).not.toContain(token);
     // Someone not in charge isn't told.
-    expect((await call(BEN, circleRoute.GET)).body.hasInvite).toBe(false);
+    expect((await call(BEN, club.get)).body.hasInvite).toBe(false);
 
     world.expireLinks();
-    expect((await call(ANA, circleRoute.GET)).body.hasInvite).toBe(false);
+    expect((await call(ANA, club.get)).body.hasInvite).toBe(false);
   });
 
   it('lets only the person in charge invite, rename and remove', async () => {
-    const oldUrl = await circleOfTwo();
+    const { club, inviteUrl } = await circleOfTwo();
     const refused = { body: DENIED, status: 403 };
 
-    expect(await call(BEN, inviteRoute.POST)).toEqual(refused);
-    expect(await call(BEN, circleRoute.PATCH, { name: 'Mine' })).toEqual(refused);
-    expect(await call(BEN, remove(world.memberIdOf(ANA)))).toEqual(refused);
+    expect(await call(BEN, club.invite)).toEqual(refused);
+    expect(await call(BEN, club.rename, { name: 'Mine' })).toEqual(refused);
+    expect(await call(BEN, club.remove(world.memberIdOf(ANA)))).toEqual(refused);
 
-    expect((await call(ANA, circleRoute.PATCH, { name: 'Movie club' })).body.circle.name).toBe('Movie club');
-    expect(await call(ANA, remove('nobody'))).toMatchObject({ body: { code: 'member_not_found' }, status: 404 });
-    const removed = await call(ANA, remove(world.memberIdOf(BEN)));
+    expect((await call(ANA, club.rename, { name: 'Movie club' })).body.circle.name).toBe('Movie club');
+    expect(await call(ANA, club.remove('nobody'))).toMatchObject({ body: { code: 'member_not_found' }, status: 404 });
+    const removed = await call(ANA, club.remove(world.memberIdOf(BEN)));
     expect(removed.status).toBe(200);
-    expect(removed.body.invite.inviteUrl).not.toBe(oldUrl);
-    expect((await call(BEN, circleRoute.GET)).body.circle).toBeNull();
+    expect(removed.body.invite.inviteUrl).not.toBe(inviteUrl);
+    expect((await call(BEN, club.get)).body.circle).toBeNull();
   });
 
   it('lets anyone change their own name and leave', async () => {
-    await circleOfTwo();
-    const renamed = await call(BEN, meRoute.PATCH, { name: 'Benny' });
+    const { club } = await circleOfTwo();
+    const renamed = await call(BEN, club.renameMe, { name: 'Benny' });
 
     expect(renamed.body.circle.members.map(({ name }: { name: string }) => name)).toEqual(['Ana', 'Benny']);
-    expect((await call(ANA, meRoute.DELETE)).status).toBe(204);
-    expect((await call(BEN, circleRoute.GET)).body.circle.isInCharge).toBe(true);
-    expect(await call(ANA, meRoute.PATCH, { name: 'Ana' })).toEqual({ body: DENIED, status: 403 });
+    expect((await call(ANA, club.leave)).status).toBe(204);
+    expect((await call(BEN, club.get)).body.circle.isInCharge).toBe(true);
+    expect(await call(ANA, club.renameMe, { name: 'Ana' })).toEqual({ body: DENIED, status: 403 });
   });
 
   it('lets someone choose which of their own shared lists count, and only for themselves', async () => {
-    await circleOfTwo();
+    const { club } = await circleOfTwo();
     const shared = world.addSharedList('Friday', [ANA, BEN], [1]);
     const bens = world.addSharedList('Ben’s', [BEN], [2]);
     const missing = { body: { code: 'list_not_found' }, status: 404 };
 
-    expect(await call(ANA, choose(shared), { counts: true })).toEqual({ body: null, status: 204 });
-    expect((await call(ANA, listsRoute.GET)).body).toEqual({ lists: [{ counts: true, id: shared, name: 'Friday' }] });
-    expect((await call(BEN, listsRoute.GET)).body.lists.map(({ counts }: { counts: boolean }) => counts))
+    expect(await call(ANA, club.choose(shared), { counts: true })).toEqual({ body: null, status: 204 });
+    expect((await call(ANA, club.lists)).body).toEqual({ lists: [{ counts: true, id: shared, name: 'Friday' }] });
+    expect((await call(BEN, club.lists)).body.lists.map(({ counts }: { counts: boolean }) => counts))
       .toEqual([false, false]);
 
-    expect(await call(ANA, choose(bens), { counts: true })).toMatchObject(missing);
-    expect(await call(ANA, choose('nothing'), { counts: true })).toMatchObject(missing);
-    expect(await call(ANA, choose(shared), { counts: 'yes' }))
+    expect(await call(ANA, club.choose(bens), { counts: true })).toMatchObject(missing);
+    expect(await call(ANA, club.choose('nothing'), { counts: true })).toMatchObject(missing);
+    expect(await call(ANA, club.choose(shared), { counts: 'yes' }))
       .toMatchObject({ body: { code: 'invalid_input' }, status: 400 });
 
-    await call(ANA, meRoute.DELETE);
-    expect(await call(ANA, listsRoute.GET)).toEqual({ body: DENIED, status: 403 });
-    expect(await call(ANA, choose(shared), { counts: false })).toEqual({ body: DENIED, status: 403 });
+    await call(ANA, club.leave);
+    expect(await call(ANA, club.lists)).toEqual({ body: DENIED, status: 403 });
+    expect(await call(ANA, club.choose(shared), { counts: false })).toEqual({ body: DENIED, status: 403 });
   });
 
   it('joins with the link and a name, once', async () => {
-    await call(ANA, circleRoute.POST, { memberName: 'Ana', name: 'Film club' });
-    const { body } = await call(ANA, inviteRoute.POST);
-    const token = body.inviteUrl.split('/').pop();
+    const club = await startCircle(ANA, 'Ana', 'Film club');
+    const token = (await call(ANA, club.invite)).body.inviteUrl.split('/').pop();
 
     expect(await call(BEN, joinRoute.POST, { memberName: ' ', token }))
       .toMatchObject({ body: { code: 'invalid_input' }, status: 400 });
@@ -232,8 +216,8 @@ describe('the website’s friends routes', () => {
   });
 
   it('gives one answer for a malformed, made-up, replaced or expired link', async () => {
-    const replaced = (await circleOfTwo()).split('/').pop();
-    const current = (await call(ANA, inviteRoute.POST)).body.inviteUrl.split('/').pop();
+    const { club, token: replaced } = await circleOfTwo();
+    const current = (await call(ANA, club.invite)).body.inviteUrl.split('/').pop();
     world.expireLinks();
     const answers = [];
 
@@ -245,11 +229,42 @@ describe('the website’s friends routes', () => {
     expect(answers).toEqual(answers.map(() => answers[0]));
   });
 
-  it('refuses someone in another circle, a full circle, and a busy moment', async () => {
-    const token = (await circleOfTwo()).split('/').pop()!;
-    await call(CAL, circleRoute.POST, { memberName: 'Cal', name: 'Another' });
-    expect(await call(CAL, joinRoute.POST, { memberName: 'Cal', token }))
-      .toMatchObject({ body: { code: 'already_in_circle' }, status: 409 });
+  it('starts a second circle and joins a third, and changes nothing in the first', async () => {
+    const { club, token } = await circleOfTwo();
+    const own = await startCircle(CAL, 'Cal', 'Family');
+    const shared = world.addSharedList('Friday', [CAL], [1]);
+    await call(CAL, own.choose(shared), { counts: true });
+    const look = async () => [(await call(CAL, own.get)).body, (await call(CAL, own.lists)).body];
+    const before = await look();
+
+    const second = await startCircle(CAL, 'Callie', 'Work');
+    const joined = await call(CAL, joinRoute.POST, { memberName: 'C', token });
+
+    expect(joined).toMatchObject({ body: { circle: { name: 'Film club' }, joined: true }, status: 200 });
+    expect((await call(CAL, circlesRoute.GET)).body.circles.map(({ name }: { name: string }) => name))
+      .toEqual(['Family', 'Work', 'Film club']);
+    expect(await look()).toEqual(before);
+    // Every shared list starts off in a new circle.
+    for (const { lists } of [second, club]) {
+      expect((await call(CAL, lists)).body.lists).toEqual([{ counts: false, id: shared, name: 'Friday' }]);
+    }
+    // Nobody hears about the other ones.
+    expect(JSON.stringify((await call(BEN, club.get)).body)).not.toMatch(/Family|Work|Callie/);
+  });
+
+  it('refuses an eleventh circle, and the link still works for others', async () => {
+    const { token } = await circleOfTwo();
+    for (let count = 1; count <= 10; count += 1) await startCircle(CAL, 'Cal', `Circle ${count}`);
+    const refused = { body: { code: 'too_many_circles' }, status: 409 };
+
+    expect(await call(CAL, circlesRoute.POST, { memberName: 'Cal', name: 'One more' })).toMatchObject(refused);
+    expect(await call(CAL, joinRoute.POST, { memberName: 'Cal', token })).toMatchObject(refused);
+    expect((await call(CAL, circlesRoute.GET)).body.circles).toHaveLength(10);
+    expect((await call('account-dee', joinRoute.POST, { memberName: 'Dee', token })).status).toBe(200);
+  });
+
+  it('refuses a full circle, and a busy moment', async () => {
+    const { token } = await circleOfTwo();
 
     for (let person = 3; person <= 20; person += 1) {
       await world.repositoryFor(`account-${person}`).joinCircle(hashWatchlistInviteToken(token), `P${person}`);
@@ -260,7 +275,7 @@ describe('the website’s friends routes', () => {
     const repository = world.repositoryFor('account-21');
     vi.spyOn(world, 'repositoryFor').mockReturnValue({
       ...repository,
-      joinCircle: async () => { throw new FriendsError('try_again', 'Try again.'); },
+      joinAnotherCircle: async () => { throw new FriendsError('try_again', 'Try again.'); },
     });
     expect(await call('account-21', joinRoute.POST, { memberName: 'Dee', token }))
       .toMatchObject({ body: { code: 'try_again' }, status: 503 });
@@ -273,7 +288,7 @@ describe('the website’s friends routes', () => {
       user: { id: ANA },
     });
     mocks.createSupabaseFriendsRepository.mockReturnValue(world.repositoryFor(ANA));
-    const response = await send(inviteRoute.POST, { cookie: COOKIES });
+    const response = await send(routesOf('x').invite, { cookie: COOKIES });
 
     expect(response.status).toBe(403);
     expect(response.headers.get('set-cookie')).toContain('new-access');

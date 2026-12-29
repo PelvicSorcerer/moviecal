@@ -34,6 +34,11 @@ export async function sendFriends<T>(
 /** It may have worked all the same, with only the answer lost. */
 export const mayHaveWorked = ({ status }: FriendsProblem) => status === 0 || status >= 500;
 
+/** The most circles one person can be in. The database refuses more. */
+export const MOST_CIRCLES = 10;
+
+export const TOO_MANY_CIRCLES = `You’re in ${MOST_CIRCLES} circles, which is the most you can be in. To start or join another, leave one first.`;
+
 /** What to tell the person. The words are the app's (`FriendsViewModel.swift`). */
 export function describeProblem({ code, message, status }: FriendsProblem, fallback: string): string {
   if (status === 401) return 'Your session expired. Sign in again to continue.';
@@ -41,12 +46,12 @@ export function describeProblem({ code, message, status }: FriendsProblem, fallb
   switch (code) {
     case 'access_denied':
       return 'Only the person in charge can do this.';
-    case 'already_in_circle':
-      return 'You’re already in a circle. To start or join another, leave that one first.';
     case 'circle_full':
       return 'This circle is full. It can have 20 people.';
     case 'invite_unavailable':
       return 'This invite link no longer works. Ask for a new one.';
+    case 'too_many_circles':
+      return TOO_MANY_CIRCLES;
     case 'invalid_input':
     case 'try_again':
       return message ?? fallback;
@@ -57,9 +62,12 @@ export function describeProblem({ code, message, status }: FriendsProblem, fallb
 
 export const NAME_LIMITS = { circle: 80, person: 40 };
 
+/** Tidied the way the server does. */
+export const tidyName = (name: string) => name.trim().replace(/\s+/g, ' ');
+
 /** Why a name can't be used, counted the way the server does, or null. */
 export function findNameProblem(name: string, limit: number): string | null {
-  const { length } = [...name.trim().replace(/\s+/g, ' ')];
+  const { length } = [...tidyName(name)];
 
   if (length === 0) return 'Enter a name.';
 

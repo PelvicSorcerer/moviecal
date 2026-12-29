@@ -11,6 +11,7 @@ import { FriendsError, accessDenied, alreadyInCircle } from './errors';
 import { readId } from './read-id';
 import type {
   CircleAndInvite,
+  CircleInvitation,
   CircleInvite,
   CirclePreview,
   CircleView,
@@ -222,8 +223,8 @@ function requireInviteHash(token: unknown): string {
 const inviteUnavailable = () =>
   new FriendsError('invite_unavailable', INVITE_UNAVAILABLE_MESSAGE);
 
-/** What a signed-in person with the link would join, without joining. */
-export async function previewInvite(args: Actor & { token: unknown }): Promise<CirclePreview> {
+/** What a signed-in person's link leads to, for the website's invite page. Joins nothing. */
+export async function readInvite(args: Actor & { token: unknown }): Promise<CircleInvitation> {
   const tokenHash = requireInviteHash(args.token);
   const [circle, ownCircles] = await Promise.all([
     args.repository.findCircleByInviteHash(tokenHash),
@@ -235,9 +236,17 @@ export async function previewInvite(args: Actor & { token: unknown }): Promise<C
   }
 
   return {
-    alreadyJoined: ownCircles.some(({ id }) => id === circle.id),
     circle: { memberNames: circle.memberNames, name: circle.name },
+    joinedCircleId: ownCircles.find(({ id }) => id === circle.id)?.id ?? null,
+    ownCircleCount: ownCircles.length,
   };
+}
+
+/** What a signed-in person with the link would join, without joining. */
+export async function previewInvite(args: Actor & { token: unknown }): Promise<CirclePreview> {
+  const { circle, joinedCircleId } = await readInvite(args);
+
+  return { alreadyJoined: joinedCircleId !== null, circle };
 }
 
 /** Unless `isAnother`, refuses a link to any circle but the caller's first. */

@@ -1,13 +1,15 @@
 import type { Metadata } from 'next';
+import { redirect } from 'next/navigation';
 import type { ReactNode } from 'react';
 
 import type { FriendsActor } from '../../../../lib/api/friends';
 import { getOptionalFriendsPageActor } from '../../../../lib/api/friends-web';
 import { getAuthOptions } from '../../../../lib/auth/options';
-import { FriendsError, getCircle, previewInvite, type CirclePreview, type CircleView } from '../../../../lib/friends';
+import { FriendsError, readInvite, type CircleInvitation } from '../../../../lib/friends';
 import { OpenInviteInApp } from '../../../open-invite-in-app';
 import { ButtonLink, Card, PageHeader } from '../../../ui';
 import { circleHref } from '../../circle-href';
+import { MOST_CIRCLES, TOO_MANY_CIRCLES } from '../../friends-requests';
 import { WhatFriendsSee } from '../../what-friends-see';
 import { JoinCircleForm } from './join-circle-form';
 
@@ -23,14 +25,12 @@ export const metadata: Metadata = {
 type Invite =
   | { kind: 'failed' }
   | { kind: 'unavailable' }
-  | { kind: 'found'; ownCircle: CircleView | null; preview: CirclePreview };
+  | { kind: 'found'; invitation: CircleInvitation };
 
 /** What the link leads to for someone signed in. Joins nothing. */
-async function readInvite(actor: FriendsActor, token: string): Promise<Invite> {
+async function openInvite(actor: FriendsActor, token: string): Promise<Invite> {
   try {
-    const preview = await previewInvite({ ...actor, token });
-
-    return { kind: 'found', ownCircle: await getCircle(actor), preview };
+    return { kind: 'found', invitation: await readInvite({ ...actor, token }) };
   } catch (error) {
     // Never thrown on or logged: a database error can contain the link's hash.
     return error instanceof FriendsError && error.code === 'invite_unavailable'
@@ -102,7 +102,7 @@ export default async function FriendsInvitePage(
     return <SignedOutInvite invitePath={invitePath} signUp={(await getAuthOptions()).signUp} />;
   }
 
-  const invite = await readInvite(actor, token);
+  const invite = await openInvite(actor, token);
 
   if (invite.kind === 'unavailable') {
     return (
@@ -126,17 +126,17 @@ export default async function FriendsInvitePage(
     );
   }
 
-  const { ownCircle, preview: { alreadyJoined, circle } } = invite;
+  const { circle, joinedCircleId, ownCircleCount } = invite.invitation;
 
-  if (ownCircle) {
+  if (joinedCircleId) redirect(circleHref(joinedCircleId));
+
+  if (ownCircleCount >= MOST_CIRCLES) {
     return (
       <InviteLayout
-        title={`You’re ${alreadyJoined ? 'already ' : ''}in ${ownCircle.name}`}
-        description={alreadyJoined
-          ? 'This invite is to the circle you’re in, so there’s nothing more to do.'
-          : `This invite is to ${circle.name}. You can be in one circle at a time. To join this one, leave yours first, then open this link again.`}
+        title={`You can’t join ${circle.name} yet`}
+        description={`${TOO_MANY_CIRCLES} Then open this link again.`}
       >
-        <div><ButtonLink href={circleHref(ownCircle.id)} variant="primary">Open your circle</ButtonLink></div>
+        <div><ButtonLink href="/friends">Go to Friends</ButtonLink></div>
       </InviteLayout>
     );
   }
