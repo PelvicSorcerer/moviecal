@@ -39,6 +39,8 @@ final class WatchlistDetailViewModel {
     private(set) var isArranging = false
     /// "Who is this order for?" is on screen.
     private(set) var isAskingWhoFor = false
+    /// Help Me Order, while it is open.
+    private(set) var helper: HelpMeOrder?
     private(set) var orderErrorMessage: String?
     private(set) var isDeletingList = false
     /// True once the server has deleted the list at this person's request.
@@ -148,6 +150,42 @@ final class WatchlistDetailViewModel {
         guard arrangement.filter == .all else { return }
         recentChanges = [:]
         isArranging = true
+    }
+
+    /// Without an order, it asks whom the order is for where there is a choice.
+    func startHelping(with order: ListOrderKind? = nil) {
+        guard helper == nil, case .loaded(let detail) = state else { return }
+        let orders = order.map { [$0] } ?? detail.changeableOrders
+        guard !orders.isEmpty, orders.allSatisfy(detail.canChange) else { return }
+        isAskingWhoFor = false
+        helper = HelpMeOrder(detail: detail, orders: orders, apiClient: apiClient, earlierSaves: orderTask)
+    }
+
+    /// Shows the order that was worked out, also when the person stopped halfway.
+    /// Returns what is left to do, so tests can await it.
+    @discardableResult
+    func finishHelping() -> Task<Void, Never>? {
+        guard let helper else { return nil }
+        self.helper = nil
+        showOrder(from: helper)
+        return Task {
+            // The last movie's place may still be on its way.
+            await helper.task?.value
+            showOrder(from: helper)
+            if !isArranging { await fetch(keepingListOnFailure: true) }
+        }
+    }
+
+    private func showOrder(from helper: HelpMeOrder) {
+        guard !helper.placedIds.isEmpty, serverDetail != nil else { return }
+        isArranging = false
+        // Discards any load that may have read the list before the last place.
+        latestLoad += 1
+        serverDetail = helper.detail
+        recentChanges = [:]
+        show = .toWatch
+        arrangement = WatchlistArrangement(sort: helper.order.sort)
+        publish()
     }
 
     func finishArranging() async {
