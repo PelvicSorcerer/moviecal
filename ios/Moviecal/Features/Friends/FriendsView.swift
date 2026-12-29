@@ -7,7 +7,7 @@ struct FriendsView: View {
 
     private enum Place: Hashable {
         case circle(FriendCircle.ID)
-        case lists
+        case lists(FriendCircle.ID)
         case movie(MovieOpening)
         case plan(MoviePlan.ID)
     }
@@ -34,9 +34,9 @@ struct FriendsView: View {
                 shared: viewModel.shared.movies,
                 newIds: viewModel.shared.newIds,
                 sharedFailed: viewModel.shared.loadFailed,
-                asksForLists: viewModel.lists.shouldAsk,
-                hasListsOff: viewModel.lists.hasListsOff,
-                offersNotifications: viewModel.lists.isSettled && notifications?.shouldOffer == true,
+                listsQuestion: viewModel.circleToAskAboutLists,
+                circlesWithListsOff: viewModel.circlesWithListsOff,
+                offersNotifications: viewModel.hasAskedAboutLists && notifications?.shouldOffer == true,
                 plans: viewModel.plans.plans,
                 planNews: viewModel.plans.news,
                 plansFailed: viewModel.plans.loadFailed,
@@ -48,8 +48,8 @@ struct FriendsView: View {
                     let link = viewModel.link(to: id)
                     if link.invite == nil, !link.mayHaveBeenSent { Task { await viewModel.makeLink(to: id) } }
                 },
-                onLists: { path = [.lists] },
-                onJustMyWatchlist: viewModel.lists.answer,
+                onLists: { path = [.lists($0)] },
+                onJustMyWatchlist: { viewModel.lists[$0]?.answer() },
                 onTurnOnNotifications: { Task { await notifications?.turnOn() } },
                 onNoNotifications: { notifications?.turnOff() },
                 onMovie: { path = [.movie(MovieOpening(movie: $0))] },
@@ -64,13 +64,12 @@ struct FriendsView: View {
                     CircleView(
                         id: id,
                         viewModel: viewModel,
-                        // The lists are still only the first circle's.
-                        onLists: id == viewModel.circle?.id ? { path.append(.lists) } : nil,
+                        onLists: { path.append(.lists(id)) },
                         onRename: { sheet = .renameCircle(id) },
                         onChangeName: { sheet = .changeName(id) }
                     )
-                case .lists:
-                    ListsThatCountView(viewModel: viewModel)
+                case .lists(let id):
+                    ListsThatCountView(id: id, viewModel: viewModel)
                 case .movie(let opening):
                     MoviePageScreen(opening: opening, apiClient: apiClient, onChange: { await viewModel.load() })
                 case .plan(let id):
@@ -90,8 +89,8 @@ struct FriendsView: View {
             path = navigator?.planToOpen.map { [.plan($0)] } ?? []
             navigator?.planToOpen = nil
         }
-        .onChange(of: viewModel.circles.map(\.id)) { old, new in
-            path = Self.path(path, whenCirclesChangeFrom: old, to: new)
+        .onChange(of: viewModel.circles.map(\.id)) { _, new in
+            path = Self.path(path, whenCirclesChangeTo: new)
         }
         .onChange(of: viewModel.notice) { _, notice in
             if let notice { AccessibilityNotification.Announcement(notice).post() }
@@ -102,14 +101,11 @@ struct FriendsView: View {
     }
 
     /// Closes the screens of a circle that is gone, and what was opened from them.
-    private static func path(
-        _ path: [Place], whenCirclesChangeFrom old: [FriendCircle.ID], to new: [FriendCircle.ID]
-    ) -> [Place] {
+    private static func path(_ path: [Place], whenCirclesChangeTo new: [FriendCircle.ID]) -> [Place] {
         if new.isEmpty { return [] }
         return Array(path.prefix { place in
             switch place {
-            case .circle(let id): new.contains(id)
-            case .lists: old.first == new.first
+            case .circle(let id), .lists(let id): new.contains(id)
             case .movie, .plan: true
             }
         })
@@ -141,11 +137,12 @@ struct FriendsContentView: View {
     let state: FriendsViewModel.State
     var notice: String?
     var errorMessage: String?
-    var shared: [SharedMovie]?
+    var shared: [MovieInCommon]?
     var newIds: Set<Int> = []
     var sharedFailed = false
-    var asksForLists = false
-    var hasListsOff = false
+    /// The circle to ask about, if any.
+    var listsQuestion: FriendCircle?
+    var circlesWithListsOff: Set<FriendCircle.ID> = []
     var offersNotifications = false
     var plans: [MoviePlan]?
     var planNews: (MoviePlan) -> PlanNews? = { _ in nil }
@@ -155,8 +152,8 @@ struct FriendsContentView: View {
     var onJoin: () -> Void = {}
     var onOpen: (FriendCircle.ID) -> Void = { _ in }
     var onInvite: (FriendCircle.ID) -> Void = { _ in }
-    var onLists: () -> Void = {}
-    var onJustMyWatchlist: () -> Void = {}
+    var onLists: (FriendCircle.ID) -> Void = { _ in }
+    var onJustMyWatchlist: (FriendCircle.ID) -> Void = { _ in }
     var onTurnOnNotifications: () -> Void = {}
     var onNoNotifications: () -> Void = {}
     var onMovie: (Movie) -> Void = { _ in }
@@ -187,23 +184,26 @@ struct FriendsContentView: View {
                     }
                 }
                 // One question at a time.
-                if asksForLists {
-                    ListsQuestionSection(onChoose: onLists, onDismiss: onJustMyWatchlist)
+                if let circle = listsQuestion {
+                    ListsQuestionSection(
+                        circleName: circles.count > 1 ? circle.name : nil,
+                        onChoose: { onLists(circle.id) }, onDismiss: { onJustMyWatchlist(circle.id) }
+                    )
                 } else if offersNotifications {
                     NotificationsOfferSection(onTurnOn: onTurnOnNotifications, onNotNow: onNoNotifications)
                 }
                 PlansSection(
-                    plans: plans ?? [], news: planNews, loadFailed: plansFailed, onOpen: onPlan, onRetry: onRetry
+                    plans: plans ?? [], news: planNews,
+                    circleName: { plan in
+                        circles.count > 1 ? circles.first { $0.id == plan.circle.id }?.name ?? plan.circle.name : nil
+                    },
+                    loadFailed: plansFailed, onOpen: onPlan, onRetry: onRetry
                 )
-                // Still only the first circle's (MOV-699).
-                if let first = circles.first {
-                    SharedMoviesSection(
-                        circle: first, movies: shared, newIds: newIds, loadFailed: sharedFailed,
-                        // The question above leads there too.
-                        offersLists: hasListsOff && !asksForLists, today: today,
-                        onInvite: { onInvite(first.id) }, onLists: onLists, onOpen: onMovie, onRetry: onRetry
-                    )
-                }
+                SharedMoviesSection(
+                    circles: circles, movies: shared, newIds: newIds, loadFailed: sharedFailed,
+                    circlesWithListsOff: circlesWithListsOff, today: today,
+                    onInvite: onInvite, onLists: onLists, onOpen: onMovie, onRetry: onRetry
+                )
             }
         }
     }

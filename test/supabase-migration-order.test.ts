@@ -71,6 +71,8 @@ describe('Supabase migration ordering', () => {
     expect(migrations.indexOf(
       '20261229030000_mov_706_custom_list_order.sql',
     )).toBeGreaterThan(migrations.indexOf('20260710000000_issue_200_ensure_authenticated_grants.sql'));
+    // Uses a function of the vote's migration.
+    expect(migrations.indexOf('20261229040000_mov_728_own_list_order.sql')).toBeGreaterThan(vote);
     expect(new Set(timestamps).size).toBe(timestamps.length);
   });
 });
