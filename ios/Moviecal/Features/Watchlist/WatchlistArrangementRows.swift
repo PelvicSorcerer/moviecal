@@ -62,7 +62,7 @@ struct WatchlistArrangementMenu: View {
     /// Says whose order is on screen, with the way to the other one that people
     /// compare it with, so that nobody has to find it in the menu.
     private func audienceLine(_ order: ListOrderKind) -> some View {
-        let text = Text(order == .everyones ? detail.everyonesOrder?.summary ?? "" : order.audience)
+        let text = Text(audience(of: order))
             .foregroundStyle(.secondary)
         return ViewThatFits(in: .horizontal) {
             HStack(spacing: 12) {
@@ -76,6 +76,12 @@ struct WatchlistArrangementMenu: View {
             }
         }
         .font(.footnote)
+    }
+
+    private func audience(of order: ListOrderKind) -> String {
+        if order == .everyones { return detail.everyonesOrder?.summary ?? "" }
+        return detail.isKeptByOwner(order)
+            ? "\(order.audience). Only the list’s owner can change it." : order.audience
     }
 
     @ViewBuilder
@@ -156,13 +162,14 @@ struct WatchlistArrangementMenu: View {
 /// Asked before a new order is started on a shared list, so that nobody
 /// changes everyone's order by mistake.
 struct OrderAudienceView: View {
+    var onlyOwnerCanChange = false
     let onChoose: (ListOrderKind) -> Void
     @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
         NavigationStack {
-            OrderAudienceChoices(onChoose: onChoose)
+            OrderAudienceChoices(onlyOwnerCanChange: onlyOwnerCanChange, onChoose: onChoose)
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) {
                         Button("Cancel") { dismiss() }
@@ -176,6 +183,8 @@ struct OrderAudienceView: View {
 
 /// The question alone, which Help Me Order asks too.
 struct OrderAudienceChoices: View {
+    /// Then the person asked is the owner, since nobody else has this choice to make.
+    let onlyOwnerCanChange: Bool
     let onChoose: (ListOrderKind) -> Void
 
     var body: some View {
@@ -186,7 +195,11 @@ struct OrderAudienceChoices: View {
                     .multilineTextAlignment(.center)
                     .accessibilityAddTraits(.isHeader)
                     .padding(.bottom, 4)
-                choice(.list, "Everyone on the list", "You all see it, and anyone can change it.")
+                choice(
+                    .list, "Everyone on the list",
+                    onlyOwnerCanChange
+                        ? "You all see it, and only you can change it." : "You all see it, and anyone can change it."
+                )
                 choice(.own, "Just me", "Only you see it. It counts toward everyone’s order.")
             }
             .padding([.horizontal, .bottom])
@@ -194,19 +207,33 @@ struct OrderAudienceChoices: View {
     }
 
     private func choice(_ order: ListOrderKind, _ title: String, _ detail: String) -> some View {
-        Button {
-            onChoose(order)
-        } label: {
-            VStack(alignment: .leading, spacing: 4) {
-                Text(title).font(.headline)
-                Text(detail).font(.subheadline).foregroundStyle(Color.secondary)
+        OrderChoiceButton(title: title, detail: detail) { onChoose(order) }
+            .accessibilityIdentifier(order == .own ? "order-for-me-button" : "order-for-everyone-button")
+    }
+}
+
+/// One answer to a question about a shared list's orders.
+struct OrderChoiceButton: View {
+    let title: String
+    let detail: String
+    var isChosen = false
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(title).font(.headline)
+                    Text(detail).font(.subheadline).foregroundStyle(Color.secondary)
+                }
+                .multilineTextAlignment(.leading)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                if isChosen { Image(systemName: "checkmark").font(.headline).accessibilityHidden(true) }
             }
-            .multilineTextAlignment(.leading)
-            .frame(maxWidth: .infinity, alignment: .leading)
             .padding()
             .background(Color(.secondarySystemBackground), in: .rect(cornerRadius: 14))
         }
-        .accessibilityIdentifier(order == .own ? "order-for-me-button" : "order-for-everyone-button")
+        .accessibilityAddTraits(isChosen ? .isSelected : [])
     }
 }
 

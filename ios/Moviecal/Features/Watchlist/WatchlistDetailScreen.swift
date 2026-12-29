@@ -18,7 +18,8 @@ struct WatchlistDetailScreen: View {
     @State private var isShowingMembers = false
     @State private var isConfirmingDelete: Bool
     @State private var isConfirmingLeave: Bool
-    @State private var clearingOrder: ListOrderKind?
+    @State private var isConfirmingClear = false
+    @State private var clearingOrder = ListOrderKind.list
     @State private var currentName: String?
     private let apiClient: APIClient
     /// Tonight's vote, or nil where there is none to offer.
@@ -144,6 +145,17 @@ struct WatchlistDetailScreen: View {
                     .disabled(isEnding)
                 }
             }
+            if viewModel.loadedDetail?.watchlist.canChooseWhoOrders == true && offersListActions {
+                ToolbarItem(placement: .secondaryAction) {
+                    Button {
+                        viewModel.startChoosingWhoCanOrder()
+                    } label: {
+                        Label("Who Can Change the List Order", systemImage: "arrow.up.arrow.down")
+                    }
+                    .accessibilityIdentifier("who-can-order-button")
+                    .disabled(isEnding)
+                }
+            }
             if canClear(.list) && offersListActions {
                 ToolbarItem(placement: .secondaryAction) {
                     clearButton(.list).accessibilityIdentifier("clear-list-order-button")
@@ -179,7 +191,9 @@ struct WatchlistDetailScreen: View {
             }
         }
         .disabled(isEnding)
-        .listOrderAlerts(kind: summary.kind, clearing: $clearingOrder, viewModel: viewModel)
+        .listOrderAlerts(
+            kind: summary.kind, isClearing: $isConfirmingClear, clearing: clearingOrder, viewModel: viewModel
+        )
         .overlay {
             if isEnding {
                 ProgressView(viewModel.isLeavingList ? "Leaving…" : "Deleting…")
@@ -240,8 +254,23 @@ struct WatchlistDetailScreen: View {
             get: { viewModel.isAskingWhoFor },
             set: { if !$0 { viewModel.stopAskingWhoFor() } }
         )) {
-            OrderAudienceView { viewModel.startArranging($0) }
-                .closesWhenNavigating()
+            OrderAudienceView(onlyOwnerCanChange: viewModel.loadedDetail?.onlyOwnerCanChangeOrder ?? false) {
+                viewModel.startArranging($0)
+            }
+            .closesWhenNavigating()
+        }
+        .sheet(isPresented: Binding(
+            get: { viewModel.isChoosingWhoCanOrder },
+            set: { if !$0 { viewModel.stopChoosingWhoCanOrder() } }
+        )) {
+            WhoCanOrderView(
+                onlyOwner: viewModel.loadedDetail?.onlyOwnerCanChangeOrder ?? false,
+                isSaving: viewModel.isSavingWhoCanOrder,
+                errorMessage: viewModel.whoCanOrderErrorMessage
+            ) { onlyOwner in
+                Task { await viewModel.setOnlyOwnerCanChangeOrder(onlyOwner) }
+            }
+            .closesWhenNavigating()
         }
         .sheet(item: Binding(
             get: { viewModel.helper },
@@ -353,13 +382,14 @@ struct WatchlistDetailScreen: View {
     private var offersListActions: Bool { viewModel.state != .unavailable && !viewModel.isArranging }
 
     private func canClear(_ order: ListOrderKind) -> Bool {
-        guard case .loaded(let detail) = viewModel.state else { return false }
+        guard let detail = viewModel.loadedDetail else { return false }
         return detail.canChange(order) && detail.isArranged(order)
     }
 
     private func clearButton(_ order: ListOrderKind) -> some View {
         Button {
             clearingOrder = order
+            isConfirmingClear = true
         } label: {
             Label(ListOrderText.clear(summary.kind, order), systemImage: "arrow.uturn.backward")
         }

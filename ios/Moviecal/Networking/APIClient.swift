@@ -93,6 +93,7 @@ public final class APIClient {
     public func fetchWatchlistDetail(id: String) async throws -> WatchlistDetail {
         var summary: WatchlistSummary?
         var canChangeOrder = false
+        var onlyOwnerCanChangeOrder = false
         var canChangeOwnOrder = false
         var everyonesOrder: EveryonesOrder?
         var items: [WatchlistItem] = []
@@ -107,6 +108,7 @@ public final class APIClient {
             let body: WatchlistDetailResponseBody = try await send(request)
             summary = body.watchlist
             canChangeOrder = body.listOrder?.canChange ?? false
+            onlyOwnerCanChangeOrder = body.listOrder?.onlyOwnerCanChange ?? false
             canChangeOwnOrder = body.ownOrder?.canChange ?? false
             everyonesOrder = body.everyonesOrder
             items.append(contentsOf: body.items)
@@ -118,7 +120,7 @@ public final class APIClient {
         }
         return WatchlistDetail(
             watchlist: summary, items: items, canChangeOrder: canChangeOrder,
-            canChangeOwnOrder: canChangeOwnOrder, everyonesOrder: everyonesOrder
+            onlyOwnerCanChangeOrder: onlyOwnerCanChangeOrder, canChangeOwnOrder: canChangeOwnOrder, everyonesOrder: everyonesOrder
         )
     }
 
@@ -166,7 +168,8 @@ public final class APIClient {
 
     /// Changes the list's own order, for everyone on it, or this person's. Safe to repeat. Send one
     /// person's changes one at a time, in order. A `409` means the movie to go
-    /// after has no place any more.
+    /// after has no place any more. Throws `onlyOwnerCanChangeOrder` when the
+    /// list's owner chose that.
     func changeOrder(
         _ change: ListOrderChange, in order: ListOrderKind = .list, ofWatchlist watchlistId: String
     ) async throws {
@@ -185,6 +188,16 @@ public final class APIClient {
         case .clear:
             request = try await makeRequest(path: "\(list)/\(own)order", method: "DELETE")
         }
+        try await sendExpectingNoContent(request)
+    }
+
+    /// Chooses who can change a shared list's own order: only its owner, who is the
+    /// one person who may choose, or everyone who can edit it. Safe to repeat.
+    func setOnlyOwnerCanChangeOrder(_ onlyOwner: Bool, ofWatchlist watchlistId: String) async throws {
+        var request = try await makeRequest(path: "/api/v1/watchlists/\(watchlistId)/order", method: "PATCH")
+        request.httpBody = try encoder.encode(["onlyOwnerCanChange": onlyOwner])
+        // The person waits for this one.
+        request.timeoutInterval = 15
         try await sendExpectingNoContent(request)
     }
 
@@ -775,6 +788,9 @@ public final class APIClient {
                let refusal = body?.code.flatMap(PlanRefusal.init) { throw refusal }
             if let path = response.url?.path, Self.isAboutVote(path),
                let refusal = body?.code.flatMap(VoteRefusal.init) { throw refusal }
+            if httpResponse.statusCode == 403, body?.code == "only_owner_can_change" {
+                throw APIClientError.onlyOwnerCanChangeOrder
+            }
             if httpResponse.statusCode == 503, body?.code == "rate_limited" { throw APIClientError.rateLimited }
             throw mapErrorStatus(httpResponse.statusCode, message: body?.error)
         }
@@ -936,6 +952,8 @@ private struct WatchlistOverviewsResponseBody: Decodable {
 private struct WatchlistDetailResponseBody: Decodable {
     struct ListOrder: Decodable {
         let canChange: Bool
+        /// Only in `listOrder`, and missing from a reply saved before owners had the choice.
+        let onlyOwnerCanChange: Bool?
     }
 
     let watchlist: WatchlistSummary

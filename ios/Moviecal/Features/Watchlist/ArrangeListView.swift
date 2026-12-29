@@ -139,20 +139,20 @@ extension View {
         return contextMenu { buttons }.accessibilityActions { buttons }
     }
 
-    /// The question before clearing an order, and what to say when a
+    /// The question before clearing an order, which `clearing` still names while the
+    /// question closes, and what to say when a
     /// change to it wasn't saved.
     func listOrderAlerts(
-        kind: WatchlistSummary.Kind, clearing: Binding<ListOrderKind?>, viewModel: WatchlistDetailViewModel
+        kind: WatchlistSummary.Kind, isClearing: Binding<Bool>, clearing: ListOrderKind,
+        viewModel: WatchlistDetailViewModel
     ) -> some View {
         alert(
-            ListOrderText.clearQuestion(kind, clearing.wrappedValue ?? .list),
-            isPresented: Binding(get: { clearing.wrappedValue != nil }, set: { if !$0 { clearing.wrappedValue = nil } }),
-            presenting: clearing.wrappedValue
-        ) { order in
-            Button("Clear", role: .destructive) { viewModel.changeOrder(.clear, in: order) }
+            ListOrderText.clearQuestion(kind, clearing), isPresented: isClearing
+        ) {
+            Button("Clear", role: .destructive) { viewModel.changeOrder(.clear, in: clearing) }
             Button("Cancel", role: .cancel) {}
-        } message: { order in
-            Text(ListOrderText.clearConsequences(kind, order))
+        } message: {
+            Text(ListOrderText.clearConsequences(kind, clearing))
         }
         .alert(
             "Couldn’t Save the Order",
@@ -167,6 +167,10 @@ extension View {
 }
 
 enum ListOrderText {
+    /// To someone else on the list, once its owner chose "Only me".
+    static let keptByOwner =
+        "Only the list’s owner can change the list order now. You can still make an order of your own."
+
     static func clear(_ kind: WatchlistSummary.Kind, _ order: ListOrderKind = .list) -> String {
         if order == .own { return "Clear My Order" }
         return kind == .shared ? "Clear List Order" : "Clear Custom Order"

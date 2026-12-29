@@ -59,6 +59,13 @@ final class HelpMeOrder: Identifiable {
 
     var rows: ListOrderRows { ListOrderRows(detail.items.shown(.toWatch), in: order) }
 
+    /// Why it ended, for `readOnly`.
+    var readOnlyExplanation: String {
+        let kept = placedIds.isEmpty ? nil : "Movies you already placed keep their place."
+        return [detail.isKeptByOwner(order) ? ListOrderText.keptByOwner : nil, kept]
+            .compactMap(\.self).joined(separator: " ")
+    }
+
     // MARK: - Choosing the movies
 
     func choose(_ order: ListOrderKind) {
@@ -173,6 +180,9 @@ final class HelpMeOrder: Identifiable {
             placedIds.insert(questions.movie.id)
             previous = questions.answers.isEmpty ? nil : questions
             await askAboutNext()
+        } catch APIClientError.onlyOwnerCanChangeOrder {
+            detail.keepOrderToOwner()
+            step = .readOnly
         } catch APIClientError.notFound, APIClientError.accessDenied {
             await recover(questions, orderChanged: false)
         } catch APIClientError.unexpectedStatus(code: 409, _) {

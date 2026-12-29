@@ -46,7 +46,8 @@ struct HelpMeOrderView: View {
 
     @ViewBuilder private var content: some View {
         switch helper.step {
-        case .whoFor: OrderAudienceChoices { helper.choose($0) }
+        case .whoFor: 
+            OrderAudienceChoices(onlyOwnerCanChange: helper.detail.onlyOwnerCanChangeOrder) { helper.choose($0) }
         case .picking: OrderPickingView(helper: helper)
         case .asking(let questions): question(questions, isWorking: false)
         case .working(let questions?): question(questions, isWorking: true)
@@ -67,7 +68,7 @@ struct HelpMeOrderView: View {
         case .readOnly:
             ContentUnavailableView(
                 "You Can’t Change This Order", systemImage: "lock",
-                description: Text("Movies you already placed keep their place.")
+                description: Text(helper.readOnlyExplanation)
             )
         }
     }

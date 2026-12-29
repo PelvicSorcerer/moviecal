@@ -8,7 +8,7 @@ extension AppShellSnapshotTests {
     private func orderedList(
         _ kind: WatchlistSummary.Kind = .personal, placed: Int = 3, canChange: Bool = true,
         filter: WatchlistFilter = .all, isArranging: Bool = false, sort: WatchlistSort = .custom,
-        ownPlaced: Int = 0
+        ownPlaced: Int = 0, keptByOwner: Bool = false
     ) -> some View {
         let movies = [
             ("Paper Lanterns", "2027-02-05"), ("Autumn Road", "2026-10-02"), ("The Night Train", "2026-12-18"),
@@ -27,12 +27,14 @@ extension AppShellSnapshotTests {
             )
         }
         let list = WatchlistSummary(
-            id: "l", kind: kind, name: "Movie Night", ownerUserId: "u", role: .owner, canEdit: canChange
+            id: "l", kind: kind, name: "Movie Night", ownerUserId: "u", role: keptByOwner ? .editor : .owner,
+            canEdit: canChange || keptByOwner
         )
         return NavigationStack {
             WatchlistDetailContentView(
                 state: .loaded(WatchlistDetail(
-                    watchlist: list, items: items, canChangeOrder: canChange, canChangeOwnOrder: kind == .shared,
+                    watchlist: list, items: items, canChangeOrder: canChange,
+                    onlyOwnerCanChangeOrder: keptByOwner, canChangeOwnOrder: kind == .shared,
                     everyonesOrder: EveryonesOrder(orderCount: 2, peopleCount: 3)
                 )),
                 onRetry: {},
@@ -74,6 +76,26 @@ extension AppShellSnapshotTests {
             of: orderedList(.shared, sort: .own, ownPlaced: 2).dynamicTypeSize(.accessibility5),
             named: "Order-Mine-LargeText", size: CGSize(width: 390, height: 2400)
         )
+    }
+
+    func testOnlyTheOwnerCanOrderSnapshots() {
+        assertSnapshot(of: orderedList(.shared, canChange: false, keptByOwner: true), named: "Order-KeptByOwner")
+        assertSnapshot(
+            of: orderedList(.shared, canChange: false, keptByOwner: true).dynamicTypeSize(.accessibility5),
+            named: "Order-KeptByOwner-LargeText", size: CGSize(width: 390, height: 2400)
+        )
+        let half = CGSize(width: 390, height: 422)
+        assertSnapshot(of: WhoCanOrderView(onlyOwner: false) { _ in }, named: "Order-WhoCan", size: half)
+        assertSnapshot(
+            of: WhoCanOrderView(onlyOwner: true, errorMessage: "Your choice wasn’t saved. Please try again.") { _ in }
+                .preferredColorScheme(.dark),
+            named: "Order-WhoCan-NotSaved-Dark", size: half
+        )
+        assertSnapshot(
+            of: WhoCanOrderView(onlyOwner: true) { _ in }.dynamicTypeSize(.accessibility5),
+            named: "Order-WhoCan-LargeText", size: CGSize(width: 390, height: 1500)
+        )
+        assertSnapshot(of: OrderAudienceView(onlyOwnerCanChange: true) { _ in }, named: "Order-Question-OnlyOwner", size: half)
     }
 
     func testWhoIsThisOrderForSnapshots() {
