@@ -1,0 +1,50 @@
+{
+  "about": "What Help Me Order suggests and checks, for the iPhone app and the website. suggestions: shuffled holds the movies without a place in the random order the app put them in, and suggests the ones picked from it, in order. In theaters means the server says playing and the release date has come. Two weeks are 14 days, both ways and inclusive, and addedAt counts by its UTC day. checks: placed holds the order, first one first, oldestFirst the same movies by when they were placed, roughly the ones marked as close calls. Each answer saves both movies again, the one that ends up above first, so they become the newest and stop being roughly placed. asks: each pair, upper one first. order: what is left at the end.",
+  "today": "2026-12-28",
+  "movies": {
+    "a": {"releaseDate": null, "theaterStatus": null, "addedAt": "2026-10-01T05:00:00.000Z"},
+    "b": {"releaseDate": null, "theaterStatus": null, "addedAt": "2026-10-01T05:00:00.000Z"},
+    "c": {"releaseDate": null, "theaterStatus": null, "addedAt": "2026-10-01T05:00:00.000Z"},
+    "d": {"releaseDate": null, "theaterStatus": null, "addedAt": "2026-10-01T05:00:00.000Z"},
+    "e": {"releaseDate": null, "theaterStatus": null, "addedAt": "2026-10-01T05:00:00.000Z"},
+    "f": {"releaseDate": null, "theaterStatus": null, "addedAt": "2026-10-01T05:00:00.000Z"},
+    "g": {"releaseDate": null, "theaterStatus": null, "addedAt": "2026-10-01T05:00:00.000Z"},
+    "t": {"releaseDate": "2026-12-18", "theaterStatus": "playing", "addedAt": "2026-10-01T05:00:00.000Z"},
+    "u": {"releaseDate": "2026-12-18", "theaterStatus": "playing", "addedAt": "2026-10-01T05:00:00.000Z"},
+    "v": {"releaseDate": "2026-12-18", "theaterStatus": "playing", "addedAt": "2026-10-01T05:00:00.000Z"},
+    "s": {"releaseDate": "2027-01-11", "theaterStatus": "upcoming", "addedAt": "2026-10-01T05:00:00.000Z"},
+    "l": {"releaseDate": "2027-01-12", "theaterStatus": "upcoming", "addedAt": "2026-10-01T05:00:00.000Z"},
+    "p": {"releaseDate": "2027-02-05", "theaterStatus": "playing", "addedAt": "2026-10-01T05:00:00.000Z"},
+    "x": {"releaseDate": "2026-11-06", "theaterStatus": "left", "addedAt": "2026-10-01T05:00:00.000Z"},
+    "m": {"releaseDate": null, "theaterStatus": null, "addedAt": "2026-12-14T00:00:00.000Z"},
+    "n": {"releaseDate": null, "theaterStatus": null, "addedAt": "2026-12-14T00:00:00.000Z"},
+    "o": {"releaseDate": null, "theaterStatus": null, "addedAt": "2026-12-13T23:59:59.000Z"},
+    "w": {"releaseDate": "2026-12-28", "theaterStatus": "playing", "addedAt": "2026-12-27T05:00:00.000Z"}
+  },
+  "suggestions": [
+    {"shuffled": "", "suggests": ""},
+    {"shuffled": "ab", "suggests": "ab"},
+    {"shuffled": "abcdefg", "suggests": "abcde"},
+    {"shuffled": "gfedcba", "suggests": "gfedc"},
+    {"shuffled": "abtcudvn", "suggests": "tunab"},
+    {"shuffled": "tuvabc", "suggests": "tuvab"},
+    {"shuffled": "abcdes", "suggests": "sabcd"},
+    {"shuffled": "abcdelp", "suggests": "abcde"},
+    {"shuffled": "abcdex", "suggests": "abcde"},
+    {"shuffled": "abcdemn", "suggests": "mabcd"},
+    {"shuffled": "abcdeo", "suggests": "abcde"},
+    {"shuffled": "abcdewt", "suggests": "wtabc"},
+    {"shuffled": "abcdewn", "suggests": "wnabc"}
+  ],
+  "checks": [
+    {"placed": "ab", "oldestFirst": "ab", "roughly": "", "answers": ["keep"], "asks": ["ab"], "order": "ab"},
+    {"placed": "abc", "oldestFirst": "abc", "roughly": "", "answers": ["keep", "keep"], "asks": ["ab", "bc"], "order": "abc"},
+    {"placed": "abcdefgh", "oldestFirst": "abcdefgh", "roughly": "", "answers": ["keep", "keep", "keep", "keep", "keep"], "asks": ["ab", "cd", "ef", "gh", "bc"], "order": "abcdefgh"},
+    {"placed": "abcdefgh", "oldestFirst": "hgfedcba", "roughly": "", "answers": ["keep", "keep", "keep", "keep", "keep"], "asks": ["gh", "ef", "cd", "ab", "fg"], "order": "abcdefgh"},
+    {"placed": "abcdefgh", "oldestFirst": "abcdefgh", "roughly": "g", "answers": ["keep", "keep", "keep", "keep", "keep"], "asks": ["fg", "ab", "cd", "ef", "gh"], "order": "abcdefgh"},
+    {"placed": "abcdefgh", "oldestFirst": "abcdefgh", "roughly": "af", "answers": ["keep", "keep", "keep", "keep", "keep"], "asks": ["ef", "ab", "cd", "gh", "bc"], "order": "abcdefgh"},
+    {"placed": "abcdefgh", "oldestFirst": "hgfedcba", "roughly": "bcdefg", "answers": ["keep", "keep", "keep", "keep", "keep"], "asks": ["fg", "de", "bc", "gh", "ef"], "order": "abcdefgh"},
+    {"placed": "abcdef", "oldestFirst": "fbadce", "roughly": "", "answers": ["swap", "keep", "swap", "keep", "keep"], "asks": ["ab", "cd", "ef", "ac", "df"], "order": "bacdfe"},
+    {"placed": "abc", "oldestFirst": "abc", "roughly": "", "answers": ["swap", "keep"], "asks": ["ab", "ac"], "order": "bac"}
+  ]
+}
