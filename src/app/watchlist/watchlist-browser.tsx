@@ -1,40 +1,64 @@
+import { useEffect, useRef, useState } from 'react';
+
 import type { WatchlistItem, WatchlistKind } from '../../lib/watchlist';
+import { describeOrderChange, toOrderRows, type OrderChange } from '../../lib/watchlist/arrange';
 import {
   hasLeftTheaters,
   selectWatchlistItems,
   type WatchlistView,
 } from '../../lib/watchlist-view';
-import { Button, EmptyState, Select } from '../ui';
+import { Alert, Button, EmptyState, Select } from '../ui';
+import { ArrangeList } from './arrange-list';
+import type { ListOrderEditor } from './use-list-order';
 import { useLocalToday } from './use-local-today';
 import type { WatchedMoviesState } from './use-watched-movies';
 import { WatchedEmptyState, WatchlistMovies } from './watchlist-movies';
 
 /** The movies of one list, with its sort and filter. Goes inside a flush card. */
 export function WatchlistBrowser({
+  canArrange,
   isArranged,
+  isArranging,
   isRemoving,
   kind,
   listHref,
   onRemove,
+  onStartArranging,
+  onStopArranging,
   onViewChange,
+  order,
   showtimesEnabled,
   view,
   watched,
 }: {
-  /** Whether the list has an order of its own. */
+  /** Whether this person can change the list's order. */
+  canArrange: boolean;
   isArranged: boolean;
+  isArranging: boolean;
   isRemoving(item: WatchlistItem): boolean;
   kind: WatchlistKind;
   listHref: string;
   /** Leave out when the person cannot change the list. */
   onRemove?(item: WatchlistItem): void;
+  onStartArranging(): void;
+  onStopArranging(): void;
   onViewChange(view: WatchlistView): void;
+  order: ListOrderEditor;
   showtimesEnabled?: boolean;
   view: WatchlistView;
   watched: WatchedMoviesState;
 }) {
   const today = useLocalToday();
   const shownItems = watched.itemsFor(view.show);
+  const [announcement, setAnnouncement] = useState('');
+  const controlsRef = useRef<HTMLDivElement>(null);
+  const wasArranging = useRef(false);
+
+  // The button that ended it is gone, so the focus goes to what took its place.
+  useEffect(() => {
+    if (wasArranging.current && !isArranging) controlsRef.current?.focus({ preventScroll: true });
+    wasArranging.current = isArranging;
+  }, [isArranging]);
 
   if (shownItems.length === 0) {
     return <WatchedEmptyState className="border-t border-line" show={view.show} />;
@@ -54,6 +78,7 @@ export function WatchlistBrowser({
     );
   }
 
+  const orderName = kind === 'shared' ? 'List order' : 'Custom order';
   const visibleItems = selectWatchlistItems(shownItems, view, today);
   // The movies at the end that get a heading of their own.
   const lastItems = visibleItems.filter((item) => (
@@ -62,18 +87,56 @@ export function WatchlistBrowser({
   const currentItems = visibleItems.slice(0, visibleItems.length - lastItems.length);
   const movieListProps = { isRemoving, listHref, onRemove, showtimesEnabled, watched };
 
+  const orderMessages = (
+    <>
+      <p aria-live="polite" className="sr-only">{announcement}</p>
+      {order.error ? <Alert tone="error" className="mx-4 mb-4 sm:mx-6">{order.error}</Alert> : null}
+    </>
+  );
+
+  if (isArranging) {
+    const rows = toOrderRows(shownItems);
+
+    return (
+      <>
+        {orderMessages}
+        <ArrangeList
+          isArranged={isArranged}
+          isSaving={order.isSaving}
+          kind={kind}
+          onChange={(change: OrderChange) => {
+            setAnnouncement(describeOrderChange(rows, change));
+            order.change(change);
+            if (change.kind === 'clear') onStopArranging();
+          }}
+          onDone={onStopArranging}
+          onPlaceAll={() => {
+            setAnnouncement('Placed every movie, soonest first.');
+            order.placeAllSoonestFirst(today);
+          }}
+          rows={rows}
+        />
+      </>
+    );
+  }
+
   return (
     <>
-      <div className="flex flex-col gap-4 border-t border-line p-4 sm:px-6">
+      {orderMessages}
+      <div
+        ref={controlsRef}
+        tabIndex={-1}
+        role="group"
+        aria-label="Sort and filter"
+        className="flex flex-col gap-4 border-t border-line p-4 sm:px-6"
+      >
         <div className="grid gap-4 sm:grid-cols-2">
           <Select
             label="Sort movies"
             value={view.sort}
             onChange={(event) => onViewChange({ ...view, sort: event.target.value as WatchlistView['sort'] })}
           >
-            {isArranged ? (
-              <option value="custom">{kind === 'shared' ? 'List order' : 'Custom order'}</option>
-            ) : null}
+            {canArrange || isArranged ? <option value="custom">{orderName}</option> : null}
             <option value="added-newest">Date added: newest first</option>
             <option value="added-oldest">Date added: oldest first</option>
             <option value="release-soonest">Release date: soonest first</option>
@@ -93,6 +156,20 @@ export function WatchlistBrowser({
             <option value="released">Released</option>
           </Select>
         </div>
+        {view.sort === 'custom' && canArrange ? (
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+            <Button
+              className="w-full sm:w-auto"
+              disabled={view.filter !== 'all'}
+              onClick={onStartArranging}
+            >
+              Change order
+            </Button>
+            {view.filter !== 'all' ? (
+              <p className="text-sm text-muted">Choose All to move movies.</p>
+            ) : null}
+          </div>
+        ) : null}
       </div>
 
       {currentItems.length > 0 ? (

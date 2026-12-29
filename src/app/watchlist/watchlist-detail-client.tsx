@@ -4,7 +4,7 @@ import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 
 import type { ItemInList, WatchedMovies, WatchlistItem, WatchlistSummary } from '../../lib/watchlist';
-import type { WatchlistShow } from '../../lib/watchlist-view';
+import type { WatchlistShow, WatchlistView } from '../../lib/watchlist-view';
 import {
   Alert,
   Button,
@@ -14,6 +14,7 @@ import {
   PageHeader,
   TextField,
 } from '../ui';
+import { useListOrder } from './use-list-order';
 import { useWatchedMovies } from './use-watched-movies';
 import { useWatchlistView } from './use-watchlist-view';
 import { WatchlistBrowser } from './watchlist-browser';
@@ -27,12 +28,15 @@ const RENAME_ERROR_MESSAGE = 'We couldn’t rename the list. Try again.';
 const NAME_ERROR_MESSAGE = 'Enter a name of up to 80 characters.';
 
 export function WatchlistDetailClient({
+  canChangeOrder = false,
   initialItems,
   initialWatched = {},
   inviteHref,
   showtimesEnabled,
   watchlist,
 }: {
+  /** Whether this person can change the list's own order. */
+  canChangeOrder?: boolean;
   initialItems: ItemInList[];
   initialWatched?: WatchedMovies;
   /** Where the "Invite people" link goes. Only passed for the list's owner. */
@@ -41,7 +45,11 @@ export function WatchlistDetailClient({
   watchlist: WatchlistSummary;
 }) {
   const router = useRouter();
-  const [items, setItems] = useState(initialItems);
+  const [savedItems, setItems] = useState(initialItems);
+  const { shownItems: items, ...order } = useListOrder({
+    initialItems, items: savedItems, setItems, watchlistId: watchlist.id,
+  });
+  const isArranged = items.some((item) => item.listPlace);
   const [name, setName] = useState(watchlist.name);
   const [renameInput, setRenameInput] = useState(watchlist.name);
   const [isEditingName, setIsEditingName] = useState(false);
@@ -53,13 +61,21 @@ export function WatchlistDetailClient({
     {},
   );
 
-  const isArranged = items.some((item) => item.listPlace);
-  const { query: viewQuery, updateView, view } = useWatchlistView({ isArranged });
+  const {
+    isArranging, query: viewQuery, startArranging, stopArranging, updateView, view,
+  } = useWatchlistView({ canArrange: canChangeOrder, isArranged });
   const watched = useWatchedMovies({ initialWatched, items, watchlistId: watchlist.id });
 
   function showMovies(show: WatchlistShow) {
     watched.settle();
     updateView({ ...view, show });
+  }
+
+  function changeView(nextView: WatchlistView) {
+    // Choosing the list's order can open the rows for arranging, which have no
+    // place for what was just marked as watched.
+    if (nextView.sort === 'custom') watched.settle();
+    updateView(nextView);
   }
 
   const listHref = `/watchlist/${watchlist.id}${viewQuery ? `?${viewQuery}` : ''}`;
@@ -251,12 +267,20 @@ export function WatchlistDetailClient({
           }
         >
           <WatchlistBrowser
+            canArrange={canChangeOrder}
             isArranged={isArranged}
+            isArranging={isArranging}
             isRemoving={(item) => removingItemIds[item.id] ?? false}
             kind={watchlist.kind}
             listHref={listHref}
             onRemove={watchlist.canEdit ? (item) => void removeItem(item) : undefined}
-            onViewChange={updateView}
+            onStartArranging={() => {
+              watched.settle();
+              startArranging();
+            }}
+            onStopArranging={stopArranging}
+            onViewChange={changeView}
+            order={order}
             showtimesEnabled={showtimesEnabled}
             view={view}
             watched={watched}
