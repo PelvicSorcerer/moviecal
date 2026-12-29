@@ -1,8 +1,27 @@
 import { NextResponse, type NextRequest } from 'next/server';
 
+import type { CookieValueReader } from '../auth/cookies';
 import { authenticateApiRequest } from '../auth/session';
+import { hasE2EAuthenticatedSession } from '../e2e/fixtures';
+import { createE2EVotes } from '../e2e/watchlist-votes';
 import { createServerSupabaseClient } from '../supabase/server';
-import { answerVotes, createVoteRoutes } from './vote-routes';
+import type { VoteRepository } from '../watchlist-vote';
+import { answerVotes, createVoteRoutes, openVotes } from './vote-routes';
+
+interface Person {
+  accessToken: string;
+  userId: string;
+}
+
+/** `save` keeps what a browser test's vote became. For everyone else it does nothing. */
+function openWebVotes({ accessToken, userId }: Person, reader: CookieValueReader): {
+  repository: VoteRepository;
+  save(response: NextResponse): void;
+} {
+  return hasE2EAuthenticatedSession(reader)
+    ? createE2EVotes(reader, userId)
+    : { repository: openVotes(createServerSupabaseClient(accessToken)), save() {} };
+}
 
 /**
  * For the website: the person is whoever the session cookies belong to. Never takes a
@@ -15,7 +34,14 @@ export const webVoteRoutes = createVoteRoutes(async (request: NextRequest, opera
     return auth;
   }
 
-  const response = await answerVotes(createServerSupabaseClient(auth.accessToken), operation);
+  let save: ((response: NextResponse) => void) | undefined;
+  const response = await answerVotes(() => {
+    const votes = openWebVotes({ ...auth, userId: auth.user.id }, request.cookies);
+    save = votes.save;
+
+    return votes.repository;
+  }, operation);
+  save?.(response);
   auth.applyAuthCookies(response);
 
   return response;
