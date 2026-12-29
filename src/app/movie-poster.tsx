@@ -5,12 +5,14 @@ interface MoviePosterProps {
   title: string;
 }
 
+const WIDTHS = { large: 'w500', medium: 'w342', small: 'w154' };
+
 export function getMoviePosterUrl(
   posterPath: string | null,
-  size: 'small' | 'large' = 'small',
+  size: keyof typeof WIDTHS = 'small',
 ): string | null {
   return posterPath
-    ? `https://image.tmdb.org/t/p/${size === 'large' ? 'w500' : 'w154'}${posterPath}`
+    ? `https://image.tmdb.org/t/p/${WIDTHS[size]}${posterPath}`
     : null;
 }
 

@@ -21,6 +21,7 @@ import {
 } from '../../lib/watchlist-view';
 import { Alert, Button, EmptyState, Select } from '../ui';
 import { ArrangeList } from './arrange-list';
+import { HelpMeOrder } from './help-me-order';
 import { OrderQuestion } from './order-question';
 import type { ListOrderEditor } from './use-list-order';
 import { useLocalToday } from './use-local-today';
@@ -76,11 +77,23 @@ export function WatchlistBrowser({
   const shownItems = watched.itemsFor(view.show);
   const [announcement, setAnnouncement] = useState('');
   const controlsRef = useRef<HTMLDivElement>(null);
-  const [wantsNewOrder, setWantsNewOrder] = useState(false);
+  /** What the question "Who is this order for?" was asked for, while it is on screen. */
+  const [asksFor, setAsksFor] = useState<'arranging' | 'help' | null>(null);
+  /** The order that Help me order is working on. */
+  const [helping, setHelping] = useState<ChangeableOrder | null>(null);
   const startable = ordersToStart(orders);
+  const changeable = (['list', 'own'] as const).filter((candidate) => orders[candidate].canChange);
+
+  // Otherwise they would be there again on the way back from Watched.
+  if (view.show !== 'to-watch' && (asksFor || helping)) {
+    setAsksFor(null);
+    setHelping(null);
+  }
+
   // With one possible answer there is nothing to ask.
-  const isAsking = wantsNewOrder && startable.length > 1 && !arranging && view.show === 'to-watch';
-  const hidesControls = arranging !== null || isAsking;
+  const isAsking = asksFor !== null && !arranging
+    && (asksFor === 'help' ? changeable : startable).length > 1;
+  const hidesControls = arranging !== null || helping !== null || isAsking;
   const hadNoControls = useRef(false);
 
   // The button that ended it is gone, so the focus goes to what took its place.
@@ -90,15 +103,23 @@ export function WatchlistBrowser({
   }, [hidesControls]);
 
   function startArranging(next: ChangeableOrder) {
-    setWantsNewOrder(false);
+    setAsksFor(null);
     onStartArranging(next);
+  }
+
+  function startHelping(next: ChangeableOrder) {
+    // It has no place for what was just marked as watched.
+    watched.settle();
+    setAsksFor(null);
+    if (arranging) onStopArranging();
+    setHelping(next);
   }
 
   function chooseSort(value: string) {
     if (value !== NEW_ORDER) {
       onViewChange({ ...view, sort: value as WatchlistView['sort'] });
     } else if (startable.length > 1) {
-      setWantsNewOrder(true);
+      setAsksFor('arranging');
     } else {
       startArranging(startable[0]);
     }
@@ -126,6 +147,11 @@ export function WatchlistBrowser({
   const changeableOrder = shownOrder && shownOrder !== 'everyones' && orders[shownOrder].canChange
     ? shownOrder : null;
   const visibleItems = selectWatchlistItems(shownItems, view, today);
+  // The order on screen, or else the ones to choose from.
+  const helpable = changeableOrder ? [changeableOrder] : changeable;
+  const offersHelp = helpable.some((candidate) => (
+    shownItems.some((item) => !watched.watchedAt(item) && !isPlacedIn(item, candidate))
+  ));
   // The movies at the end that get a heading of their own.
   const lastItems = visibleItems.filter((item) => (
     shownOrder ? !isPlacedIn(item, shownOrder) : view.sort === 'release-soonest' && hasLeftTheaters(item)
@@ -139,6 +165,33 @@ export function WatchlistBrowser({
       {order.error ? <Alert tone="error" className="mx-4 mb-4 sm:mx-6">{order.error}</Alert> : null}
     </>
   );
+
+  if (helping) {
+    return (
+      <>
+        {orderMessages}
+        <HelpMeOrder
+          canChange={orders[helping].canChange}
+          editor={order}
+          isToWatch={(item) => !watched.watchedAt(item)}
+          items={shownItems}
+          kind={kind}
+          onClose={({ isSaving, placedCount }) => {
+            setHelping(null);
+            if (placedCount > 0) {
+              setAnnouncement(`Placed ${placedCount} ${placedCount === 1 ? 'movie' : 'movies'}.`);
+            }
+            // Shows the order that was worked out, also when the person stopped halfway.
+            if ((placedCount > 0 || isSaving) && orders[helping].arranged) {
+              onViewChange({ filter: 'all', show: 'to-watch', sort: SORT_FOR_ORDER[helping] });
+            }
+          }}
+          onlyOwnerCanChangeOrder={onlyOwnerCanChangeOrder}
+          order={helping}
+        />
+      </>
+    );
+  }
 
   if (arranging) {
     const rows = toOrderRows(shownItems, arranging);
@@ -156,6 +209,7 @@ export function WatchlistBrowser({
             if (change.kind === 'clear') onStopArranging();
           }}
           onDone={onStopArranging}
+          onHelp={() => startHelping(arranging)}
           onPlaceAll={() => {
             setAnnouncement('Placed every movie, soonest first.');
             order.placeAllSoonestFirst(today, arranging);
@@ -172,8 +226,8 @@ export function WatchlistBrowser({
       {orderMessages}
       {isAsking ? (
         <OrderQuestion
-          onCancel={() => setWantsNewOrder(false)}
-          onChoose={startArranging}
+          onCancel={() => setAsksFor(null)}
+          onChoose={asksFor === 'help' ? startHelping : startArranging}
           onlyOwnerCanChangeOrder={onlyOwnerCanChangeOrder}
         />
       ) : (
@@ -218,15 +272,26 @@ export function WatchlistBrowser({
               <option value="released">Released</option>
             </Select>
           </div>
-          {changeableOrder ? (
+          {changeableOrder || offersHelp ? (
             <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-              <Button
-                className="w-full sm:w-auto"
-                disabled={view.filter !== 'all'}
-                onClick={() => onStartArranging(changeableOrder)}
-              >
-                Change order
-              </Button>
+              {changeableOrder ? (
+                <Button
+                  className="w-full sm:w-auto"
+                  disabled={view.filter !== 'all'}
+                  onClick={() => onStartArranging(changeableOrder)}
+                >
+                  Change order
+                </Button>
+              ) : null}
+              {offersHelp ? (
+                <Button
+                  className="w-full sm:w-auto"
+                  disabled={view.filter !== 'all'}
+                  onClick={() => (helpable.length > 1 ? setAsksFor('help') : startHelping(helpable[0]))}
+                >
+                  Help me order
+                </Button>
+              ) : null}
               {view.filter !== 'all' ? (
                 <p className="text-sm text-muted">Choose All to move movies.</p>
               ) : null}

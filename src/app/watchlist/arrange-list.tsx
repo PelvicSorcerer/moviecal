@@ -109,6 +109,7 @@ export function ArrangeList({
   kind,
   onChange,
   onDone,
+  onHelp,
   onPlaceAll,
   order,
   rows,
@@ -119,6 +120,7 @@ export function ArrangeList({
   kind: WatchlistKind;
   onChange(change: OrderChange): void;
   onDone(): void;
+  onHelp(): void;
   onPlaceAll(): void;
   order: ChangeableOrder;
   rows: OrderRows;
@@ -190,6 +192,7 @@ export function ArrangeList({
                       {isArranged ? null : (
                         <Button onClick={onPlaceAll}>Start with all, soonest first</Button>
                       )}
+                      <Button variant="quiet" onClick={onHelp}>Help me order</Button>
                     </div>
                   ) : null}
                   <h4 className="text-sm font-semibold text-muted">Not placed yet</h4>
