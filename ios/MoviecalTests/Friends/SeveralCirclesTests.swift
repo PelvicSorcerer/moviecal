@@ -35,7 +35,7 @@ final class SeveralCirclesTests: XCTestCase {
     func testLoadsThemInTheOrderJoined() async {
         let viewModel = await loaded()
         XCTAssertEqual(names(viewModel), ["Friday Crew", "Family"])
-        XCTAssertEqual(viewModel.circle?.id, "c1", "Movies, lists and plans go by the first")
+        XCTAssertEqual(viewModel.circle?.id, "c1", "Movies and lists go by the first")
         XCTAssertEqual(viewModel.shared.membership, "id-Ana")
     }
 

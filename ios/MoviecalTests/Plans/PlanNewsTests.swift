@@ -23,7 +23,7 @@ final class PlanNewsTests: XCTestCase {
 
     private func launch(as membership: String = "Ana") async -> MoviePlans {
         let plans = MoviePlans(apiClient: FakeImportServer.makeClient(), defaults: defaults)
-        plans.circleChanged(to: membership)
+        plans.circlesChanged(to: ["c1": membership])
         await plans.firstLoad?.value
         return plans
     }

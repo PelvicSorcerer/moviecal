@@ -30,13 +30,17 @@ final class PlanNotificationOpenerTests: XCTestCase {
         defaults.removePersistentDomain(forName: suite)
     }
 
+    private var circle = #"{ "id": "c1", "name": "Friday Crew" }"#
+    private var you = "id-Ana"
+
     /// What the server has: a plan for this movie, or none.
     private func serve(title: String?) {
         let plan = title.map {
             """
-            { "id": "\(Self.planId)", "canManage": false, "isOver": false, "credits": [], "times": [],
+            { "id": "\(Self.planId)", "circle": \(circle), "canManage": false, "isOver": false, "credits": [],
+              "times": [],
               "movie": { "id": 1, "tmdbId": 1, "title": "\($0)" },
-              "people": [{ "id": "id-Ana", "name": "Ana", "isYou": true, "answer": "none" }] }
+              "people": [{ "id": "\(you)", "name": "Ana", "isYou": true, "answer": "none" }] }
             """
         }
         server.refusals["GET /plans"] = (200, #"{ "plans": [\#(plan ?? "")] }"#)
@@ -106,6 +110,30 @@ final class PlanNotificationOpenerTests: XCTestCase {
         server.members = ["Sam", "Ana"]
         await tap(notice("started"))
         XCTAssertEqual(shownTitle, "Heat")
+    }
+
+    /// A tap that starts the app, before any circle is known.
+    func testATapFindsAPlanInTheSecondCircle() async {
+        server.circles.append(.init(id: "c2", name: "Family", you: "Mum", members: ["Mum", "Jo"]))
+        (circle, you) = (#"{ "id": "c2", "name": "Family" }"#, "c2-Mum")
+        serve(title: "Heat")
+        opener.tapped(notice("started"))
+        opener.accountChanged(to: UUID())
+        await opener.lastRead?.value
+        XCTAssertEqual(navigator.planToOpen, Self.planId)
+        XCTAssertEqual(friends.plans.plan(Self.planId)?.circle.name, "Family")
+        XCTAssertNil(friends.planRead)
+    }
+
+    func testOneThatArrivesFromACircleJoinedOnAnotherPhoneShowsItsPlan() async {
+        await signIn()
+        server.circles.append(.init(id: "c2", name: "Family", you: "Mum", members: ["Mum", "Jo"]))
+        (circle, you) = (#"{ "id": "c2", "name": "Family" }"#, "c2-Mum")
+        serve(title: "Heat 2")
+        XCTAssertTrue(opener.arrived(notice("started")))
+        await opener.lastRead?.value
+        XCTAssertEqual(shownTitle, "Heat 2")
+        XCTAssertEqual(friends.circles.count, 2)
     }
 
     func testATapThatCannotReadThePlanSaysSoUnlessItIsKnown() async {
