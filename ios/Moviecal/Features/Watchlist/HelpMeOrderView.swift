@@ -46,7 +46,7 @@ struct HelpMeOrderView: View {
 
     @ViewBuilder private var content: some View {
         switch helper.step {
-        case .whoFor: 
+        case .whoFor:
             OrderAudienceChoices(onlyOwnerCanChange: helper.detail.onlyOwnerCanChangeOrder) { helper.choose($0) }
         case .picking: OrderPickingView(helper: helper)
         case .asking(let questions): question(questions, isWorking: false)
