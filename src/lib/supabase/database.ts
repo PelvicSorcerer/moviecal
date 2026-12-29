@@ -33,6 +33,18 @@ export type WatchlistVote = {
 };
 export type WatchlistVoteAnswer = 'yes' | 'fine' | 'no';
 
+/** What read_everyones_list_order returns. */
+export type EveryonesListOrder = {
+  /** The movies at least one person placed, in everyone's order. */
+  item_ids: string[];
+  /** The rest, which come after them. Longest on the list first. */
+  not_placed_item_ids: string[];
+  /** How many people's orders it is made from. */
+  order_count: number;
+  /** How many people are on the list. */
+  people_count: number;
+};
+
 export interface Database {
   public: {
     Tables: {
@@ -406,6 +418,20 @@ export interface Database {
         Update: never;
         Relationships: [];
       };
+      watchlist_own_places: {
+        // Private: row level security gives a person only their own.
+        Row: {
+          item_id: string;
+          placed_at: string;
+          placed_roughly: boolean;
+          position: number;
+          user_id: string;
+          watchlist_id: string;
+        };
+        Insert: never;
+        Update: never;
+        Relationships: [];
+      };
       watchlist_picks: {
         Row: { item_id: string; picked_at: string; picked_by: string | null; watchlist_id: string };
         Insert: never;
@@ -485,6 +511,37 @@ export interface Database {
           target_watchlist_id: string;
         };
         Returns: undefined;
+      };
+      place_own_watchlist_item: {
+        Args: {
+          after_item_id: string | null;
+          roughly?: boolean;
+          target_item_id: string;
+          target_watchlist_id: string;
+        };
+        Returns: undefined;
+      };
+      place_own_watchlist_items_last: {
+        Args: {
+          target_item_ids: string[];
+          target_watchlist_id: string;
+        };
+        Returns: number;
+      };
+      unplace_own_watchlist_item: {
+        Args: {
+          target_item_id: string;
+          target_watchlist_id: string;
+        };
+        Returns: undefined;
+      };
+      clear_own_list_order: {
+        Args: { target_watchlist_id: string };
+        Returns: undefined;
+      };
+      read_everyones_list_order: {
+        Args: { target_watchlist_id: string };
+        Returns: EveryonesListOrder | null;
       };
       set_watchlist_member_name: {
         Args: { member_name: string; target_watchlist_id: string };
