@@ -18,21 +18,25 @@ extension AppShellSnapshotTests {
     }
 
     /// One movie of each kind, in the order the server gives them.
-    private static let shared: [SharedMovie] = [
+    private static let shared: [MovieInCommon] = [
         ("Arrival", "2016-11-11", ["Leo"]),
         ("Paddington 2", "2018-01-12", ["Priya"]),
         ("Dune: Part Three", "2026-12-18", ["Sam", "Priya", "Leo", "Nina"]),
         ("Sonic the Hedgehog 4", "2027-03-19", ["Sam", "Nina"]),
     ].enumerated().map { id, movie in
-        SharedMovie(
+        MovieInCommon(
             movie: Movie(id: id, tmdbId: id, title: movie.0, releaseDate: movie.1, posterPath: nil, overview: nil,
                          showtimesDates: ShowtimesFixtures.dates(movie.1)),
-            memberIds: movie.2
+            circles: [.init(circleId: "c1", memberIds: movie.2, alreadyKnown: false)]
         )
     }
 
+    private static let family = FriendCircle(id: "c2", name: "Family", isInCharge: false, members: [
+        .init(id: "Jo", name: "Jo", isYou: false), .init(id: "Me", name: "Adam", isYou: true),
+    ])
+
     private func tab(
-        _ state: FriendsViewModel.State, notice: String? = nil, shared: [SharedMovie]? = [], failed: Bool = false,
+        _ state: FriendsViewModel.State, notice: String? = nil, shared: [MovieInCommon]? = [], failed: Bool = false,
         asks: Bool = false, hasListsOff: Bool = false
     ) -> some View {
         NavigationStack {
@@ -65,13 +69,27 @@ extension AppShellSnapshotTests {
     }
 
     func testSeveralCirclesSnapshots() {
-        let family = FriendCircle(id: "c2", name: "Family", isInCharge: false, members: [
-            .init(id: "Jo", name: "Jo", isYou: false), .init(id: "Me", name: "Adam", isYou: true),
-        ])
-        let several = tab(.inCircles([circle(you: "Adam"), family]), notice: "Family: Your invite link is ready.")
+        let several = tab(.inCircles([circle(you: "Adam"), Self.family]), notice: "Family: Your invite link is ready.")
         assertSnapshot(of: several, named: "Friends-SeveralCircles")
         assertSnapshot(
             of: several.dynamicTypeSize(.accessibility5), named: "Friends-SeveralCircles-LargeText", size: Self.tall
+        )
+    }
+
+    func testMoviesInSeveralCirclesSnapshots() {
+        let bookClub = FriendCircle(id: "c3", name: "Book Club", isInCharge: true, members: [
+            .init(id: "Alone", name: "Adam", isYou: true),
+        ])
+        let movies = Self.shared.enumerated().map { index, movie in
+            let family = MovieInCommon.Circle(circleId: "c2", memberIds: ["Jo"], alreadyKnown: false)
+            // One in the first circle only, one in the second only, and two in both.
+            return MovieInCommon(movie: movie.movie, circles: index == 0 ? movie.circles : index == 1 ? [family] : movie.circles + [family])
+        }
+        let state = FriendsViewModel.State.inCircles([circle(you: "Adam"), Self.family, bookClub])
+        let several = tab(state, shared: movies)
+        assertSnapshot(of: several, named: "Friends-Movies-SeveralCircles", size: CGSize(width: 390, height: 1250))
+        assertSnapshot(
+            of: several.dynamicTypeSize(.accessibility5), named: "Friends-Movies-SeveralCircles-LargeText", size: Self.tallest
         )
     }
 

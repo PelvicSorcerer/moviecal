@@ -141,7 +141,7 @@ struct FriendsContentView: View {
     let state: FriendsViewModel.State
     var notice: String?
     var errorMessage: String?
-    var shared: [SharedMovie]?
+    var shared: [MovieInCommon]?
     var newIds: Set<Int> = []
     var sharedFailed = false
     var asksForLists = false
@@ -199,15 +199,12 @@ struct FriendsContentView: View {
                     },
                     loadFailed: plansFailed, onOpen: onPlan, onRetry: onRetry
                 )
-                // Still only the first circle's (MOV-699).
-                if let first = circles.first {
-                    SharedMoviesSection(
-                        circle: first, movies: shared, newIds: newIds, loadFailed: sharedFailed,
-                        // The question above leads there too.
-                        offersLists: hasListsOff && !asksForLists, today: today,
-                        onInvite: { onInvite(first.id) }, onLists: onLists, onOpen: onMovie, onRetry: onRetry
-                    )
-                }
+                SharedMoviesSection(
+                    circles: circles, movies: shared, newIds: newIds, loadFailed: sharedFailed,
+                    // Still only the first circle's (MOV-699). The question above leads there too.
+                    circlesWithListsOff: hasListsOff && !asksForLists ? Set(circles.prefix(1).map(\.id)) : [], today: today,
+                    onInvite: onInvite, onLists: { _ in onLists() }, onOpen: onMovie, onRetry: onRetry
+                )
             }
         }
     }

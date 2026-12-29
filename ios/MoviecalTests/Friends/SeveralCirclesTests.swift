@@ -35,8 +35,8 @@ final class SeveralCirclesTests: XCTestCase {
     func testLoadsThemInTheOrderJoined() async {
         let viewModel = await loaded()
         XCTAssertEqual(names(viewModel), ["Friday Crew", "Family"])
-        XCTAssertEqual(viewModel.circle?.id, "c1", "Movies and lists go by the first")
-        XCTAssertEqual(viewModel.shared.membership, "id-Ana")
+        XCTAssertEqual(viewModel.circle?.id, "c1")
+        XCTAssertEqual(viewModel.shared.memberships, ["c1": "id-Ana", "c2": "c2-Mum"])
     }
 
     func testChangesReachOnlyTheirCircle() async throws {
@@ -53,7 +53,7 @@ final class SeveralCirclesTests: XCTestCase {
         XCTAssertEqual(viewModel.circle("c2")?.members.map(\.name), ["Anna", "Jo"])
         XCTAssertEqual(viewModel.circle("c1"), first)
         XCTAssertEqual(server.circles[0].members, ["Ana", "Sam"])
-        XCTAssertFalse(server.requests.contains { $0.contains("c1") })
+        XCTAssertFalse(server.requests.contains { !$0.hasPrefix("GET") && $0.contains("c1") })
     }
 
     func testALinkBelongsToOneCircle() async throws {
@@ -102,7 +102,8 @@ final class SeveralCirclesTests: XCTestCase {
         XCTAssertEqual(names(viewModel), ["Family"])
         XCTAssertEqual(viewModel.notice, "You left Friday Crew.")
         XCTAssertEqual(viewModel.notice(in: "c2"), "You left Friday Crew.")
-        XCTAssertEqual(viewModel.shared.membership, "c2-Mum", "The next one is now the first")
+        XCTAssertEqual(viewModel.circle?.id, "c2", "The next one is now the first")
+        XCTAssertEqual(viewModel.shared.memberships, ["c2": "c2-Mum"])
 
         await viewModel.leave("c2")
         XCTAssertEqual(viewModel.state, .noCircle)
