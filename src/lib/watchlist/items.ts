@@ -11,6 +11,7 @@ import {
 import type {
   AddWatchlistItemResult,
   AuthorizedWatchlistAccess,
+  ListedWatchlistItem,
   WatchlistDetail,
   WatchlistItem,
   WatchlistMovie,
@@ -89,6 +90,15 @@ export function mapWatchlistRow(row: WatchlistRow): WatchlistItem {
   return { id: row.id, addedAt: row.added_at, movie: mapWatchlistMovieRow(row.movie) };
 }
 
+function mapListedWatchlistRow(row: WatchlistRow): ListedWatchlistItem {
+  return {
+    ...mapWatchlistRow(row),
+    listPlace: typeof row.position === 'number' && row.placed_at
+      ? { placedAt: row.placed_at, position: row.position, roughly: row.placed_roughly ?? false }
+      : null,
+  };
+}
+
 export async function requireWatchlistAccess(args: {
   actorUserId: string;
   repository: WatchlistRepository;
@@ -140,13 +150,16 @@ export async function getWatchlistDetail(args: {
     repository: args.repository,
     watchlistId: args.watchlistId,
   });
-  const rows = await args.repository.listItemsForWatchlist(
-    watchlistAccess.watchlist.id,
-  );
+  const [rows, canChange] = await Promise.all([
+    args.repository.listItemsForWatchlist(watchlistAccess.watchlist.id),
+    args.repository.canChangeListOrder(watchlistAccess.watchlist.id),
+  ]);
+  const items = rows.map(mapListedWatchlistRow);
 
   return {
     watchlist: watchlistAccess.watchlist,
-    items: rows.map(mapWatchlistRow),
+    listOrder: { arranged: items.some((item) => item.listPlace !== null), canChange },
+    items,
   };
 }
 

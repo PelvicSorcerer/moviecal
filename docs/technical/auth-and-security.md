@@ -125,6 +125,8 @@ The question about a new account, and creating or connecting one, are the same c
 ### The order of a list
 
 - Whoever can edit a list can change its order (MOV-706), only through the database functions in `docs/technical/data-model.md`. `authenticated` can't write `position`, `placed_at` or `placed_roughly` directly. Server code must call them with the person's own client, so that `can_change_list_order()` decides.
+- The server does so in `src/lib/supabase/watchlist/list-order.ts` (MOV-707). It makes no check of its own before a change, and looks up whether the person is on the list only after a refusal, to answer `403` to a member and the same `404` to an outsider as for an unknown list. The `/api/v1` routes take only a bearer token and the website's only its session cookie.
+- Everyone who can open a list can read its order. Nothing says who placed a movie.
 
 ## Invite links
 

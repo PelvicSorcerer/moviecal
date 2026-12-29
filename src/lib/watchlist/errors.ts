@@ -28,6 +28,17 @@ export class WatchlistAccessError extends Error {
   }
 }
 
+/** The list's order isn't what the client thinks it is. It should read the list again. */
+export class WatchlistOrderChangedError extends Error {
+  readonly code = 'after_item_not_placed';
+  readonly status = 409;
+
+  constructor() {
+    super('The movie to go after is no longer in the list’s order.');
+    this.name = 'WatchlistOrderChangedError';
+  }
+}
+
 export class WatchlistDataError extends Error {
   readonly status = 500;
 
