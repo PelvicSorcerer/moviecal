@@ -123,7 +123,8 @@ The question about a new account, and creating or connecting one, are the same c
 - People on a list see each other's membership id and chosen name, never an account id or email. The rules are in `docs/technical/data-model.md`.
 - `/api/v1/watchlists/{id}/people`, `/one-phone-vote` and `/pick` (MOV-715), and the website's routes of the same name under `/api/watchlist/shared/[watchlistId]`, are one set of handlers (`src/lib/api/vote-routes.ts`). The first take the person from the bearer token only, and the others from the session cookies only.
   - `/vote` and what is under it (MOV-745) are more of the same handlers.
-  - Names, votes and picks are read and changed with the person's own client, so the database decides. The service role is used only once the person was found to be on the list: for its movies, and for which of them anyone voting has watched.
+  - Names, votes and picks are read and changed with the person's own client, so the database decides. The service role is used only once the person was found to be on the list: for its movies and its own order, and for which movies anyone voting has watched.
+  - Votes go by everyone's order or the list's (MOV-720), both of which every member can read anyway. They never read anyone's own order, not even the caller's.
   - Which movies were watched, and by whom, is never returned. Leaving them out of what is offered can still tell others on the list, who choose who is asked. The privacy page says so.
   - Database errors there are not logged, because they can contain a name. Answers are sent in a body only, never in a path or query string.
 
@@ -194,6 +195,7 @@ The question about a new account, and creating or connecting one, are the same c
 - The rows go when the app turns notifications off or signs out, with the account, and when Apple says that the phone can't be reached any more.
 - **Sending** (MOV-662, `src/lib/notifications`) happens after the request about a plan has been answered. It uses the service role and looks people up at that moment, so someone who has left the circle gets nothing.
 - What leaves for Apple: the device token, the plan's id, the kind of change, and the text, with the name of the friend who did it, the movie and the picked time. Never the theater, the circle's name, who else is in the plan, an email address, or an account or member id.
+- **Tonight's vote** (MOV-719) is sent the same way, to people who are still on the list, while the vote is open. What leaves for Apple: the device token, the ids of the vote and the list, the kind of news, and the text, with the list's name and the name of who started. Never an answer, a movie, the result, or who finished or asked for more movies, because that could hint at who said no. The code that sends is given none of these.
 - Requests to Apple are signed with `APPLE_PUSH_PRIVATE_KEY`, as a token used for 40 minutes. The key, that token, device tokens and the text are never logged; for a refused notification, only the status and Apple's short reason are.
 
 ## Calendar tokens

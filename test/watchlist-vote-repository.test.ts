@@ -15,6 +15,26 @@ function repositoryWith(...codes: Array<string | null>) {
   };
 }
 
+type Items = Array<{ id: string; movie_id: number; position: number | null }>;
+
+/** `items` come as the database gives them: by position, those without one last. */
+async function readPlaces(everyones: string[] | null, items: Items) {
+  const query = { eq: () => query, order: async () => ({ data: items, error: null }), select: () => query };
+  const rpc = vi.fn().mockResolvedValue({
+    data: everyones && { item_ids: everyones, not_placed_item_ids: [], order_count: 2, people_count: 3 },
+    error: null,
+  });
+  const from = vi.fn(() => query);
+  const places = await createSupabaseVoteRepository({
+    adminClient: { from } as never, userClient: { rpc } as never,
+  }).listPlaces('list');
+  // Nobody's own order is read, not even the caller's.
+  expect(rpc.mock.calls).toEqual([['read_everyones_list_order', { target_watchlist_id: 'list' }]]);
+  expect(from.mock.calls).toEqual([['watchlist_items']]);
+
+  return Object.fromEntries(places);
+}
+
 describe('the vote repository', () => {
   const log = vi.spyOn(console, 'error');
   afterEach(() => expect(log).not.toHaveBeenCalled());
@@ -47,6 +67,18 @@ describe('the vote repository', () => {
     expect(rpc).toHaveBeenCalledTimes(3);
     await expect(repositoryWith('55P03', '55P03', '55P03').votes.finish('vote'))
       .rejects.toMatchObject({ code: 'try_again', status: 503 });
+  });
+
+  it('gives places in everyone’s order, else the list’s, counted from 1', async () => {
+    const items = [
+      { id: 'b', movie_id: 2, position: 4 }, { id: 'a', movie_id: 1, position: 9 },
+      { id: 'c', movie_id: 3, position: null },
+    ];
+    const everyone = (position: number) => ({ order: 'everyone', position });
+    const list = (position: number) => ({ order: 'list', position });
+    expect(await readPlaces(['c', 'a'], items)).toEqual({ 1: everyone(2), 3: everyone(1) });
+    expect(await readPlaces(null, items)).toEqual({ 1: list(2), 2: list(1) });
+    expect(await readPlaces(null, [items[2]])).toEqual({});
   });
 
   it('hides any other error', async () => {

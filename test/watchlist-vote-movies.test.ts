@@ -1,4 +1,4 @@
-/** MOV-715: which movies a vote offers. MOV-745: how its result is ranked. */
+/** MOV-715: which movies a vote offers. MOV-745: how its result is ranked. MOV-720: by the list's orders. */
 import { describe, expect, it } from 'vitest';
 
 import { chooseMovies, rankMovies, toOfferedMovie } from '../src/lib/watchlist-vote/movies';
@@ -9,15 +9,34 @@ import { daysAgo, votableMovie } from './support/mocks/votes-world';
 const items = (...movies: WatchlistMovieRow[]) => movies.map((movie, index) => ({
   added_at: `2026-01-${10 + index}T00:00:00+00:00`, id: `item-${index}`, movie,
 })).reverse();
-const choose = (movies: WatchlistMovieRow[], watched: number[] = [], offered: number[] = []) =>
+/** The first of these is first in the list's order. */
+const placesOf = (...ids: number[]) =>
+  new Map(ids.map((id, index) => [id, { order: 'list', position: index + 1 }] as const));
+const choose = (
+  movies: WatchlistMovieRow[], watched: number[] = [], offered: number[] = [], placed: number[] = [],
+) =>
   chooseMovies({
-    items: items(...movies), offeredTmdbIds: new Set(offered), watchedMovieIds: new Set(watched),
+    items: items(...movies),
+    offeredTmdbIds: new Set(offered),
+    places: placesOf(...placed),
+    watchedMovieIds: new Set(watched),
   }).map(({ id }) => id);
 const old = (...ids: number[]) => ids.map((id) => votableMovie(id));
 
 describe('choosing movies for a vote', () => {
   it('offers eight, the longest on the list first', () => {
     expect(choose(old(5, 3, 9, 1, 7, 2, 8, 4, 6, 10))).toEqual([5, 3, 9, 1, 7, 2, 8, 4]);
+  });
+
+  it('goes by the order people made, then the longest on the list', () => {
+    const movies = old(5, 3, 9, 1, 7, 2, 8, 4, 6, 10);
+    expect(choose(movies, [], [], [10, 4, 6])).toEqual([10, 4, 6, 5, 3, 9, 1, 7]);
+    expect(choose(movies, [], [], [10, 9, 8, 7, 6, 5, 4, 3, 2, 1])).toEqual([10, 9, 8, 7, 6, 5, 4, 3]);
+  });
+
+  it('offers no movie because of its place alone, and goes on with the next', () => {
+    expect(choose([...old(1, 2, 3, 4), votableMovie(5, '2999-01-01')], [4], [603], [5, 4, 3, 2]))
+      .toEqual([2, 1]);
   });
 
   it('goes by the moment a movie was added, however it is written', () => {
@@ -28,6 +47,7 @@ describe('choosing movies for a vote', () => {
         { added_at: '2026-01-01T02:00:00+02:00', id: 'b', movie: first },
       ],
       offeredTmdbIds: new Set(),
+      places: new Map(),
       watchedMovieIds: new Set(),
     }).map(({ id }) => id)).toEqual([1, 2]);
   });
@@ -57,11 +77,16 @@ describe('choosing movies for a vote', () => {
   });
 
   it('gives the running time and genres when they are known', () => {
-    expect(toOfferedMovie(votableMovie(1))).toMatchObject({
+    expect(toOfferedMovie(votableMovie(1), new Map())).toMatchObject({
       genres: ['Drama'], movie: { id: 1, tmdbId: 601 }, place: null, runtimeMinutes: 91,
     });
-    expect(toOfferedMovie({ ...votableMovie(1), raw_json: null }))
+    expect(toOfferedMovie({ ...votableMovie(1), raw_json: null }, new Map()))
       .toMatchObject({ genres: [], runtimeMinutes: null });
+  });
+
+  it('says where a movie is in the order, when somebody placed it', () => {
+    expect(toOfferedMovie(votableMovie(1), placesOf(2, 1)).place).toEqual({ order: 'list', position: 2 });
+    expect(toOfferedMovie(votableMovie(3), placesOf(2, 1)).place).toBeNull();
   });
 });
 

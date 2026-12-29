@@ -271,6 +271,7 @@ final class SiriLibraryTests: XCTestCase {
         for call in [
             "GET watchlists", "PUT watchlists/h/items/1/watched", "POST watchlists/h/invite",
             "DELETE watchlists/h/members/m", "POST invites/preview", "POST calendar-token",
+            "PUT watchlists/h/items/1/place", "DELETE watchlists/h/order",
         ] { XCTAssertFalse(changes(call), call) }
         XCTAssertFalse(changes("POST watchlists", 500))
     }

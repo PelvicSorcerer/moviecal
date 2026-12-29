@@ -1,14 +1,18 @@
-/** MOV-715: names, movies for a vote on one phone, tonight's vote (MOV-745) and tonight's pick, on /api/v1 and on the website's routes. */
+/** MOV-715: names, movies for a vote on one phone, tonight's vote (MOV-745), who is told about it (MOV-719) and tonight's pick, on /api/v1 and on the website's routes. */
 import { NextRequest } from 'next/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { LIST, createVotesWorld, votableMovie } from './support/mocks/votes-world';
 
 const mocks = vi.hoisted(() => ({
+  after: vi.fn(),
+  sendVoteNews: vi.fn(),
   createSupabaseVoteRepository: vi.fn(),
   resolveAuthTokensWithClient: vi.fn(),
 }));
 
+vi.mock('next/server', async (load) => ({ ...await load<object>(), after: mocks.after }));
+vi.mock('../src/lib/notifications/send-vote-news', () => ({ sendVoteNews: mocks.sendVoteNews }));
 vi.mock('../src/lib/auth/identity', () => ({
   resolveAuthTokensWithClient: mocks.resolveAuthTokensWithClient,
 }));
@@ -283,6 +287,71 @@ describe.each<Surface>(['v1', 'web'])('voting together on the %s routes', (curre
     expect((await call(ANA, 'vote')).body.vote.result.movies[0].tmdbId).toBe(609);
   });
 
+  /** What is sent after the answers so far, as who hears what. */
+  async function told() {
+    // Nothing is sent before the request has been answered.
+    expect(mocks.sendVoteNews).not.toHaveBeenCalled();
+    for (const [send] of mocks.after.mock.calls.splice(0)) await send();
+    const news = mocks.sendVoteNews.mock.calls.splice(0).map(([sent]) => sent);
+    // No answer, movie or result is even passed on.
+    for (const sent of news) {
+      expect(Object.keys(sent).sort())
+        .toEqual(['actorId', 'actorName', 'kind', 'recipientIds', 'startedAt', 'voteId']);
+    }
+
+    return news.map(({ actorName, kind, recipientIds }) => [actorName, kind, recipientIds]);
+  }
+
+  it('tells the others once about a start, more movies and the result', async () => {
+    const [ana, ben, cat] = [ANA, BEN, CAT].map(world.idOf);
+    await call(CAT, 'setName', { name: 'Cat' });
+    await start(ANA, []);
+    expect(await told()).toEqual([]);
+    const voteId = (await start(ANA, [BEN, CAT])).body.vote.id;
+    expect(await told()).toEqual([['Ana', 'vote-started', [ben, cat]]]);
+    await start(ANA, [BEN, CAT]);
+    await start(BEN, [ANA]);
+    expect(await told()).toEqual([]);
+
+    await vote(ANA, voteId, 'nnnnnnnn');
+    await vote(BEN, voteId, 'yyyyyyyy');
+    await call(ANA, 'more', undefined, { voteId });
+    await call(CAT, 'finish', undefined, { voteId });
+    expect(await told()).toEqual([]);
+    await vote(CAT, voteId, 'yyyyyyyy');
+    expect(await told()).toEqual([['Cat', 'vote-finished', [ana, ben]]]);
+    for (const who of [CAT, ANA]) await call(who, 'finish', undefined, { voteId });
+    expect(await told()).toEqual([]);
+
+    await call(BEN, 'more', undefined, { voteId });
+    expect(await told()).toEqual([['Ben', 'vote-more', [ana, cat]]]);
+    await call(BEN, 'more', undefined, { voteId });
+    await call(ANA, 'more', undefined, { voteId });
+    expect(await told()).toEqual([]);
+    for (const who of [CAT, BEN, ANA]) await vote(who, voteId, 'yyyyyyyyyyy');
+    expect(await told()).toEqual([['Ana', 'vote-finished', [ben, cat]]]);
+    await call(ANA, 'more', undefined, { voteId });
+    await call(ANA, 'end', undefined, { voteId });
+    expect(await told()).toEqual([]);
+  });
+
+  it('tells nobody about a vote on one phone, a name or a pick', async () => {
+    await call(ANA, 'onePhone', { memberIds: [world.idOf(BEN)] });
+    await call(ANA, 'setName', { name: 'Anna' });
+    await call(ANA, 'setPick', { tmdbId: 602 });
+    expect(mocks.after).not.toHaveBeenCalled();
+  });
+
+  it('starts the vote also when telling people can’t be scheduled', async () => {
+    const [onError] = consoleSpies;
+    onError.mockImplementation(() => {});
+    mocks.after.mockImplementation(() => { throw new Error('No request scope.'); });
+    expect((await start()).status).toBe(201);
+    expect(onError).toHaveBeenCalledTimes(1);
+    mocks.after.mockReset();
+    onError.mockReset();
+  });
+
   it('refuses changes to a vote that is over or that someone is not in', async () => {
     const voteId = (await start()).body.vote.id;
     const answers = { answers: { 601: 'yes' } };
@@ -321,6 +390,53 @@ describe.each<Surface>(['v1', 'web'])('voting together on the %s routes', (curre
     expect(await ask(['602'])).toEqual(refused(400, 'invalid_input'));
     // With Ben instead, who hasn't watched anything.
     expect(ids((await call(ANA, 'onePhone', { memberIds: [world.idOf(BEN)] })).body.movies)[0]).toBe(1);
+  });
+
+  it('goes by everyone’s order, else the list’s, and says each movie’s place', async () => {
+    const seen = (movies: Array<{ movie: { id: number }; place: unknown }>) =>
+      movies.map(({ movie, place }) => [movie.id, place]);
+    const onePhone = async () =>
+      seen((await call(ANA, 'onePhone', { memberIds: [world.idOf(CAT)] })).body.movies);
+    const inList = (id: number, position: number) => [id, { order: 'list', position }];
+    const inEveryones = (id: number, position: number) => [id, { order: 'everyone', position }];
+
+    world.orders.list = [11, 10, 9];
+    world.watch(CAT, 10);
+    const byList = [
+      inList(11, 1), inList(9, 3), [1, null], [2, null], [3, null], [4, null], [5, null], [6, null],
+    ];
+    expect(await onePhone()).toEqual(byList);
+
+    // Cat has no part in Ana and Ben's vote, and everyone's order still counts.
+    world.orders.everyone = [4, 11, 2];
+    const byEveryone = [
+      inEveryones(4, 1), inEveryones(11, 2), inEveryones(2, 3), [1, null], [3, null], [5, null],
+      [6, null], [7, null],
+    ];
+    expect(await onePhone()).toEqual(byEveryone);
+    const { body } = await start();
+    expect(seen(body.vote.movies)).toEqual(byEveryone);
+    expect(seen((await call(BEN, 'vote')).body.vote.movies)).toEqual(byEveryone);
+  });
+
+  it('counts answers before the order, and keeps the movies when the order changes', async () => {
+    world.orders.list = [8, 7, 6, 5, 4, 3, 2, 1];
+    const voteId = (await start()).body.vote.id;
+    await vote(ANA, voteId, 'yfyynffy');
+    // Changed while they vote: the same movies in the same order, with their new places.
+    world.orders.list = [11, 10, 9, 1, 2];
+    const { body } = await vote(BEN, voteId, 'fyyyyffy');
+    expect(ids(body.vote.movies)).toEqual([8, 7, 6, 5, 4, 3, 2, 1]);
+    expect(body.vote.movies.map(({ place }: { place: { position: number } | null }) => place?.position))
+      .toEqual([undefined, undefined, undefined, undefined, undefined, undefined, 5, 4]);
+    // 1 was offered last and has the most yes. Equal ones are as offered: 6, 5 and 8, 7 and 3, 2.
+    expect(body.vote.result.movies.map(({ tmdbId }: { tmdbId: number }) => tmdbId - 600))
+      .toEqual([6, 5, 1, 8, 7, 3, 2, 4]);
+    // More go by the order as it is now. Voting and picking left it alone.
+    const more = await call(ANA, 'more', undefined, { voteId });
+    expect(ids(more.body.vote.movies).slice(8)).toEqual([11, 10, 9]);
+    await call(ANA, 'setPick', { tmdbId: 601 });
+    expect(world.orders).toEqual({ everyone: null, list: [11, 10, 9, 1, 2] });
   });
 
   it('refuses to choose for nobody else, or for a stranger', async () => {

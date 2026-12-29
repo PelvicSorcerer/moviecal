@@ -19,6 +19,7 @@ export function createVotesWorld(movies: WatchlistMovieRow[]) {
   let vote: { id: string; movieIds: number[]; people: Person[] } | null = null;
   let pick: { movieId: number; pickedAt: string; pickedBy: string } | null = null;
   let count = 0;
+  const orders: { everyone: number[] | null; list: number[] } = { everyone: null, list: [] };
 
   function repositoryFor(userId: string): VoteRepository {
     const own = (listId = LIST) => {
@@ -62,6 +63,11 @@ export function createVotesWorld(movies: WatchlistMovieRow[]) {
         return members.map((member) => ({
           id: member.id, isYou: member.userId === userId, name: member.name,
         }));
+      },
+      async listPlaces() {
+        const order = orders.everyone ? 'everyone' : 'list';
+        return new Map((orders.everyone ?? orders.list)
+          .map((id, index) => [id, { order, position: index + 1 }] as const));
       },
       async listWatchedMovieIds(_listId, memberIds, movieIds) {
         return new Set(members.filter(({ id }) => memberIds.includes(id))
@@ -128,6 +134,8 @@ export function createVotesWorld(movies: WatchlistMovieRow[]) {
       const [gone] = members.splice(members.findIndex((member) => member.userId === userId), 1);
       if (vote) vote.people = vote.people.filter(({ id }) => id !== gone.id);
     },
+    /** The list's own order and everyone's, best first. Lists start with neither. */
+    orders,
     repositoryFor,
     takeOff(movieId: number) { onList = onList.filter((id) => id !== movieId); },
     watch(userId: string, ...movieIds: number[]) { watched.set(userId, movieIds); },
