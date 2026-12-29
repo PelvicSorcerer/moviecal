@@ -332,9 +332,13 @@ export interface Database {
           added_at: string;
           id: string;
           movie_id: number;
+          placed_at: string | null;
+          placed_roughly: boolean;
+          position: number | null;
           user_id: string | null;
           watchlist_id: string;
         };
+        // The three about the order are left out below: only functions change them.
         Insert: {
           added_at?: string;
           id?: string;
@@ -451,6 +455,37 @@ export interface Database {
     };
     Views: Record<string, never>;
     Functions: {
+      can_change_list_order: {
+        Args: { target_watchlist_id: string };
+        Returns: boolean;
+      };
+      clear_list_order: {
+        Args: { target_watchlist_id: string };
+        Returns: undefined;
+      };
+      place_watchlist_item: {
+        Args: {
+          after_item_id: string | null;
+          roughly?: boolean;
+          target_item_id: string;
+          target_watchlist_id: string;
+        };
+        Returns: undefined;
+      };
+      place_watchlist_items_last: {
+        Args: {
+          target_item_ids: string[];
+          target_watchlist_id: string;
+        };
+        Returns: number;
+      };
+      unplace_watchlist_item: {
+        Args: {
+          target_item_id: string;
+          target_watchlist_id: string;
+        };
+        Returns: undefined;
+      };
       set_watchlist_member_name: {
         Args: { member_name: string; target_watchlist_id: string };
         Returns: undefined;

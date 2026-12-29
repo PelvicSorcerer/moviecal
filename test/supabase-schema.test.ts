@@ -710,3 +710,32 @@ describe("tonight's vote migration (MOV-714)", () => {
     expect(sql.match(/^set search_path = ''$/gm)).toHaveLength(created.length);
   });
 });
+
+describe('custom list order migration (MOV-706)', () => {
+  const sql = readFileSync('supabase/migrations/20261229030000_mov_706_custom_list_order.sql', 'utf8');
+  const names = (pattern: RegExp) => [...(sql.match(pattern)?.[1] ?? '').matchAll(/public\.(\w+)\(/g)]
+    .map(([, name]) => name);
+
+  it('only adds: no existing row or function changes', () => {
+    expect(sql).not.toMatch(/^(drop|update|delete|truncate|insert)\b|create or replace/im);
+    expect(sql.match(/(?<=^alter table public\.)\w+/gm)).toEqual(['watchlist_items']);
+    expect(sql).toMatch(/add column position integer,\n\s*add column placed_at timestamptz,/);
+  });
+
+  it('closes the new columns to signed-in clients and keeps the others open', () => {
+    const columns = 'id, user_id, watchlist_id, movie_id, added_at';
+    expect(sql).toContain('revoke insert, update on table public.watchlist_items from authenticated;');
+    expect(sql).toContain(`grant insert (${columns}),\n  update (${columns})\n  on table public.watchlist_items to authenticated;`);
+  });
+
+  it('opens only the functions that check the caller', () => {
+    const created = [...sql.matchAll(/^create function public\.(\w+)\(/gm)].map(([, name]) => name);
+    const definers = [...sql.matchAll(/^create function public\.(\w+)\((?:(?!^\$\$)[\s\S])*?^security definer$/gm)]
+      .map(([, name]) => name);
+    expect(names(/^revoke all on function([\s\S]*?)from public, anon, authenticated, service_role;/m)).toEqual(created);
+    expect(names(/^grant execute on function([\s\S]*?)to authenticated;/m)).toEqual(definers);
+    expect(definers).toHaveLength(5);
+    expect(sql.match(/^set search_path = ''$/gm)).toHaveLength(created.length);
+    expect(sql.match(/^  perform public\.lock_list_order\(target_watchlist_id\);$/gm)).toHaveLength(4);
+  });
+});
