@@ -104,14 +104,6 @@ struct MovieInCommonRow: Equatable, Identifiable {
 /// Movies in theaters, then coming ones by date, then the rest, newest first.
 private struct MovieOrder {
     let today: String
-    let cutoff: String
-
-    init(today: String) {
-        self.today = today
-        cutoff = WatchlistArrangement.day(today, adding: -WatchlistArrangement.theatricalRunDays) ?? today
-    }
-
-    func isInTheaters(_ movie: Movie) -> Bool { place(movie).group == 0 }
 
     func isFirst(_ left: Movie, before right: Movie) -> Bool {
         let (a, b) = (place(left), place(right))
@@ -125,7 +117,7 @@ private struct MovieOrder {
     private func place(_ movie: Movie) -> (group: Int, date: String) {
         guard let date = movie.releaseDate, !date.isEmpty else { return (3, "") }
         if date > today { return (1, date) }
-        return (date >= cutoff && movie.mayHaveShowtimes(on: today) ? 0 : 2, date)
+        return (movie.isInTheaters(on: today) ? 0 : 2, date)
     }
 }
 
@@ -177,7 +169,7 @@ struct SharedMovieRow: Equatable, Identifiable {
                 movie: entry.movie,
                 people: circle.members.filter(\.isYou) + sharing,
                 isEveryone: sharing.count == friends.count,
-                isInTheaters: order.isInTheaters(entry.movie),
+                isInTheaters: entry.movie.isInTheaters(on: today),
                 isNew: new.contains(entry.movie.tmdbId)
             )
         }

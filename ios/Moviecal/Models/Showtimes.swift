@@ -221,12 +221,52 @@ public struct ShowtimesDates: Codable, Hashable, Sendable {
     func contains(_ day: String) -> Bool { from <= day && day <= until }
 }
 
-extension Movie {
-    /// Whether to offer showtimes. The server answers for any movie, and one
-    /// source has a small weekly limit.
-    func mayHaveShowtimes(on today: String) -> Bool {
-        showtimesDates?.contains(today) == true
+/// Whether a movie is in US theaters, from the showtimes the server last found.
+public enum TheaterStatus: String, Codable, Hashable, Sendable {
+    /// It has showtimes ahead. Tickets may be on sale before it is out.
+    case playing
+    /// It isn't out, and nothing is on sale.
+    case upcoming
+    /// It is out, and no showtimes were found.
+    case left
+    /// It is out, and the server couldn't check.
+    case unknown
+
+    /// A value this version doesn't know counts as `unknown`.
+    public init(from decoder: any Decoder) throws {
+        self = Self(rawValue: try decoder.singleValueContainer().decode(String.self)) ?? .unknown
     }
+}
+
+/// What the server says about a movie's time in theaters.
+protocol TheaterRun {
+    var releaseDate: String? { get }
+    var showtimesDates: ShowtimesDates? { get }
+    var theaterStatus: TheaterStatus? { get }
+}
+
+extension Movie: TheaterRun {}
+extension MovieDetails: TheaterRun {}
+
+extension TheaterRun {
+    /// Whether to offer showtimes. The server looks up any movie it is asked
+    /// about, and one source has a small weekly limit.
+    func mayHaveShowtimes(on today: String) -> Bool {
+        switch theaterStatus ?? .unknown {
+        case .playing: true
+        case .upcoming, .left: false
+        case .unknown: showtimesDates?.contains(today) == true
+        }
+    }
+
+    /// Whether it is out and has showtimes. Tickets on sale early don't count.
+    func isInTheaters(on today: String) -> Bool {
+        guard theaterStatus == .playing, let releaseDate, !releaseDate.isEmpty else { return false }
+        return releaseDate <= today
+    }
+
+    /// Never true while showtimes are offered.
+    var hasLeftTheaters: Bool { theaterStatus == .left }
 }
 
 enum ShowtimesRules {

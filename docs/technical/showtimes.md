@@ -13,7 +13,7 @@ The Showtimes button on a list shows when a movie plays nearby, with links to th
 
 ## Which movies are playing
 
-Each movie is sent with a `theaterStatus` (`readTheaterStatus` in `src/lib/showtimes/theater-status.ts`, MOV-685). The website offers Showtimes, and puts movies under "Left theaters", by it alone. On the Friends page, "In theaters now" is for `playing` movies that are out:
+Each movie is sent with a `theaterStatus` (`readTheaterStatus` in `src/lib/showtimes/theater-status.ts`, MOV-685). The website and the iOS app offer Showtimes, and put movies under "Left theaters", by it alone. On the Friends page and tab, "In theaters now" is for `playing` movies that are out:
 
 | Status | Meaning | Showtimes | "Left theaters" |
 | --- | --- | --- | --- |
@@ -39,7 +39,7 @@ Each movie is sent with a `theaterStatus` (`readTheaterStatus` in `src/lib/showt
 - **A wide run:** all 90 days, also after a home release. Big movies are often in theaters and for sale at home at once.
 - **No US release types on TMDb:** all 90 days. Many smaller movies have none.
 
-A premiere counts as neither. A stored movie gets its US releases when it is added and from the nightly refresh. The iOS app and Siri go by the same days (`ShowtimesDates` in `ios/Moviecal/Models/Showtimes.swift`).
+A premiere counts as neither. A stored movie gets its US releases when it is added and from the nightly refresh. The iOS app and Siri go by the same status and days (`TheaterRun` in `ios/Moviecal/Models/Showtimes.swift`).
 
 ## Movie plans
 

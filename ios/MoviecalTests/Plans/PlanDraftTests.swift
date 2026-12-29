@@ -20,18 +20,20 @@ final class PlanDraftTests: XCTestCase {
         defaults.removePersistentDomain(forName: suite)
     }
 
-    private func movie(_ releaseDate: String?, isStreaming: Bool = false) -> Movie {
+    private func movie(_ releaseDate: String?, isStreaming: Bool = false, _ status: TheaterStatus? = nil) -> Movie {
         Movie(
             id: 1, tmdbId: 603, title: "The Matrix", releaseDate: releaseDate, posterPath: nil, overview: nil,
-            showtimesDates: isStreaming ? nil : ShowtimesFixtures.dates(releaseDate)
+            showtimesDates: isStreaming ? nil : ShowtimesFixtures.dates(releaseDate), theaterStatus: status
         )
     }
 
-    private func makeDraft(releaseDate: String? = "2026-12-18", isStreaming: Bool = false) -> PlanDraft {
+    private func makeDraft(
+        releaseDate: String? = "2026-12-18", isStreaming: Bool = false, _ status: TheaterStatus? = nil
+    ) -> PlanDraft {
         PlanDraft(
-            movie: movie(releaseDate, isStreaming: isStreaming), circleId: "c1", people: FakePlanServer.friends,
-            wanting: ["Sam", "Priya"], apiClient: FakeImportServer.makeClient(), savedZip: SavedZipCode(defaults: defaults), today: "2026-12-26",
-            now: { self.clock }
+            movie: movie(releaseDate, isStreaming: isStreaming, status), circleId: "c1", people: FakePlanServer.friends,
+            wanting: ["Sam", "Priya"], apiClient: FakeImportServer.makeClient(), savedZip: SavedZipCode(defaults: defaults),
+            today: "2026-12-26", now: { self.clock }
         )
     }
 
@@ -115,6 +117,14 @@ final class PlanDraftTests: XCTestCase {
             XCTAssertEqual(streaming.noShowtimesText, gone, date)
         }
         XCTAssertNil(makeDraft().noShowtimesText)
+
+        // What the server found decides, whatever the dates.
+        XCTAssertNotNil(makeDraft(releaseDate: "1999-03-31", .playing).showtimes)
+        XCTAssertEqual(makeDraft(.left).noShowtimesText, gone)
+        let soon = makeDraft(releaseDate: "2027-01-08", .upcoming)
+        XCTAssertNil(soon.showtimes)
+        XCTAssertEqual(soon.noShowtimesText, coming.noShowtimesText)
+        XCTAssertEqual(makeDraft(releaseDate: "2027-01-08", isStreaming: true, .upcoming).noShowtimesText, gone)
     }
 
     func testTheSuggestedTimeIsNeverPast() {
