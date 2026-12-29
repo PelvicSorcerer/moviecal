@@ -459,6 +459,20 @@ test('a movie is placed right after it is added, and the next one is left last',
   await page.keyboard.press('Tab');
   await page.keyboard.press('Enter');
   await expect(question).toHaveText('Which would you rather watch? The Matrix or Alpha?');
+
+  // Reading what a movie is about, on top of the question, doesn't answer it.
+  const about = page.getByRole('button', { name: 'About The Matrix' });
+  const dialog = page.getByRole('dialog', { name: 'The Matrix' });
+  await about.press('Enter');
+  await expect(dialog.getByText('Directed by Lana Wachowski, Lilly Wachowski')).toBeVisible();
+  expect(await dialog.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+  await expect(about).toBeFocused();
+  await about.click();
+  await page.mouse.click(5, 5);
+  await expect(dialog).toHaveCount(0);
+  await expect(question).toHaveText('Which would you rather watch? The Matrix or Alpha?');
   await page.getByRole('button', { name: 'Alpha', exact: true }).press('Enter');
   await expect(page.getByRole('heading', { name: 'The Matrix is now after Alpha' })).toBeFocused();
 
