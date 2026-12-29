@@ -691,7 +691,7 @@ The token is as private as a password. Send it only in the body, and don't log i
 
 - `voteId` is also the `apns-collapse-id`. Both ids are in lowercase. Read `GET /vote` of the list: it is `null`, or another vote, when this one is over.
 - The text has the list's name and, for `vote-started`, the name of who started. It never says or hints at an answer, a movie or the result, and doesn't say who finished or asked for more.
-- Repeating a request tells nobody again. If two people ask for more, or one person's request is sent twice, at the same instant, a phone can be told twice; the second replaces the first.
+- Repeating a request tells nobody again. If two people ask for more, or one person's request to finish or for more is sent twice, at the same instant, a phone can be told twice; the second replaces the first.
 - There is no `planId`. Apps that know only movie plans show the notification, and a tap opens their Friends tab.
 - A vote on one phone, a name, a pick and ending a vote tell nobody.
 
