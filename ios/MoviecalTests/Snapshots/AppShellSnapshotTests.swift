@@ -545,7 +545,8 @@ final class AppShellSnapshotTests: XCTestCase {
                 id: id,
                 addedAt: "2026-06-13T05:00:00.000Z",
                 movie: Movie(id: 1, tmdbId: 1, title: title, releaseDate: releaseDate, posterPath: nil, overview: nil,
-                             showtimesDates: ShowtimesFixtures.dates(releaseDate))
+                             showtimesDates: ShowtimesFixtures.dates(releaseDate),
+                             theaterStatus: ShowtimesFixtures.status(releaseDate, today: "2026-06-20"))
             )
         }
         let items = [

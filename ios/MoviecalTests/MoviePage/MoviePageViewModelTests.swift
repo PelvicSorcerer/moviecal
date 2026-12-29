@@ -178,6 +178,15 @@ final class MoviePageViewModelTests: XCTestCase {
         XCTAssertNil(streaming.movie.showtimesDates)
         XCTAssertEqual(streaming.mainAction, .addToList)
 
+        for (status, action) in [("playing", MoviePageViewModel.MainAction.showtimes), ("left", .addToList)] {
+            server.movie = FakeMovieServer.full.replacing(
+                #""posterPath":null"#, with: #""posterPath":null,"theaterStatus":"\#(status)""#
+            )
+            let checked = server.page(MovieOpening(movie: FakeMovieServer.row, placements: []), today: inTheaters)
+            await checked.load()
+            XCTAssertEqual(checked.mainAction, action, status)
+        }
+
         server.detailsStatus = 503
         let failed = server.page(MovieOpening(movie: found, placements: []), today: inTheaters)
         await failed.load()
