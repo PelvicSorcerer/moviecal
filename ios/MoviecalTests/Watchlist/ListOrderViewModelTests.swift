@@ -22,6 +22,9 @@ final class ListOrderViewModelTests: XCTestCase {
     /// Oldest addition first.
     var movies: [Movie] = []
     var canChange = true
+    /// The owner's choice. Nil for a reply saved before there was one.
+    var onlyOwnerCanChange: Bool?
+    var role = "editor"
     /// Nil for a server that doesn't know these orders.
     var canChangeOwn: Bool?
     private var everyonesOrder = "null"
@@ -29,7 +32,9 @@ final class ListOrderViewModelTests: XCTestCase {
     var requests: [String] = []
     /// Answers the change with this number, counted from 1, with a status (0 for no connection).
     var failures: [Int: Int] = [:]
-    private var isOffline = false
+    /// Sent with those answers.
+    var refusalCode = "after_item_not_placed"
+    var isOffline = false
 
     override func setUp() {
         super.setUp()
@@ -52,7 +57,7 @@ final class ListOrderViewModelTests: XCTestCase {
         requests.append("\(request.httpMethod!) \(path)\(body.isEmpty ? "" : " \(body)")")
         if let status = failures[requests.count] {
             if status == 0 { throw URLError(.timedOut) }
-            return respond(status, #"{"error":"No.","code":"after_item_not_placed"}"#)
+            return respond(status, #"{"error":"No.","code":"\#(refusalCode)"}"#)
         }
 
         if path == "/items" {
@@ -62,6 +67,10 @@ final class ListOrderViewModelTests: XCTestCase {
 
         let id = path.split(separator: "/").dropFirst().first.map(String.init) ?? ""
         let sent = (try? JSONSerialization.jsonObject(with: Data(body.utf8))) as? [String: Any]
+        if request.httpMethod == "PATCH" {
+            onlyOwnerCanChange = sent?["onlyOwnerCanChange"] as? Bool
+            return respond(204)
+        }
         let isOwn = path.contains("own-")
         let position = isOwn ? \Movie.ownPosition : \Movie.position
         var order = movies.filter { $0[keyPath: position] != nil }
@@ -92,12 +101,13 @@ final class ListOrderViewModelTests: XCTestCase {
                 + #","movie":{"id":1,"tmdbId":603,"title":"\#(movie.id)","releaseDate":\#(movie.release),"posterPath":null,"overview":null}}"#
         }.joined(separator: ",")
         let isArranged = movies.contains { $0.position != nil }
-        let order = knowsOrders ? #","listOrder":{"arranged":\#(isArranged),"canChange":\#(canChange)}"# : ""
+        let choice = onlyOwnerCanChange.map { #","onlyOwnerCanChange":\#($0)"# } ?? ""
+        let order = knowsOrders ? #","listOrder":{"arranged":\#(isArranged),"canChange":\#(canChange)\#(choice)}"# : ""
         let isOwnArranged = movies.contains { $0.ownPosition != nil }
         let others = canChangeOwn.map {
             #","ownOrder":{"arranged":\#(isOwnArranged),"canChange":\#($0)},"everyonesOrder":\#(everyonesOrder)"#
         } ?? ""
-        return #"{"watchlist":{"id":"s1","kind":"shared","name":"Movie Night","ownerUserId":"u2","role":"editor","canEdit":true},"items":[\#(items)],"page":{"limit":50,"nextCursor":null}\#(order)\#(others)}"#
+        return #"{"watchlist":{"id":"s1","kind":"shared","name":"Movie Night","ownerUserId":"u2","role":"\#(role)","canEdit":true},"items":[\#(items)],"page":{"limit":50,"nextCursor":null}\#(order)\#(others)}"#
     }
 
     func opened(_ movies: [Movie]) async -> WatchlistDetailViewModel {
@@ -191,11 +201,12 @@ final class ListOrderViewModelTests: XCTestCase {
         XCTAssertEqual(requests, [])
     }
 
-    func testArrangingNeedsTheServersLeaveAndEveryMovieOnScreen() async {
+    func testArrangingShowsEveryMovieAndNeedsTheServersLeave() async {
         let viewModel = await opened(arranged)
         viewModel.arrange(WatchlistArrangement(sort: .custom, filter: .upcoming))
         viewModel.startArranging(.list)
-        XCTAssertFalse(viewModel.isArranging)
+        XCTAssertTrue(viewModel.isArranging)
+        XCTAssertEqual(viewModel.arrangement, WatchlistArrangement(sort: .custom, filter: .all))
 
         canChange = false
         let reader = await opened(arranged)

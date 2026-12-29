@@ -73,7 +73,7 @@ final class SiriOrderServiceTests: XCTestCase {
         (id, title, place, own, watched)
     }
 
-    private func stub(_ films: Film..., on id: String = "p", canChange: Bool = true) {
+    private func stub(_ films: Film..., on id: String = "p", canChange: Bool = true, onlyOwner: Bool = false) {
         let items = films.map { film in
             let place = film.place.map { #"{"position":\#($0)}"# } ?? "null"
             let own = film.own.map { #"{"position":\#($0)}"# } ?? "null"
@@ -82,7 +82,7 @@ final class SiriOrderServiceTests: XCTestCase {
                 + #""movie":{"id":\#(film.id),"tmdbId":\#(film.id),"title":"\#(film.title)","releaseDate":"1995-12-15","#
                 + #""posterPath":null,"overview":null}}"#
         }
-        let order = #"{"arranged":\#(films.contains { $0.place != nil }),"canChange":\#(canChange)}"#
+        let order = #"{"arranged":\#(films.contains { $0.place != nil }),"canChange":\#(canChange),"onlyOwnerCanChange":\#(onlyOwner)}"#
         let ownOrder = #"{"arranged":\#(films.contains { $0.own != nil }),"canChange":\#(id != "p")}"#
         listReplies["/\(id)"] = (
             200, #"{"watchlist":\#(Self.list(id)),"listOrder":\#(order),"ownOrder":\#(ownOrder),"#
@@ -324,6 +324,20 @@ final class SiriOrderServiceTests: XCTestCase {
         await assertThrows(.orderReadOnly) { _ = try await self.service.listedMovies(titled: "Heat", listID: "f") }
         await assertThrows(.orderReadOnly) { _ = try await self.moveWithoutAsking(2, to: .top, listID: "f") }
         XCTAssertEqual(changes, [])
+    }
+
+    func testOnceOnlyTheOwnerCanMoveMoviesSiriSaysSoAndTheirOwnOrderStillWorks() async throws {
+        stub(film(1, "Heat", at: 1), film(2, "Alien", at: 2), on: "f", canChange: false, onlyOwner: true)
+        await assertThrows(.orderOwnerOnly) { _ = try await self.service.listedMovies(titled: "Heat", listID: "f") }
+        await assertThrows(.orderOwnerOnly) { _ = try await self.moveWithoutAsking(2, to: .top, listID: "f") }
+        XCTAssertEqual(changes, [])
+        _ = try await service.move(tmdbId: 2, to: .top, in: .mine, listID: "f") { XCTFail("Asked \($0)") }
+        XCTAssertEqual(changes.count, 1)
+
+        // The owner chose it right after the yes.
+        stub(film(1, "Heat", at: 1), film(2, "Alien", at: 2), on: "f")
+        changeReply = (403, #"{"error":"No.","code":"only_owner_can_change"}"#)
+        await assertThrows(.orderOwnerOnly) { _ = try await self.service.move(tmdbId: 2, to: .top, listID: "f") { _ in } }
     }
 
     func testServerRefusalsGetPlainAnswers() async {

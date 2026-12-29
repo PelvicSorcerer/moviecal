@@ -10,6 +10,9 @@ public enum APIClientError: Error, Equatable {
     case authenticationExpired
     /// `403` — denied by domain/RLS rules.
     case accessDenied(message: String)
+    /// `403` with the code `only_owner_can_change`: a shared list's owner keeps
+    /// its order to themselves. People's own orders never get this.
+    case onlyOwnerCanChangeOrder
     /// `404` — item or resource not found.
     case notFound(message: String)
     /// `500` — unexpected/data error.

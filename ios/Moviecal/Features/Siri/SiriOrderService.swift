@@ -142,7 +142,10 @@ final class SiriOrderService {
         } catch {
             throw SiriWatchlistService.siriError(for: error)
         }
-        guard list.canChange(whose.kind(on: list.watchlist)) else { throw SiriError.orderReadOnly }
+        let order = whose.kind(on: list.watchlist)
+        guard list.canChange(order) else {
+            throw list.isKeptByOwner(order) ? SiriError.orderOwnerOnly : .orderReadOnly
+        }
         return list
     }
 
@@ -196,6 +199,8 @@ final class SiriOrderService {
             // Reading the list again tells a lost list and a removed movie apart.
             _ = try await self.step(tmdbId: step.item.movie.tmdbId, to: step.end, in: whose, listID: list.id)
             throw changed
+        } catch APIClientError.onlyOwnerCanChangeOrder {
+            throw SiriError.orderOwnerOnly
         } catch APIClientError.accessDenied {
             throw SiriError.orderReadOnly
         } catch APIClientError.unexpectedStatus(code: 409, _) {

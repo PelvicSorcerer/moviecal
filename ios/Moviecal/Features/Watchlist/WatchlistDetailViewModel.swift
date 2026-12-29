@@ -42,6 +42,10 @@ final class WatchlistDetailViewModel {
     /// Help Me Order, while it is open.
     private(set) var helper: HelpMeOrder?
     private(set) var orderErrorMessage: String?
+    /// The owner is deciding who can change the list order.
+    private(set) var isChoosingWhoCanOrder = false
+    private(set) var isSavingWhoCanOrder = false
+    private(set) var whoCanOrderErrorMessage: String?
     private(set) var isDeletingList = false
     /// True once the server has deleted the list at this person's request.
     private(set) var isListDeleted = false
@@ -70,6 +74,11 @@ final class WatchlistDetailViewModel {
     init(watchlistId: String, apiClient: APIClient) {
         self.watchlistId = watchlistId
         self.apiClient = apiClient
+    }
+
+    /// The list on screen, once there is one.
+    var loadedDetail: WatchlistDetail? {
+        if case .loaded(let detail) = state { detail } else { nil }
     }
 
     func load() async {
@@ -141,13 +150,11 @@ final class WatchlistDetailViewModel {
         isAskingWhoFor = false
     }
 
-    /// Movies move only while all of them are on screen, so an order that isn't
-    /// on screen yet is shown whole.
+    /// Movies move only while all of them are on screen, so this ends any filter.
     func startArranging(_ order: ListOrderKind) {
         isAskingWhoFor = false
         guard serverDetail?.canChange(order) == true else { return }
-        if arrangement.sort != order.sort { arrangement = WatchlistArrangement(sort: order.sort) }
-        guard arrangement.filter == .all else { return }
+        arrangement = WatchlistArrangement(sort: order.sort)
         recentChanges = [:]
         isArranging = true
     }
@@ -214,7 +221,12 @@ final class WatchlistDetailViewModel {
     /// Shows the change at once and saves it in the background. If that fails,
     /// the list goes back to what the server has and `orderErrorMessage` says so.
     func changeOrder(_ change: ListOrderChange, in order: ListOrderKind = .list) {
-        guard serverDetail?.canChange(order) == true else { return }
+        guard let detail = serverDetail else { return }
+        guard detail.canChange(order) else {
+            // The owner's choice arrived while the person was making this change.
+            if detail.isKeptByOwner(order) { orderErrorMessage = Self.keptByOwnerMessage }
+            return
+        }
         orderErrorMessage = nil
         pendingChanges.append((change, order))
         publish()
@@ -239,6 +251,8 @@ final class WatchlistDetailViewModel {
         orderErrorMessage = nil
     }
 
+    private static let keptByOwnerMessage = "The last change wasn’t saved. \(ListOrderText.keptByOwner)"
+
     private func savePendingChanges() async {
         while let (change, order) = pendingChanges.first {
             do {
@@ -248,6 +262,13 @@ final class WatchlistDetailViewModel {
                 // Discards any load that may have read the list before the change.
                 latestLoad += 1
                 publish()
+            } catch APIClientError.onlyOwnerCanChangeOrder {
+                // Changes to the person's own order don't depend on the owner's choice.
+                pendingChanges.removeAll { $0.order == .list }
+                serverDetail?.keepOrderToOwner()
+                publish()
+                await fetch(keepingListOnFailure: true)
+                if state != .unavailable { orderErrorMessage = Self.keptByOwnerMessage }
             } catch {
                 // The later ones were made on top of this one.
                 pendingChanges = []
@@ -265,11 +286,51 @@ final class WatchlistDetailViewModel {
         if !isArranging { await fetch(keepingListOnFailure: true) }
     }
 
+    // MARK: - Who can change the list order
+
+    func startChoosingWhoCanOrder() {
+        guard serverDetail?.watchlist.canChooseWhoOrders == true else { return }
+        whoCanOrderErrorMessage = nil
+        isChoosingWhoCanOrder = true
+    }
+
+    func stopChoosingWhoCanOrder() {
+        isChoosingWhoCanOrder = false
+    }
+
+    /// Saves the owner's choice, which never changes the order itself. The question
+    /// stays open until the server has it.
+    func setOnlyOwnerCanChangeOrder(_ onlyOwner: Bool) async {
+        guard isChoosingWhoCanOrder, !isSavingWhoCanOrder, let detail = serverDetail else { return }
+        whoCanOrderErrorMessage = nil
+        guard detail.onlyOwnerCanChangeOrder != onlyOwner else { return stopChoosingWhoCanOrder() }
+        isSavingWhoCanOrder = true
+        defer { isSavingWhoCanOrder = false }
+
+        do {
+            try await apiClient.setOnlyOwnerCanChangeOrder(onlyOwner, ofWatchlist: watchlistId)
+            // Discards any load that may have read the list before the choice.
+            latestLoad += 1
+            serverDetail?.onlyOwnerCanChangeOrder = onlyOwner
+            publish()
+            stopChoosingWhoCanOrder()
+        } catch {
+            // The choice may have been saved all the same.
+            await fetch(keepingListOnFailure: true)
+            if serverDetail?.onlyOwnerCanChangeOrder == onlyOwner {
+                stopChoosingWhoCanOrder()
+            } else {
+                whoCanOrderErrorMessage = "Your choice wasn’t saved. Please try again."
+            }
+        }
+    }
+
     /// Without a placed movie there is no order to show, except while making one.
     private func settleOrder() {
         // What the server has, so a removal that may still fail doesn't count.
         guard let detail = serverDetail else { return }
         if detail.changeableOrders.count < 2 { isAskingWhoFor = false }
+        if !detail.watchlist.canChooseWhoOrders { isChoosingWhoCanOrder = false }
         guard let order = arrangement.sort.order else { return }
         if !detail.canChange(order) { isArranging = false }
         if !detail.isArranged(order), !isArranging, !pendingChanges.contains(where: { $0.order == order }) {
@@ -399,6 +460,7 @@ final class WatchlistDetailViewModel {
             state = .unavailable
             isArranging = false
             isAskingWhoFor = false
+            isChoosingWhoCanOrder = false
         } catch {
             guard load == latestLoad, !Task.isCancelled else { return }
             if keepingListOnFailure, serverDetail != nil { return }

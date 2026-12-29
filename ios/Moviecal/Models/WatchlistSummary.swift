@@ -46,6 +46,9 @@ public struct WatchlistSummary: Codable, Equatable, Hashable, Identifiable {
     /// Only a shared list's owner sees who is on it. The server enforces the same.
     var canManageMembers: Bool { kind == .shared && role == .owner }
 
+    /// Only a shared list's owner decides who can change its order. The server enforces the same.
+    var canChooseWhoOrders: Bool { kind == .shared && role == .owner }
+
     /// An editor may leave a shared list. Its owner can't, only delete it.
     var canLeave: Bool { kind == .shared && role == .editor }
 
@@ -79,7 +82,10 @@ public struct WatchlistDetail: Equatable {
     public var items: [WatchlistItem]
     /// Whether this person may change the list's own order. Go by this, not by
     /// `canEdit`.
-    public let canChangeOrder: Bool
+    public private(set) var canChangeOrder: Bool
+    /// The owner's choice. Only says why `canChangeOrder` is false, and what to show
+    /// the owner. Go by `canChangeOrder` for everything else.
+    var onlyOwnerCanChangeOrder: Bool
     /// Whether this person may keep an order of their own, which takes a shared list.
     let canChangeOwnOrder: Bool
     /// Nil until two people have placed movies in their own orders.
@@ -87,11 +93,12 @@ public struct WatchlistDetail: Equatable {
 
     init(
         watchlist: WatchlistSummary, items: [WatchlistItem], canChangeOrder: Bool = false,
-        canChangeOwnOrder: Bool = false, everyonesOrder: EveryonesOrder? = nil
+        onlyOwnerCanChangeOrder: Bool = false, canChangeOwnOrder: Bool = false, everyonesOrder: EveryonesOrder? = nil
     ) {
         self.watchlist = watchlist
         self.items = items
         self.canChangeOrder = canChangeOrder
+        self.onlyOwnerCanChangeOrder = onlyOwnerCanChangeOrder
         self.canChangeOwnOrder = canChangeOwnOrder
         self.everyonesOrder = everyonesOrder
     }
@@ -110,6 +117,17 @@ public struct WatchlistDetail: Equatable {
         case .own: canChangeOwnOrder
         case .everyones: false
         }
+    }
+
+    /// Whether this person can't change that order because the owner keeps it to themselves.
+    func isKeptByOwner(_ order: ListOrderKind) -> Bool {
+        order == .list && onlyOwnerCanChangeOrder && !canChangeOrder
+    }
+
+    /// The server just refused this person's change to the list order for that reason.
+    mutating func keepOrderToOwner() {
+        canChangeOrder = false
+        onlyOwnerCanChangeOrder = true
     }
 
     /// What the list opens on. Never everyone's order.

@@ -153,6 +153,28 @@ extension ListOrderViewModelTests {
         XCTAssertEqual(places(\.ownPosition), "dcba")
     }
 
+    func testAPlaceRefusedBecauseOnlyTheOwnerCanOrderSaysSo() async {
+        let viewModel = await added(to: arranged)
+        viewModel.startPlacing()
+        await answer(viewModel, .movie)
+        canChange = false
+        onlyOwnerCanChange = true
+        failures = [2: 403]
+        refusalCode = "only_owner_can_change"
+        await answer(viewModel, .movie)
+
+        XCTAssertEqual(viewModel.placing?.step, .readOnly)
+        XCTAssertEqual(
+            viewModel.placing?.readOnlyExplanation,
+            "\(ListOrderText.keptByOwner) The movie is on the list, and last for now."
+        )
+        viewModel.finishPlacing()
+        await viewModel.placingTask?.value
+        XCTAssertNil(viewModel.offer)
+        XCTAssertNil(viewModel.placedText)
+        XCTAssertEqual(places(\.position), "abc")
+    }
+
     func testAtMostThreeQuestionsThenARoughPlace() async {
         let placed = (0..<30).map { Movie(id: "m\($0)", position: $0) }
         let viewModel = await added(to: placed + [Movie(id: "new")])

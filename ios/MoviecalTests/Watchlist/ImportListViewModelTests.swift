@@ -110,6 +110,15 @@ final class ImportListViewModelTests: XCTestCase {
         XCTAssertEqual(viewModel.helper?.rows.waiting.count, 3)
         viewModel.finishHelping()
         XCTAssertNotNil(viewModel.orderedList, "Nothing was placed, so the offer stays")
+
+        viewModel.startHelping()
+        server.canChangeOrder = false
+        if let first = viewModel.helper?.rows.waiting.first { viewModel.helper?.toggle(first.id) }
+        viewModel.helper?.start()
+        await viewModel.helper?.task?.value
+        XCTAssertEqual(viewModel.helper?.step, .readOnly)
+        viewModel.finishHelping()
+        XCTAssertNil(viewModel.orderedList, "They can no longer change the order")
     }
 
     func testFailedSaveStaysAndCanBeSavedAgain() async {

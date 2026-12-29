@@ -329,6 +329,7 @@ final class ImportListViewModel {
         guard let helper else { return }
         self.helper = nil
         helper.stop()
-        if !helper.placedIds.isEmpty { orderedList = nil }
+        // Also when the person can no longer change that order, and has no other to place them in.
+        orderedList = helper.placedIds.isEmpty && helper.detail.placingOrder != nil ? helper.detail : nil
     }
 }

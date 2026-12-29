@@ -11,6 +11,7 @@ final class FakeImportServer {
     var alreadyOnList: Set<Int> = []
     /// Whether someone has put the list in order.
     var isArranged = false
+    var canChangeOrder = true
     private(set) var matchedLines: [String] = []
     private(set) var matchedQueries: [String] = []
     private(set) var added: [Int] = []
@@ -69,7 +70,7 @@ final class FakeImportServer {
               "items": [{ "id": "i1", "addedAt": "2026-06-13T05:00:00.000Z", "watchedAt": null,
                 "listPlace": \(isArranged ? #"{ "position": 1 }"# : "null"),
                 "movie": { "id": 1, "tmdbId": 1, "title": "First", "releaseDate": null, "posterPath": null, "overview": null } }\(waiting)],
-              "page": { "limit": 50, "nextCursor": null }, "listOrder": { "arranged": \(isArranged), "canChange": true } }
+              "page": { "limit": 50, "nextCursor": null }, "listOrder": { "arranged": \(isArranged), "canChange": \(canChangeOrder) } }
             """)
         default:
             let body = try JSONSerialization.jsonObject(with: Self.body(of: request)) as! [String: Int]

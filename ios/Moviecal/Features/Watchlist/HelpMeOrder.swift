@@ -70,6 +70,14 @@ final class HelpMeOrder: Identifiable {
 
     var rows: ListOrderRows { ListOrderRows(detail.items.shown(.toWatch), in: order) }
 
+    /// Why it ended, for `readOnly`.
+    var readOnlyExplanation: String {
+        let outcome = quickMovie != nil ? "The movie is on the list, and last for now."
+            : placedIds.isEmpty ? nil : "Movies you already placed keep their place."
+        return [detail.isKeptByOwner(order) ? ListOrderText.keptByOwner : nil, outcome]
+            .compactMap(\.self).joined(separator: " ")
+    }
+
     /// Where the movie that was just added went, or nil if it has no place.
     var quickPlaceText: String? {
         guard let quickMovie, placedIds.contains(quickMovie.id),
@@ -192,6 +200,9 @@ final class HelpMeOrder: Identifiable {
             placedIds.insert(questions.movie.id)
             previous = questions.answers.isEmpty ? nil : questions
             await askAboutNext()
+        } catch APIClientError.onlyOwnerCanChangeOrder {
+            detail.keepOrderToOwner()
+            step = .readOnly
         } catch APIClientError.notFound, APIClientError.accessDenied {
             await recover(questions, orderChanged: false)
         } catch APIClientError.unexpectedStatus(code: 409, _) {
