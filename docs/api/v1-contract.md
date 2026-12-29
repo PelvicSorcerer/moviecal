@@ -22,7 +22,7 @@ All errors use `{ "error": string }` with an appropriate HTTP status:
 |---|---|
 | `400` | Invalid request body, pagination limit/cursor (`WatchlistInputError`), or missing/empty search query `q`. |
 | `401` | Missing, malformed, expired, or otherwise invalid bearer token — `{ "error": "Unauthorized." }`. |
-| `403` | Access denied by domain/RLS (`WatchlistAccessError`). |
+| `403` | Access denied by domain/RLS (`WatchlistAccessError`). With `"code": "only_owner_can_change"`, the list's owner keeps changes to its order to themselves. |
 | `404` | Item or watchlist not found (`WatchlistNotFoundError`). |
 | `409` | The order changed, so the movie to go after has no place now (`WatchlistOrderChangedError`). |
 | `500` | Unexpected/data error. |
@@ -162,7 +162,7 @@ People can put a list in an order of their own (MOV-707). A shared list has one 
 
 `GET /api/v1/watchlists/{id}` also has:
 
-- `listOrder`: `{ "arranged": boolean, "canChange": boolean }`. `arranged` says whether any movie on the list has a place, also one on another page. `canChange` says whether the caller may use the four endpoints below. Go by it, not by `canEdit`: they are the same today, and won't always be.
+- `listOrder`: `{ "arranged": boolean, "canChange": boolean, "onlyOwnerCanChange": boolean }`. `arranged` says whether any movie on the list has a place, also one on another page. `canChange` says whether the caller may use the first four endpoints below. Go by it, not by `canEdit`: they differ once the owner chose "only me". `onlyOwnerCanChange` is that choice (MOV-734). It is `false` until the owner changes it, and always `false` on a list that isn't shared. Everyone on the list gets it, so that a client can say why `canChange` is `false`. Show the setting only to the owner of a shared list.
 - on every item, `listPlace`: `null`, or `{ "position": number, "placedAt": string, "roughly": boolean }`. `placedAt` is when someone last placed the movie, as UTC ISO-8601 with `Z`; being shifted by another movie's move doesn't count. `roughly` marks a close call.
 
 The items still come newest first, page by page. To show the order, read every page, then sort: movies with a place by `position`, lowest first, then the rest by `addedAt`, oldest first, and ties by `id`. `position` is only for comparing. It has gaps, and it changes when other movies move, so don't show it or keep it after a change. If someone moves a movie while the pages are being read, two items can have the same `position`; the next read puts that right. Other responses that return items carry neither field.
@@ -173,17 +173,20 @@ The items still come newest first, page by page. To show the order, read every p
 | `DELETE /api/v1/watchlists/{watchlistId}/items/{itemId}/place` | none | `204`. The movie is back to not placed. |
 | `POST /api/v1/watchlists/{watchlistId}/order` | `{ "itemIds": string[] }` | `200` `{ "placedCount": number }`. The movies come after the last placed one, in the order given. |
 | `DELETE /api/v1/watchlists/{watchlistId}/order` | none | `204`. No movie has a place, for everyone on the list. |
+| `PATCH /api/v1/watchlists/{watchlistId}/order` | `{ "onlyOwnerCanChange": boolean }` | `204`. For the owner of a shared list: whether only they can use the other four, or everyone who can edit the list. |
 
 - `afterItemId` must be sent, also when it is `null`. Leaving `roughly` out means `false`, and clears an earlier `true`.
 - `itemIds` holds at most 1,000 ids. Repeats, ids that aren't on the list and movies that already have a place are skipped, and don't count in `placedCount`. No movie is ever lost or taken out of its place.
-- All four are safe to repeat. The latest move wins, and moves of different movies don't undo each other. Send one person's moves one at a time, in order.
-- `400` for a body that breaks these rules, an entry that isn't an id, or a movie placed after itself. Nothing changes.
+- All five are safe to repeat. The latest move wins, and moves of different movies don't undo each other. Send one person's moves one at a time, in order.
+- The owner's choice never changes the order. It affects neither people's own orders nor adding and removing movies, and a new owner gets it as it stands.
+- `400` for a body that breaks these rules, an entry that isn't an id, or a movie placed after itself, and `{ "error": "Only a shared list has this choice." }` for `PATCH` on a personal list. Nothing changes.
 - `401` for a missing or invalid bearer.
-- `403` `{ "error": "Watchlist access denied." }` for someone on the list who can't change its order.
+- `403` with `"code": "only_owner_can_change"` for a move, an arrangement or a clear by someone else on the list when only the owner can. Say so, and read the list again.
+- `403` `{ "error": "Watchlist access denied." }`, without a code, for `PATCH` by someone on the list who isn't its owner, and for someone who can't change the order for another reason.
 - `404` `{ "error": "Watchlist not found." }` for an unknown list, a pending invitee or an outsider, and `{ "error": "Watchlist item not found." }` when `itemId` isn't on the list.
 - `409` with `"code": "after_item_not_placed"` when the movie to go after was removed or lost its place. Read the list again.
 
-The website's own routes do the same with its session cookie: `PUT` and `DELETE /api/watchlist/{itemId}/place?watchlist_id=`, and `POST` and `DELETE /api/watchlist/order?watchlist_id=`.
+The website's own routes do the same with its session cookie: `PUT` and `DELETE /api/watchlist/{itemId}/place?watchlist_id=`, and `POST`, `DELETE` and `PATCH /api/watchlist/order?watchlist_id=`.
 
 ### My order and everyone's order
 
@@ -207,7 +210,7 @@ A list opens on its own order when `listOrder.arranged`, then on the caller's wh
 | `POST /api/v1/watchlists/{watchlistId}/own-order` | `{ "itemIds": string[] }` | `200` `{ "placedCount": number }` |
 | `DELETE /api/v1/watchlists/{watchlistId}/own-order` | none | `204` |
 
-They work like the four for the list's own order, with the same bodies, rules and refusals, but only in the caller's own order. The movie to go after must have a place in that order, or the answer is the same `409`. Everyone on a shared list may use them. For a list that isn't shared they answer `403` to its owner.
+They work like the four for the list's own order, with the same bodies, rules and refusals, but only in the caller's own order. The movie to go after must have a place in that order, or the answer is the same `409`. Everyone on a shared list may use them, whatever its owner chose for the list order. For a list that isn't shared they answer `403` to its owner.
 
 No answer holds another person's places or says who has made an order. With two people on a list, everyone's order can often be used to guess the other's, which is accepted.
 

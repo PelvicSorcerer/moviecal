@@ -159,7 +159,7 @@ describe('watchlist domain helpers', () => {
         name: 'Friday movie night',
       }),
       everyonesOrder: null,
-      listOrder: { arranged: false, canChange: true },
+      listOrder: { arranged: false, canChange: true, onlyOwnerCanChange: false },
       ownOrder: { arranged: false, canChange: true },
       items: [
         {

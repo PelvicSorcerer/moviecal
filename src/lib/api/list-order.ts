@@ -7,6 +7,7 @@ import {
   clearListOrder,
   placeItemInListOrder,
   placeItemsLastInListOrder,
+  setListOrderOwnerOnly,
   unplaceItemInListOrder,
   type ChangeableOrder,
   type WatchlistRepository,
@@ -54,6 +55,15 @@ export const placeItemsLast = (order: ChangeableOrder, watchlistId: string): Lis
 export const clearOrder = (order: ChangeableOrder, watchlistId: string): ListOrderOperation =>
   async (repository) => {
     await clearListOrder({ order, repository, watchlistId });
+
+    return noContent();
+  };
+
+/** Sets whether only the owner can change the list's own order. */
+export const chooseWhoCanChange = (watchlistId: string): ListOrderOperation =>
+  async (repository, request) => {
+    const { onlyOwnerCanChange } = await readBodyFields(request);
+    await setListOrderOwnerOnly({ onlyOwnerCanChange, repository, watchlistId });
 
     return noContent();
   };

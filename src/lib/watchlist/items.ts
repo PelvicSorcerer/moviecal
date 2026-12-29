@@ -156,9 +156,10 @@ export async function getWatchlistDetail(args: {
   const { id, kind } = watchlistAccess.watchlist;
   const isShared = kind === 'shared';
   const noPlaces: Record<string, ListPlace> = {};
-  const [rows, canChange, ownPlaces, everyones] = await Promise.all([
+  const [rows, canChange, onlyOwnerCanChange, ownPlaces, everyones] = await Promise.all([
     args.repository.listItemsForWatchlist(id),
     args.repository.canChangeListOrder(id),
+    isShared && args.repository.isListOrderOwnerOnly(id),
     isShared ? args.repository.listOwnPlaces(args.actorUserId, id) : noPlaces,
     isShared ? args.repository.readEveryonesOrder(id) : null,
   ]);
@@ -175,7 +176,11 @@ export async function getWatchlistDetail(args: {
     watchlist: watchlistAccess.watchlist,
     everyonesOrder: everyones
       && { orderCount: everyones.orderCount, peopleCount: everyones.peopleCount },
-    listOrder: { arranged: items.some((item) => item.listPlace !== null), canChange },
+    listOrder: {
+      arranged: items.some((item) => item.listPlace !== null),
+      canChange,
+      onlyOwnerCanChange,
+    },
     ownOrder: { arranged: items.some((item) => item.ownPlace !== null), canChange: isShared },
     items,
   };

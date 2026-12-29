@@ -1,5 +1,5 @@
 /**
- * MOV-707: a list's order through the endpoints, against a real database. One member
+ * MOV-707, MOV-734: a list's order through the endpoints, against a real database. One member
  * moves a movie and the other reads it. The database's own rules are tested in
  * custom-list-order.real-stack.test.ts.
  *
@@ -11,9 +11,11 @@ import { createClient } from '@supabase/supabase-js';
 import { NextRequest } from 'next/server';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
+import { PATCH as webChoose } from '../src/app/api/watchlist/order/route';
 import { PUT as webPlace } from '../src/app/api/watchlist/[id]/place/route';
 import { DELETE as unplace, PUT as place } from '../src/app/api/v1/watchlists/[watchlistId]/items/[itemId]/place/route';
-import { DELETE as clear, POST as placeLast } from '../src/app/api/v1/watchlists/[watchlistId]/order/route';
+import { DELETE as clear, PATCH as choose, POST as placeLast } from '../src/app/api/v1/watchlists/[watchlistId]/order/route';
+import { PUT as placeOwn } from '../src/app/api/v1/watchlists/[watchlistId]/items/[itemId]/own-place/route';
 import { GET as read } from '../src/app/api/v1/watchlists/[watchlistId]/route';
 import type { Database } from '../src/lib/supabase/database';
 import { sortByListOrder, type AuthorizedWatchlistDetailPage } from '../src/lib/watchlist';
@@ -105,7 +107,7 @@ describe.skipIf(!reachable && !process.env.CI)('MOV-707 list order endpoints', (
 
   it('shows one member the order another made, on both surfaces', async () => {
     const before = await readList('member');
-    expect(before.listOrder).toEqual({ arranged: false, canChange: true });
+    expect(before.listOrder).toEqual({ arranged: false, canChange: true, onlyOwnerCanChange: false });
     expect(before.items.map(({ id, listPlace }) => [id, listPlace])).toEqual([[c, null], [b, null], [a, null]]);
 
     // The app, then the website, as different people.
@@ -123,7 +125,7 @@ describe.skipIf(!reachable && !process.env.CI)('MOV-707 list order endpoints', (
     }
 
     const after = await readList('owner');
-    expect(after.listOrder).toEqual({ arranged: true, canChange: true });
+    expect(after.listOrder).toEqual({ arranged: true, canChange: true, onlyOwnerCanChange: false });
     expect(after.items.map((item) => item.id)).toEqual([c, b, a]);
     expect(after.items[0].listPlace).toEqual({
       placedAt: expect.stringMatching(/Z$/), position: expect.any(Number), roughly: true,
@@ -155,5 +157,54 @@ describe.skipIf(!reachable && !process.env.CI)('MOV-707 list order endpoints', (
       expect((await clear(request('DELETE', role), listContext())).status).toBe(204);
     }
     expect(await readOrder('owner')).toEqual({ placed: [], rest: [a, b, c] });
+  });
+
+  it('lets the owner keep the order to themselves, and give it back', async () => {
+    const { accessToken, refreshToken } = people.get('owner')!;
+    const chooseOnWebsite = (onlyOwnerCanChange: boolean) => webChoose(
+      new NextRequest(`https://moviecal.test/api/watchlist/order?watchlist_id=${listId}`, {
+        body: JSON.stringify({ onlyOwnerCanChange }),
+        headers: { cookie: `moviecal-access-token=${accessToken}; moviecal-refresh-token=${refreshToken}` },
+        method: 'PATCH',
+      }),
+    );
+    const chooseInApp = (role: Role, onlyOwnerCanChange: boolean, watchlistId = listId) =>
+      choose(request('PATCH', role, { onlyOwnerCanChange }), { params: Promise.resolve({ watchlistId }) });
+
+    expect((await placeLast(request('POST', 'owner', { itemIds: [b, a] }), listContext())).status).toBe(200);
+    expect((await chooseInApp('member', true)).status).toBe(403);
+    expect((await chooseInApp('outsider', true)).status).toBe(404);
+    expect((await chooseInApp('owner', true)).status).toBe(204);
+    expect((await readList('owner')).listOrder).toEqual({ arranged: true, canChange: true, onlyOwnerCanChange: true });
+    expect((await readList('member')).listOrder).toEqual({ arranged: true, canChange: false, onlyOwnerCanChange: true });
+
+    const refusals = await Promise.all([
+      place(request('PUT', 'member', { afterItemId: null }), itemContext(a)),
+      unplace(request('DELETE', 'member'), itemContext(a)),
+      placeLast(request('POST', 'member', { itemIds: [c] }), listContext()),
+      clear(request('DELETE', 'member'), listContext()),
+    ]);
+    for (const refusal of refusals) {
+      expect(refusal.status).toBe(403);
+      expect(await refusal.json()).toMatchObject({ code: 'only_owner_can_change' });
+    }
+    const outsider = await clear(request('DELETE', 'outsider'), listContext());
+    expect(outsider.status).toBe(404);
+    expect(await outsider.json()).toEqual({ error: 'Watchlist not found.' });
+    expect((await placeOwn(request('PUT', 'member', { afterItemId: null }), itemContext(c))).status).toBe(204);
+    expect((await readList('member')).ownOrder).toEqual({ arranged: true, canChange: true });
+    expect(await readOrder('member')).toEqual({ placed: [b, a], rest: [c] });
+
+    expect((await chooseOnWebsite(false)).status).toBe(204);
+    expect((await place(request('PUT', 'member', { afterItemId: null }), itemContext(a))).status).toBe(204);
+    expect(await readOrder('owner')).toEqual({ placed: [a, b], rest: [c] });
+
+    const personal = await admin.from('watchlists')
+      .select('id').eq('kind', 'personal').eq('owner_user_id', people.get('owner')!.id).maybeSingle();
+    const personalId = personal.data?.id ?? (await admin.from('watchlists')
+      .insert({ kind: 'personal', name: 'Mine', owner_user_id: people.get('owner')!.id }).select('id').single()).data!.id;
+    const refused = await chooseInApp('owner', true, personalId);
+    expect(refused.status).toBe(400);
+    expect(await refused.json()).toEqual({ error: 'Only a shared list has this choice.' });
   });
 });

@@ -68,12 +68,13 @@ it.each([
 
 describe('own and everyone’s order in a list’s details', () => {
   const rows = [buildWatchlistRow(603, { id: id(1) }), buildWatchlistRow(603, { id: id(2) })];
+  const isListOrderOwnerOnly = vi.fn(async () => true);
   const listOwnPlaces = vi.fn(async () => ({ [id(2)]: { placedAt: PLACED_AT, position: 5, roughly: false } }));
   const readEveryonesOrder = vi.fn(async () => ({ itemIds: [id(2)], orderCount: 2, peopleCount: 3 }));
   const read = (watchlistId: string) => getWatchlistDetail({
     actorUserId: TEST_USER_IDS.OWNER,
     repository: createWatchlistRepository({
-      listItemsForWatchlist: async () => rows, listOwnPlaces, readEveryonesOrder,
+      listItemsForWatchlist: async () => rows, isListOrderOwnerOnly, listOwnPlaces, readEveryonesOrder,
     }),
     watchlistId,
   });
@@ -88,21 +89,24 @@ describe('own and everyone’s order in a list’s details', () => {
         { everyonesPlace: null, ownPlace: null },
         { everyonesPlace: 1, ownPlace: { placedAt: PLACED_AT, position: 5, roughly: false } },
       ],
-      listOrder: { arranged: false },
+      listOrder: { arranged: false, onlyOwnerCanChange: true },
       ownOrder: { arranged: true, canChange: true },
     });
     expect(detail.everyonesOrder).not.toHaveProperty('itemIds');
   });
 
-  it('asks for neither on a list that isn’t shared', async () => {
+  it('asks for none of it on a list that isn’t shared', async () => {
+    isListOrderOwnerOnly.mockClear();
     listOwnPlaces.mockClear();
     readEveryonesOrder.mockClear();
 
     expect(await read(TEST_WATCHLIST_IDS.PERSONAL)).toMatchObject({
       everyonesOrder: null,
       items: [{ everyonesPlace: null, ownPlace: null }, { everyonesPlace: null, ownPlace: null }],
+      listOrder: { onlyOwnerCanChange: false },
       ownOrder: { arranged: false, canChange: false },
     });
+    expect(isListOrderOwnerOnly).not.toHaveBeenCalled();
     expect(listOwnPlaces).not.toHaveBeenCalled();
     expect(readEveryonesOrder).not.toHaveBeenCalled();
   });
@@ -122,7 +126,7 @@ it('gives places, and goes by the database on who can change them', async () => 
   });
 
   expect(detail.watchlist.canEdit).toBe(true);
-  expect(detail.listOrder).toEqual({ arranged: true, canChange: false });
+  expect(detail.listOrder).toEqual({ arranged: true, canChange: false, onlyOwnerCanChange: false });
   expect(detail.items.map((entry) => entry.listPlace)).toEqual([
     { placedAt: PLACED_AT, position: 3, roughly: true },
     null,

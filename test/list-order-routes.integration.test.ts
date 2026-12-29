@@ -43,9 +43,15 @@ type Action = 'clear' | 'place' | 'placeLast' | 'unplace';
 interface Options { body?: unknown; headers?: Record<string, string>; itemId?: string; listId?: string }
 
 const rpc = vi.fn();
+/** The list's row as the person's own client reads it, null for someone who can't see the list. */
+const readListRow = vi.fn();
+const from = () => ({ select: () => ({ eq: () => ({ maybeSingle: readListRow }) }) });
 
 /** What the database answers, and whether the person is on the list when it is asked after a refusal. */
-function database(answer: { code?: string; data?: unknown }, access: Access = 'authorized') {
+function database(answer: { code?: string; data?: unknown }, access: Access = 'authorized', onlyOwner = false) {
+  readListRow.mockResolvedValue({
+    data: access === 'authorized' ? { only_owner_orders: onlyOwner } : null, error: null,
+  });
   rpc.mockResolvedValue({
     data: answer.data ?? null,
     error: answer.code ? { code: answer.code, message: 'refused' } : null,
@@ -116,7 +122,7 @@ const FUNCTIONS = {
 beforeEach(() => {
   vi.clearAllMocks();
   vi.spyOn(console, 'error').mockImplementation(() => {});
-  mocks.createServerSupabaseClient.mockImplementation((token?: string) => ({ rpc, token }));
+  mocks.createServerSupabaseClient.mockImplementation((token?: string) => ({ from, rpc, token }));
   mocks.resolveAuthTokensWithClient.mockImplementation(
     async (_client: unknown, tokens: { accessToken: string } | null) => ({
       refreshedSession: null,
@@ -213,6 +219,21 @@ describe.each([
     expect(await response.json()).toEqual({ error: 'Watchlist access denied.' });
   });
 
+  it.each(ACTIONS)('gives the owner’s choice as the reason only for the list order: %s', async (action) => {
+    database({ code: '42501' }, 'authorized', true);
+    const response = await call(action);
+
+    expect(response.status).toBe(403);
+    expect(await response.json()).toEqual(order === 'list'
+      ? { code: 'only_owner_can_change', error: 'Only the list’s owner can change its order.' }
+      : { error: 'Watchlist access denied.' });
+
+    database({}, 'authorized', true);
+    readListRow.mockClear();
+    expect((await call(action)).ok).toBe(true);
+    expect(readListRow).not.toHaveBeenCalled();
+  });
+
   it.each(['place', 'unplace'] as const)('answers 404 to %s for a movie not on the list', async (action) => {
     database({ code: 'MC011' });
 
@@ -256,6 +277,84 @@ describe.each([
 
     expect(mocks.createSupabaseWatchlistRepository).not.toHaveBeenCalled();
   });
+});
+
+describe.each([['app', v1Order.PATCH, BEARER, COOKIE], ['website', webOrder.PATCH, COOKIE, BEARER]] as const)(
+  'through the %s, choosing who can change the list order',
+  (_surface, handler, credentials, wrongKind) => {
+    const choose = (body: unknown, { headers = credentials, listId = LIST }: Options = {}) => handler(
+      new NextRequest(`https://moviecal.test/api?watchlist_id=${listId}`, {
+        body: typeof body === 'string' ? body : JSON.stringify(body), headers, method: 'PATCH',
+      }),
+      { params: Promise.resolve({ watchlistId: listId }) },
+    );
+    const ONLY_OWNER = { onlyOwnerCanChange: true };
+
+    it.each([true, false])('sets it to %s as the signed-in person', async (onlyOwnerCanChange) => {
+      const response = await choose({ onlyOwnerCanChange });
+
+      expect(response.status).toBe(204);
+      expect(await response.text()).toBe('');
+      expect(mocks.createServerSupabaseClient).toHaveBeenLastCalledWith(TOKEN);
+      expect(rpc).toHaveBeenCalledExactlyOnceWith('set_only_owner_orders', {
+        only_owner: onlyOwnerCanChange, target_watchlist_id: LIST,
+      });
+    });
+
+    it.each([[{}], [{ onlyOwnerCanChange: null }], [{ onlyOwnerCanChange: 'true' }], ['{']])(
+      'refuses %j and changes nothing',
+      async (body) => {
+        const response = await choose(body);
+
+        expect(response.status).toBe(400);
+        expect(await response.json()).toEqual({ error: 'onlyOwnerCanChange must be true or false.' });
+        expect(rpc).not.toHaveBeenCalled();
+      },
+    );
+
+    it('refuses anyone but the owner, and hides the list from outsiders', async () => {
+      database({ code: '42501' }, 'authorized', true);
+      const member = await choose(ONLY_OWNER);
+      expect(member.status).toBe(403);
+      expect(await member.json()).toEqual({ error: 'Watchlist access denied.' });
+
+      for (const access of ['forbidden', 'not_found'] as const) {
+        database({ code: '42501' }, access);
+        const outsider = await choose(ONLY_OWNER);
+        expect(outsider.status).toBe(404);
+        expect(await outsider.json()).toEqual(NOT_FOUND);
+      }
+
+      expect((await choose(ONLY_OWNER, { listId: '' })).status).toBe(404);
+    });
+
+    it('says that a list that isn’t shared has no such choice', async () => {
+      database({ code: '22023' });
+      const response = await choose(ONLY_OWNER);
+
+      expect(response.status).toBe(400);
+      expect(await response.json()).toEqual({ error: 'Only a shared list has this choice.' });
+    });
+
+    it('needs the right credentials', async () => {
+      for (const headers of [{}, wrongKind]) {
+        expect((await choose(ONLY_OWNER, { headers })).status).toBe(401);
+      }
+
+      expect(rpc).not.toHaveBeenCalled();
+    });
+  },
+);
+
+it('reads the owner’s choice, and keeps a failure to read it from passing for one', async () => {
+  database({}, 'authorized', true);
+  const { isListOrderOwnerOnly } = createListOrderAggregate({ userClient: { from, rpc } as unknown as ServerSupabaseClient });
+
+  await expect(isListOrderOwnerOnly(LIST)).resolves.toBe(true);
+  readListRow.mockResolvedValue({ data: null, error: null });
+  await expect(isListOrderOwnerOnly(LIST)).resolves.toBe(false);
+  readListRow.mockResolvedValue({ data: null, error: { code: 'XX000', message: 'refused' } });
+  await expect(isListOrderOwnerOnly(LIST)).rejects.toThrow();
 });
 
 it('changes no list when the website doesn’t say which', async () => {
