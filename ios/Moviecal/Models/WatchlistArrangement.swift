@@ -5,6 +5,10 @@ import Foundation
 enum WatchlistSort: CaseIterable {
     /// The list's own order (`ListOrder.swift`).
     case custom
+    /// This person's own order of a shared list.
+    case own
+    /// Everyone's own orders put together.
+    case everyones
     case addedNewest
     case addedOldest
     case releaseSoonest
@@ -14,6 +18,8 @@ enum WatchlistSort: CaseIterable {
     var label: String {
         switch self {
         case .custom: "Custom order"
+        case .own: "My order"
+        case .everyones: "Everyone’s order"
         case .addedNewest: "Date added: newest"
         case .addedOldest: "Date added: oldest"
         case .releaseSoonest: "Release date: soonest"
@@ -25,6 +31,16 @@ enum WatchlistSort: CaseIterable {
     /// A shared list has one order for everyone, so there it is the list's.
     func label(for kind: WatchlistSummary.Kind) -> String {
         self == .custom && kind == .shared ? "List order" : label
+    }
+
+    /// The order that people made, or nil for a sort by date or title.
+    var order: ListOrderKind? {
+        switch self {
+        case .custom: .list
+        case .own: .own
+        case .everyones: .everyones
+        default: nil
+        }
     }
 }
 
@@ -72,8 +88,8 @@ struct WatchlistArrangement: Equatable {
         of items: [WatchlistItem], today: String
     ) -> (current: [WatchlistItem], leftTheaters: [WatchlistItem], notPlaced: [WatchlistItem]) {
         let shown = items.filter { matches($0, today: today) }
-        if sort == .custom {
-            let rows = ListOrderRows(shown)
+        if let order = sort.order {
+            let rows = ListOrderRows(shown, in: order)
             return (rows.placed, [], rows.waiting)
         }
         guard sort == .releaseSoonest else { return (shown.sorted(by: isOrderedBefore), [], []) }
@@ -117,8 +133,8 @@ struct WatchlistArrangement: Equatable {
     private func isOrderedBefore(_ left: WatchlistItem, _ right: WatchlistItem) -> Bool {
         var comparison = ComparisonResult.orderedSame
         switch sort {
-        case .custom:
-            return WatchlistItem.isEarlierInListOrder(left, right)
+        case .custom, .own, .everyones:
+            return WatchlistItem.isEarlier(left, right, in: sort.order ?? .list)
         case .addedNewest:
             comparison = Self.compare(right.addedAt, left.addedAt)
         case .addedOldest:

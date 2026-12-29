@@ -108,5 +108,43 @@ final class ListOrderTests: XCTestCase {
         XCTAssertEqual(ListOrderText.clearQuestion(.personal), "Clear Custom Order?")
         XCTAssertTrue(ListOrderText.clearConsequences(.shared).contains("for everyone"))
         XCTAssertFalse(ListOrderText.clearConsequences(.personal).contains("everyone"))
+        XCTAssertEqual(ListOrderText.clearQuestion(.shared, .own), "Clear My Order?")
+        XCTAssertEqual(EveryonesOrder(orderCount: 2, peopleCount: 3).summary, "Made from 2 of 3 people’s orders")
+    }
+
+    func testTheMenuListsAnOrderOnceItExists() {
+        func menu(
+            _ kind: WatchlistSummary.Kind, list: Bool = false, own: Bool = false, everyones: Bool = false,
+            canChange: Bool = true
+        ) -> (orders: [WatchlistSort], offersNew: Bool) {
+            let item = WatchlistItem(
+                id: "a", addedAt: "", movie: Movie(id: 1, tmdbId: 1, title: "A", releaseDate: nil, posterPath: nil, overview: nil),
+                listPlace: list ? ListPlace(position: 1) : nil, ownPlace: own ? ListPlace(position: 1) : nil
+            )
+            let detail = WatchlistDetail(
+                watchlist: WatchlistSummary(id: "l", kind: kind, name: "L", ownerUserId: "u", role: .editor, canEdit: true),
+                items: [item], canChangeOrder: canChange, canChangeOwnOrder: kind == .shared,
+                everyonesOrder: everyones ? EveryonesOrder(orderCount: 2, peopleCount: 2) : nil
+            )
+            XCTAssertEqual(detail.offeredSorts.filter { $0.order == nil }.count, 5)
+            return (detail.offeredSorts.filter { $0.order != nil }, detail.offersNewOrder)
+        }
+
+        XCTAssertTrue(menu(.personal) == ([.custom], false))
+        XCTAssertTrue(menu(.shared) == ([], true))
+        XCTAssertTrue(menu(.shared, list: true) == ([.custom], true))
+        XCTAssertTrue(menu(.shared, own: true) == ([.own], true))
+        XCTAssertTrue(menu(.shared, own: true, canChange: false) == ([.own], false))
+        XCTAssertTrue(menu(.shared, list: true, own: true, everyones: true) == ([.custom, .own, .everyones], false))
+    }
+
+    func testDraggingTheTitleUpNeverTakesOutOnesOwnOrder() {
+        let items = list(["a": nil, "b": nil, "c": nil]).applying(.placeLast(["c", "b"]), to: .own)
+        let rows = ListOrderRows(items, in: .own)
+
+        XCTAssertEqual(rows.placed.map(\.id), ["c", "b"])
+        XCTAssertEqual(rows.changes(movingRow: 2, to: 0), [])
+        XCTAssertEqual(rows.moves(for: rows.placed[0]), [.bottom, .notPlaced])
+        XCTAssertEqual(order(items), "|abc", "The list's own order is as it was")
     }
 }

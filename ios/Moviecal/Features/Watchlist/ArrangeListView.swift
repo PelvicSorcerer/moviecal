@@ -6,6 +6,8 @@ struct ArrangeListView: View {
     let rows: ListOrderRows
     /// False while no movie on the list has a place, also none that is hidden here.
     let isArranged: Bool
+    /// Names the order on a shared list, which can have more than one.
+    var kind = WatchlistSummary.Kind.personal
     let onChange: (ListOrderChange) -> Void
     let onPlaceAll: () -> Void
     /// A drop that changes nothing, shown for a moment so the row can slide back.
@@ -40,28 +42,42 @@ struct ArrangeListView: View {
 
     var body: some View {
         List {
-            ForEach(allRows) { row in
-                switch row {
-                case .movie(let item):
-                    MovieRow(movie: item.movie) {} control: {}
-                        .accessibilityElement(children: .combine)
-                        .movesInListOrder(item, rows: rows, onChange: onChange)
-                case .notPlacedTitle:
-                    notPlacedTitle
-                }
-            }
-            .onMove { source, destination in
-                guard let row = source.first else { return }
-                let changes = rows.changes(movingRow: row, to: destination)
-                changes.forEach(onChange)
-                if changes.isEmpty {
-                    droppedInVain = (source, destination)
-                    Task { withAnimation { droppedInVain = nil } }
+            Section {
+                movieRows
+            } header: {
+                if kind == .shared {
+                    VStack(alignment: .leading) {
+                        Text(rows.order.sort.label(for: kind)).font(.headline)
+                        Text(rows.order.audience).font(.subheadline)
+                    }
+                    .accessibilityElement(children: .combine)
                 }
             }
         }
         .listStyle(.plain)
         .environment(\.editMode, .constant(.active))
+    }
+
+    private var movieRows: some View {
+        ForEach(allRows) { row in
+            switch row {
+            case .movie(let item):
+                MovieRow(movie: item.movie) {} control: {}
+                    .accessibilityElement(children: .combine)
+                    .movesInListOrder(item, rows: rows, onChange: onChange)
+            case .notPlacedTitle:
+                notPlacedTitle
+            }
+        }
+        .onMove { source, destination in
+            guard let row = source.first else { return }
+            let changes = rows.changes(movingRow: row, to: destination)
+            changes.forEach(onChange)
+            if changes.isEmpty {
+                droppedInVain = (source, destination)
+                Task { withAnimation { droppedInVain = nil } }
+            }
+        }
     }
 
     /// Until a movie is placed, this holds the hint too. iOS takes a drop only
@@ -118,16 +134,20 @@ extension View {
         return contextMenu { buttons }.accessibilityActions { buttons }
     }
 
-    /// The question before clearing a list's order, and what to say when a
+    /// The question before clearing an order, and what to say when a
     /// change to it wasn't saved.
     func listOrderAlerts(
-        kind: WatchlistSummary.Kind, isConfirmingClear: Binding<Bool>, viewModel: WatchlistDetailViewModel
+        kind: WatchlistSummary.Kind, clearing: Binding<ListOrderKind?>, viewModel: WatchlistDetailViewModel
     ) -> some View {
-        alert(ListOrderText.clearQuestion(kind), isPresented: isConfirmingClear) {
-            Button("Clear", role: .destructive) { viewModel.changeOrder(.clear) }
+        alert(
+            ListOrderText.clearQuestion(kind, clearing.wrappedValue ?? .list),
+            isPresented: Binding(get: { clearing.wrappedValue != nil }, set: { if !$0 { clearing.wrappedValue = nil } }),
+            presenting: clearing.wrappedValue
+        ) { order in
+            Button("Clear", role: .destructive) { viewModel.changeOrder(.clear, in: order) }
             Button("Cancel", role: .cancel) {}
-        } message: {
-            Text(ListOrderText.clearConsequences(kind))
+        } message: { order in
+            Text(ListOrderText.clearConsequences(kind, order))
         }
         .alert(
             "Couldn’t Save the Order",
@@ -142,17 +162,22 @@ extension View {
 }
 
 enum ListOrderText {
-    static func clear(_ kind: WatchlistSummary.Kind) -> String {
-        kind == .shared ? "Clear List Order" : "Clear Custom Order"
+    static func clear(_ kind: WatchlistSummary.Kind, _ order: ListOrderKind = .list) -> String {
+        if order == .own { return "Clear My Order" }
+        return kind == .shared ? "Clear List Order" : "Clear Custom Order"
     }
 
-    static func clearQuestion(_ kind: WatchlistSummary.Kind) -> String {
-        "\(clear(kind))?"
+    static func clearQuestion(_ kind: WatchlistSummary.Kind, _ order: ListOrderKind = .list) -> String {
+        "\(clear(kind, order))?"
     }
 
-    static func clearConsequences(_ kind: WatchlistSummary.Kind) -> String {
-        kind == .shared
-            ? "This clears the order for everyone on the list, and it opens on soonest first again. "
+    static func clearConsequences(_ kind: WatchlistSummary.Kind, _ order: ListOrderKind = .list) -> String {
+        if order == .own {
+            return "This clears only the order you made for yourself. The list order stays. "
+                + "No movie is removed. This cannot be undone."
+        }
+        return kind == .shared
+            ? "This clears the list order for everyone on the list. Orders people made for themselves stay. "
                 + "No movie is removed. This cannot be undone."
             : "The list opens on soonest first again. No movie is removed. This cannot be undone."
     }

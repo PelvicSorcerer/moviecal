@@ -10,7 +10,43 @@ public struct ListPlace: Codable, Hashable {
     }
 }
 
-/// One change to a list's own order. It names the movie to go after, never the
+/// The orders that people make. A shared list can have all three, and none of
+/// them changes another.
+enum ListOrderKind: CaseIterable {
+    /// The list's, the same for everyone on it.
+    case list
+    /// This person's, which nobody else sees.
+    case own
+    /// Everyone's own orders put together by the server. Nobody can change it.
+    case everyones
+
+    var sort: WatchlistSort {
+        switch self {
+        case .list: .custom
+        case .own: .own
+        case .everyones: .everyones
+        }
+    }
+
+    /// Who the order is for, on a shared list.
+    var audience: String {
+        switch self {
+        case .list: "The same for everyone"
+        case .own: "Only you see it"
+        case .everyones: "Everyone’s own, put together"
+        }
+    }
+}
+
+/// How many people's orders everyone's order is made from.
+struct EveryonesOrder: Decodable, Equatable {
+    let orderCount: Int
+    let peopleCount: Int
+
+    var summary: String { "Made from \(orderCount) of \(peopleCount) people’s orders" }
+}
+
+/// One change to a list's own order, or to a person's. It names the movie to go after, never the
 /// whole order, so people who move different movies don't undo each other.
 enum ListOrderChange: Equatable {
     /// Right after that item, or at the top when there is none.
@@ -46,9 +82,10 @@ enum ListOrderMove: CaseIterable {
 
 extension Array where Element == WatchlistItem {
     /// What the server's own rule for the same change gives.
-    func applying(_ change: ListOrderChange) -> [WatchlistItem] {
+    func applying(_ change: ListOrderChange, to order: ListOrderKind = .list) -> [WatchlistItem] {
         let known = Set(map(\.id))
-        var placed = filter { $0.listPlace != nil }.sorted(by: WatchlistItem.isEarlierInListOrder).map(\.id)
+        var placed = filter { $0.isPlaced(in: order) }
+            .sorted { WatchlistItem.isEarlier($0, $1, in: order) }.map(\.id)
         switch change {
         case .place(let id, let after):
             guard known.contains(id), id != after else { return self }
@@ -66,33 +103,51 @@ extension Array where Element == WatchlistItem {
         let positions = Dictionary(uniqueKeysWithValues: placed.enumerated().map { ($1, $0) })
         return map { item in
             var item = item
-            item.listPlace = positions[item.id].map(ListPlace.init)
+            let place = positions[item.id].map(ListPlace.init)
+            switch order {
+            case .list: item.listPlace = place
+            case .own: item.ownPlace = place
+            case .everyones: break
+            }
             return item
         }
     }
 }
 
 extension WatchlistItem {
+    /// Only for comparing, and nil for a movie without a place in that order.
+    private func position(in order: ListOrderKind) -> Int? {
+        switch order {
+        case .list: listPlace?.position
+        case .own: ownPlace?.position
+        case .everyones: everyonesPlace
+        }
+    }
+
+    func isPlaced(in order: ListOrderKind) -> Bool { position(in: order) != nil }
+
     /// Placed movies by place, then the rest, oldest added first, as in
     /// `sortByListOrder` (`src/lib/watchlist/list-order.ts`).
-    static func isEarlierInListOrder(_ left: WatchlistItem, _ right: WatchlistItem) -> Bool {
-        let leftPlace = left.listPlace?.position ?? .max
-        let rightPlace = right.listPlace?.position ?? .max
+    static func isEarlier(_ left: WatchlistItem, _ right: WatchlistItem, in order: ListOrderKind) -> Bool {
+        let leftPlace = left.position(in: order) ?? .max
+        let rightPlace = right.position(in: order) ?? .max
         return (leftPlace, left.addedAt, left.id) < (rightPlace, right.addedAt, right.id)
     }
 }
 
-/// The movies on screen in the list's own order, and the changes that can be
+/// The movies on screen in one of the orders people made, and the changes that can be
 /// made there. A move is made next to a movie on screen, so one the person has
 /// hidden as watched keeps its place among the others.
 struct ListOrderRows {
     let placed: [WatchlistItem]
     let waiting: [WatchlistItem]
+    let order: ListOrderKind
 
-    init(_ shown: [WatchlistItem]) {
-        let sorted = shown.sorted(by: WatchlistItem.isEarlierInListOrder)
-        placed = sorted.filter { $0.listPlace != nil }
-        waiting = sorted.filter { $0.listPlace == nil }
+    init(_ shown: [WatchlistItem], in order: ListOrderKind = .list) {
+        let sorted = shown.sorted { WatchlistItem.isEarlier($0, $1, in: order) }
+        placed = sorted.filter { $0.isPlaced(in: order) }
+        waiting = sorted.filter { !$0.isPlaced(in: order) }
+        self.order = order
     }
 
     /// The moves that would change something for this movie.
@@ -101,7 +156,7 @@ struct ListOrderRows {
             switch move {
             case .top: placed.first?.id != item.id
             case .bottom: placed.last?.id != item.id
-            case .notPlaced: item.listPlace != nil
+            case .notPlaced: item.isPlaced(in: order)
             }
         }
     }
