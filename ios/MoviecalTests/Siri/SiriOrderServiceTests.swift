@@ -1,11 +1,11 @@
 import XCTest
 @testable import Moviecal
 
-/// Moving a movie in a list's own order with Siri, with the API stubbed.
+/// Moving a movie with Siri, in a list's own order or the person's, with the API stubbed.
 @MainActor
 final class SiriOrderServiceTests: XCTestCase {
     private struct SaidNo: Error {}
-    private typealias Film = (id: Int, title: String, place: Int?, watched: Bool)
+    private typealias Film = (id: Int, title: String, place: Int?, own: Int?, watched: Bool)
 
     private var authClient: MockSupabaseAuthClient!
     private var watchlist: SiriWatchlistService!
@@ -69,21 +69,24 @@ final class SiriOrderServiceTests: XCTestCase {
         return #"{"id":"\#(id)","kind":"\#(kind)","name":"\#(name)","ownerUserId":"u","role":"owner","canEdit":true}"#
     }
 
-    private func film(_ id: Int, _ title: String, at place: Int? = nil, watched: Bool = false) -> Film {
-        (id, title, place, watched)
+    private func film(_ id: Int, _ title: String, at place: Int? = nil, own: Int? = nil, watched: Bool = false) -> Film {
+        (id, title, place, own, watched)
     }
 
     private func stub(_ films: Film..., on id: String = "p", canChange: Bool = true) {
         let items = films.map { film in
             let place = film.place.map { #"{"position":\#($0)}"# } ?? "null"
+            let own = film.own.map { #"{"position":\#($0)}"# } ?? "null"
             let watched = film.watched ? #""2026-12-02T00:00:00Z""# : "null"
-            return #"{"id":"i\#(film.id)","addedAt":"2026-12-01T00:00:00Z","watchedAt":\#(watched),"listPlace":\#(place),"#
+            return #"{"id":"i\#(film.id)","addedAt":"2026-12-01T00:00:00Z","watchedAt":\#(watched),"listPlace":\#(place),"ownPlace":\#(own),"#
                 + #""movie":{"id":\#(film.id),"tmdbId":\#(film.id),"title":"\#(film.title)","releaseDate":"1995-12-15","#
                 + #""posterPath":null,"overview":null}}"#
         }
         let order = #"{"arranged":\#(films.contains { $0.place != nil }),"canChange":\#(canChange)}"#
+        let ownOrder = #"{"arranged":\#(films.contains { $0.own != nil }),"canChange":\#(id != "p")}"#
         listReplies["/\(id)"] = (
-            200, #"{"watchlist":\#(Self.list(id)),"listOrder":\#(order),"items":[\#(items.joined(separator: ","))],"#
+            200, #"{"watchlist":\#(Self.list(id)),"listOrder":\#(order),"ownOrder":\#(ownOrder),"#
+                + #""items":[\#(items.joined(separator: ","))],"#
                 + #""page":{"limit":100,"nextCursor":null}}"#
         )
     }
@@ -227,6 +230,91 @@ final class SiriOrderServiceTests: XCTestCase {
             }
         }
         XCTAssertEqual(changes, [], "Nobody said yes to starting a new order")
+    }
+
+    // MARK: - The person's own order of a shared list
+
+    func testTheirOwnOrderChangesWithoutAskingAndLeavesTheListOrder() async throws {
+        // The two orders disagree, so a mix-up would show.
+        stub(film(1, "Heat", at: 1, own: 7), film(2, "Alien", at: 2, own: 4), film(3, "Jaws", at: 3), on: "f")
+        func move(_ id: Int, to end: ListEnd) async throws -> String {
+            try await service.move(tmdbId: id, to: end, in: .mine, listID: "f") { XCTFail("Asked \($0)") }
+        }
+
+        let top = try await move(3, to: .top)
+        let bottom = try await move(2, to: .bottom)
+        let already = try await move(1, to: .bottom)
+
+        XCTAssertEqual(top, "Jaws is now first in your order on the list Family.")
+        XCTAssertEqual(bottom, "Alien is now last in your order on the list Family.")
+        XCTAssertEqual(already, "Heat is already last in your order on the list Family.")
+        XCTAssertEqual(changes, [
+            #"PUT /f/items/i3/own-place {"afterItemId":null}"#, #"PUT /f/items/i2/own-place {"afterItemId":"i1"}"#,
+        ])
+    }
+
+    func testTheirFirstMoveStartsTheirOwnOrderWithoutAsking() async throws {
+        stub(film(1, "Heat", at: 1), film(2, "Alien", at: 2), on: "f")
+        let answer = try await service.move(tmdbId: 2, to: .bottom, in: .mine, listID: "f") { XCTFail("Asked \($0)") }
+        XCTAssertEqual(answer, "Alien is now first in your order on the list Family.")
+        XCTAssertEqual(changes, [#"PUT /f/items/i2/own-place {"afterItemId":null}"#])
+    }
+
+    func testTheirOwnOrderDoesNotNeedARightToTheListOrder() async throws {
+        stub(film(1, "Heat", at: 1), film(2, "Alien", at: 2), on: "f", canChange: false)
+        _ = try await service.listedMovies(titled: "Alien", in: .mine, listID: "f")
+        _ = try await service.move(tmdbId: 2, to: .top, in: .mine, listID: "f") { XCTFail("Asked \($0)") }
+        XCTAssertEqual(changes, [#"PUT /f/items/i2/own-place {"afterItemId":null}"#])
+    }
+
+    /// A move for everyone still asks when the person has an order of their own.
+    func testWithoutMyOrderTheListOrderIsMeant() async throws {
+        stub(film(1, "Heat", own: 1), film(2, "Alien", own: 2), on: "f")
+        var asked: [String] = []
+        _ = try await service.move(tmdbId: 2, to: .top, listID: "f") { asked.append($0) }
+        XCTAssertEqual(asked.count, 1)
+        XCTAssertTrue(asked[0].contains("nobody has put it in order yet"), asked[0])
+        XCTAssertEqual(changes, [#"PUT /f/items/i2/place {"afterItemId":null}"#])
+    }
+
+    /// A list that isn't shared has one order, whatever it is called.
+    func testMyOrderOnAListThatIsNotSharedIsItsOnlyOrder() async throws {
+        stub(film(1, "Heat", at: 1), film(2, "Alien", at: 2))
+        let answer = try await service.move(tmdbId: 2, to: .top, in: .mine) { XCTFail("Asked \($0)") }
+        XCTAssertEqual(answer, "Alien is now first on your MovieCal watchlist.")
+
+        stub(film(1, "Heat"), film(2, "Alien"))
+        var asked = 0
+        _ = try await service.move(tmdbId: 2, to: .top, in: .mine) { _ in asked += 1 }
+        XCTAssertEqual(asked, 1, "Starting its order asks, as without my order")
+        XCTAssertEqual(changes, Array(repeating: #"PUT /p/items/i2/place {"afterItemId":null}"#, count: 2))
+    }
+
+    func testARefusedMoveInTheirOwnOrderSaysWhoseOrderChanged() async {
+        stub(film(1, "Heat", own: 1), film(2, "Alien", own: 2), on: "f")
+        changeReply = (409, #"{"error":"secret detail"}"#)
+        await assertThrows(.ownOrderChanged) {
+            _ = try await self.service.move(tmdbId: 1, to: .bottom, in: .mine, listID: "f") { _ in }
+        }
+    }
+
+    func testTheCardForTheirOwnOrderMovesOnlyThere() async throws {
+        stub(film(1, "Halloween"), film(2, "Halloween"), on: "f")
+        let found = try await service.listedMovies(titled: "Halloween", in: .mine, listID: "f")
+        guard case .unclear(let matches) = found.match else { return XCTFail("Expected a question") }
+        let (_, target) = await service.choices(from: matches, to: .top, in: .mine, on: found.list)
+        XCTAssertEqual(target, .init(listID: "f", end: .top, whose: .mine, startsOrder: false))
+        XCTAssertEqual(
+            SiriOrderService.tapAction(to: .top, in: .mine, on: found.list),
+            "move it to the top of your order on the list Family"
+        )
+
+        service.choose(tmdbId: 1, for: target)
+        await service.moveChosen(tmdbId: 1, for: .init(listID: "f", end: .top, startsOrder: false))
+        XCTAssertEqual(changes, [], "A card about the list order is another card")
+        await service.moveChosen(tmdbId: 1, for: target)
+        XCTAssertEqual(changes, [#"PUT /f/items/i1/own-place {"afterItemId":null}"#])
+        XCTAssertEqual(service.choiceState(for: target).outcomes, [1: .done])
     }
 
     // MARK: - Refusals
