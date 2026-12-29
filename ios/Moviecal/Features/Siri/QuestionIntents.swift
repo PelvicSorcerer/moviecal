@@ -41,9 +41,10 @@ struct WhatsOnListIntent: AppIntent {
     static let description = IntentDescription(
         """
         Says how many movies are left to watch on one of the person's MovieCal lists and names the \
-        latest added. It doesn't change the list.
+        first ones in the list's own order, or the latest added if nobody has put it in order. It \
+        doesn't change the list.
         """,
-        searchKeywords: ["watchlist", "to watch", "saved movies", "film", "read my list", "how many"]
+        searchKeywords: ["watchlist", "to watch", "saved movies", "film", "read my list", "how many", "what's first", "top of my list"]
     )
     static let openAppWhenRun = false
     static let authenticationPolicy: IntentAuthenticationPolicy = .requiresLocalDeviceAuthentication

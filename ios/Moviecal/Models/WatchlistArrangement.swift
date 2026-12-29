@@ -14,10 +14,10 @@ enum WatchlistSort: CaseIterable {
     var label: String {
         switch self {
         case .custom: "Custom order"
-        case .addedNewest: "Date added: newest first"
-        case .addedOldest: "Date added: oldest first"
-        case .releaseSoonest: "Release date: soonest first"
-        case .releaseLatest: "Release date: latest first"
+        case .addedNewest: "Date added: newest"
+        case .addedOldest: "Date added: oldest"
+        case .releaseSoonest: "Release date: soonest"
+        case .releaseLatest: "Release date: latest"
         case .title: "Title: A–Z"
         }
     }
