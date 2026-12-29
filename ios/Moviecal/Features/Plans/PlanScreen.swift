@@ -22,7 +22,8 @@ struct PlanScreen: View {
                 ProgressView()
             } else if let plan = plans.plan(id) {
                 PlanContentView(
-                    plan: plan, circle: friends.circle, activity: plans.activity[id], problem: plans.problems[id],
+                    plan: plan, circle: friends.circle(plan.circle.id), activity: plans.activity[id],
+                    problem: plans.problems[id],
                     hasCalendar: firstSteps?.hasCalendar == true,
                     onAnswer: { answer in Task { await plans.answer(id, answer) } },
                     onGoing: { going in Task { await plans.setGoing(going, in: id) } },
@@ -72,7 +73,7 @@ struct PlanScreen: View {
             if let problem { AccessibilityNotification.Announcement(problem).post() }
         }
         .sheet(item: $adding) { draft in
-            NavigationStack { PlanTimesView(draft: draft, circle: friends.circle) }
+            NavigationStack { PlanTimesView(draft: draft, friends: friends) }
         }
         .sheet(isPresented: $isSettingUpCalendar) {
             NavigationStack {

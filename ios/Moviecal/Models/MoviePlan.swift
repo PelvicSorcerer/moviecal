@@ -3,6 +3,12 @@ import Foundation
 /// A plan to see one movie with some of the circle, from
 /// `/api/v1/friends/plans`. It has other people's names, so never log or save it.
 struct MoviePlan: Decodable, Equatable, Identifiable {
+    /// The one of the person's circles that the plan is with. It never changes.
+    struct Circle: Decodable, Equatable {
+        let id: FriendCircle.ID
+        let name: String
+    }
+
     struct Person: Decodable, Equatable, Identifiable {
         enum Answer: String, Decodable {
             case none, times
@@ -38,6 +44,7 @@ struct MoviePlan: Decodable, Equatable, Identifiable {
     }
 
     let id: String
+    let circle: Circle
     let movie: Movie
     /// Longest in the circle first.
     var people: [Person]

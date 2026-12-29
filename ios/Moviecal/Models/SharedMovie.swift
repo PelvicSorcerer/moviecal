@@ -20,6 +20,13 @@ struct MovieFriend: Decodable, Equatable {
     let name: String
 }
 
+/// One of the person's circles in which someone wants to see a movie too.
+struct MovieCircle: Decodable, Equatable, Identifiable {
+    let id: FriendCircle.ID
+    let name: String
+    let friends: [MovieFriend]
+}
+
 /// One movie as the Friends tab shows it.
 struct SharedMovieRow: Equatable, Identifiable {
     let movie: Movie

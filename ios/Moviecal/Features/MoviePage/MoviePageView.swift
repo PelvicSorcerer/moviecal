@@ -21,10 +21,10 @@ struct MoviePageScreen: View {
         MoviePageContentView(
             viewModel: viewModel,
             websiteURL: apiClient.websiteURL,
-            circle: friends?.circle,
-            hasPlan: friends?.plans.plan(for: viewModel.movie) != nil,
+            circles: friends?.circles ?? [],
+            hasPlan: { friends?.plans.plan(for: viewModel.movie, in: $0) != nil },
             isOpeningPlan: isOpeningPlan,
-            onPlan: { Task { await openPlan() } },
+            onPlan: { circle in Task { await openPlan(with: circle) } },
             onShowtimes: { isShowingShowtimes = true }
         )
         .showsToSiri(viewModel.movie)
@@ -56,15 +56,18 @@ struct MoviePageScreen: View {
     }
 
     /// Looks for a plan a friend may have just started before making another.
-    private func openPlan() async {
+    private func openPlan(with circle: MovieCircle) async {
         guard let friends, !isOpeningPlan else { return }
         isOpeningPlan = true
         defer { isOpeningPlan = false }
-        if friends.plans.plan(for: viewModel.movie) == nil { await friends.plans.load() }
-        if let plan = friends.plans.plan(for: viewModel.movie) {
+        let movie = viewModel.movie
+        // One joined on another phone may not be known here yet.
+        if friends.circle(circle.id) == nil { await friends.refresh() }
+        if friends.plans.plan(for: movie, in: circle.id) == nil { await friends.plans.load() }
+        if let plan = friends.plans.plan(for: movie, in: circle.id) {
             planSheet = .see(plan.id)
         } else {
-            planSheet = .make(friends.draft(for: viewModel.movie, wanting: viewModel.friends))
+            planSheet = .make(friends.draft(for: movie, with: circle))
         }
     }
 }
@@ -73,10 +76,11 @@ struct MoviePageScreen: View {
 struct MoviePageContentView: View {
     let viewModel: MoviePageViewModel
     let websiteURL: URL
-    var circle: FriendCircle?
-    var hasPlan = false
+    /// All of the person's circles.
+    var circles: [FriendCircle] = []
+    var hasPlan: (FriendCircle.ID) -> Bool = { _ in false }
     var isOpeningPlan = false
-    var onPlan: () -> Void = {}
+    var onPlan: (MovieCircle) -> Void = { _ in }
     var onShowtimes: () -> Void = {}
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -165,9 +169,11 @@ struct MoviePageContentView: View {
     }
 
     @ViewBuilder private var friendsBox: some View {
-        if !viewModel.friends.isEmpty {
+        // Still only the first of them (MOV-700).
+        if let first = viewModel.friendCircles.first {
             MovieFriendsBox(
-                friends: viewModel.friends, circle: circle, hasPlan: hasPlan, isOpening: isOpeningPlan, onPlan: onPlan
+                friends: first.friends, circle: circles.first { $0.id == first.id }, hasPlan: hasPlan(first.id),
+                isOpening: isOpeningPlan, onPlan: { onPlan(first) }
             )
         }
     }

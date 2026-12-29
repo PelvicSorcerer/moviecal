@@ -47,25 +47,29 @@ final class MoviePageViewModelTests: XCTestCase {
         let page = server.page()
         server.items = ["p1": "a", "s1": "b"]
         await page.load()
-        XCTAssertEqual(page.friends, [], "Someone in no circle")
+        XCTAssertEqual(page.friendCircles, [], "Someone in no circle")
         XCTAssertFalse(page.loadFailed)
 
-        server.friends = #"[{"id":"m2","name":"Sam"}]"#
+        server.friendCircles = #"""
+        [{"id":"c1","name":"Friday Crew","friends":[{"id":"m2","name":"Sam"}]},
+         {"id":"c2","name":"Family","friends":[{"id":"m7","name":"Sam"},{"id":"m8","name":"Jo"}]}]
+        """#
         await page.load()
-        XCTAssertEqual(page.friends, [MovieFriend(id: "m2", name: "Sam")])
+        XCTAssertEqual(page.friendCircles.map(\.name), ["Friday Crew", "Family"])
+        XCTAssertEqual(page.friendCircles.map { $0.friends.map(\.id) }, [["m2"], ["m7", "m8"]])
 
         server.detailsStatus = 503
         await page.setOnList(editable(page, "s1"), onList: false)
-        XCTAssertEqual(page.friends.count, 1, "A shared list doesn't count")
+        XCTAssertEqual(page.friendCircles.count, 2, "A shared list doesn't count")
         await page.setWatched(true)
-        XCTAssertEqual(page.friends, [])
+        XCTAssertEqual(page.friendCircles, [])
 
         server.detailsStatus = 200
         await page.load()
-        XCTAssertEqual(page.friends.count, 1)
+        XCTAssertEqual(page.friendCircles.count, 2)
         server.detailsStatus = 503
         await page.setOnList(editable(page, "p1"), onList: false)
-        XCTAssertEqual(page.friends, [])
+        XCTAssertEqual(page.friendCircles, [])
     }
 
     func testMissingDetailsDecodeAndKeepWhatTheRowKnew() async {

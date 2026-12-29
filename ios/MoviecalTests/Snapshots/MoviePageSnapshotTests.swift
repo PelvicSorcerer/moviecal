@@ -8,7 +8,8 @@ extension AppShellSnapshotTests {
     private func moviePage(
         today: String = "2026-12-26",
         opening: MovieOpening = MovieOpening(movie: FakeMovieServer.row),
-        circle: FriendCircle? = nil,
+        circles: [FriendCircle] = [],
+        hasPlan: @escaping (FriendCircle.ID) -> Bool = { _ in false },
         _ configure: (FakeMovieServer) -> Void = { _ in }
     ) async -> some View {
         let server = FakeMovieServer()
@@ -18,7 +19,9 @@ extension AppShellSnapshotTests {
         await viewModel.load()
         MockURLProtocol.requestHandler = nil
         return NavigationStack {
-            MoviePageContentView(viewModel: viewModel, websiteURL: FakeMovieServer.website, circle: circle)
+            MoviePageContentView(
+                viewModel: viewModel, websiteURL: FakeMovieServer.website, circles: circles, hasPlan: hasPlan
+            )
         }
     }
 
@@ -44,9 +47,9 @@ extension AppShellSnapshotTests {
         let circle = FriendCircle(id: "c1", name: "Friday Crew", isInCharge: true, members: ["Adam", "Sam", "Priya", "Leo", "Nina"].map {
             .init(id: $0, name: $0, isYou: $0 == "Adam")
         })
-        let page = await moviePage(today: "1999-04-10", circle: circle) {
+        let page = await moviePage(today: "1999-04-10", circles: [circle]) {
             $0.items = ["p1": "a"]
-            $0.friends = #"[{"id":"Sam","name":"Sam"},{"id":"Priya","name":"Priya"},{"id":"Nina","name":"Nina"}]"#
+            $0.friendCircles = Self.fridayCrew
         }
         assertSnapshot(of: page, named: "MoviePage-Friends", size: tall)
         assertSnapshot(
@@ -54,6 +57,8 @@ extension AppShellSnapshotTests {
             size: CGSize(width: 390, height: 1700)
         )
     }
+
+    private static let fridayCrew = #"[{"id":"c1","name":"Friday Crew","friends":[{"id":"Sam","name":"Sam"},{"id":"Priya","name":"Priya"},{"id":"Nina","name":"Nina"}]}]"#
 
     func testMoviePageOnNoListSnapshots() async {
         assertSnapshot(of: await moviePage(), named: "MoviePage-OnNoList", size: tall)
