@@ -309,11 +309,19 @@ public final class APIClient {
         return body.invite
     }
 
-    /// The movies the caller and someone in their circle both want to see.
+    /// The movies the caller and someone in their first circle both want to see.
     /// Empty when they are in no circle.
     func fetchSharedMovies() async throws -> [SharedMovie] {
         let request = try await makeRequest(path: "/api/v1/friends/movies", method: "GET")
         let body: SharedMoviesResponseBody = try await send(request, savingReply: false)
+        return body.movies
+    }
+
+    /// The movies the caller and someone in any of their circles both want to see,
+    /// each once. Empty when they are in no circle.
+    func fetchMoviesInCommon() async throws -> [MovieInCommon] {
+        let request = try await makeRequest(path: "/api/v1/friends/movies-by-circle", method: "GET")
+        let body: MoviesInCommonResponseBody = try await send(request, savingReply: false)
         return body.movies
     }
 
@@ -729,6 +737,10 @@ private struct RemovedFriendResponseBody: Decodable {
 
 private struct SharedMoviesResponseBody: Decodable {
     let movies: [SharedMovie]
+}
+
+private struct MoviesInCommonResponseBody: Decodable {
+    let movies: [MovieInCommon]
 }
 
 private struct CountableListsResponseBody: Decodable {

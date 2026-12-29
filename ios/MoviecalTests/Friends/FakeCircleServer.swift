@@ -16,6 +16,22 @@ final class FakeCircleServer {
         func id(of member: String) -> String { id == "c1" ? "id-\(member)" : "\(id)-\(member)" }
     }
 
+    /// The person's movies in common and shared lists in one circle.
+    struct Common {
+        /// TMDb ids of the movies in common, each with the friends who share it.
+        var movies: [Int: [String]] = [:]
+        /// Of those, the ones that are no news.
+        var known: Set<Int> = []
+        /// The person's shared lists, by name.
+        var lists: [(name: String, counts: Bool)] = []
+        /// Movies that a list adds to `movies` while it counts.
+        var listMovies: [String: [Int: [String]]] = [:]
+
+        var all: [Int: [String]] {
+            lists.filter(\.counts).compactMap { listMovies[$0.name] }.reduce(movies) { $0.merging($1) { first, _ in first } }
+        }
+    }
+
     static let link = "https://moviecal.pelvicsorcerer.com/friends/join/made-up-token-for-tests"
 
     /// The one joined first is at the top.
@@ -40,14 +56,25 @@ final class FakeCircleServer {
     /// The circle that the link is to.
     var invitedTo = "Friday Crew"
     var alreadyJoined = false
-    /// TMDb ids of the movies in common, each with the friends who share it.
-    var movies: [Int: [String]] = [:]
-    /// Of those, the ones that are no news. Nil leaves the field out, as older servers do.
-    var known: Set<Int>?
-    /// The person's shared lists, by name.
-    var lists: [(name: String, counts: Bool)] = []
-    /// Movies that a list adds to `movies` while it counts.
-    var listMovies: [String: [Int: [String]]] = [:]
+    /// By circle.
+    var common: [String: Common] = [:]
+    // The first circle's.
+    var movies: [Int: [String]] {
+        get { common["c1"]?.movies ?? [:] }
+        set { common["c1", default: Common()].movies = newValue }
+    }
+    var known: Set<Int> {
+        get { common["c1"]?.known ?? [] }
+        set { common["c1", default: Common()].known = newValue }
+    }
+    var lists: [(name: String, counts: Bool)] {
+        get { common["c1"]?.lists ?? [] }
+        set { common["c1", default: Common()].lists = newValue }
+    }
+    var listMovies: [String: [Int: [String]]] {
+        get { common["c1"]?.listMovies ?? [:] }
+        set { common["c1", default: Common()].listMovies = newValue }
+    }
     /// Runs before a request is answered.
     var onRequest: (String) -> Void = { _ in }
     /// What a request gets instead of an answer, by method and path.
@@ -101,16 +128,8 @@ final class FakeCircleServer {
             return #"{ "circles": [\#(circles.map(json).joined(separator: ","))] }"#
         case "GET /plans":
             return #"{ "plans": [] }"#
-        case "GET /movies":
-            let counted = lists.filter(\.counts).compactMap { listMovies[$0.name] }
-            let all = counted.reduce(movies) { $0.merging($1) { first, _ in first } }.sorted { $0.key < $1.key }.map { id, friends in
-                """
-                { "movie": { "id": \(id), "tmdbId": \(id), "title": "Movie \(id)", "releaseDate": null,
-                  "posterPath": null, "overview": null }, "memberIds": [\(friends.map { "\"id-\($0)\"" }.joined(separator: ","))]
-                  \(known.map { ", \"alreadyKnown\": \($0.contains(id))" } ?? "") }
-                """
-            }
-            return #"{ "movies": [\#(all.joined(separator: ","))] }"#
+        case "GET /movies-by-circle":
+            return moviesByCircle
         case "GET /lists":
             let all = lists.map { #"{ "id": "id-\#($0.name)", "name": "\#($0.name)", "counts": \#($0.counts) }"# }
             return #"{ "lists": [\#(all.joined(separator: ","))] }"#
@@ -156,6 +175,25 @@ final class FakeCircleServer {
         case "DELETE ": return #"{ "invite": \#(circle.hasLink ? invite : "null") }"#
         default: return #"{ "circle": \#(json(circle)) }"#
         }
+    }
+
+    /// Each movie once, with every circle that has it.
+    private var moviesByCircle: String {
+        let ids = Set(circles.flatMap { (common[$0.id]?.all ?? [:]).keys }).sorted()
+        let all = ids.map { id in
+            let entries = circles.compactMap { circle -> String? in
+                guard let common = common[circle.id], let friends = common.all[id] else { return nil }
+                let people = friends.map { "\"\(circle.id(of: $0))\"" }.joined(separator: ",")
+                return """
+                { "circleId": "\(circle.id)", "memberIds": [\(people)], "alreadyKnown": \(common.known.contains(id)) }
+                """
+            }
+            return """
+            { "movie": { "id": \(id), "tmdbId": \(id), "title": "Movie \(id)", "releaseDate": null,
+              "posterPath": null, "overview": null }, "circles": [\(entries.joined(separator: ","))] }
+            """
+        }
+        return #"{ "movies": [\#(all.joined(separator: ","))] }"#
     }
 
     private func json(_ circle: Circle) -> String {

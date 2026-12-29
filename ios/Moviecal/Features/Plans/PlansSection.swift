@@ -4,6 +4,8 @@ import SwiftUI
 struct PlansSection: View {
     let plans: [MoviePlan]
     var news: (MoviePlan) -> PlanNews? = { _ in nil }
+    /// Which circle each is with, for someone in several.
+    var circleName: (MoviePlan) -> String? = { _ in nil }
     var loadFailed = false
     var onOpen: (MoviePlan.ID) -> Void = { _ in }
     var onRetry: () async -> Void = {}
@@ -34,8 +36,12 @@ struct PlansSection: View {
     }
 
     private func text(_ plan: MoviePlan) -> Text {
-        guard let news = news(plan) else { return Text(plan.answeredText) }
-        return Text("\(Text(news.rawValue).bold().foregroundStyle(Color.accentColor)) · \(plan.answeredText)")
+        var text = Text(plan.answeredText)
+        if let name = circleName(plan) {
+            text = Text("\(Text(verbatim: name).bold().foregroundStyle(Color.primary)) · \(text)")
+        }
+        guard let news = news(plan) else { return text }
+        return Text("\(Text(news.rawValue).bold().foregroundStyle(Color.accentColor)) · \(text)")
     }
 
     private func row(_ plan: MoviePlan) -> some View {
