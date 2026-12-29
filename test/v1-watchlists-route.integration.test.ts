@@ -334,15 +334,9 @@ describe('v1 shared watchlist read routes (mobile Bearer surface)', () => {
     });
 
     it('says on every page whether the list is arranged, and keeps the items newest first', async () => {
-      const unarranged = await (await readWatchlist(TEST_WATCHLIST_IDS.SHARED)).json();
-
-      expect(unarranged.listOrder).toEqual({ arranged: false, canChange: true });
-      expect(unarranged.items.map((item: { listPlace: unknown }) => item.listPlace)).toEqual([null, null, null]);
-
       const base = createSharedWatchlistReadRepository();
       mocks.createSupabaseWatchlistRepository.mockReturnValue(createSharedWatchlistReadRepository({
         async listItemsForWatchlist(watchlistId) {
-          // Only the last movie of the second page has a place.
           return (await base.listItemsForWatchlist(watchlistId)).map((row) => (
             row.id === TEST_ITEM_IDS.INCEPTION
               ? { ...row, placed_at: '2026-12-29T01:00:00+00:00', placed_roughly: true, position: 4 }

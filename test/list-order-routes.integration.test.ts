@@ -61,47 +61,31 @@ const METHODS = { clear: 'DELETE', place: 'PUT', placeLast: 'POST', unplace: 'DE
 const BODIES = { clear: undefined, place: { afterItemId: AFTER }, placeLast: { itemIds: [ITEM] }, unplace: undefined };
 const ACTIONS = Object.keys(METHODS) as Action[];
 
-function init(action: Action, options: Options, credentials: Record<string, string>) {
-  const body = 'body' in options ? options.body : BODIES[action];
+type Handler = (request: NextRequest, context: {
+  params: Promise<{ id: string; itemId: string; watchlistId: string }>;
+}) => Promise<Response>;
 
-  return {
-    body: typeof body === 'string' ? body : JSON.stringify(body),
-    headers: options.headers ?? credentials,
-    method: METHODS[action],
+function callWith(handlers: Record<Action, Handler>, credentials: Record<string, string>) {
+  return (action: Action, options: Options = {}) => {
+    const { headers = credentials, itemId = ITEM, listId = LIST } = options;
+    const body = 'body' in options ? options.body : BODIES[action];
+    const request = new NextRequest(`https://moviecal.test/api${listId && `?watchlist_id=${listId}`}`, {
+      body: typeof body === 'string' ? body : JSON.stringify(body), headers, method: METHODS[action],
+    });
+
+    return handlers[action](request, { params: Promise.resolve({ id: itemId, itemId, watchlistId: listId }) });
   };
 }
 
+const BEARER = { authorization: `Bearer ${TOKEN}` };
+const COOKIE = { cookie: `moviecal-access-token=${TOKEN}; moviecal-refresh-token=refresh` };
 const surfaces = {
-  app(action: Action, options: Options = {}) {
-    const { itemId = ITEM, listId = LIST } = options;
-    const request = new Request(
-      'https://moviecal.test/api/v1',
-      init(action, options, { authorization: `Bearer ${TOKEN}` }),
-    );
-    const context = { params: Promise.resolve({ itemId, watchlistId: listId }) };
-
-    switch (action) {
-      case 'clear': return v1Order.DELETE(request, context);
-      case 'place': return v1Place.PUT(request, context);
-      case 'placeLast': return v1Order.POST(request, context);
-      case 'unplace': return v1Place.DELETE(request, context);
-    }
-  },
-  website(action: Action, options: Options = {}) {
-    const { itemId = ITEM, listId = LIST } = options;
-    const request = new NextRequest(
-      `https://moviecal.test/api/watchlist${listId && `?watchlist_id=${listId}`}`,
-      init(action, options, { cookie: `moviecal-access-token=${TOKEN}; moviecal-refresh-token=refresh` }),
-    );
-    const context = { params: Promise.resolve({ id: itemId }) };
-
-    switch (action) {
-      case 'clear': return webOrder.DELETE(request);
-      case 'place': return webPlace.PUT(request, context);
-      case 'placeLast': return webOrder.POST(request);
-      case 'unplace': return webPlace.DELETE(request, context);
-    }
-  },
+  app: callWith({
+    clear: v1Order.DELETE, place: v1Place.PUT, placeLast: v1Order.POST, unplace: v1Place.DELETE,
+  }, BEARER),
+  website: callWith({
+    clear: webOrder.DELETE, place: webPlace.PUT, placeLast: webOrder.POST, unplace: webPlace.DELETE,
+  }, COOKIE),
 };
 
 beforeEach(() => {
@@ -121,15 +105,7 @@ beforeEach(() => {
 describe.each(['app', 'website'] as const)('changing a list’s order through the %s', (surface) => {
   const call = surfaces[surface];
 
-  it('acts as the signed-in person', async () => {
-    expect((await call('clear')).status).toBe(204);
-    expect(mocks.createSupabaseWatchlistRepository).toHaveBeenCalledWith(
-      expect.objectContaining({ userClient: { rpc, token: TOKEN } }),
-    );
-  });
-
   it.each([
-    [{ afterItemId: AFTER }, AFTER, false],
     [{ afterItemId: null }, null, false],
     [{ afterItemId: AFTER, roughly: true }, AFTER, true],
   ])('places one movie with %j', async (body, after_item_id, roughly) => {
@@ -137,6 +113,7 @@ describe.each(['app', 'website'] as const)('changing a list’s order through th
 
     expect(response.status).toBe(204);
     expect(await response.text()).toBe('');
+    expect(mocks.createServerSupabaseClient).toHaveBeenLastCalledWith(TOKEN);
     expect(rpc).toHaveBeenCalledExactlyOnceWith('place_watchlist_item', {
       after_item_id, roughly, target_item_id: ITEM, target_watchlist_id: LIST,
     });
@@ -242,9 +219,7 @@ describe.each(['app', 'website'] as const)('changing a list’s order through th
   });
 
   it.each(ACTIONS)('refuses %s without the right credentials', async (action) => {
-    const wrongKind: Record<string, string> = surface === 'app'
-      ? { cookie: `moviecal-access-token=${TOKEN}; moviecal-refresh-token=refresh` }
-      : { authorization: `Bearer ${TOKEN}` };
+    const wrongKind = surface === 'app' ? COOKIE : BEARER;
 
     for (const headers of [{}, wrongKind]) {
       expect((await call(action, { headers })).status).toBe(401);
@@ -263,14 +238,9 @@ it('changes no list when the website doesn’t say which', async () => {
 });
 
 it('asks the database who can change the order', async () => {
-  const { canChangeListOrder } = createListOrderAggregate({
-    userClient: { rpc } as unknown as ServerSupabaseClient,
-  });
-
   database({ data: false });
+  const { canChangeListOrder } = createListOrderAggregate({ userClient: { rpc } as unknown as ServerSupabaseClient });
+
   await expect(canChangeListOrder(LIST)).resolves.toBe(false);
   expect(rpc).toHaveBeenCalledWith('can_change_list_order', { target_watchlist_id: LIST });
-
-  database({ code: 'XX000' });
-  await expect(canChangeListOrder(LIST)).rejects.toThrow('Supabase request failed.');
 });

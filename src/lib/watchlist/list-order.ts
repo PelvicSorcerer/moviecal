@@ -27,21 +27,11 @@ interface ListOrderTarget {
   watchlistId: string;
 }
 
-function readWatchlistId(value: string): string {
+function readPathId(value: string, thing: 'Watchlist' | 'Watchlist item'): string {
   const id = readId(value);
 
   if (!id) {
-    throw new WatchlistNotFoundError('Watchlist not found.');
-  }
-
-  return id;
-}
-
-function readItemId(value: string): string {
-  const id = readId(value);
-
-  if (!id) {
-    throw new WatchlistNotFoundError('Watchlist item not found.');
+    throw new WatchlistNotFoundError(`${thing} not found.`);
   }
 
   return id;
@@ -60,8 +50,8 @@ export async function placeItemInListOrder(args: ListOrderTarget & {
   /** Unchecked. Whether it was a close call. Leaving it out means no. */
   roughly: unknown;
 }): Promise<void> {
-  const watchlistId = readWatchlistId(args.watchlistId);
-  const itemId = readItemId(args.itemId);
+  const watchlistId = readPathId(args.watchlistId, 'Watchlist');
+  const itemId = readPathId(args.itemId, 'Watchlist item');
   const afterItemId = args.afterItemId === null ? null : readId(args.afterItemId);
 
   if (afterItemId === null && args.afterItemId !== null) {
@@ -92,7 +82,7 @@ export async function placeItemsLastInListOrder(args: ListOrderTarget & {
   /** Unchecked. */
   itemIds: unknown;
 }): Promise<number> {
-  const watchlistId = readWatchlistId(args.watchlistId);
+  const watchlistId = readPathId(args.watchlistId, 'Watchlist');
 
   if (!Array.isArray(args.itemIds) || args.itemIds.length > MAX_ITEMS_PLACED_AT_ONCE) {
     throw new WatchlistInputError(
@@ -118,12 +108,12 @@ export async function unplaceItemInListOrder(
   args: ListOrderTarget & { itemId: string },
 ): Promise<void> {
   await args.repository.unplaceItemInListOrder(
-    readWatchlistId(args.watchlistId),
-    readItemId(args.itemId),
+    readPathId(args.watchlistId, 'Watchlist'),
+    readPathId(args.itemId, 'Watchlist item'),
   );
 }
 
 /** Puts every movie back to not placed, for everyone on the list. Safe to repeat. */
 export async function clearListOrder(args: ListOrderTarget): Promise<void> {
-  await args.repository.clearListOrder(readWatchlistId(args.watchlistId));
+  await args.repository.clearListOrder(readPathId(args.watchlistId, 'Watchlist'));
 }

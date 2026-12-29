@@ -96,7 +96,6 @@ export default async function WatchlistDetailPage({
 
       detail = {
         watchlist,
-        // Browser tests can't arrange a list yet.
         items: readE2EWatchlistItemsForWatchlist(cookieStore, watchlistId)
           .map((item) => ({ ...item, listPlace: null })),
         listOrder: { arranged: false, canChange: watchlist.canEdit },

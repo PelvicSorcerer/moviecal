@@ -27,7 +27,6 @@ async function readBodyFields(request: Request): Promise<Record<string, unknown>
 
 const noContent = () => new NextResponse(null, { status: 204 });
 
-/** What each endpoint does, the same for the app and the website. */
 export const placeItem = (watchlistId: string, itemId: string): ListOrderOperation =>
   async (repository, request) => {
     const { afterItemId, roughly } = await readBodyFields(request);

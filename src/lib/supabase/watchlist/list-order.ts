@@ -1,4 +1,4 @@
-import type { PostgrestError } from '@supabase/supabase-js';
+import type { PostgrestSingleResponse } from '@supabase/supabase-js';
 
 import {
   WatchlistAccessError,
@@ -9,7 +9,16 @@ import { retryWhenBusy } from '../retry-busy';
 import type { ServerSupabaseClient } from '../server';
 import { throwSupabaseError } from './shared';
 
-function throwOrderError(error: PostgrestError): never {
+/** Makes one change, and turns the database's refusals into the domain's. */
+async function changeOrder<T>(
+  query: () => PromiseLike<PostgrestSingleResponse<T>>,
+): Promise<T> {
+  const { data, error } = await retryWhenBusy(query);
+
+  if (!error) {
+    return data;
+  }
+
   switch (error.code) {
     case '42501':
       throw new WatchlistAccessError('Watchlist access denied.');
@@ -46,50 +55,30 @@ export function createListOrderAggregate({ userClient }: { userClient: ServerSup
       roughly: boolean;
       watchlistId: string;
     }): Promise<void> {
-      const { error } = await retryWhenBusy(() => userClient.rpc('place_watchlist_item', {
+      await changeOrder(() => userClient.rpc('place_watchlist_item', {
         after_item_id: args.afterItemId,
         roughly: args.roughly,
         target_item_id: args.itemId,
         target_watchlist_id: args.watchlistId,
       }));
-
-      if (error) {
-        throwOrderError(error);
-      }
     },
 
     async placeItemsLastInListOrder(watchlistId: string, itemIds: string[]): Promise<number> {
-      const { data, error } = await retryWhenBusy(() => userClient.rpc('place_watchlist_items_last', {
+      return changeOrder(() => userClient.rpc('place_watchlist_items_last', {
         target_item_ids: itemIds,
         target_watchlist_id: watchlistId,
       }));
-
-      if (error) {
-        throwOrderError(error);
-      }
-
-      return data;
     },
 
     async unplaceItemInListOrder(watchlistId: string, itemId: string): Promise<void> {
-      const { error } = await retryWhenBusy(() => userClient.rpc('unplace_watchlist_item', {
+      await changeOrder(() => userClient.rpc('unplace_watchlist_item', {
         target_item_id: itemId,
         target_watchlist_id: watchlistId,
       }));
-
-      if (error) {
-        throwOrderError(error);
-      }
     },
 
     async clearListOrder(watchlistId: string): Promise<void> {
-      const { error } = await retryWhenBusy(() => userClient.rpc('clear_list_order', {
-        target_watchlist_id: watchlistId,
-      }));
-
-      if (error) {
-        throwOrderError(error);
-      }
+      await changeOrder(() => userClient.rpc('clear_list_order', { target_watchlist_id: watchlistId }));
     },
   };
 }

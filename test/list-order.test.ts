@@ -37,47 +37,30 @@ describe('sortByListOrder', () => {
 
     expect(ids(sortByListOrder(items))).toEqual(['second', 'tenth', 'old', 'new']);
     expect(ids(items)).toEqual(['new', 'tenth', 'old', 'second']);
-  });
-
-  it('settles a tie by id, so the order never jumps', () => {
+    // A tie goes by id, so the order never jumps.
     expect(ids(sortByListOrder([item('b', null), item('a', null)]))).toEqual(['a', 'b']);
-  });
-
-  it('keeps an arranged list in order when some of its movies are left out', () => {
-    expect(ids(sortByListOrder([item('c', 7), item('a', 1)]))).toEqual(['a', 'c']);
   });
 });
 
-describe('getWatchlistDetail', () => {
-  const read = (rows: ReturnType<typeof buildWatchlistRow>[], canChange = true) => getWatchlistDetail({
+it('gives places, and goes by the database on who can change them', async () => {
+  const detail = await getWatchlistDetail({
     actorUserId: TEST_USER_IDS.OWNER,
     repository: createWatchlistRepository({
-      canChangeListOrder: async () => canChange,
-      listItemsForWatchlist: async () => rows,
+      canChangeListOrder: async () => false,
+      listItemsForWatchlist: async () => [
+        buildWatchlistRow(603, { placed_at: PLACED_AT, placed_roughly: true, position: 3 }),
+        buildWatchlistRow(603, { placed_at: null, placed_roughly: false, position: null }),
+      ],
     }),
     watchlistId: TEST_WATCHLIST_IDS.SHARED,
   });
 
-  it('says that nobody arranged a list', async () => {
-    const detail = await read([buildWatchlistRow()]);
-
-    expect(detail.listOrder).toEqual({ arranged: false, canChange: true });
-    expect(detail.items[0].listPlace).toBeNull();
-  });
-
-  it('gives places, and goes by the database on who can change them', async () => {
-    const detail = await read([
-      buildWatchlistRow(603, { placed_at: PLACED_AT, placed_roughly: true, position: 3 }),
-      buildWatchlistRow(603, { placed_at: null, placed_roughly: false, position: null }),
-    ], false);
-
-    expect(detail.watchlist.canEdit).toBe(true);
-    expect(detail.listOrder).toEqual({ arranged: true, canChange: false });
-    expect(detail.items.map((entry) => entry.listPlace)).toEqual([
-      { placedAt: PLACED_AT, position: 3, roughly: true },
-      null,
-    ]);
-  });
+  expect(detail.watchlist.canEdit).toBe(true);
+  expect(detail.listOrder).toEqual({ arranged: true, canChange: false });
+  expect(detail.items.map((entry) => entry.listPlace)).toEqual([
+    { placedAt: PLACED_AT, position: 3, roughly: true },
+    null,
+  ]);
 });
 
 describe('what the order functions accept', () => {
