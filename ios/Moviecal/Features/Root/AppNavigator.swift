@@ -92,8 +92,10 @@ final class AppNavigator {
     }
 
     /// Opens tonight's vote on a shared list, with the list behind it. The vote's
-    /// screen reads whether one is open, and says so if the list is gone.
+    /// screen reads whether one is open, and says so if the list is gone. My
+    /// Watchlist has no vote, so it opens nothing.
     func openVote(on list: WatchlistSummary) {
+        guard list.kind == .shared else { return }
         var path = NavigationPath([list])
         path.append(VoteOpening(list: list))
         watchlistPath = path
