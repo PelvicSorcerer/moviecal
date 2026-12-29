@@ -62,7 +62,8 @@ The refresh pipeline processes up to five movies concurrently, with each slot co
 ## TMDb proxy endpoints
 
 - `GET /api/movies/search?q=` — server-side TMDb search proxy.
-- Future movie-detail route shape should be decided with the TMDb wrapper task; prefer keeping all TMDb-facing code server-only.
+- `GET /api/movies/{tmdbId}` — `{ movie }` with a movie's details, cast and directors, as the public movie page shows them. Public, and says nothing about anyone's lists.
+- Keep all TMDb-facing code server-only.
 
 ## Error handling
 
