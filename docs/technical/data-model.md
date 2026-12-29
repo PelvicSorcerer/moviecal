@@ -19,6 +19,7 @@ watchlists
 - owner_user_id UUID NOT NULL REFERENCES users(id)
 - kind TEXT NOT NULL CHECK kind IN ('personal', 'shared')
 - name TEXT NOT NULL
+- only_owner_orders BOOLEAN NOT NULL DEFAULT false (always false on a personal list)
 - created_at TIMESTAMP WITH TIME ZONE DEFAULT now()
 - updated_at TIMESTAMP WITH TIME ZONE DEFAULT now()
 - UNIQUE(owner_user_id) WHERE kind = 'personal'
@@ -356,13 +357,24 @@ List order (MOV-706, `20261229030000_mov_706_custom_list_order.sql`):
   | `clear_list_order(target_watchlist_id)` | Puts every movie back to not placed, for everyone. Safe to repeat. |
   | `can_change_list_order(target_watchlist_id)` | Whether the caller may use the others. |
 
-- **`can_change_list_order()` alone decides who may.** Today that is whoever can edit the list. The owner's choice (MOV-733) should change only this function.
+- **`can_change_list_order()` alone decides who may.** That is whoever can edit the list, unless its owner chose "only me" (MOV-733, below).
 - Refusals: `42501` not allowed, the same for a list the caller isn't on and one that doesn't exist, and without waiting for a lock; `MC011` the movie isn't on the list; `MC012` the movie to go after is gone or has no place; `22023` a movie after itself, or no array. A refused call changes nothing.
 - `authenticated` may insert and update only the columns of `watchlist_items` that existed before, by name. **A column added later is closed to clients until a migration grants it.** The service role can still write all of them; server code must use the functions, with the caller's own client.
 - A row that is changed to another movie or moved to another list loses its place, by the trigger `unplace_changed_watchlist_item`, so that isn't a way around the functions.
 - Each function locks the list's row first, so changes to one order happen one at a time. Adding a movie doesn't wait for it. Removing one doesn't take it, so placing also locks the movie and its neighbour. If a move and a deletion of several of the list's movies at once deadlock, for example with an account, Postgres cancels one; nothing is half done, and it can be tried again.
 - The unique position is deferrable, so an insert with `ON CONFLICT` on this table must name its columns.
 - To undo it, a new migration drops the five functions, `lock_list_order()`, the trigger and its function, and the three columns, and grants `insert` and `update` on the whole table to `authenticated` again. That deletes every order.
+
+Who can change the list order (MOV-733, `20261229050000_mov_733_order_owner_choice.sql`):
+
+- `watchlists.only_owner_orders` is the owner's choice for a shared list. False, the start for every list, lets everyone who can edit the list change its order. True lets only the owner. `can_change_list_order()` follows it, so it covers placing, unplacing, the first arrangement and clearing.
+- Only the owner can change it, through `set_only_owner_orders(target_watchlist_id, only_owner)`, which acts as the JWT subject. Safe to repeat, and it never changes the order. The service role can't call it. Clients still have no update right on the column, and the update trigger refuses it to anyone but the owner as well. A person creating a shared list can set it on the new row, as its owner.
+- Refusals: `42501` not the owner, the same for a list that doesn't exist, and without waiting for a lock; `22023` a personal list, or null. A person the choice keeps out gets `42501` from the functions that change the order, as an outsider does, so the server has to look up why.
+- It takes the lock that changes to the order take. A move that waited while the owner chose "only me" is refused.
+- It doesn't affect anyone's own order, or adding, removing and importing movies. Someone who can edit the list can still remove a movie and add it again, which leaves it without a place.
+- When the list passes to a new owner, the choice stays and is theirs.
+- Everyone on the list can read the column.
+- To undo it, a new migration gives `can_change_list_order()` its earlier body, from MOV-706, and then drops `set_only_owner_orders()` and the column. Everyone who can edit a list can then change its order again.
 
 My order and everyone's order (MOV-728, `20261229040000_mov_728_own_list_order.sql`):
 

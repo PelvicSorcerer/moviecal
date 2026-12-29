@@ -47,7 +47,9 @@ export async function forgetPushDevice(
   }
 }
 
-/** A phone of someone in a friends circle, for sending only. */
+export const lookUpFailed = ({ code }: { code: string }): Error => failed('look up', code);
+
+/** A phone of someone in a friends circle or on a shared list, for sending only. */
 export interface MemberPhone {
   /** Exactly as the database gave it: `forgetGonePhone` compares it. */
   confirmedAt: string;
@@ -65,22 +67,29 @@ export async function listPhonesOfMembers(
     .select('id, user_id').in('id', memberIds);
 
   if (members.error) {
-    throw failed('look up', members.error.code);
+    throw lookUpFailed(members.error);
   }
 
-  if (members.data.length === 0) {
+  return listPhonesOfAccounts(adminClient, members.data);
+}
+
+/** The phones of members of one circle or list, so each account is given once. */
+export async function listPhonesOfAccounts(
+  adminClient: ServerSupabaseClient,
+  members: Array<{ id: string; user_id: string }>,
+): Promise<MemberPhone[]> {
+  if (members.length === 0) {
     return [];
   }
 
   const phones = await adminClient.from('push_devices').select('token, user_id, confirmed_at')
-    .in('user_id', members.data.map((member) => member.user_id));
+    .in('user_id', members.map((member) => member.user_id));
 
   if (phones.error) {
-    throw failed('look up', phones.error.code);
+    throw lookUpFailed(phones.error);
   }
 
-  // The members of one plan are in one circle, so an account is in this list once.
-  const memberOf = new Map(members.data.map((member) => [member.user_id, member.id]));
+  const memberOf = new Map(members.map((member) => [member.user_id, member.id]));
 
   return phones.data.map((phone) => ({
     confirmedAt: phone.confirmed_at,
