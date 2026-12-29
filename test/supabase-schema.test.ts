@@ -739,3 +739,35 @@ describe('custom list order migration (MOV-706)', () => {
     expect(sql.match(/^  perform public\.lock_list_order\(target_watchlist_id\);$/gm)).toHaveLength(4);
   });
 });
+
+describe('own list order migration (MOV-728)', () => {
+  const sql = readFileSync('supabase/migrations/20261229040000_mov_728_own_list_order.sql', 'utf8');
+  const names = (pattern: RegExp) => [...(sql.match(pattern)?.[1] ?? '').matchAll(/public\.(\w+)\(/g)]
+    .map(([, name]) => name);
+
+  it('only adds: no existing row, column or function changes', () => {
+    expect(sql).not.toMatch(/^(drop|update|delete|truncate|insert)\b|create or replace/im);
+    expect(sql.match(/(?<=^(?:create|alter) table public\.)\w+/gm))
+      .toEqual(['watchlist_own_places', 'watchlist_own_places']);
+  });
+
+  it('lets a client read only its own rows, and the server none', () => {
+    expect(sql).toContain('alter table public.watchlist_own_places enable row level security;');
+    expect(sql).toContain('revoke all on table public.watchlist_own_places from public, anon, authenticated, service_role;');
+    expect(sql.match(/^grant .* on table .*;$/gm))
+      .toEqual(['grant select on table public.watchlist_own_places to authenticated;']);
+    expect(sql.match(/^create policy/gm)).toHaveLength(1);
+    expect(sql).toMatch(/for select\n\s*to authenticated\n\s*using \(\n\s*user_id = \(select auth\.uid\(\)\)\n\s*and /);
+  });
+
+  it('opens only the functions that check the caller', () => {
+    const created = [...sql.matchAll(/^create function public\.(\w+)\(/gm)].map(([, name]) => name);
+    const open = names(/^grant execute on function([\s\S]*?)to authenticated;/m);
+    expect(names(/^revoke all on function([\s\S]*?)from public, anon, authenticated, service_role;/m)).toEqual(created);
+    expect(open).toHaveLength(5);
+    expect(sql.match(/^set search_path = ''$/gm)).toHaveLength(created.length);
+    expect(sql.match(/^  perform public\.lock_own_list_order\(target_watchlist_id\);$/gm)).toHaveLength(4);
+    // None takes a person from the caller.
+    expect(sql).not.toMatch(/target_user_id/);
+  });
+});
