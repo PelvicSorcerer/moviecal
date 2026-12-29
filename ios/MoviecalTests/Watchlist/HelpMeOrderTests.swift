@@ -96,23 +96,24 @@ final class PlacingQuestionsTests: XCTestCase {
 /// The steps of Help Me Order, in `ListOrderViewModelTests` because its server keeps
 /// an order.
 extension ListOrderViewModelTests {
-    private func waiting(_ ids: String) -> [Movie] { ids.map { Movie(id: String($0)) } }
+    func waiting(_ ids: String) -> [Movie] { ids.map { Movie(id: String($0)) } }
 
-    private func opened(_ movies: [Movie], helping order: ListOrderKind? = nil) async throws
+    func opened(_ movies: [Movie], helping order: ListOrderKind? = nil) async throws
         -> (WatchlistDetailViewModel, HelpMeOrder) {
         let viewModel = await opened(movies)
         viewModel.startHelping(with: order)
         return (viewModel, try XCTUnwrap(viewModel.helper))
     }
 
-    /// Picks the movies, one letter each, and waits for the first question.
-    private func start(_ helper: HelpMeOrder, with ids: String) async {
+    /// Picks these movies instead, one letter each, and waits for the first question.
+    func start(_ helper: HelpMeOrder, with ids: String) async {
+        helper.picked.forEach(helper.toggle)
         ids.forEach { helper.toggle(String($0)) }
         helper.start()
         await helper.task?.value
     }
 
-    private func answer(_ helper: HelpMeOrder, _ answers: PlacingQuestions.Answer...) async {
+    func answer(_ helper: HelpMeOrder, _ answers: PlacingQuestions.Answer...) async {
         for answer in answers {
             helper.answer(answer)
             await helper.task?.value
@@ -120,7 +121,7 @@ extension ListOrderViewModelTests {
     }
 
     /// The two movies on screen, such as "b?a".
-    private func asked(_ helper: HelpMeOrder) -> String {
+    func asked(_ helper: HelpMeOrder) -> String {
         guard case .asking(let questions) = helper.step else { return "\(helper.step)" }
         return "\(questions.movie.id)?\(questions.other?.id ?? "")"
     }
@@ -128,6 +129,7 @@ extension ListOrderViewModelTests {
     func testHelpPlacesEachMovieAsSoonAsItHasAPlace() async throws {
         let (viewModel, helper) = try await opened(waiting("abcd"))
         XCTAssertEqual(helper.step, .picking)
+        helper.picked.forEach(helper.toggle)
         helper.start()
         XCTAssertEqual(helper.step, .picking, "Nothing is picked")
 
@@ -144,7 +146,7 @@ extension ListOrderViewModelTests {
         for part in ["PUT /items/d/place ", #""afterItemId":"a""#, #""roughly":true"#] {
             XCTAssertEqual(requests.last?.contains(part), true, part)
         }
-        XCTAssertEqual(helper.step, .finished)
+        XCTAssertEqual(helper.step, .roundDone)
 
         await viewModel.finishHelping()?.value
         XCTAssertNil(viewModel.helper)
@@ -182,7 +184,6 @@ extension ListOrderViewModelTests {
 
     func testStoppingBeforeTheFirstQuestionSavesNothing() async throws {
         let (viewModel, helper) = try await opened(waiting("ab"))
-        ["a", "b"].forEach(helper.toggle)
         helper.start()
 
         await viewModel.finishHelping()?.value
@@ -214,12 +215,13 @@ extension ListOrderViewModelTests {
         viewModel.startHelping(with: .list)
         let third = try XCTUnwrap(viewModel.helper)
         await start(third, with: "e")
-        XCTAssertEqual(third.step, .finished, "It has its place by now")
+        XCTAssertEqual(third.step, .roundDone, "It has its place by now")
         XCTAssertEqual(requests.count, 3)
     }
 
     func testAtMostFiveArePicked() async throws {
         let (_, helper) = try await opened(waiting("abcdefg"))
+        helper.picked.forEach(helper.toggle)
         "abcdef".forEach { helper.toggle(String($0)) }
         XCTAssertEqual(helper.picked, ["a", "b", "c", "d", "e"])
         helper.toggle("b")
@@ -260,7 +262,7 @@ extension ListOrderViewModelTests {
         helper.tryAgain()
         await helper.task?.value
 
-        XCTAssertEqual(helper.step, .finished)
+        XCTAssertEqual(helper.step, .roundDone)
         await viewModel.finishHelping()?.value
         XCTAssertEqual(order(viewModel), "dabc|")
     }

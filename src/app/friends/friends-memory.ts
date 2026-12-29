@@ -1,58 +1,73 @@
 'use client';
 
-import { useSyncExternalStore } from 'react';
+import { useMemo, useSyncExternalStore } from 'react';
 
 /**
- * What this browser keeps about an account's place in its circle: which movies in
- * common it has seen, and whether it was asked which lists count. No names. The
- * iPhone app keeps the same (SharedMovies.swift, CountedLists.swift).
+ * What this browser keeps about an account's place in each of its circles: which
+ * movies in common it has seen, and whether it was asked which lists count. No names.
+ * The iPhone app keeps the same (SharedMovies.swift, CountedLists.swift).
  */
 interface Kept {
   answered?: true;
   /** The person changed which lists count, so movies that appear are their own doing. */
   changedLists?: true;
-  /** Belongs to one account in one circle. Joining again gives another. */
-  memberId: string;
   /** Missing until the first look, which marks nothing. */
   seen?: number[];
 }
 
-/** One person's place in their circle. */
+/** By member id. */
+type KeptByPlace = Record<string, Kept>;
+
+/** One person's place in one circle. */
 export interface Place {
   accountId: string;
+  /** Belongs to one account in one circle. Joining again gives another. */
   memberId: string;
 }
 
 const STORAGE_KEY_PREFIX = 'moviecal:friends:';
 
 // Storage can be turned off or full. It is then remembered for this visit only.
-const thisVisit = new Map<string, Kept>();
+const thisVisit = new Map<string, KeptByPlace>();
 const listeners = new Set<() => void>();
 
-function read({ accountId, memberId }: Place): Kept {
-  let kept = thisVisit.get(accountId);
+function readAll(accountId: string): KeptByPlace {
+  const visited = thisVisit.get(accountId);
+
+  if (visited) return visited;
 
   try {
-    kept ??= JSON.parse(window.localStorage.getItem(STORAGE_KEY_PREFIX + accountId) ?? 'null');
+    const kept = JSON.parse(window.localStorage.getItem(STORAGE_KEY_PREFIX + accountId) ?? '{}');
+
+    // From when people could be in only one circle.
+    if (typeof kept.memberId === 'string') {
+      const { memberId, ...place } = kept;
+      return { [memberId]: place };
+    }
+
+    return { ...kept.places };
   } catch {
     // As if nothing was kept.
+    return {};
   }
-
-  return kept?.memberId === memberId ? kept : { memberId };
 }
 
-function change(place: Place, changes: Partial<Kept>) {
-  const next = { ...read(place), ...changes };
+const read = ({ accountId, memberId }: Place): Kept => readAll(accountId)[memberId] ?? {};
 
+function saveAll(accountId: string, places: KeptByPlace) {
   try {
-    window.localStorage.setItem(STORAGE_KEY_PREFIX + place.accountId, JSON.stringify(next));
-    thisVisit.delete(place.accountId);
+    window.localStorage.setItem(STORAGE_KEY_PREFIX + accountId, JSON.stringify({ places }));
+    thisVisit.delete(accountId);
   } catch {
-    thisVisit.set(place.accountId, next);
+    thisVisit.set(accountId, places);
   }
 
   listeners.forEach((listener) => listener());
 }
+
+const change = ({ accountId, memberId }: Place, changes: Partial<Kept>) => saveAll(accountId, {
+  ...readAll(accountId), [memberId]: { ...read({ accountId, memberId }), ...changes },
+});
 
 /** Counts these movies as seen, and returns the ones that weren't there at the last look. */
 export function lookAtMovies(place: Place, tmdbIds: number[]): number[] {
@@ -68,7 +83,15 @@ export const noteListChange = (place: Place) => change(place, { changedLists: tr
 /** The person chose which lists count, also when that is only My Watchlist. */
 export const answerListsQuestion = (place: Place) => change(place, { answered: true });
 
-/** For someone who left their circle or deleted their account. */
+/** Forgets the circles that the person is no longer in, and no others. */
+export function keepOnlyPlaces(accountId: string, memberIds: string[]) {
+  const places = Object.entries(readAll(accountId));
+  const kept = places.filter(([memberId]) => memberIds.includes(memberId));
+
+  if (kept.length < places.length) saveAll(accountId, Object.fromEntries(kept));
+}
+
+/** For someone who left their last circle or deleted their account. */
 export function forgetFriends(accountId: string) {
   thisVisit.delete(accountId);
 
@@ -86,7 +109,18 @@ function subscribe(listener: () => void) {
   };
 }
 
-/** True until the page has loaded, because the server can't tell. */
-export function useHasAnsweredLists(place: Place): boolean {
-  return useSyncExternalStore(subscribe, () => read(place).answered === true, () => true);
+/**
+ * The person's member ids in the circles where they answered the question about
+ * lists. Null until the page has loaded, because the server can't tell.
+ */
+export function useAnsweredPlaces(accountId: string): string[] | null {
+  // Text, because a new array each time would never settle.
+  const answered = useSyncExternalStore(
+    subscribe,
+    () => JSON.stringify(Object.entries(readAll(accountId))
+      .filter(([, kept]) => kept.answered).map(([memberId]) => memberId)),
+    () => null,
+  );
+
+  return useMemo(() => (answered === null ? null : JSON.parse(answered)), [answered]);
 }

@@ -113,7 +113,6 @@ final class ImportListViewModelTests: XCTestCase {
 
         viewModel.startHelping()
         server.canChangeOrder = false
-        if let first = viewModel.helper?.rows.waiting.first { viewModel.helper?.toggle(first.id) }
         viewModel.helper?.start()
         await viewModel.helper?.task?.value
         XCTAssertEqual(viewModel.helper?.step, .readOnly)
