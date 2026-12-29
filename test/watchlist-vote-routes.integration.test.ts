@@ -323,6 +323,53 @@ describe.each<Surface>(['v1', 'web'])('voting together on the %s routes', (curre
     expect(ids((await call(ANA, 'onePhone', { memberIds: [world.idOf(BEN)] })).body.movies)[0]).toBe(1);
   });
 
+  it('goes by everyone’s order, else the list’s, and says each movie’s place', async () => {
+    const seen = (movies: Array<{ movie: { id: number }; place: unknown }>) =>
+      movies.map(({ movie, place }) => [movie.id, place]);
+    const onePhone = async () =>
+      seen((await call(ANA, 'onePhone', { memberIds: [world.idOf(CAT)] })).body.movies);
+    const inList = (id: number, position: number) => [id, { order: 'list', position }];
+    const inEveryones = (id: number, position: number) => [id, { order: 'everyone', position }];
+
+    world.orders.list = [11, 10, 9];
+    world.watch(CAT, 10);
+    const byList = [
+      inList(11, 1), inList(9, 3), [1, null], [2, null], [3, null], [4, null], [5, null], [6, null],
+    ];
+    expect(await onePhone()).toEqual(byList);
+
+    // Cat has no part in Ana and Ben's vote, and everyone's order still counts.
+    world.orders.everyone = [4, 11, 2];
+    const byEveryone = [
+      inEveryones(4, 1), inEveryones(11, 2), inEveryones(2, 3), [1, null], [3, null], [5, null],
+      [6, null], [7, null],
+    ];
+    expect(await onePhone()).toEqual(byEveryone);
+    const { body } = await start();
+    expect(seen(body.vote.movies)).toEqual(byEveryone);
+    expect(seen((await call(BEN, 'vote')).body.vote.movies)).toEqual(byEveryone);
+  });
+
+  it('counts answers before the order, and keeps the movies when the order changes', async () => {
+    world.orders.list = [8, 7, 6, 5, 4, 3, 2, 1];
+    const voteId = (await start()).body.vote.id;
+    await vote(ANA, voteId, 'yfyynffy');
+    // Changed while they vote: the same movies in the same order, with their new places.
+    world.orders.list = [11, 10, 9, 1, 2];
+    const { body } = await vote(BEN, voteId, 'fyyyyffy');
+    expect(ids(body.vote.movies)).toEqual([8, 7, 6, 5, 4, 3, 2, 1]);
+    expect(body.vote.movies.map(({ place }: { place: { position: number } | null }) => place?.position))
+      .toEqual([undefined, undefined, undefined, undefined, undefined, undefined, 5, 4]);
+    // 1 was offered last and has the most yes. Equal ones are as offered: 6, 5 and 8, 7 and 3, 2.
+    expect(body.vote.result.movies.map(({ tmdbId }: { tmdbId: number }) => tmdbId - 600))
+      .toEqual([6, 5, 1, 8, 7, 3, 2, 4]);
+    // More go by the order as it is now. Voting and picking left it alone.
+    const more = await call(ANA, 'more', undefined, { voteId });
+    expect(ids(more.body.vote.movies).slice(8)).toEqual([11, 10, 9]);
+    await call(ANA, 'setPick', { tmdbId: 601 });
+    expect(world.orders).toEqual({ everyone: null, list: [11, 10, 9, 1, 2] });
+  });
+
   it('refuses to choose for nobody else, or for a stranger', async () => {
     for (const memberIds of [undefined, 'x', [], [world.idOf(ANA)]]) {
       expect(await call(ANA, 'onePhone', { memberIds })).toEqual(refused(400, 'invalid_input'));

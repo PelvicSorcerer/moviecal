@@ -261,9 +261,9 @@ Bearer-only (MOV-715), for accepted members of a shared list. The database's rul
   }
   ```
 
-  `movie` is as in the list reads. `runtimeMinutes` is `null` and `genres` is `[]` when unknown. `place` is where the movie is in an order people made for the list: `{ "order": "list" | "everyone", "position": 1 }`, or `null`. It is always `null` for now (MOV-720). Show it when it is there.
+  `movie` is as in the list reads. `runtimeMinutes` is `null` and `genres` is `[]` when unknown. `place` is where the movie is in an order people made for the list: `{ "order": "list" | "everyone", "position": 1 }`, or `null` when the list has no order or nobody placed the movie in it. `position` counts from 1 over the whole list, also movies that aren't offered, so it can skip numbers. Show it when it is there. Every movie in one answer has its place in the same order, and nobody's own order is ever used by itself or sent.
 - A `Pick` is `{ movie, pickedAt, pickedBy }`. `pickedBy` is a membership id, or `null` once that person has left. A later pick replaces it. It is over after 12 hours.
-- **Which movies.** Up to eight at a time: out, not in theaters any more, and watched by none of the people voting. The longest on the list comes first. Whether a movie is still in theaters is an estimate from its release dates, the one "soonest first" uses, until MOV-686.
+- **Which movies.** Up to eight at a time: out, not in theaters any more, and watched by none of the people voting. They come in everyone's order when the list has one, which covers everyone on the list and not only those voting, else in the list's own order, else the longest on the list first. In either order, movies nobody placed come last, the longest on the list first. Whether a movie is still in theaters is an estimate from its release dates, the one "soonest first" uses, until MOV-686.
 - **One phone.** People pass one phone around, and their answers are never sent. `memberIds` are the others who are watching, at least one; the caller always counts too. For eight more, send the `tmdbId`s shown so far in `offered`. The client ranks the movies: those nobody turned down, then the most yes, then the order offered.
 - Every request is safe to send again.
 
@@ -322,7 +322,8 @@ A `Vote` is what the caller sees of it:
 ```
 
 - `people` are `Person`s with `finished`, and `movies` are `OfferedMovie`s with `yourAnswer`, up to eight at a time, chosen as above.
-- `movies` comes in the order offered, and `yourAnswer` is `null` until the caller answers, so a client can go on where the person stopped. A movie taken off the list disappears from the vote.
+- `movies` comes in the order offered. Changing an order during a vote changes neither the movies nor how they come: only `place`, which is where a movie is now, and what "more" adds next. Voting never changes an order.
+-  `yourAnswer` is `null` until the caller answers, so a client can go on where the person stopped. A movie taken off the list disappears from the vote.
 - `result` is `null` until everyone has finished. Its movies come best first: those nobody turned down, then the most yes, then the order offered. `nothingSuitsEveryone` means someone turned down each of them. No answer ever says who said what.
 - Someone on the list who wasn't asked gets `youAreInIt: false`, `movies: []` and `result: null`.
 - A vote is over, and reads as `null`, 12 hours after it started, when someone in it ends it, or with fewer than two people left. Starting a vote ends the last pick, and ending one leaves it.
