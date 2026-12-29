@@ -221,11 +221,14 @@ struct FriendsContentView: View {
 
     @ViewBuilder private func anotherCircle(isPossible: Bool) -> some View {
         if isPossible {
-            Menu("Start or Join Another Circle") {
+            Menu {
                 Button("Start a Circle", systemImage: "person.2", action: onStart)
                     .accessibilityIdentifier("friends.start")
                 Button("Join with an Invite Link", systemImage: "link", action: onJoin)
                     .accessibilityIdentifier("friends.join")
+            } label: {
+                // Large text wraps, and a menu would center it.
+                Text("Start or Join Another Circle").multilineTextAlignment(.leading)
             }
             .accessibilityIdentifier("friends.another")
         } else {
