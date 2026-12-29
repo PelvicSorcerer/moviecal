@@ -13,6 +13,7 @@ import { expect, test } from './test-fixtures';
 
 const { INCEPTION, MATRIX } = TEST_TMDB_IDS;
 const CIRCLE = '00000000-0000-4000-8000-000000000694';
+const FAMILY = '00000000-0000-4000-8000-000000000695';
 const FRIDAY = '00000000-0000-4000-8000-000000000677';
 
 test('movies in common show on both pages, and follow the lists that count', async ({
@@ -81,4 +82,72 @@ test('movies in common show on both pages, and follow the lists that count', asy
   await expect(rows).toHaveCount(1);
   await page.goto(`/movies/${INCEPTION}`);
   await expect(page.getByRole('heading', { name: 'Friends who want to see it' })).toBeVisible();
+});
+
+test('someone in two circles sees which one each movie is shared with', async ({
+  baseURL, context, page, seedAuthenticatedSession,
+}) => {
+  // The same friend is in both, and nothing says so.
+  const people = (prefix: string, ana: string, ben: string, day: string) => [
+    { id: `${prefix}-ana`, joinedAt: `2026-12-${day}T00:00:00.000Z`, name: ana, userId: E2E_USER.id },
+    { id: `${prefix}-ben`, joinedAt: `2026-12-${day}T01:00:00.000Z`, name: ben, userId: E2E_COLLABORATOR_USER.id },
+  ];
+  const state: E2EFriendsState = {
+    circles: [
+      { id: CIRCLE, invite: null, members: people('club', 'Ana', 'Ben', '26'), name: 'Film club' },
+      { id: FAMILY, invite: null, members: people('family', 'Mum', 'Son', '27'), name: 'Family' },
+    ],
+  };
+  const items = {
+    [getE2EPersonalWatchlistId(E2E_USER.id)]: [createE2EWatchlistItem(MATRIX)],
+    [getE2EPersonalWatchlistId(E2E_COLLABORATOR_USER.id)]: [
+      createE2EWatchlistItem(MATRIX), createE2EWatchlistItem(INCEPTION),
+    ],
+    [FRIDAY]: [createE2EWatchlistItem(INCEPTION)],
+  };
+  const cookie = { httpOnly: true, sameSite: 'Lax' as const, url: baseURL };
+  await page.setViewportSize({ width: 375, height: 800 });
+  await seedAuthenticatedSession({ sharedWatchlists: [{ id: FRIDAY, name: 'Friday' }] });
+  await context.addCookies([
+    { ...cookie, name: E2E_FRIENDS_COOKIE, value: JSON.stringify(state) },
+    { ...cookie, name: E2E_WATCHLIST_COOKIE, value: serializeE2EWatchlistItems(items) },
+  ]);
+
+  await page.goto('/friends');
+  const row = (title: string) => page.getByRole('main').getByRole('listitem')
+    .filter({ has: page.getByRole('link', { name: title }) });
+  const question = page.getByRole('heading', { name: /^Which lists do you want to compare/ });
+  await expect(row('The Matrix')).toHaveCount(1);
+  await expect(row('The Matrix')).toContainText('Film club: Ben');
+  await expect(row('The Matrix')).toContainText('Family: Son');
+  await expect(row('Inception')).toHaveCount(0);
+
+  await expect(question).toHaveText('Which lists do you want to compare in Film club?');
+  await page.getByRole('button', { name: 'Just My Watchlist' }).click();
+  await expect(question).toHaveText('Which lists do you want to compare in Family?');
+  await page.getByRole('link', { name: 'Choose lists' }).click();
+  await expect(page).toHaveURL(`/friends/circles/${FAMILY}#lists-that-count`);
+  const saved = page.waitForResponse(`**/api/friends/circles/${FAMILY}/lists/${FRIDAY}`);
+  await page.getByRole('switch', { name: 'Friday' }).click();
+  expect((await saved).status()).toBe(204);
+
+  // Only the family's lines changed, by the person's own doing.
+  await page.goto('/friends');
+  await expect(row('Inception')).toContainText('Family: Son');
+  await expect(row('Inception')).not.toContainText('Film club');
+  await expect(page.getByText('New', { exact: true })).toHaveCount(0);
+  await expect(question).toHaveCount(0);
+  expect(await page.evaluate(() => (
+    document.documentElement.scrollWidth <= document.documentElement.clientWidth
+  ))).toBe(true);
+
+  // The other circle's answer and marks stay, and its page reads as for one circle.
+  await page.goto(`/friends/circles/${FAMILY}`);
+  await page.getByRole('button', { name: 'Leave circle' }).click();
+  await page.getByRole('button', { name: 'Yes, leave' }).click();
+  await expect(page.getByText('You left the circle.')).toBeVisible();
+  await expect(row('The Matrix')).toContainText('You and Ben want to see it');
+  await expect(row('Inception')).toHaveCount(0);
+  await expect(page.getByText('New', { exact: true })).toHaveCount(0);
+  await expect(question).toHaveCount(0);
 });

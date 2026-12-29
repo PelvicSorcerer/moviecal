@@ -62,7 +62,7 @@ afterEach(() => {
 });
 
 describe('plans on the Friends page', () => {
-  const show = (...plans: PlanView[]) => render(<PlansSection accountId="account-1" plans={plans} />);
+  const show = (...plans: PlanView[]) => render(<PlansSection accountId="account-1" namesCircles={false} plans={plans} />);
   const row = () => screen.getByRole('listitem').textContent;
 
   it('marks a plan as new until it is opened, and as updated when a friend changes it', () => {
@@ -93,8 +93,16 @@ describe('plans on the Friends page', () => {
     expect(window.localStorage.getItem(KEY)).toBe('{}');
   });
 
+  it('names the circle only for someone in several', () => {
+    show(plan);
+    expect(row()).not.toContain('Film club');
+    cleanup();
+    render(<PlansSection accountId="account-1" namesCircles plans={[plan]} />);
+    expect(row()).toContain('New · Film club · No answers yet');
+  });
+
   it('offers another try when the plans can’t be read', () => {
-    render(<PlansSection accountId="account-1" plans={null} />);
+    render(<PlansSection accountId="account-1" namesCircles={false} plans={null} />);
     press('Try again');
     expect(router.refresh).toHaveBeenCalled();
   });

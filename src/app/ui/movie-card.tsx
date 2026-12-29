@@ -14,6 +14,8 @@ export interface MovieCardProps {
   releaseDate?: ReactNode;
   /** Plot summary. Clamped to three lines. */
   overview?: ReactNode;
+  /** More about this movie, under the overview and never clamped. */
+  details?: ReactNode;
   /** Badges shown beside the release date. */
   badges?: ReactNode;
   /** Buttons for this movie. Beside the text on wide screens, under it on phones. */
@@ -36,6 +38,7 @@ export function MovieCard({
   href,
   releaseDate,
   overview,
+  details,
   badges,
   actions,
   children,
@@ -74,6 +77,7 @@ export function MovieCard({
               </div>
             ) : null}
             {overview ? <p className="mt-2 line-clamp-3 max-w-2xl text-sm text-muted">{overview}</p> : null}
+            {details ? <div className="mt-2 max-w-2xl text-sm text-muted">{details}</div> : null}
           </div>
         </div>
         {actions ? (

@@ -11,7 +11,7 @@ export const metadata: Metadata = {
 // Every statement on this page describes what the code and the production setup
 // do today. If you change what is stored, sent to another company or kept in the
 // browser, change this page and the date in the same pull request.
-const LAST_UPDATED = 'December 28, 2026';
+const LAST_UPDATED = 'December 29, 2026';
 const CONTACT_EMAIL = 'privacy@pelvicsorcerer.com';
 const GOOGLE_POLICY_URL = 'https://developers.google.com/terms/api-services-user-data-policy';
 
@@ -251,10 +251,11 @@ export default function PrivacyPage() {
             come back. Deleting your account there clears it.
           </li>
           <li>
-            If you are in a friends circle, your browser, or the app on your phone, remembers which of
-            the movies you have in common you have already seen listed, so that it can mark new ones,
-            and whether you have answered the question about which lists to compare. It keeps no names. This
-            is cleared when you leave the circle or delete your account there.
+            For each friends circle you are in, your browser, or the app on your phone, remembers which
+            of the movies you have in common you have already seen listed, so that it can mark new ones,
+            and whether you have answered the question about which lists to compare. It keeps no names. What
+            it keeps for a circle is cleared when you leave that circle there, and all of it when you
+            delete your account there.
           </li>
           <li>
             It also remembers which movie plans you have opened, with a short code for how each looked, so

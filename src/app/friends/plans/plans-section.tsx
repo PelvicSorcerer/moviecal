@@ -9,8 +9,10 @@ import { describePlan } from './plan-words';
 import { usePlanMarks } from './seen-plans';
 
 /** "Plans" on the Friends page: each plan, where it stands, and whether it is news. */
-export function PlansSection({ accountId, plans }: {
+export function PlansSection({ accountId, namesCircles, plans }: {
   accountId: string;
+  /** Whether to say which circle each is with, for someone in several. */
+  namesCircles: boolean;
   /** Null when they couldn't be read. */
   plans: PlanView[] | null;
 }) {
@@ -47,6 +49,9 @@ export function PlansSection({ accountId, plans }: {
               <p className="mt-1 text-sm text-muted">
                 {marks.has(plan.id) ? (
                   <><strong className="font-semibold text-accent">{marks.get(plan.id)}</strong> · </>
+                ) : null}
+                {namesCircles ? (
+                  <><strong className="font-semibold text-ink">{plan.circle.name}</strong> · </>
                 ) : null}
                 {describePlan(plan)}
               </p>

@@ -4,11 +4,13 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
 
-import type { CircleView, CountableList, SharedMovie } from '../../lib/friends';
+import type { CircleView, CountableList, MovieInCircles } from '../../lib/friends';
 import type { PlanView } from '../../lib/friends/plan-types';
 import { Alert, Button, Card, OpeningIndicator, PageHeader, TextField } from '../ui';
 import { circleHref } from './circle-href';
-import { answerListsQuestion, forgetFriends, useHasAnsweredLists } from './friends-memory';
+import {
+  answerListsQuestion, forgetFriends, keepOnlyPlaces, useAnsweredPlaces,
+} from './friends-memory';
 import { NAME_LIMITS, describeProblem, findNameProblem, sendFriends } from './friends-requests';
 import { ListsQuestion, MoviesInCommon } from './movies-in-common';
 import { PlansSection } from './plans/plans-section';
@@ -41,36 +43,49 @@ function CircleRows({ circles }: { circles: CircleView[] }) {
   );
 }
 
-/**
- * For someone in a circle: the plans of every circle, and the first one's movies in
- * common and question about lists (MOV-695 brings the others').
- */
-function InCircle({ accountId, circle, lists, movies, plans }: FriendsInCommon & { circle: CircleView }) {
-  const memberId = circle.members.find(({ isYou }) => isYou)?.id ?? '';
-  const hasAnswered = useHasAnsweredLists({ accountId, memberId });
-  const countsAny = lists?.some(({ counts }) => counts) ?? false;
-  const asksForLists = !hasAnswered && !countsAny && lists != null && lists.length > 0;
+/** The person's own id in one of their circles. */
+const ownIdIn = ({ members }: CircleView) => members.find(({ isYou }) => isYou)?.id ?? '';
+
+/** For someone in a circle: the plans and the movies in common of all their circles. */
+function InCircles({ accountId, circles, lists, movies, plans }: FriendsInCommon & {
+  circles: CircleView[];
+}) {
+  const answered = useAnsweredPlaces(accountId);
+  const isInSeveral = circles.length > 1;
+  const asksAbout = (circle: CircleView) => {
+    const own = lists[circle.id];
+
+    return answered !== null && !answered.includes(ownIdIn(circle))
+      && own != null && own.length > 0 && !own.some(({ counts }) => counts);
+  };
+  // One question at a time.
+  const asked = circles.find(asksAbout);
 
   useEffect(() => {
     // Chosen before, perhaps in the app.
-    if (countsAny) answerListsQuestion({ accountId, memberId });
-  }, [accountId, countsAny, memberId]);
+    circles.filter(({ id }) => lists[id]?.some(({ counts }) => counts))
+      .forEach((circle) => answerListsQuestion({ accountId, memberId: ownIdIn(circle) }));
+  }, [accountId, circles, lists]);
 
   return (
     <>
-      {asksForLists ? (
+      {asked ? (
         <ListsQuestion
-          circleId={circle.id}
-          onDismiss={() => answerListsQuestion({ accountId, memberId })}
+          key={asked.id}
+          circle={asked}
+          namesCircle={isInSeveral}
+          onDismiss={() => answerListsQuestion({ accountId, memberId: ownIdIn(asked) })}
         />
       ) : null}
-      <PlansSection accountId={accountId} plans={plans} />
+      <PlansSection accountId={accountId} namesCircles={isInSeveral} plans={plans} />
       <MoviesInCommon
-        circle={circle}
+        accountId={accountId}
+        circles={circles}
         movies={movies}
         // The question leads there too.
-        offersLists={!asksForLists && (lists?.some(({ counts }) => !counts) ?? false)}
-        place={{ accountId, memberId }}
+        offersListsIn={circles.filter((circle) => (
+          answered !== null && !asksAbout(circle) && lists[circle.id]?.some(({ counts }) => !counts)
+        ))}
       />
     </>
   );
@@ -149,10 +164,10 @@ function StartCircle({ onStarted, onAlreadyInCircle }: {
 
 interface FriendsInCommon {
   accountId: string;
-  /** The shared lists that can count. Null or missing when that isn't known. */
-  lists: CountableList[] | null | undefined;
+  /** The shared lists that can count in each circle, by its id. Null or missing when that isn't known. */
+  lists: Record<string, CountableList[] | null | undefined>;
   /** Null when they couldn't be loaded, and undefined before the person was in a circle. */
-  movies: SharedMovie[] | null | undefined;
+  movies: MovieInCircles[] | null | undefined;
   /** Null when they couldn't be read. */
   plans: PlanView[] | null;
 }
@@ -175,8 +190,9 @@ export function FriendsPageClient({
 
   useEffect(() => {
     // They left, were removed or never joined.
-    if (!isInCircle) forgetFriends(accountId);
-  }, [accountId, isInCircle]);
+    if (circles.length === 0) forgetFriends(accountId);
+    else keepOnlyPlaces(accountId, circles.map(ownIdIn));
+  }, [accountId, circles]);
 
   function show(next: CircleView[]) {
     setCircles(next);
@@ -198,7 +214,7 @@ export function FriendsPageClient({
       {isInCircle ? (
         <>
           <CircleRows circles={circles} />
-          <InCircle accountId={accountId} circle={circles[0]} lists={lists} movies={movies} plans={plans} />
+          <InCircles accountId={accountId} circles={circles} lists={lists} movies={movies} plans={plans} />
         </>
       ) : (
         <>
