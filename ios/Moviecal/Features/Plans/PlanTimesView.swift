@@ -22,7 +22,7 @@ struct PlanSheetView: View {
         NavigationStack {
             switch sheet {
             case .make(let draft):
-                PlanTimesView(draft: draft, circle: friends.circle)
+                PlanTimesView(draft: draft, friends: friends)
             case .see(let id):
                 PlanScreen(id: id, friends: friends)
                     .toolbar {
@@ -37,7 +37,7 @@ struct PlanSheetView: View {
 /// Choosing times and asking. Closing it keeps the choices until they are asked about.
 struct PlanTimesView: View {
     let draft: PlanDraft
-    let circle: FriendCircle?
+    let friends: FriendsViewModel
 
     private enum Sheet: Int, Identifiable {
         case typeTime, people
@@ -46,6 +46,8 @@ struct PlanTimesView: View {
 
     @State private var sheet: Sheet?
     @Environment(\.dismiss) private var dismiss
+
+    private var circle: FriendCircle? { friends.circle(draft.circleId) }
 
     var body: some View {
         Group {

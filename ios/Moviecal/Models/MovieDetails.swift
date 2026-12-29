@@ -52,7 +52,7 @@ struct MovieDetailsResponse: Decodable, Equatable {
     let lists: [MoviePlacement]
     let watchedAt: String?
     /// Left out for someone in no circle, and when the server couldn't tell.
-    let friends: [MovieFriend]?
+    let friendCircles: [MovieCircle]?
 }
 
 /// TMDb's pictures, at the size that suits where they are shown.

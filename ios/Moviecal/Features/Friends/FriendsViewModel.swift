@@ -47,12 +47,13 @@ final class FriendsViewModel {
     private var latestNotice: Message?
     private var latestError: Message?
 
-    // Movies, lists and plans still know only the first circle (MOV-699, MOV-700).
+    // Movies and lists still know only the first circle (MOV-699).
 
     /// The movies they all want to see.
     let shared: SharedMovies
     /// Which shared lists count for that.
     let lists: CountedLists
+    /// The plans in all circles.
     let plans: MoviePlans
 
     enum PlanRead: Equatable {
@@ -84,7 +85,7 @@ final class FriendsViewModel {
         if case .inCircles(let circles) = state { circles } else { [] }
     }
 
-    /// The first circle, which movies, lists and plans go by.
+    /// The first circle, which movies and lists go by.
     var circle: FriendCircle? { circles.first }
 
     func circle(_ id: FriendCircle.ID) -> FriendCircle? { circles.first { $0.id == id } }
@@ -129,24 +130,28 @@ final class FriendsViewModel {
     func load() async {
         guard activities.isEmpty else { return }
         if state == .failed { state = .loading }
-        let known = shared.membership
+        let (known, plansLoad) = (shared.membership, plans.firstLoad)
         await refresh()
+        async let loadedPlans: Void = loadPlans(unlessBegunSince: plansLoad)
         if shared.membership == known {
-            async let loadedPlans: Void = plans.load()
             async let loadedLists: Void = lists.load()
             await shared.load()
-            await loadedPlans
             await loadedLists
         } else {
             await shared.firstLoad?.value
-            await plans.firstLoad?.value
             await lists.firstLoad?.value
         }
+        await loadedPlans
         // Someone joined in between, so their name isn't known yet.
         let ids = Set(circle?.members.map(\.id) ?? [])
         if circle != nil, shared.movies?.contains(where: { !ids.isSuperset(of: $0.memberIds) }) == true {
             await refresh(keepingNotice: true)
         }
+    }
+
+    /// Joining a circle has already begun a load.
+    private func loadPlans(unlessBegunSince known: Task<Void, Never>?) async {
+        if plans.firstLoad == known { await plans.load() } else { await plans.firstLoad?.value }
     }
 
     /// Reads the circles and then this plan again, to show it as it is now.
@@ -164,19 +169,24 @@ final class FriendsViewModel {
 
     /// For a notification that arrives while the app is open.
     func reloadPlans() async {
-        if circle == nil { await load() } else { await plans.load() }
+        guard circle != nil, await plans.load() else { return await load() }
     }
 
-    /// The plan being made for a movie. Offers to ask everyone else in the circle.
-    func draft(for movie: Movie, wanting friends: [MovieFriend]) -> PlanDraft {
-        plans.draft(for: movie, people: others ?? friends, wanting: Set(friends.map(\.id))) { [weak self] in
+    /// The plan being made for a movie. Offers to ask everyone else in this circle,
+    /// and nobody from another.
+    func draft(for movie: Movie, with circle: MovieCircle) -> PlanDraft {
+        let (id, friends) = (circle.id, circle.friends)
+        return plans.draft(
+            for: movie, in: id, people: others(in: id) ?? friends, wanting: Set(friends.map(\.id))
+        ) { [weak self] in
             await self?.refresh()
-            return self?.others
+            guard let self, !circles.isEmpty else { return nil }
+            return others(in: id) ?? []
         }
     }
 
-    private var others: [MovieFriend]? {
-        circle?.members.filter { !$0.isYou }.map { MovieFriend(id: $0.id, name: $0.name) }
+    private func others(in id: FriendCircle.ID) -> [MovieFriend]? {
+        circle(id)?.members.filter { !$0.isYou }.map { MovieFriend(id: $0.id, name: $0.name) }
     }
 
     /// Turns a shared list on or off, then shows the movies that go with it.
@@ -417,7 +427,7 @@ final class FriendsViewModel {
         let membership = circle?.you?.id
         shared.circleChanged(to: membership)
         lists.circleChanged(to: membership)
-        plans.circleChanged(to: membership)
+        plans.circlesChanged(to: new.reduce(into: [:]) { $0[$1.id] = $1.you?.id })
     }
 }
 

@@ -1,25 +1,33 @@
 import Foundation
 import Observation
 
-/// The plans the person is part of, and the ones they have begun but not asked
-/// about yet. Only in memory, and only while in one circle.
+/// The plans the person is part of, in all their circles, and the ones they have
+/// begun but not asked about yet. Only in memory, and only while in the circle
+/// that each is with.
 @Observable
 @MainActor
 final class MoviePlans {
     /// The one coming up first at the top. Nil until loaded.
     private(set) var plans: [MoviePlan]?
     private(set) var loadFailed = false
-    /// The load that joining a circle starts.
+    /// The newest load that joining a circle started.
     @ObservationIgnored private(set) var firstLoad: Task<Void, Never>?
 
     private let apiClient: APIClient
     /// What the person has seen of each plan.
     private var looks: PlanLooks
-    /// The person's id in their circle, or nil in no circle.
-    @ObservationIgnored private var membership: String?
-    /// By TMDb id. Closing the screen keeps the choices, and the plan's id, so
-    /// that asking again after a lost reply makes no second plan.
-    @ObservationIgnored private var drafts: [Int: PlanDraft] = [:]
+    /// The person's id in each of their circles. Someone who joins one again has
+    /// another, so an answer from before then is told apart.
+    @ObservationIgnored private var memberships: [FriendCircle.ID: String] = [:]
+
+    private struct DraftKey: Hashable {
+        let circle: FriendCircle.ID
+        let tmdbId: Int
+    }
+
+    /// Closing the screen keeps the choices, and the plan's id, so that asking
+    /// again after a lost reply makes no second plan.
+    @ObservationIgnored private var drafts: [DraftKey: PlanDraft] = [:]
     /// Answers that were asked for before a newer load are ignored.
     @ObservationIgnored private var latestLoad = 0
 
@@ -53,20 +61,37 @@ final class MoviePlans {
         looks = PlanLooks(defaults: defaults)
     }
 
-    func circleChanged(to new: String?) {
-        guard new != membership else { return }
+    /// Takes the person's id in each circle they are in now.
+    func circlesChanged(to new: [FriendCircle.ID: String]) {
+        let old = memberships
+        guard new != old else { return }
         // They left, or joined again under another id.
-        if let membership { looks.save(nil, for: membership) }
-        clear()
-        membership = new
-        if new != nil { firstLoad = Task { await load() } }
+        let left = old.filter { new[$0.key] != $0.value }
+        left.values.forEach { looks.save(nil, for: $0) }
+        guard !new.isEmpty else { return clear() }
+        memberships = new
+        left.keys.forEach(drop)
+        if new.contains(where: { old[$0.key] != $0.value }) { firstLoad = Task { _ = await load() } }
+    }
+
+    /// Leaves nothing of one circle behind, also when something is being sent.
+    private func drop(_ circle: FriendCircle.ID) {
+        for id in (plans ?? []).filter({ $0.circle.id == circle }).map(\.id) {
+            activity[id] = nil
+            problems[id] = nil
+            nextAnswer[id] = nil
+            changed[id] = nil
+        }
+        plans?.removeAll { $0.circle.id == circle }
+        drafts = drafts.filter { $0.key.circle != circle }
+        additions = additions.filter { $0.value.circleId != circle }
     }
 
     func clear() {
         visit += 1
         latestLoad += 1
         firstLoad = nil
-        membership = nil
+        memberships = [:]
         plans = nil
         loadFailed = false
         drafts = [:]
@@ -77,29 +102,35 @@ final class MoviePlans {
         changed = [:]
     }
 
-    /// A failed reload keeps the plans already shown.
-    func load() async {
-        guard membership != nil else { return }
+    /// A failed reload keeps the plans already shown. Returns false when there is a
+    /// plan with a circle that isn't known here yet, which is left out.
+    @discardableResult
+    func load() async -> Bool {
+        guard !memberships.isEmpty else { return true }
         latestLoad += 1
         let load = latestLoad
         let start = changes
         do {
             let loaded = try await apiClient.fetchPlans()
-            guard load == latestLoad else { return }
-            plans = merge(loaded, askedAt: start)
+            guard load == latestLoad else { return true }
+            // The person may have left a circle meanwhile.
+            let known = loaded.filter { memberships[$0.circle.id] != nil }
+            plans = merge(known, askedAt: start)
             loadFailed = false
-            if let membership { looks.keepOnly(loaded.map(\.id), for: membership) }
+            memberships.values.forEach { looks.keepOnly(known.map(\.id), for: $0) }
+            return known.count == loaded.count
         } catch {
-            guard load == latestLoad, !Task.isCancelled else { return }
+            guard load == latestLoad, !Task.isCancelled else { return true }
             loadFailed = true
+            return true
         }
     }
 
     /// Reads one plan again, and takes it out when it's gone. Returns false when
     /// that didn't work.
     func read(_ id: MoviePlan.ID) async -> Bool {
-        guard membership != nil else { return true }
-        let (current, start) = (visit, changes)
+        guard !memberships.isEmpty else { return true }
+        let (current, start, before) = (visit, changes, memberships)
         let now: MoviePlan?
         do {
             now = try await apiClient.fetchPlan(id: id)
@@ -107,6 +138,11 @@ final class MoviePlans {
             now = nil
         } catch {
             return visit != current
+        }
+        if let circle = (now ?? plan(id))?.circle.id {
+            guard let membership = memberships[circle] else { return false }
+            // They left and joined again meanwhile.
+            guard membership == before[circle] else { return true }
         }
         // A change made here in the meantime is newer.
         guard visit == current, activity[id] == nil, changed[id, default: 0] <= start else { return true }
@@ -125,31 +161,34 @@ final class MoviePlans {
         plans?.first { $0.id == id }
     }
 
-    func plan(for movie: Movie) -> MoviePlan? {
-        plans?.first { $0.movie.tmdbId == movie.tmdbId }
+    func plan(for movie: Movie, in circle: FriendCircle.ID) -> MoviePlan? {
+        plans?.first { $0.movie.tmdbId == movie.tmdbId && $0.circle.id == circle }
     }
 
-    /// The plan being made for a movie, with what was chosen before, or a new one.
+    /// The plan being made for a movie with one circle, with what was chosen
+    /// before, or a new one.
     func draft(
-        for movie: Movie, people: [MovieFriend], wanting: Set<String>, savedZip: SavedZipCode = SavedZipCode(),
+        for movie: Movie, in circle: FriendCircle.ID, people: [MovieFriend], wanting: Set<String>, savedZip: SavedZipCode = SavedZipCode(),
         today: String = WatchlistArrangement.day(), refreshPeople: @escaping () async -> [MovieFriend]?
     ) -> PlanDraft {
+        let key = DraftKey(circle: circle, tmdbId: movie.tmdbId)
         // Yesterday's showtimes are of no use, but a plan that may exist keeps its id.
-        if let draft = drafts[movie.tmdbId], draft.today == today || draft.mayExist {
+        if let draft = drafts[key], draft.today == today || draft.mayExist {
             draft.reopen(people: people)
             return draft
         }
         let draft = PlanDraft(
-            movie: movie, people: people, wanting: wanting, apiClient: apiClient, savedZip: savedZip, today: today
+            movie: movie, circleId: circle, people: people, wanting: wanting, apiClient: apiClient, savedZip: savedZip,
+            today: today
         )
         draft.refreshPeople = refreshPeople
         draft.onAsked = { [weak self, weak draft] plan in
-            guard let self, let draft, self.drafts[movie.tmdbId] === draft else { return }
-            self.drafts[movie.tmdbId] = nil
+            guard let self, let draft, self.drafts[key] === draft else { return }
+            self.drafts[key] = nil
             self.show(plan, for: plan.id)
             self.looked(at: plan.id)
         }
-        drafts[movie.tmdbId] = draft
+        drafts[key] = draft
         return draft
     }
 
@@ -162,8 +201,8 @@ final class MoviePlans {
             return draft
         }
         let draft = PlanDraft(
-            movie: plan.movie, people: [], wanting: [], addingTo: plan, apiClient: apiClient, savedZip: savedZip,
-            today: today
+            movie: plan.movie, circleId: plan.circle.id, people: [], wanting: [], addingTo: plan, apiClient: apiClient,
+            savedZip: savedZip, today: today
         )
         draft.onAsked = { [weak self, weak draft] plan in
             guard let self, let draft, self.additions[plan.id] === draft else { return }
@@ -177,7 +216,7 @@ final class MoviePlans {
     /// A plan Siri just read or changed, so the app doesn't show an older one.
     func received(_ plan: MoviePlan) {
         // Not one read for someone else.
-        guard let membership, plan.you.map({ $0.id == membership }) ?? true, activity[plan.id] == nil else { return }
+        guard let membership = memberships[plan.circle.id], plan.you.map({ $0.id == membership }) ?? true, activity[plan.id] == nil else { return }
         problems[plan.id] = nil
         show(plan, for: plan.id)
     }
@@ -189,7 +228,7 @@ final class MoviePlans {
 
     /// Nil once the person opened the plan as it is now, and when it is over.
     func news(of plan: MoviePlan) -> PlanNews? {
-        plan.isOver ? nil : membership.flatMap { looks.news(of: plan, for: $0) }
+        plan.isOver ? nil : memberships[plan.circle.id].flatMap { looks.news(of: plan, for: $0) }
     }
 
     func isOnScreen(_ id: MoviePlan.ID) -> Bool { onScreen.contains(id) }
@@ -202,7 +241,7 @@ final class MoviePlans {
 
     /// The person has the plan on screen.
     func looked(at id: MoviePlan.ID) {
-        guard let membership, let plan = plan(id) else { return }
+        guard let plan = plan(id), let membership = memberships[plan.circle.id] else { return }
         looks.save(plan, for: membership)
     }
 
@@ -272,17 +311,19 @@ final class MoviePlans {
     private func change(
         _ known: MoviePlan, _ kind: Activity, isDone: (MoviePlan) -> Bool, send: () async throws -> MoviePlan?
     ) async -> Bool {
-        let (id, current) = (known.id, visit)
+        let (id, current, membership) = (known.id, visit, memberships[known.circle.id])
+        /// Not once they signed out or left the circle.
+        var isCurrent: Bool { visit == current && memberships[known.circle.id] == membership }
         activity[id] = kind
         problems[id] = nil
         do {
             let reply = try await send()
-            guard visit == current else { return false }
+            guard isCurrent else { return false }
             activity[id] = nil
             show(reply, for: id)
             return true
         } catch {
-            guard visit == current else { return false }
+            guard isCurrent else { return false }
             activity[id] = .changing
             var now: MoviePlan? = known
             if case PlanRefusal.planNotFound = error {
@@ -294,7 +335,7 @@ final class MoviePlans {
                 } catch PlanRefusal.planNotFound {
                     now = nil
                 } catch {}
-                guard visit == current else { return false }
+                guard isCurrent else { return false }
             }
             activity[id] = nil
             show(now, for: id)
