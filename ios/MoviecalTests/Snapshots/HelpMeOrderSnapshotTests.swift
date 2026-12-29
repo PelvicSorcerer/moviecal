@@ -36,7 +36,7 @@ extension AppShellSnapshotTests {
             OrderQuestionView(
                 questions: PlacingQuestions(movie: movies[6], placed: Array(movies.prefix(6))),
                 listProgress: OrderProgress(placed: 6, total: 30), progress: "Movie 3 of 5 in this round",
-                notice: notice, isWorking: isWorking, onSkip: {}
+                notice: notice, isWorking: isWorking, onSkip: {}, onAbout: { _ in }
             ) { _ in }
             .navigationTitle("Help Me Order")
             .navigationBarTitleDisplayMode(.inline)
@@ -69,7 +69,7 @@ extension AppShellSnapshotTests {
         assertSnapshot(of: picking(0, placed: 7), named: "HelpOrder-Check")
         assertSnapshot(
             of: picking(0, kind: .shared, placed: 7).dynamicTypeSize(.accessibility5), named: "HelpOrder-Check-LargeText",
-            size: CGSize(width: 390, height: 1800)
+            size: CGSize(width: 390, height: 2050)
         )
     }
 
@@ -90,8 +90,32 @@ extension AppShellSnapshotTests {
         )
         assertSnapshot(
             of: question().dynamicTypeSize(.accessibility5), named: "HelpOrder-Question-LargeText",
-            size: CGSize(width: 390, height: 1800)
+            size: CGSize(width: 390, height: 2050)
         )
+    }
+
+    func testHelpMeOrderAboutSnapshots() async {
+        func about(_ configure: (FakeMovieServer) -> Void = { _ in }) async -> some View {
+            let server = FakeMovieServer()
+            configure(server)
+            server.start()
+            let info = OrderMovieInfo(movie: FakeMovieServer.row, apiClient: FakeImportServer.makeClient())
+            await info.load()
+            MockURLProtocol.requestHandler = nil
+            return NavigationStack {
+                OrderMovieInfoContentView(info: info)
+                    .navigationTitle("About")
+                    .navigationBarTitleDisplayMode(.inline)
+            }
+        }
+        let page = await about()
+        assertSnapshot(of: page, named: "HelpOrder-About")
+        assertSnapshot(
+            of: page.dynamicTypeSize(.accessibility5), named: "HelpOrder-About-LargeText",
+            size: CGSize(width: 390, height: 2600)
+        )
+        let failed = await about { $0.detailsStatus = 503 }
+        assertSnapshot(of: failed.preferredColorScheme(.dark), named: "HelpOrder-About-Failed-Dark")
     }
 }
 

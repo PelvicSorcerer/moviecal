@@ -5,6 +5,8 @@ import SwiftUI
 struct HelpMeOrderView: View {
     let helper: HelpMeOrder
 
+    /// The movie the person is reading about, on top of its question.
+    @State private var aboutMovie: Movie?
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
@@ -23,6 +25,7 @@ struct HelpMeOrderView: View {
                         }
                     }
                 }
+                .navigationDestination(item: $aboutMovie) { OrderMovieInfoView(info: helper.info(about: $0)) }
         }
         .onChange(of: helper.step) { _, step in
             if step == .finished { dismiss() }
@@ -99,7 +102,8 @@ struct HelpMeOrderView: View {
         OrderCheckView(
             pair: pair, listProgress: OrderProgress(helper), audience: OrderProgress.audience(helper),
             progress: "Pair \(helper.pairNumber) of \(helper.pairCount)",
-            isFirst: helper.pairNumber == 1, notice: helper.notice, isSaving: isSaving, onAnswer: { helper.answerCheck(swapping: $0) }
+            isFirst: helper.pairNumber == 1, notice: helper.notice, isSaving: isSaving,
+            onAbout: { aboutMovie = $0 }, onAnswer: { helper.answerCheck(swapping: $0) }
         )
     }
 
@@ -110,7 +114,8 @@ struct HelpMeOrderView: View {
         return OrderQuestionView(
             questions: questions, listProgress: isRound ? OrderProgress(helper) : nil,
             progress: progress(questions, isWorking: isWorking), notice: helper.notice, isWorking: isWorking,
-            offersCloseEnough: !isRound, onSkip: onSkip, onAnswer: helper.answer
+            offersCloseEnough: !isRound, onSkip: onSkip, onAbout: { aboutMovie = $0 },
+            onAnswer: helper.answer
         )
     }
 

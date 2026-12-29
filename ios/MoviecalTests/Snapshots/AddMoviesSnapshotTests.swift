@@ -95,7 +95,7 @@ extension AppShellSnapshotTests {
         assertSnapshot(of: HelpMeOrderView(helper: helper), named: "Placing-Question")
         assertSnapshot(
             of: HelpMeOrderView(helper: helper).dynamicTypeSize(.accessibility5), named: "Placing-Question-LargeText",
-            size: CGSize(width: 390, height: 1500)
+            size: CGSize(width: 390, height: 1750)
         )
     }
 

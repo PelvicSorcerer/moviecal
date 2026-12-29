@@ -161,6 +161,8 @@ struct OrderCheckView: View {
     var isFirst = false
     var notice: String?
     var isSaving = false
+    /// Shows what a movie is about.
+    let onAbout: (Movie) -> Void
     /// True to swap them.
     let onAnswer: (Bool) -> Void
 
@@ -204,9 +206,12 @@ struct OrderCheckView: View {
 
     private func card(_ item: WatchlistItem, number: Int, isLarge: Bool) -> some View {
         let place = NumberFormatter.localizedString(from: number as NSNumber, number: .ordinal)
-        return OrderMovieCard(movie: item.movie, caption: "Now \(place)", isLarge: isLarge)
-            .opacity(isSaving ? 0.4 : 1)
-            .accessibilityElement(children: .combine)
+        return VStack(spacing: 4) {
+            OrderMovieCard(movie: item.movie, caption: "Now \(place)", isLarge: isLarge)
+                .opacity(isSaving ? 0.4 : 1)
+                .accessibilityElement(children: .combine)
+            OrderAboutButton(movie: item.movie, onAbout: onAbout)
+        }
     }
 
     private func answer(_ title: String, swapping: Bool) -> some View {
