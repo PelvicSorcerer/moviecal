@@ -9,6 +9,7 @@ import {
   createE2EWatchlistMember,
 } from '../src/lib/e2e/fixtures';
 import type { E2EVotesState } from '../src/lib/e2e/watchlist-votes';
+import { chooseFromMenu, sortButton } from './menus';
 import { expect, test } from './test-fixtures';
 
 const LIST = '10000000-0000-4000-8000-00000000000a';
@@ -74,6 +75,10 @@ for (const viewport of [{ width: 1280, height: 900 }, { width: 375, height: 667 
       (await from.cookies()).filter(({ name }) => name === E2E_VOTES_COOKIE));
 
     await ana.goto(LIST_PATH);
+    // On one line, also on a phone. A long name of a sort may not fit there in every font.
+    await chooseFromMenu(ana, 'Title: A–Z');
+    const sort = (await sortButton(ana).boundingBox())!;
+    expect((await ana.getByRole('link', { name: 'Pick for tonight' }).boundingBox())!.y).toBeCloseTo(sort.y, 0);
     await ana.getByRole('link', { name: /Pick for tonight/ }).click();
     await ana.getByLabel('Your name').fill('Ana');
     await press(ana, 'Continue');

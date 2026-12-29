@@ -296,7 +296,7 @@ export function WatchlistDetailClient({
       ) : (
         <Card as="section" flush>
           <h2 className="sr-only">Movies</h2>
-          <div className="p-4 sm:px-6">
+          <div className="p-4 pb-2 sm:px-6">
             <WatchedSwitch counts={watched.counts} show={view.show} onChange={showMovies} />
           </div>
           <WatchlistBrowser

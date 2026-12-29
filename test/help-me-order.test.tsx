@@ -6,6 +6,7 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 
 import { WatchlistDetailClient } from '../src/app/watchlist/watchlist-detail-client';
 import { buildWatchlistItem, buildWatchlistMovie, buildWatchlistSummary } from './support';
+import { chooseFromMenu, offeredOrders, sortedBy } from './support/menus';
 
 type Props = Parameters<typeof WatchlistDetailClient>[0];
 
@@ -79,7 +80,11 @@ function show(props: Partial<Props>) {
 
 const shared = { canChangeOwnOrder: true, watchlist: buildWatchlistSummary({ id: 'list-1', kind: 'shared' }) };
 const button = (name: RegExp | string) => screen.getByRole<HTMLButtonElement>('button', { name });
-const press = (name: RegExp | string) => act(async () => { fireEvent.click(button(name)); });
+const press = async (name: RegExp | string) => {
+  // It is in the sort menu, and a button while arranging.
+  if (name === 'Help me order' && !screen.queryByRole('button', { name })) chooseFromMenu(name);
+  else await act(async () => { fireEvent.click(button(name)); });
+};
 const answer = (status: number, body?: object) =>
   act(async () => requests[requests.length - 1].answer(status, body));
 const heading = () => document.activeElement?.textContent;
@@ -128,7 +133,7 @@ it('lets a person pick up to five movies that wait for a place', async () => {
 
   await press('Cancel');
   expect(requests).toEqual([]);
-  expect(document.activeElement?.getAttribute('aria-label')).toBe('Sort and filter');
+  expect(document.activeElement?.textContent).toMatch(/^Sort and filter/);
 });
 
 it('saves each movie as soon as it has a place, and ends with the order so far', async () => {
@@ -158,9 +163,9 @@ it('saves each movie as soon as it has a place, and ends with the order so far',
   expect(screen.getByText('Not placed yet (4)')).toBeTruthy();
   await press('That’s enough for now');
   expect(headings()).toBe('A C B Not placed yet D E F G');
-  expect(screen.getByLabelText<HTMLSelectElement>('Sort movies').value).toBe('custom');
+  expect(sortedBy()).toBe('Custom order');
   expect(screen.getByText('Placed 3 movies.')).toBeTruthy();
-  expect(document.activeElement?.getAttribute('aria-label')).toBe('Sort and filter');
+  expect(document.activeElement?.textContent).toMatch(/^Sort and filter/);
 });
 
 it('ignores the second click of a double click', async () => {
@@ -289,7 +294,7 @@ it('asks whom the order is for on a shared list, and changes only that one', asy
   await answer(204);
   await press('That’s enough for now');
 
-  expect(screen.getByLabelText<HTMLSelectElement>('Sort movies').value).toBe('own');
+  expect(sortedBy()).toBe('My order');
   // The order on screen needs no question.
   await press('Help me order');
   expect(heading()).toBe('Pick up to 5 movies');
@@ -439,7 +444,7 @@ it('says when a check changed nothing', async () => {
   await saveBoth();
   expect(screen.getByText('Nothing changed.')).toBeTruthy();
   await press('Done');
-  expect(screen.getByLabelText<HTMLSelectElement>('Sort movies').value).toBe('custom');
+  expect(sortedBy()).toBe('Custom order');
 });
 
 it('saves the whole answer about a pair when the person stops', async () => {
@@ -489,15 +494,15 @@ it('ends a check when the person can no longer change the order', async () => {
 
 it('is offered only while a movie waits or two can be checked, and the person can change the order', () => {
   show({ canChangeOrder: false });
-  expect(screen.queryByRole('button', { name: 'Help me order' })).toBeNull();
+  expect(offeredOrders().join()).not.toContain('Help me order');
   cleanup();
   show({ initialItems: build('A', 'A') });
-  expect(screen.queryByRole('button', { name: 'Help me order' })).toBeNull();
+  expect(offeredOrders().join()).not.toContain('Help me order');
 });
 
 it('is offered where a new order is made, and is gone after a look at Watched', async () => {
   show({ initialItems: build('AB') });
-  fireEvent.change(screen.getByLabelText('Sort movies'), { target: { value: 'custom' } });
+  chooseFromMenu('Make custom order');
   await press('Help me order');
   expect(heading()).toBe('Pick up to 5 movies');
   await press(/^Watched/);
@@ -518,5 +523,5 @@ it.each([
   if (!opens) return;
   expect(screen.getByText(/Only you see this order\./)).toBeTruthy();
   await press('Cancel');
-  expect(button('Help me order')).toBeTruthy();
+  expect(offeredOrders().join()).toContain('Help me order');
 });

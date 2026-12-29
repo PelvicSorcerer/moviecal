@@ -5,6 +5,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 
 import { WatchlistDetailClient } from '../src/app/watchlist/watchlist-detail-client';
 import { buildWatchlistItem, buildWatchlistMovie, buildWatchlistSummary } from './support';
+import { chooseFromMenu, offeredOrders, sortedBy } from './support/menus';
 
 const refresh = vi.fn();
 
@@ -61,7 +62,6 @@ function page(props: Props) {
   );
 }
 
-const sort = () => screen.getByLabelText<HTMLSelectElement>('Sort movies');
 const press = (name: string) => fireEvent.click(screen.getByRole('button', { name }));
 const answer = (status: number, body?: object) =>
   act(async () => requests[requests.length - 1].answer(status, body));
@@ -73,11 +73,11 @@ const headings = () => screen.getAllByRole('heading').map((heading) => heading.t
 it('opens an arranged list in its order, with the rest under Not placed yet', () => {
   render(page({ initialItems: build('ABCD', 'CA') }));
 
-  expect(sort().value).toBe('custom');
+  expect(sortedBy()).toBe('Custom order');
   expect(headings()).toBe('C A Not placed yet B D');
   expect(window.location.search).toBe('');
 
-  fireEvent.change(sort(), { target: { value: 'release-soonest' } });
+  chooseFromMenu('Release date: soonest first');
   expect(headings()).toBe('Left theaters A B C D');
   expect(window.location.search).toBe('?sort=release-soonest');
 });
@@ -86,7 +86,7 @@ it('keeps the sort an address names, also on an arranged list', () => {
   window.history.replaceState(null, '', '/watchlist/list-1?sort=release-soonest');
   render(page({ initialItems: build('AB', 'AB') }));
 
-  expect(sort().value).toBe('release-soonest');
+  expect(sortedBy()).toBe('Release date: soonest first');
   expect(window.location.search).toBe('?sort=release-soonest');
 });
 
@@ -94,25 +94,25 @@ it('opens a list nobody arranged on soonest first, also when the address names i
   window.history.replaceState(null, '', '/watchlist/list-1?sort=custom');
   render(page({}));
 
-  expect(sort().value).toBe('release-soonest');
+  expect(sortedBy()).toBe('Release date: soonest first');
   expect(window.location.search).toBe('');
-  expect(screen.queryByRole('button', { name: 'Change order' })).toBeNull();
+  expect(offeredOrders()).toEqual(['Make custom order', 'Help me order']);
 });
 
 it('shows the order without a way to change it to someone who can’t', () => {
   render(page({ canChangeOrder: false, initialItems: build('AB', 'BA') }));
 
   expect(headings()).toBe('B A');
-  expect(screen.queryByRole('button', { name: 'Change order' })).toBeNull();
+  expect(offeredOrders()).toEqual(['✓Custom order']);
   cleanup();
   render(page({ canChangeOrder: false }));
-  expect(screen.queryByRole('option', { name: 'Custom order' })).toBeNull();
+  expect(offeredOrders()).toEqual([]);
 });
 
-it('starts arranging when custom order is first chosen, and saves one move at a time', async () => {
+it('starts arranging a list without an order, and saves one move at a time', async () => {
   window.history.replaceState(null, '', '/watchlist/list-1?filter=released');
   render(page({}));
-  fireEvent.change(sort(), { target: { value: 'custom' } });
+  chooseFromMenu('Make custom order');
 
   expect(document.activeElement?.textContent).toBe('Change order');
   expect(shown()).toBe('Drag a movie up here, or press its up arrow, to place it. A B C');
@@ -138,14 +138,14 @@ it('starts arranging when custom order is first chosen, and saves one move at a 
   expect(requests[2].line).toBe('DELETE /api/watchlist/A/place?watchlist_id=list-1');
 
   press('Done');
-  expect(sort().value).toBe('custom');
+  expect(sortedBy()).toBe('Custom order');
   expect(headings()).toBe('C Not placed yet A B');
   expect(window.location.search).toBe('');
 });
 
 it('sends only the last of several moves of one movie that are still waiting', async () => {
   render(page({ initialItems: build('ABCD', 'ABCD') }));
-  press('Change order');
+  chooseFromMenu('Change order');
   press('Move D up');
   press('Move D up');
   press('Move D up');
@@ -158,7 +158,7 @@ it('sends only the last of several moves of one movie that are still waiting', a
 
 it('places every movie at once, also the ones watched', async () => {
   render(page({ initialWatched: { 1: '2026-12-20T00:00:00.000Z' } }));
-  fireEvent.change(sort(), { target: { value: 'custom' } });
+  chooseFromMenu('Make custom order');
   press('Start with all, soonest first');
 
   // They have all left theaters, so the most recent goes first.
@@ -172,7 +172,7 @@ it('places every movie at once, also the ones watched', async () => {
 
 it('goes back to what the server has when a move can’t be saved', async () => {
   const { rerender } = render(page({ initialItems: build('ABC', 'ABC') }));
-  press('Change order');
+  chooseFromMenu('Change order');
   press('Move B up');
   press('Move C up');
   await answer(204);
@@ -191,7 +191,7 @@ it('goes back to what the server has when a move can’t be saved', async () => 
 
 it('undoes a move made offline without leaving the page', async () => {
   render(page({ initialItems: build('AB', 'AB') }));
-  press('Change order');
+  chooseFromMenu('Change order');
   press('Move B up');
   await act(async () => requests[0].fail());
 
@@ -202,7 +202,7 @@ it('undoes a move made offline without leaving the page', async () => {
 
 it('doesn’t let other people’s moves shift the rows after a refresh', () => {
   const { rerender } = render(page({ initialItems: build('AB', 'AB') }));
-  press('Change order');
+  chooseFromMenu('Change order');
   rerender(page({ initialItems: build('AB', 'BA') }));
   expect(shown()).toBe('A B');
 });
@@ -210,8 +210,8 @@ it('doesn’t let other people’s moves shift the rows after a refresh', () => 
 it('asks before clearing the order for everyone on a shared list', async () => {
   render(page({ initialItems: build('AB', 'BA'), watchlist: shared }));
 
-  expect(screen.getByRole('option', { name: 'List order (same for everyone)' })).toBeTruthy();
-  press('Change order');
+  expect(offeredOrders()[0]).toBe('✓List order The same for everyone');
+  chooseFromMenu('Change order');
   press('Clear list order');
   expect(screen.getByText(/^Clear the list order for everyone\?/)).toBeTruthy();
   expect(requests).toEqual([]);
@@ -219,26 +219,27 @@ it('asks before clearing the order for everyone on a shared list', async () => {
   expect(requests[0].line).toBe('DELETE /api/watchlist/order?watchlist_id=list-1');
   await answer(204);
 
-  expect(sort().value).toBe('release-soonest');
+  expect(sortedBy()).toBe('Release date: soonest first');
   expect(headings()).toBe('Left theaters A B');
 });
 
 it.each(['Change order', 'Help me order'])('shows all movies again for "%s" while a filter is on', (action) => {
   render(page({ initialItems: build('AB', 'BA') }));
-  fireEvent.change(screen.getByLabelText('Filter movies'), { target: { value: 'upcoming' } });
+  chooseFromMenu('Upcoming');
+  expect(sortedBy()).toBe('Custom order · Upcoming');
   expect(headings()).toBe('B A');
   expect(screen.getByText(/^A movie counts as released/)).toBeTruthy();
 
-  press(action);
+  chooseFromMenu(action);
   expect(window.location.search).toBe('');
   expect(screen.queryByText(/^A movie counts as released/)).toBeNull();
   press(action === 'Change order' ? 'Done' : 'Stop');
-  expect(screen.getByLabelText<HTMLSelectElement>('Filter movies').value).toBe('all');
+  expect(sortedBy()).toBe('Custom order');
 });
 
 it('has the note about release dates also when the filter leaves no movies', () => {
   render(page({}));
-  fireEvent.change(screen.getByLabelText('Filter movies'), { target: { value: 'released' } });
+  chooseFromMenu('Released');
   expect(screen.getByText('No movies match this filter')).toBeTruthy();
   expect(screen.getByText(/^A movie counts as released/)).toBeTruthy();
 });
@@ -261,31 +262,27 @@ describe('on a shared list', () => {
     return build(titles, list).map((item, index) => ({ ...item, ownPlace: places[index].listPlace }));
   };
   const sharedPage = (props: Props) => page({ canChangeOwnOrder: true, watchlist: shared, ...props });
-  const options = () => [...sort().options].map((option) => option.textContent)
-    .filter((text) => !/^(Date|Release|Title)/.test(text ?? ''));
-  const choose = (value: string) => fireEvent.change(sort(), { target: { value } });
-
   it('opens as before while nobody has an order, and asks who a new one is for', () => {
     render(sharedPage({ initialItems: buildShared('ABC') }));
 
-    expect(sort().value).toBe('release-soonest');
-    expect(options()).toEqual(['Arrange this list…']);
-    choose('new-order');
+    expect(sortedBy()).toBe('Release date: soonest first');
+    expect(offeredOrders()).toEqual(['Make an order…', 'Help me order…']);
+    chooseFromMenu('Make an order…');
     expect(document.activeElement?.textContent).toBe('Who is this order for?');
-    expect(screen.queryByLabelText('Sort movies')).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Sort and filter/ })).toBeNull();
     expect(screen.getByRole('button', { name: 'Everyone on the list You all see it, and anyone can change it.' }))
       .toBeTruthy();
 
     press('Cancel');
-    expect(document.activeElement?.getAttribute('aria-label')).toBe('Sort and filter');
-    expect(sort().value).toBe('release-soonest');
+    expect(document.activeElement?.textContent).toMatch(/^Sort and filter/);
+    expect(sortedBy()).toBe('Release date: soonest first');
     expect(requests).toEqual([]);
   });
 
   it('keeps one’s own order apart from the list order', async () => {
     window.history.replaceState(null, '', '/watchlist/list-1?filter=upcoming');
     const { rerender } = render(sharedPage({ initialItems: buildShared('ABC') }));
-    choose('new-order');
+    chooseFromMenu('Make an order…');
     press('Just me Only you see it. It counts toward everyone’s order.');
     expect(document.activeElement?.textContent).toBe('Change my order');
     press('Move C up');
@@ -303,21 +300,20 @@ describe('on a shared list', () => {
     press('Done');
 
     expect(headings()).toBe('A Not placed yet B C');
-    expect(sort().value).toBe('own');
+    expect(sortedBy()).toBe('My order');
     expect(window.location.search).toBe('');
-    expect(options()).toEqual(['My order (only you see it)', 'Arrange this list…']);
+    expect(offeredOrders()).toEqual(['✓My order Only you see it', 'Make list order', 'Change order', 'Help me order']);
 
     // The list order comes first once there is one. The own one stays as it was.
-    choose('new-order');
-    press('Everyone on the list You all see it, and anyone can change it.');
+    chooseFromMenu('Make list order');
     expect(shown()).toBe('Drag a movie up here, or press its up arrow, to place it. A B C');
     press('Move B up');
     await answer(204);
     expect(requests[3].line).toBe('PUT /api/watchlist/B/place?watchlist_id=list-1');
     press('Done');
     expect(headings()).toBe('B Not placed yet A C');
-    expect(options()).toEqual(['List order (same for everyone)', 'My order (only you see it)']);
-    choose('own');
+    expect(offeredOrders().slice(0, 2)).toEqual(['✓List order The same for everyone', 'My order Only you see it']);
+    chooseFromMenu('My order');
     expect(headings()).toBe('A Not placed yet B C');
     expect(window.location.search).toBe('?sort=own');
 
@@ -326,23 +322,24 @@ describe('on a shared list', () => {
       everyonesOrder: { orderCount: 2, peopleCount: 3 },
       initialItems: buildShared('ABC').map((item) => ({ ...item, everyonesPlace: { C: 1, A: 2 }[item.id] ?? null })),
     }));
-    choose('everyones');
+    chooseFromMenu('Everyone’s order');
     expect(headings()).toBe('C A Not placed yet B');
-    expect(screen.getByText('Made from 2 of 3 people’s orders')).toBeTruthy();
-    expect(screen.queryByRole('button', { name: 'Change order' })).toBeNull();
+    expect(offeredOrders().slice(2)).toEqual([
+      '✓Everyone’s order Made from 2 of 3 people’s orders', 'Change order…', 'Help me order…',
+    ]);
 
     rerender(sharedPage({ initialItems: buildShared('ABC') }));
-    expect(sort().value).toBe('custom');
+    expect(sortedBy()).toBe('List order');
   });
 
   it('opens on the list order first, and changes the order on screen without asking', () => {
     render(sharedPage({ initialItems: buildShared('AB', 'BA', 'A') }));
-    expect(sort().value).toBe('custom');
-    press('Change order');
+    expect(sortedBy()).toBe('List order');
+    chooseFromMenu('Change order');
     expect(document.activeElement?.textContent).toBe('Change list order');
     press('Done');
-    choose('own');
-    press('Change order');
+    chooseFromMenu('My order');
+    chooseFromMenu('Change order');
     expect(document.activeElement?.textContent).toBe('Change my order');
     expect(shown()).toBe('A Not placed yet B');
   });
@@ -352,14 +349,14 @@ describe('on a shared list', () => {
     const own = name === 'own' ? '' : 'B';
     render(sharedPage({ initialItems: buildShared('AB', '', own) }));
 
-    expect(sort().value).toBe(own ? 'own' : 'release-soonest');
+    expect(sortedBy()).toBe(own ? 'My order' : 'Release date: soonest first');
     expect(window.location.search).toBe('');
   });
 
   it('asks before clearing one’s own order, and leaves the list order', async () => {
     window.history.replaceState(null, '', '/watchlist/list-1?sort=own');
     render(sharedPage({ initialItems: buildShared('AB', 'BA', 'AB') }));
-    press('Change order');
+    chooseFromMenu('Change order');
     press('Clear my order');
     expect(screen.getByText(/^Clear my order\? This clears only the order you made for yourself\./)).toBeTruthy();
     expect(requests).toEqual([]);
@@ -367,18 +364,17 @@ describe('on a shared list', () => {
     expect(requests[0].line).toBe('DELETE /api/watchlist/own-order?watchlist_id=list-1');
     await answer(204);
 
-    expect(sort().value).toBe('custom');
+    expect(sortedBy()).toBe('List order');
     expect(headings()).toBe('B A');
   });
 
   it('places all in one’s own order, and drops only that order’s moves when one fails', async () => {
     render(sharedPage({ initialItems: buildShared('AB') }));
-    choose('new-order');
+    chooseFromMenu('Make an order…');
     press('Just me Only you see it. It counts toward everyone’s order.');
     press('Start with all, soonest first');
     press('Done');
-    choose('new-order');
-    press('Everyone on the list You all see it, and anyone can change it.');
+    chooseFromMenu('Make list order');
     press('Move B up');
     expect(requests[0].line).toBe('POST /api/watchlist/own-order?watchlist_id=list-1');
     await answer(403);
@@ -388,38 +384,36 @@ describe('on a shared list', () => {
     await answer(204);
     expect(requests[1].line).toBe('PUT /api/watchlist/B/place?watchlist_id=list-1');
     press('Done');
-    expect(options()).toEqual(['List order (same for everyone)', 'Arrange this list…']);
+    expect(offeredOrders()).toEqual(['✓List order The same for everyone', 'Make my order', 'Change order', 'Help me order']);
   });
 
   it('goes straight to one’s own order for someone who can’t change the list’s', () => {
     render(sharedPage({ canChangeOrder: false, initialItems: buildShared('AB', 'BA') }));
-    expect(screen.queryByRole('button', { name: 'Change order' })).toBeNull();
-    expect(options()).toEqual(['List order (same for everyone)', 'Make my order']);
-    choose('new-order');
+    expect(offeredOrders()).toEqual(['✓List order The same for everyone', 'Make my order', 'Help me order']);
+    chooseFromMenu('Make my order');
     expect(document.activeElement?.textContent).toBe('Change my order');
   });
 
-  const OWNER_LINE = 'The same for everyone. Only the list’s owner can change it.';
+  const OWNER_LINE = 'List order Only the owner can change it';
 
-  it('says why others can’t change the list order, only where it is shown', () => {
+  it('says in the menu why others can’t change the list order', () => {
     const props = { initialItems: buildShared('AB', 'BA', 'AB'), onlyOwnerCanChangeOrder: true };
     const { rerender } = render(sharedPage({ ...props, canChangeOrder: false }));
-    expect(screen.getByText(OWNER_LINE)).toBeTruthy();
-    choose('own');
-    expect(screen.queryByText(OWNER_LINE)).toBeNull();
-    expect(screen.getByRole('button', { name: 'Change order' })).toBeTruthy();
+    expect(offeredOrders()).toContain(`✓${OWNER_LINE}`);
+    chooseFromMenu('My order');
+    expect(offeredOrders()).toEqual([OWNER_LINE, '✓My order Only you see it', 'Change order', 'Help me order']);
 
-    choose('custom');
+    chooseFromMenu('List order');
     // The owner, and then someone who can't change this list at all.
     rerender(sharedPage(props));
-    expect(screen.queryByText(OWNER_LINE)).toBeNull();
+    expect(offeredOrders()[0]).toBe('✓List order The same for everyone');
     rerender(sharedPage({ ...props, canChangeOrder: false, onlyOwnerCanChangeOrder: false }));
-    expect(screen.queryByText(OWNER_LINE)).toBeNull();
+    expect(offeredOrders()[0]).toBe('✓List order The same for everyone');
   });
 
   it('says so when the owner has just kept the order to themselves, and shows the saved one', async () => {
     const { rerender } = render(sharedPage({ initialItems: buildShared('ABC', 'ABC') }));
-    press('Change order');
+    chooseFromMenu('Change order');
     press('Move B up');
     press('Move C up');
     await answer(403, { code: 'only_owner_can_change', error: 'Only the list’s owner can change its order.' });
@@ -436,16 +430,16 @@ describe('on a shared list', () => {
       + 'You can still make an order of your own.',
     );
     expect(headings()).toBe('C A B');
-    expect(screen.getByText(OWNER_LINE)).toBeTruthy();
+    expect(offeredOrders()).toContain(`✓${OWNER_LINE}`);
 
     // Allowed again later, the rows stay closed until asked for.
     rerender(sharedPage({ initialItems: buildShared('ABC', 'CAB') }));
-    expect(screen.getByRole('button', { name: 'Change order' })).toBeTruthy();
+    expect(offeredOrders()).toContain('Change order');
   });
 
   it('tells the owner who can change the list order when only they can', () => {
     render(sharedPage({ initialItems: buildShared('AB'), onlyOwnerCanChangeOrder: true }));
-    choose('new-order');
+    chooseFromMenu('Make an order…');
     expect(screen.getByRole('button', { name: /only you can change it/ })).toBeTruthy();
   });
 });

@@ -45,9 +45,11 @@ export function TonightButton({ accountId, listId }: VoteOnList) {
   if (!summary || summary.isOn) return null;
 
   return (
-    <ButtonLink href={voteHref(listId)} prefetch={false} variant="quiet" className="relative -mx-4 overflow-hidden">
-      {summary.title}
-      <OpeningIndicator label="Opening the vote…" />
+    <ButtonLink href={voteHref(listId)} prefetch={false} variant="quiet" className="relative -mx-2 overflow-hidden px-2!">
+      <span>
+        {summary.title}
+        <OpeningIndicator label="Opening the vote…" />
+      </span>
     </ButtonLink>
   );
 }

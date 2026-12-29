@@ -43,26 +43,6 @@ export function openingSort({ list, own }: Pick<OrderStates, ChangeableOrder>): 
   return order === 'soonest' ? DEFAULT_WATCHLIST_VIEW.sort : SORT_FOR_ORDER[order];
 }
 
-/**
- * The orders in the sort menu: the ones that exist. Where only the list's own is
- * possible, choosing it is also how it is started.
- */
-export function offeredOrders(orders: OrderStates): PeoplesOrder[] {
-  return (['list', 'own', 'everyones'] as const).filter((order) => (
-    orders[order].arranged || (order === 'list' && orders.list.canChange && !orders.own.canChange)
-  ));
-}
-
-/**
- * The orders a person can choose from when they start one on a shared list. None when
- * they have all been started, since each can then be changed where it is shown.
- */
-export function ordersToStart(orders: OrderStates): ChangeableOrder[] {
-  const changeable = (['list', 'own'] as const).filter((order) => orders[order].canChange);
-
-  return orders.own.canChange && changeable.some((order) => !orders[order].arranged) ? changeable : [];
-}
-
 export function parseWatchlistView(
   params: URLSearchParams,
   defaultSort = DEFAULT_WATCHLIST_VIEW.sort,

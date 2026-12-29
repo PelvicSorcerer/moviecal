@@ -9,7 +9,7 @@ import {
   buildWatchlistMovie,
   buildWatchlistSummary,
 } from './support';
-import { chooseFromMenu } from './support/menus';
+import { chooseFromMenu, sortedBy } from './support/menus';
 
 const leftTheaters = buildWatchlistItem({
   movie: buildWatchlistMovie(undefined, { theaterStatus: 'left' }),
@@ -129,7 +129,7 @@ describe('WatchlistDetailClient', () => {
         />,
       );
 
-      expect((screen.getByLabelText('Sort movies') as HTMLSelectElement).value).toBe('title');
+      expect(sortedBy()).toBe('Title: A–Z · Upcoming');
       expect(screen.getByText('No movies match this filter')).toBeTruthy();
       fireEvent.click(screen.getByRole('button', { name: 'Clear filter' }));
       expect(screen.getByRole('heading', { name: 'The Matrix' })).toBeTruthy();
@@ -164,7 +164,7 @@ describe('WatchlistDetailClient', () => {
         .map(({ tagName, textContent }) => `${tagName} ${textContent}`)
         .slice(-4);
 
-      expect((screen.getByLabelText('Sort movies') as HTMLSelectElement).value).toBe('release-soonest');
+      expect(sortedBy()).toBe('Release date: soonest first');
       expect(headings()).toEqual(['H3 Ebenezer', 'H3 Next Year', 'H3 Left theaters', 'H4 The Matrix']);
       const older = screen.getByRole('list', { name: 'Left theaters' });
       expect(within(older).getAllByRole('listitem')).toHaveLength(1);
@@ -174,7 +174,7 @@ describe('WatchlistDetailClient', () => {
       expect(others).toEqual([]);
       expect(showtimes.closest('li')?.textContent).toContain('Ebenezer');
 
-      fireEvent.change(screen.getByLabelText('Sort movies'), { target: { value: 'release-latest' } });
+      chooseFromMenu('Release date: latest first');
       expect(headings().slice(-3)).toEqual(['H3 Next Year', 'H3 Ebenezer', 'H3 The Matrix']);
       expect(screen.queryByText('Left theaters')).toBeNull();
     });
@@ -205,7 +205,7 @@ describe('WatchlistDetailClient', () => {
       fireEvent.click(screen.getByRole('button', { name: 'Remove' }));
       await waitFor(() => expect(screen.getByText('This watchlist is empty')).toBeTruthy());
       expect(window.location.search).toBe('?sort=title&filter=released');
-      expect(screen.queryByLabelText('Filter movies')).toBeNull();
+      expect(screen.queryByRole('button', { name: /^Sort and filter/ })).toBeNull();
     });
 
     it('updates controls when browser history changes', () => {
@@ -220,7 +220,7 @@ describe('WatchlistDetailClient', () => {
       expect(screen.getByText('No movies match this filter')).toBeTruthy();
       window.history.replaceState(null, '', '/watchlist/list-1?sort=invalid&filter=invalid');
       fireEvent(window, new PopStateEvent('popstate'));
-      expect((screen.getByLabelText('Sort movies') as HTMLSelectElement).value).toBe('release-soonest');
+      expect(sortedBy()).toBe('Release date: soonest first');
       expect(screen.getByRole('heading', { name: 'Left theaters' })).toBeTruthy();
     });
 
@@ -234,8 +234,7 @@ describe('WatchlistDetailClient', () => {
         />,
       );
       expect(screen.getByRole('heading', { name: 'The Matrix' })).toBeTruthy();
-      expect(screen.queryByLabelText('Sort movies')).toBeNull();
-      expect(screen.queryByLabelText('Filter movies')).toBeNull();
+      expect(screen.queryByRole('button', { name: /^Sort and filter/ })).toBeNull();
     });
   });
 
