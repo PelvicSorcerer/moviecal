@@ -3,6 +3,8 @@ import { getWatchlistDetail, toUtcIsoString } from './items';
 import { paginateById, type Page, type PageRequest } from './pagination';
 import { listUserWatchlists } from './shared';
 import type {
+  ListedWatchlistItem,
+  ListOrderState,
   WatchlistItem,
   WatchlistKind,
   WatchlistMembershipRole,
@@ -32,12 +34,14 @@ export interface AuthorizedWatchlistsPage {
 
 export interface AuthorizedWatchlistDetailPage {
   items: AuthorizedWatchlistItem[];
+  /** About the whole list, not only this page of it. */
+  listOrder: ListOrderState;
   page: PageMetadata;
   watchlist: AuthorizedWatchlistView;
 }
 
 /** A list item with when the caller, and nobody else, watched its movie. */
-export interface AuthorizedWatchlistItem extends WatchlistItem {
+export interface AuthorizedWatchlistItem extends ListedWatchlistItem {
   watchedAt: string | null;
 }
 
@@ -62,7 +66,7 @@ export function toAuthorizedWatchlistView(args: {
   };
 }
 
-export function orderWatchlistItemsForRead(items: WatchlistItem[]): WatchlistItem[] {
+export function orderWatchlistItemsForRead<T extends WatchlistItem>(items: T[]): T[] {
   return [...items].sort((left, right) => {
     if (left.addedAt !== right.addedAt) {
       return left.addedAt < right.addedAt ? 1 : -1;
@@ -125,7 +129,11 @@ export async function getAuthorizedWatchlistDetail(args: {
   });
   const page = paginateById(
     orderWatchlistItemsForRead(detail.items.map((item) => ({
-      ...item, addedAt: toUtcIsoString(item.addedAt),
+      ...item,
+      addedAt: toUtcIsoString(item.addedAt),
+      listPlace: item.listPlace && {
+        ...item.listPlace, placedAt: toUtcIsoString(item.listPlace.placedAt),
+      },
     }))),
     (item) => item.id,
     args.page,
@@ -143,6 +151,7 @@ export async function getAuthorizedWatchlistDetail(args: {
 
       return { ...item, watchedAt: watchedAt ? toUtcIsoString(watchedAt) : null };
     }),
+    listOrder: detail.listOrder,
     page: toPageMetadata(page),
     watchlist: toAuthorizedWatchlistView({
       actorUserId: args.actorUserId,

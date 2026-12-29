@@ -24,6 +24,7 @@ All errors use `{ "error": string }` with an appropriate HTTP status:
 | `401` | Missing, malformed, expired, or otherwise invalid bearer token — `{ "error": "Unauthorized." }`. |
 | `403` | Access denied by domain/RLS (`WatchlistAccessError`). |
 | `404` | Item or watchlist not found (`WatchlistNotFoundError`). |
+| `409` | The list's order changed, so the movie to go after has no place now (`WatchlistOrderChangedError`). |
 | `500` | Unexpected/data error. |
 | `503` | TMDb not configured (write paths that fetch movie metadata, and the movie search path), or TMDb limiting requests. |
 
@@ -86,7 +87,7 @@ Removes a movie from the personal watchlist.
 ### Shared and personal list reads
 
 `GET /api/v1/watchlists` returns `{ watchlists: WatchlistView[], page: Page }`.
-`GET /api/v1/watchlists/{id}` returns `{ watchlist: WatchlistView, items: WatchlistItem[], page: Page }`.
+`GET /api/v1/watchlists/{id}` returns `{ watchlist: WatchlistView, items: WatchlistItem[], page: Page, listOrder: ListOrder }`. `listOrder`, and each item's `listPlace`, are under [The list's own order](#the-lists-own-order).
 Neither endpoint accepts a body.
 
 - `WatchlistView`: `{ id: string, kind: "personal" | "shared", name: string, ownerUserId: string, role: "owner" | "editor", canEdit: boolean }`.
@@ -154,6 +155,35 @@ In `GET /api/v1/watchlists/{id}`, every item also carries `watchedAt`: when the 
 - Marking twice keeps the first time. Unmarking twice succeeds, so both are safe to retry.
 - Any access to the list is enough; edit access is not needed.
 - `401` for a missing or invalid bearer. A pending invitee or outsider gets the same `404` `{ "error": "Watchlist not found." }` as for an unknown list. An item that is not on that list is `404` `{ "error": "Watchlist item not found." }`.
+
+### The list's own order
+
+People can put a list in an order of their own (MOV-707). A shared list has one such order, the same for everyone on it. Only movies someone placed have a place, and the rest are "not placed yet".
+
+`GET /api/v1/watchlists/{id}` also has:
+
+- `listOrder`: `{ "arranged": boolean, "canChange": boolean }`. `arranged` says whether any movie on the list has a place, also one on another page. `canChange` says whether the caller may use the four endpoints below. Go by it, not by `canEdit`: they are the same today, and won't always be.
+- on every item, `listPlace`: `null`, or `{ "position": number, "placedAt": string, "roughly": boolean }`. `placedAt` is when someone last placed the movie, as UTC ISO-8601 with `Z`; being shifted by another movie's move doesn't count. `roughly` marks a close call.
+
+The items still come newest first, page by page. To show the order, read every page, then sort: movies with a place by `position`, lowest first, then the rest by `addedAt`, oldest first, and ties by `id`. `position` is only for comparing. It has gaps, and it changes when other movies move, so don't show it or keep it after a change. If someone moves a movie while the pages are being read, two items can have the same `position`; the next read puts that right. Other responses that return items carry neither field.
+
+| Request | Body | Answer |
+|---|---|---|
+| `PUT /api/v1/watchlists/{watchlistId}/items/{itemId}/place` | `{ "afterItemId": string \| null, "roughly"?: boolean }` | `204`. The movie is right after that one, or at the top for `null`. No other movie gets a place. |
+| `DELETE /api/v1/watchlists/{watchlistId}/items/{itemId}/place` | none | `204`. The movie is back to not placed. |
+| `POST /api/v1/watchlists/{watchlistId}/order` | `{ "itemIds": string[] }` | `200` `{ "placedCount": number }`. The movies come after the last placed one, in the order given. |
+| `DELETE /api/v1/watchlists/{watchlistId}/order` | none | `204`. No movie has a place, for everyone on the list. |
+
+- `afterItemId` must be sent, also when it is `null`. Leaving `roughly` out means `false`, and clears an earlier `true`.
+- `itemIds` holds at most 1,000 ids. Repeats, ids that aren't on the list and movies that already have a place are skipped, and don't count in `placedCount`. No movie is ever lost or taken out of its place.
+- All four are safe to repeat. The latest move wins, and moves of different movies don't undo each other. Send one person's moves one at a time, in order.
+- `400` for a body that breaks these rules, an entry that isn't an id, or a movie placed after itself. Nothing changes.
+- `401` for a missing or invalid bearer.
+- `403` `{ "error": "Watchlist access denied." }` for someone on the list who can't change its order.
+- `404` `{ "error": "Watchlist not found." }` for an unknown list, a pending invitee or an outsider, and `{ "error": "Watchlist item not found." }` when `itemId` isn't on the list.
+- `409` with `"code": "after_item_not_placed"` when the movie to go after was removed or lost its place. Read the list again.
+
+The website's own routes do the same with its session cookie: `PUT` and `DELETE /api/watchlist/{itemId}/place?watchlist_id=`, and `POST` and `DELETE /api/watchlist/order?watchlist_id=`.
 
 ### `DELETE /api/v1/watchlists/{id}`
 

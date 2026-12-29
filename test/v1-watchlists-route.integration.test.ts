@@ -333,6 +333,30 @@ describe('v1 shared watchlist read routes (mobile Bearer surface)', () => {
       expect(body.items.map((item) => item.id)).toEqual([TEST_ITEM_IDS.MATRIX]);
     });
 
+    it('says on every page whether the list is arranged, and keeps the items newest first', async () => {
+      const base = createSharedWatchlistReadRepository();
+      mocks.createSupabaseWatchlistRepository.mockReturnValue(createSharedWatchlistReadRepository({
+        async listItemsForWatchlist(watchlistId) {
+          return (await base.listItemsForWatchlist(watchlistId)).map((row) => (
+            row.id === TEST_ITEM_IDS.INCEPTION
+              ? { ...row, placed_at: '2026-12-29T01:00:00+00:00', placed_roughly: true, position: 4 }
+              : { ...row, placed_at: null, placed_roughly: false, position: null }
+          ));
+        },
+      }));
+      const first = await (await readWatchlist(TEST_WATCHLIST_IDS.SHARED, { query: '?limit=2' })).json();
+      const second = await (await readWatchlist(TEST_WATCHLIST_IDS.SHARED, {
+        query: `?limit=2&cursor=${first.page.nextCursor}`,
+      })).json();
+
+      expect([first.listOrder, second.listOrder]).toEqual(Array(2).fill({ arranged: true, canChange: true }));
+      expect(first.items.map((item: { id: string }) => item.id)).toEqual([NEWEST_SHARED_ITEM_ID, TEST_ITEM_IDS.MATRIX]);
+      expect(second.items).toEqual([expect.objectContaining({
+        id: TEST_ITEM_IDS.INCEPTION,
+        listPlace: { placedAt: '2026-12-29T01:00:00.000Z', position: 4, roughly: true },
+      })]);
+    });
+
     it('pages items with an opaque cursor', async () => {
       const firstPage = await readWatchlist(TEST_WATCHLIST_IDS.SHARED, {
         query: '?limit=2',
