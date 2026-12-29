@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import type { TheaterStatus } from '../src/lib/showtimes/shared';
 import {
   DEFAULT_WATCHLIST_VIEW,
+  openingSort,
   parseWatchlistView,
   selectWatchlistItems,
   serializeWatchlistView,
@@ -53,6 +54,18 @@ describe('watchlist view', () => {
   ] as const)('filters %s at the injected UTC date', (filter, expected) => {
     expect(selectWatchlistItems(items, { sort: 'added-newest', filter }, today).map((item) => item.id))
       .toEqual(expected);
+  });
+
+  it('puts placed movies first in custom order, and the rest by when they were added', () => {
+    const arranged = items.map((item) => ({
+      ...item,
+      listPlace: { future: { position: 7 }, unknown: { position: 3 } }[item.id] ?? null,
+    }));
+    const shown = (filter: 'all' | 'released') =>
+      selectWatchlistItems(arranged, { sort: 'custom', filter }, today).map((item) => item.id);
+
+    expect(shown('all')).toEqual(['unknown', 'future', 'past', 'today']);
+    expect(shown('released')).toEqual(['past', 'today']);
   });
 
   it('uses the injected date rather than the system clock', () => {
@@ -132,6 +145,19 @@ describe('watchlist URL state', () => {
     expect(parseWatchlistView(new URLSearchParams()).sort).toBe('release-soonest');
     expect(serializeWatchlistView({ ...DEFAULT_WATCHLIST_VIEW, sort: 'added-newest' }).toString())
       .toBe('sort=added-newest');
+  });
+
+  it('opens an arranged list on its order, and keeps any other sort in the address', () => {
+    const sort = openingSort(true);
+    const read = (query: string) => parseWatchlistView(new URLSearchParams(query), sort).sort;
+    const write = (view: Partial<typeof DEFAULT_WATCHLIST_VIEW>) =>
+      serializeWatchlistView({ ...DEFAULT_WATCHLIST_VIEW, ...view }, undefined, sort).toString();
+
+    expect(openingSort(false)).toBe('release-soonest');
+    expect(['', 'sort=bad', 'sort=release-soonest', 'sort=title'].map(read))
+      .toEqual(['custom', 'custom', 'release-soonest', 'title']);
+    expect(write({ sort: 'custom' })).toBe('');
+    expect(write({ sort: 'release-soonest' })).toBe('sort=release-soonest');
   });
 
   it.each(['', 'sort=invalid&filter=invalid', 'sort=&filter=', 'sort=TITLE&filter=ALL'])

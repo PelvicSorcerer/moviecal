@@ -65,6 +65,9 @@ export function createWatchlistRepository(
       return TEST_TIMESTAMPS.MATRIX_ADDED_AT;
     },
     async unmarkMovieWatched() {},
+    async isListArranged() {
+      return false;
+    },
     async canChangeListOrder() {
       return true;
     },

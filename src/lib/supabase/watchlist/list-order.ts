@@ -118,6 +118,21 @@ export function createListOrderAggregate({ userClient }: { userClient: ServerSup
       return data;
     },
 
+    async isListArranged(watchlistId: string): Promise<boolean> {
+      const { data, error } = await userClient
+        .from('watchlist_items')
+        .select('id')
+        .eq('watchlist_id', watchlistId)
+        .not('position', 'is', null)
+        .limit(1);
+
+      if (error) {
+        throwSupabaseError(error);
+      }
+
+      return data.length > 0;
+    },
+
     async listOwnPlaces(userId: string, watchlistId: string): Promise<Record<string, ListPlace>> {
       // Row level security gives nobody another person's rows. The filter only says so here too.
       const { data, error } = await userClient

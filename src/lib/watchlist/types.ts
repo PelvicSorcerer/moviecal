@@ -57,6 +57,11 @@ export interface ListedWatchlistItem extends WatchlistItem {
   ownPlace: ListPlace | null;
 }
 
+/** An item on a list's page, which also works without a place. */
+export type ItemInList = WatchlistItem & {
+  listPlace?: Pick<ListPlace, 'position'> | null;
+};
+
 export interface ListOrderState {
   /** Whether anyone has placed a movie. */
   arranged: boolean;
@@ -319,6 +324,8 @@ export interface WatchlistRepository {
    * client: the database decides who may.
    */
   canChangeListOrder(watchlistId: string): Promise<boolean>;
+  /** Whether any movie has a place in the list's order. False when the person can't see the list. */
+  isListArranged(watchlistId: string): Promise<boolean>;
   /** Whether the owner keeps changes to the list's order to themselves. False when the person can't see the list. */
   isListOrderOwnerOnly(watchlistId: string): Promise<boolean>;
   /**

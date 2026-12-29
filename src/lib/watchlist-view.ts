@@ -1,7 +1,8 @@
-import type { WatchlistItem } from './watchlist';
+import type { ItemInList, WatchlistItem } from './watchlist';
+import { sortByListOrder } from './watchlist/list-order';
 
 export const WATCHLIST_SORTS = [
-  'added-newest', 'added-oldest', 'release-soonest', 'release-latest', 'title',
+  'custom', 'added-newest', 'added-oldest', 'release-soonest', 'release-latest', 'title',
 ] as const;
 export const WATCHLIST_FILTERS = ['all', 'upcoming', 'released'] as const;
 
@@ -21,14 +22,22 @@ export const DEFAULT_WATCHLIST_VIEW: WatchlistView = {
   filter: 'all',
 };
 
-export function parseWatchlistView(params: URLSearchParams): WatchlistView {
+/** What a list opens on when the address names no sort. */
+export function openingSort(isArranged: boolean): WatchlistView['sort'] {
+  return isArranged ? 'custom' : DEFAULT_WATCHLIST_VIEW.sort;
+}
+
+export function parseWatchlistView(
+  params: URLSearchParams,
+  defaultSort = DEFAULT_WATCHLIST_VIEW.sort,
+): WatchlistView {
   const show = params.get('show');
   const sort = params.get('sort');
   const filter = params.get('filter');
 
   return {
     show: WATCHLIST_SHOWS.find((value) => value === show) ?? DEFAULT_WATCHLIST_VIEW.show,
-    sort: WATCHLIST_SORTS.find((value) => value === sort) ?? DEFAULT_WATCHLIST_VIEW.sort,
+    sort: WATCHLIST_SORTS.find((value) => value === sort) ?? defaultSort,
     filter: WATCHLIST_FILTERS.find((value) => value === filter) ?? DEFAULT_WATCHLIST_VIEW.filter,
   };
 }
@@ -36,11 +45,13 @@ export function parseWatchlistView(params: URLSearchParams): WatchlistView {
 export function serializeWatchlistView(
   view: WatchlistView,
   currentParams = new URLSearchParams(),
+  defaultSort = DEFAULT_WATCHLIST_VIEW.sort,
 ): URLSearchParams {
   const params = new URLSearchParams(currentParams);
+  const defaults = { ...DEFAULT_WATCHLIST_VIEW, sort: defaultSort };
 
   for (const key of ['show', 'sort', 'filter'] as const) {
-    if (view[key] === DEFAULT_WATCHLIST_VIEW[key]) {
+    if (view[key] === defaults[key]) {
       params.delete(key);
     } else {
       params.set(key, view[key]);
@@ -71,15 +82,19 @@ function matchesFilter(
 }
 
 /**
- * Sorts and filters a list. "Soonest first" ends with the movies that have left
+ * Sorts and filters a list. "Custom" is the list's own order. "Soonest first" ends with the movies that have left
  * theaters, most recent first, below the ones with no release date.
  */
-export function selectWatchlistItems(
-  items: readonly WatchlistItem[],
+export function selectWatchlistItems<T extends ItemInList>(
+  items: readonly T[],
   view: Pick<WatchlistView, 'filter' | 'sort'>,
   today: string,
-): WatchlistItem[] {
-  return items.filter((item) => matchesFilter(item, view.filter, today)).sort((left, right) => {
+): T[] {
+  const matching = items.filter((item) => matchesFilter(item, view.filter, today));
+
+  if (view.sort === 'custom') return sortByListOrder(matching);
+
+  return matching.sort((left, right) => {
     let comparison = 0;
 
     switch (view.sort) {

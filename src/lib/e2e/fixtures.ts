@@ -32,6 +32,7 @@ export const E2E_USER_COOKIE = 'moviecal-e2e-user';
 export const E2E_WATCHLIST_COOKIE = 'moviecal-e2e-watchlist';
 export const E2E_WATCHLISTS_COOKIE = 'moviecal-e2e-watchlists';
 export const E2E_WATCHED_COOKIE = 'moviecal-e2e-watched';
+export const E2E_LIST_ORDERS_COOKIE = 'moviecal-e2e-list-orders';
 export const E2E_SHARED_STATE_COOKIE = 'moviecal-e2e-shared-state';
 export const E2E_FRIENDS_COOKIE = 'moviecal-e2e-friends';
 export const E2E_CALENDAR_TOKEN_COOKIE = 'moviecal-e2e-calendar-token';
@@ -809,6 +810,7 @@ export function clearE2EStateCookies(response: CookieWriter): void {
   response.cookies.set(E2E_WATCHLIST_COOKIE, '', createExpiredCookieOptions());
   response.cookies.set(E2E_WATCHLISTS_COOKIE, '', createExpiredCookieOptions());
   response.cookies.set(E2E_WATCHED_COOKIE, '', createExpiredCookieOptions());
+  response.cookies.set(E2E_LIST_ORDERS_COOKIE, '', createExpiredCookieOptions());
   response.cookies.set(E2E_SHARED_STATE_COOKIE, '', createExpiredCookieOptions());
   response.cookies.set(E2E_FRIENDS_COOKIE, '', createExpiredCookieOptions());
   response.cookies.set(E2E_CALENDAR_TOKEN_COOKIE, '', createExpiredCookieOptions());

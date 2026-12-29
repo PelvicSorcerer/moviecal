@@ -1,6 +1,8 @@
 import { NextResponse, type NextRequest } from 'next/server';
 
 import { authenticateApiRequest } from '../auth/session';
+import { hasE2EAuthenticatedSession } from '../e2e/fixtures';
+import { answerE2EListOrder } from '../e2e/list-order';
 import { createServerSupabaseClient } from '../supabase/server';
 import { answerListOrder, type ListOrderOperation } from './list-order';
 
@@ -20,6 +22,11 @@ export async function withListOrderWebActor(
   }
 
   const watchlistId = request.nextUrl.searchParams.get('watchlist_id')?.trim() ?? '';
+
+  if (hasE2EAuthenticatedSession(request.cookies)) {
+    return answerE2EListOrder(request, watchlistId);
+  }
+
   const response = await answerListOrder({
     createUserClient: () => createServerSupabaseClient(auth.accessToken),
     operation: createOperation(watchlistId),

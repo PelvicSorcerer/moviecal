@@ -18,6 +18,7 @@ import { DELETE as clear, PATCH as choose, POST as placeLast } from '../src/app/
 import { PUT as placeOwn } from '../src/app/api/v1/watchlists/[watchlistId]/items/[itemId]/own-place/route';
 import { GET as read } from '../src/app/api/v1/watchlists/[watchlistId]/route';
 import type { Database } from '../src/lib/supabase/database';
+import { createListOrderAggregate } from '../src/lib/supabase/watchlist/list-order';
 import { sortByListOrder, type AuthorizedWatchlistDetailPage } from '../src/lib/watchlist';
 
 const url = process.env.NEXT_PUBLIC_SUPABASE_URL!;
@@ -58,6 +59,13 @@ async function readOrder(role: Role) {
     rest: items.filter((item) => !item.listPlace).map((item) => item.id),
   };
 }
+
+/** Whether the import page tells this person that the list has an order. */
+const isArranged = (role: Role) => createListOrderAggregate({
+  userClient: createClient<Database>(url, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!, {
+    ...options, global: { headers: { authorization: `Bearer ${people.get(role)!.accessToken}` } },
+  }),
+}).isListArranged(listId);
 
 // CI must actually exercise these probes. Local runs may skip without a stack.
 describe.skipIf(!reachable && !process.env.CI)('MOV-707 list order endpoints', () => {
@@ -110,6 +118,8 @@ describe.skipIf(!reachable && !process.env.CI)('MOV-707 list order endpoints', (
     expect(before.listOrder).toEqual({ arranged: false, canChange: true, onlyOwnerCanChange: false });
     expect(before.items.map(({ id, listPlace }) => [id, listPlace])).toEqual([[c, null], [b, null], [a, null]]);
 
+    expect(await isArranged('member')).toBe(false);
+
     // The app, then the website, as different people.
     expect((await place(request('PUT', 'owner', { afterItemId: null, roughly: true }), itemContext(c))).status).toBe(204);
     const { accessToken, refreshToken } = people.get('member')!;
@@ -123,6 +133,8 @@ describe.skipIf(!reachable && !process.env.CI)('MOV-707 list order endpoints', (
     for (const role of ['owner', 'member'] as const) {
       expect(await readOrder(role)).toEqual({ placed: [c, a], rest: [b] });
     }
+
+    expect(await Promise.all(roles.map(isArranged))).toEqual([true, true, false]);
 
     const after = await readList('owner');
     expect(after.listOrder).toEqual({ arranged: true, canChange: true, onlyOwnerCanChange: false });

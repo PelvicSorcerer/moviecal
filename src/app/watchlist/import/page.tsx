@@ -3,12 +3,17 @@ import { cookies } from 'next/headers';
 
 import { requireAuthenticatedPageSession } from '../../../lib/auth/session';
 import { E2E_USER, readE2EWatchlists } from '../../../lib/e2e/fixtures';
+import { readE2EListOrders } from '../../../lib/e2e/list-order';
 import {
   createServerSupabaseClient,
   createServerSupabaseServiceRoleClient,
 } from '../../../lib/supabase/server';
 import { createSupabaseWatchlistRepository } from '../../../lib/supabase/watchlist';
-import { listUserWatchlists, type WatchlistSummary } from '../../../lib/watchlist';
+import {
+  findArrangedWatchlistIds,
+  listUserWatchlists,
+  type WatchlistSummary,
+} from '../../../lib/watchlist';
 import { Alert, PageHeader } from '../../ui';
 import { ImportClient } from './import-client';
 
@@ -25,18 +30,24 @@ export default async function ImportPage({
   const requested = (await searchParams)?.list;
   const { accessToken, user } = await requireAuthenticatedPageSession('/watchlist/import');
   let watchlists: WatchlistSummary[] | null = null;
+  let arrangedWatchlistIds: string[] = [];
 
   if (user.id === E2E_USER.id) {
-    watchlists = readE2EWatchlists(await cookies());
+    const cookieStore = await cookies();
+    watchlists = readE2EWatchlists(cookieStore);
+    arrangedWatchlistIds = Object.keys(readE2EListOrders(cookieStore));
   } else {
     try {
-      watchlists = await listUserWatchlists({
-        repository: createSupabaseWatchlistRepository({
-          userClient: createServerSupabaseClient(accessToken),
-          adminClient: createServerSupabaseServiceRoleClient(),
-        }),
-        userId: user.id,
+      const repository = createSupabaseWatchlistRepository({
+        userClient: createServerSupabaseClient(accessToken),
+        adminClient: createServerSupabaseServiceRoleClient(),
       });
+      const lists = await listUserWatchlists({ repository, userId: user.id });
+      arrangedWatchlistIds = await findArrangedWatchlistIds({
+        repository,
+        watchlistIds: lists.map((list) => list.id),
+      });
+      watchlists = lists;
     } catch {
       watchlists = null;
     }
@@ -51,6 +62,7 @@ export default async function ImportPage({
       />
       {watchlists ? (
         <ImportClient
+          arrangedWatchlistIds={arrangedWatchlistIds}
           watchlists={watchlists.filter((watchlist) => watchlist.canEdit)}
           initialWatchlistId={typeof requested === 'string' ? requested : null}
         />
