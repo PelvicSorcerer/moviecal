@@ -3,6 +3,7 @@
 import { useRouter } from 'next/navigation';
 import { useRef, useState } from 'react';
 
+import type { CircleForMovie } from '../../../lib/api/friends-web';
 import { TOO_MANY_LOOKUPS } from '../../../lib/api/rate-limit';
 import type { CircleAndInvite } from '../../../lib/friends';
 import type { PlanView } from '../../../lib/friends/plan-types';
@@ -12,11 +13,6 @@ import { ChooseTimes } from './choose-times';
 import {
   TIME_STARTED, isOffered, readTimeZone, useDraft, type DraftTime, type PlannableMovie,
 } from './plan-draft';
-
-interface Friend {
-  id: string;
-  name: string;
-}
 
 const planHref = (id: string, notice = '') => `/friends/plans/${id}${notice}`;
 
@@ -45,15 +41,15 @@ async function start(plan: {
   }
 }
 
-/** Why asking didn't work, in the app's words (PlanDraft.swift). */
-function explain({ code, status }: FriendsProblem): string {
+/** Why asking didn't work, in the app's words (PlanDraft.swift). `where` is the circle. */
+function explain({ code, status }: FriendsProblem, where: string): string {
   if (status === 401) return 'Your session expired. Sign in again to continue.';
 
   switch (code) {
     case 'time_past':
       return TIME_STARTED;
     case 'member_not_found':
-      return 'Someone you’re asking is no longer in your circle. Check who you’re asking and try again.';
+      return `Someone you’re asking is no longer in ${where}. Check who you’re asking and try again.`;
     case 'access_denied':
       return 'You’re no longer in a circle, so there’s nobody to ask.';
     case 'rate_limited':
@@ -63,54 +59,35 @@ function explain({ code, status }: FriendsProblem): string {
   }
 }
 
-/** On a movie's page: the friends who want to see it too, and planning a time with them. */
-export function FriendsAndPlan({ friends, movie, people: firstPeople, planId, showtimesEnabled }: {
-  friends: Friend[];
+/**
+ * Planning a time with the people of one circle. It is there while closed too, so
+ * that a circle's choices are kept and never reach another one.
+ */
+function PlanForm({ circle, isAsking, isOpen, movie, namesCircle, onAsking, showtimesEnabled }: {
+  circle: CircleForMovie;
+  isAsking: boolean;
+  isOpen: boolean;
   movie: PlannableMovie;
-  /** Everyone else in the circle. */
-  people: Friend[];
-  /** The plan to see this movie that is already running. */
-  planId: string | null;
+  namesCircle: boolean;
+  onAsking: (isAsking: boolean) => void;
   showtimesEnabled: boolean;
 }) {
   const router = useRouter();
   const draft = useDraft([]);
   // Kept while the page is open, so that asking again never makes a second plan.
   const [id] = useState(() => crypto.randomUUID());
-  const [people, setPeople] = useState(firstPeople);
-  const [asked, setAsked] = useState(() => friends.map((friend) => friend.id));
-  const [isOpen, setIsOpen] = useState(false);
-  const [activity, setActivity] = useState<'asking' | 'opening' | null>(null);
+  const [people, setPeople] = useState(circle.people);
+  const [asked, setAsked] = useState(() => circle.friends.map((friend) => friend.id));
   const isAskingRef = useRef(false);
   const { chosen, setProblem } = draft;
   const askedPeople = people.filter((person) => asked.includes(person.id));
-  const isWanting = (person: Friend) => friends.some((friend) => friend.id === person.id);
-
-  async function toggle() {
-    if (isOpen) {
-      setIsOpen(false);
-      return;
-    }
-
-    // A friend may have just started one.
-    setActivity('opening');
-    const answer = await sendFriends<{ plans: PlanView[] }>('GET', '/plans');
-    const running = answer.ok
-      ? answer.data.plans.find((plan) => plan.movie.tmdbId === movie.tmdbId) : undefined;
-
-    if (running) {
-      router.push(planHref(running.id));
-    } else {
-      setActivity(null);
-      setIsOpen(true);
-    }
-  }
+  const isWanting = (person: { id: string }) => circle.friends.some((friend) => friend.id === person.id);
 
   async function ask() {
     if (isAskingRef.current || !draft.dropStarted()) return;
 
     isAskingRef.current = true;
-    setActivity('asking');
+    onAsking(true);
     const answer = await start({
       id, memberIds: askedPeople.map((person) => person.id), times: chosen, tmdbId: movie.tmdbId,
     });
@@ -120,80 +97,178 @@ export function FriendsAndPlan({ friends, movie, people: firstPeople, planId, sh
       return;
     }
 
+    const where = namesCircle ? circle.name : 'your circle';
+    let problem = explain(answer.problem, where);
+
     if (answer.problem.code === 'member_not_found') {
-      const now = await sendFriends<CircleAndInvite>('GET');
-      if (now.ok && now.data.circle) setPeople(now.data.circle.members.filter(({ isYou }) => !isYou));
+      const now = await sendFriends<CircleAndInvite>('GET', `/circles/${encodeURIComponent(circle.id)}`);
+
+      if (now.ok) setPeople(now.data.circle?.members.filter(({ isYou }) => !isYou) ?? []);
+      if (now.ok && !now.data.circle) problem = `You’re no longer in ${where}, so there’s nobody to ask.`;
     }
 
-    setProblem(explain(answer.problem));
+    setProblem(problem);
     isAskingRef.current = false;
-    setActivity(null);
+    onAsking(false);
   }
+
+  if (!isOpen) return null;
+
+  return (
+    <Card
+      as="section"
+      className="[overflow-wrap:anywhere]"
+      title={namesCircle ? `Plan a time with ${circle.name}` : 'Plan a time'}
+      description="Choose the times worth asking about."
+    >
+      <ChooseTimes
+        chosenTitle="Times you’ll ask about"
+        draft={draft}
+        isBusy={isAsking}
+        movie={movie}
+        showtimesEnabled={showtimesEnabled}
+      />
+      <fieldset className="mt-4 border-t border-line pt-4 text-sm" disabled={isAsking}>
+        <legend className="float-left w-full font-semibold text-ink">Who to ask</legend>
+        <div className="clear-left flex flex-col pt-1">
+          {[...people].sort((left, right) => Number(isWanting(right)) - Number(isWanting(left)))
+            .map((person) => (
+              <label
+                key={person.id}
+                className="-mx-2 flex min-h-11 cursor-pointer items-center gap-3 rounded-lg px-2 py-2 hover:bg-subtle"
+              >
+                <input
+                  type="checkbox"
+                  className="size-5 shrink-0 accent-accent"
+                  checked={asked.includes(person.id)}
+                  onChange={(event) => {
+                    setProblem(null);
+                    setAsked(event.target.checked
+                      ? [...asked, person.id] : asked.filter((each) => each !== person.id));
+                  }}
+                />
+                <span className="min-w-0 font-medium text-ink [overflow-wrap:anywhere]">{person.name}</span>
+                {isWanting(person) ? <span className="text-muted">Wants to see it</span> : null}
+              </label>
+            ))}
+        </div>
+        <p className="mt-1 text-muted">
+          Nobody is signed up by being asked. Each friend answers for themselves.
+        </p>
+      </fieldset>
+      <Button
+        variant="primary"
+        className="mt-4"
+        disabled={isAsking || chosen.length === 0 || askedPeople.length === 0}
+        onClick={() => void ask()}
+      >
+        {isAsking ? 'Sending…'
+          : chosen.length === 0 ? 'Choose a time'
+            : askedPeople.length === 0 ? 'Choose who to ask'
+              : `Ask about ${chosen.length} ${chosen.length === 1 ? 'time' : 'times'}`}
+      </Button>
+    </Card>
+  );
+}
+
+/**
+ * On a movie's page: the friends who want to see it too, and planning a time with
+ * them. For someone in several circles, a row for each circle that has any.
+ */
+export function FriendsAndPlan({ circles, isInSeveral, movie, showtimesEnabled }: {
+  /** Never empty. */
+  circles: CircleForMovie[];
+  isInSeveral: boolean;
+  movie: PlannableMovie;
+  showtimesEnabled: boolean;
+}) {
+  const router = useRouter();
+  /** The circle whose form is open. Only ever one. */
+  const [openId, setOpenId] = useState<string | null>(null);
+  const [openingId, setOpeningId] = useState<string | null>(null);
+  const [isAsking, setIsAsking] = useState(false);
+
+  async function toggle(circleId: string) {
+    setOpenId(null);
+    if (openId === circleId) return;
+
+    // A friend in this circle may have just started one.
+    setOpeningId(circleId);
+    const answer = await sendFriends<{ plans: PlanView[] }>('GET', '/plans');
+    const running = answer.ok ? answer.data.plans.find((plan) => (
+      plan.circle.id === circleId && plan.movie.tmdbId === movie.tmdbId
+    )) : undefined;
+
+    if (running) {
+      router.push(planHref(running.id));
+    } else {
+      setOpeningId(null);
+      setOpenId(circleId);
+    }
+  }
+
+  function planButton({ id, name, planId }: CircleForMovie) {
+    const isOpen = openId === id;
+    // Tells apart what would otherwise be the same button in every row.
+    const which = isInSeveral ? (
+      <span className="sr-only">{isOpen ? `the form for ${name}` : `with ${name}`}</span>
+    ) : null;
+
+    return planId ? <ButtonLink href={planHref(planId)}>See the plan{' '}{which}</ButtonLink> : (
+      <Button
+        aria-expanded={isOpen}
+        disabled={isAsking || openingId !== null}
+        onClick={() => void toggle(id)}
+      >
+        {openingId === id ? 'Opening…' : isOpen ? 'Close' : 'Plan a time'}{' '}{which}
+      </Button>
+    );
+  }
+
+  const namesOf = ({ friends }: CircleForMovie) => friends.map(({ name }) => name).join(', ');
+  const heading = <h2 className="text-base font-semibold text-ink">Friends who want to see it</h2>;
+  const box = 'rounded-xl border border-accent/30 bg-accent-soft p-4 [overflow-wrap:anywhere] sm:px-6';
+  const row = 'flex flex-wrap items-center justify-between gap-x-6 gap-y-3';
 
   return (
     <>
-      <section className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3 rounded-xl border border-accent/30 bg-accent-soft p-4 [overflow-wrap:anywhere] sm:px-6">
-        <div className="min-w-0">
-          <h2 className="text-base font-semibold text-ink">Friends who want to see it</h2>
-          <p className="mt-1 text-sm text-ink">{friends.map(({ name }) => name).join(', ')}</p>
-        </div>
-        {planId ? <ButtonLink href={planHref(planId)}>See the plan</ButtonLink> : (
-          <Button aria-expanded={isOpen} disabled={activity !== null} onClick={() => void toggle()}>
-            {activity === 'opening' ? 'Opening…' : isOpen ? 'Close' : 'Plan a time'}
-          </Button>
-        )}
-      </section>
+      {isInSeveral ? (
+        <section className={box}>
+          {heading}
+          <ul className="mt-1 divide-y divide-accent/30">
+            {circles.map((circle) => (
+              <li key={circle.id} className={`${row} py-3 last:pb-0`}>
+                <div className="min-w-0 text-sm text-ink">
+                  <p className="font-semibold">{circle.name}</p>
+                  <p>{namesOf(circle)}</p>
+                </div>
+                {planButton(circle)}
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : (
+        <section className={`${row} ${box}`}>
+          <div className="min-w-0">
+            {heading}
+            <p className="mt-1 text-sm text-ink">{namesOf(circles[0])}</p>
+          </div>
+          {planButton(circles[0])}
+        </section>
+      )}
 
-      {isOpen ? (
-        <Card as="section" title="Plan a time" description="Choose the times worth asking about.">
-          <ChooseTimes
-            chosenTitle="Times you’ll ask about"
-            draft={draft}
-            isBusy={activity !== null}
-            movie={movie}
-            showtimesEnabled={showtimesEnabled}
-          />
-          <fieldset className="mt-4 border-t border-line pt-4 text-sm" disabled={activity !== null}>
-            <legend className="float-left w-full font-semibold text-ink">Who to ask</legend>
-            <div className="clear-left flex flex-col pt-1">
-              {[...people].sort((left, right) => Number(isWanting(right)) - Number(isWanting(left)))
-                .map((person) => (
-                  <label
-                    key={person.id}
-                    className="-mx-2 flex min-h-11 cursor-pointer items-center gap-3 rounded-lg px-2 py-2 hover:bg-subtle"
-                  >
-                    <input
-                      type="checkbox"
-                      className="size-5 shrink-0 accent-accent"
-                      checked={asked.includes(person.id)}
-                      onChange={(event) => {
-                        setProblem(null);
-                        setAsked(event.target.checked
-                          ? [...asked, person.id] : asked.filter((each) => each !== person.id));
-                      }}
-                    />
-                    <span className="min-w-0 font-medium text-ink [overflow-wrap:anywhere]">{person.name}</span>
-                    {isWanting(person) ? <span className="text-muted">Wants to see it</span> : null}
-                  </label>
-                ))}
-            </div>
-            <p className="mt-1 text-muted">
-              Nobody is signed up by being asked. Each friend answers for themselves.
-            </p>
-          </fieldset>
-          <Button
-            variant="primary"
-            className="mt-4"
-            disabled={activity !== null || chosen.length === 0 || askedPeople.length === 0}
-            onClick={() => void ask()}
-          >
-            {activity === 'asking' ? 'Sending…'
-              : chosen.length === 0 ? 'Choose a time'
-                : askedPeople.length === 0 ? 'Choose who to ask'
-                  : `Ask about ${chosen.length} ${chosen.length === 1 ? 'time' : 'times'}`}
-          </Button>
-        </Card>
-      ) : null}
+      {circles.map((circle) => (
+        <PlanForm
+          key={circle.id}
+          circle={circle}
+          isAsking={isAsking}
+          isOpen={openId === circle.id}
+          movie={movie}
+          namesCircle={isInSeveral}
+          onAsking={setIsAsking}
+          showtimesEnabled={showtimesEnabled}
+        />
+      ))}
     </>
   );
 }

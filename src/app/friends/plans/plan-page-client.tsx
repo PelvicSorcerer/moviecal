@@ -167,11 +167,13 @@ function AddTimes({ plan, showtimesEnabled, changes: { activity, addTimes } }: {
 
 /** One movie plan: answering it, or who is going, and running it for whoever may. */
 export function PlanPageClient({
-  accountId, initialPlan, showtimesEnabled = false, wasJustStarted = false,
+  accountId, initialPlan, namesCircle = false, showtimesEnabled = false, wasJustStarted = false,
 }: {
   accountId: string;
   /** Null for a plan that isn't there, or isn't the visitor's to see. */
   initialPlan: PlanView | null;
+  /** Whether to say which circle it is with, for someone in several. */
+  namesCircle?: boolean;
   showtimesEnabled?: boolean;
   /** Whether the visitor comes from starting it. */
   wasJustStarted?: boolean;
@@ -245,6 +247,9 @@ export function PlanPageClient({
         href={moviePageHref(plan.movie.tmdbId)}
         releaseDate={formatReleaseDate(plan.movie.releaseDate)}
         headingLevel={2}
+        details={namesCircle ? (
+          <p>With <strong className="font-semibold text-ink">{plan.circle.name}</strong></p>
+        ) : undefined}
       >
         {time ? null : describeAnswers(plan).map((sentence) => <p key={sentence}>{sentence}</p>)}
       </MovieCard>

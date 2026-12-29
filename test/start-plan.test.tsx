@@ -17,6 +17,13 @@ const TODAY = '2026-12-28';
 const movie = buildWatchlistMovie(undefined, { releaseDate: '2026-12-25', title: 'Out Now', tmdbId: 7 });
 const streaming = { ...movie, showtimesDates: undefined };
 const [ben, cat] = [{ id: 'ben', name: 'Ben' }, { id: 'cat', name: 'Cat' }];
+const club = { friends: [ben], id: 'club', name: 'Film club', people: [cat, ben], planId: null };
+/** Ben is in this one too, as another member with another id. */
+const [son, mum] = [{ id: 'son', name: 'Ben' }, { id: 'mum', name: 'Mum' }];
+const family = { friends: [son], id: 'family', name: 'Family', people: [mum, son], planId: null };
+const show = (circles = [club], shown: Parameters<typeof FriendsAndPlan>[0]['movie'] = movie) => render(
+  <FriendsAndPlan circles={circles} isInSeveral={circles.length > 1} movie={shown} showtimesEnabled />,
+);
 const fetchMock = vi.fn();
 type Reply = { body?: unknown; status?: number };
 /** Answers by "METHOD /path", in order, and the last one from then on. */
@@ -36,8 +43,8 @@ const madeWith = (...times: object[]) => ({
   body: { plan: { times: times.map((time) => ({ format: null, startsAt: '2026-12-28T19:00', theaterName: 'Rialto', ...time })) } },
 });
 const refuse = (code: string, status = 409) => ({ body: { code, error: 'x' }, status });
-async function open(shown: Parameters<typeof FriendsAndPlan>[0]['movie'] = movie) {
-  render(<FriendsAndPlan friends={[ben]} movie={shown} people={[cat, ben]} planId={null} showtimesEnabled />);
+async function open(shown?: Parameters<typeof show>[1]) {
+  show([club], shown);
   press('Plan a time');
   await screen.findByRole('heading', { name: 'Plan a time' });
 }
@@ -104,12 +111,13 @@ describe('times to ask about', () => {
 
 describe('planning a time from a movie’s page', () => {
   it('opens a plan that is already running, or that a friend just started', async () => {
-    render(<FriendsAndPlan friends={[ben]} movie={movie} people={[ben]} planId="p1" showtimesEnabled />);
+    render(<FriendsAndPlan circles={[{ ...club, planId: 'p1' }]} isInSeveral={false} movie={movie} showtimesEnabled />);
+    expect(screen.queryByText('Film club')).toBeNull();
     expect(screen.getByRole('link', { name: 'See the plan' }).getAttribute('href')).toBe('/friends/plans/p1');
     cleanup();
 
-    replies['GET /api/friends/plans'] = [{ body: { plans: [{ id: 'p2', movie: { tmdbId: 7 } }] } }];
-    render(<FriendsAndPlan friends={[ben]} movie={movie} people={[ben]} planId={null} showtimesEnabled />);
+    replies['GET /api/friends/plans'] = [{ body: { plans: [{ circle: { id: 'club' }, id: 'p2', movie: { tmdbId: 7 } }] } }];
+    show();
     expect(fetchMock).not.toHaveBeenCalled();
     press('Plan a time');
     await waitFor(() => expect(router.push).toHaveBeenCalledWith('/friends/plans/p2'));
@@ -171,7 +179,7 @@ describe('planning a time from a movie’s page', () => {
     await open(streaming);
     typeIn();
     replies['GET /api/friends/plans/ID'] = [refuse('plan_not_found', 404)];
-    replies['GET /api/friends'] = [{ body: { circle: { members: [{ ...ben, isYou: false }] } } }];
+    replies['GET /api/friends/circles/club'] = [{ body: { circle: { members: [{ ...ben, isYou: false }] } } }];
     replies['POST /api/friends/plans'] = [
       refuse('rate_limited', 503), refuse('member_not_found', 404), refuse('time_past'), { body: {}, status: 401 },
     ];
@@ -196,5 +204,101 @@ describe('planning a time from a movie’s page', () => {
     expect(await screen.findByText(/already started/)).toBeTruthy();
     expect(button('Choose a time').disabled).toBe(true);
     expect(bodies()).toEqual([]);
+  });
+});
+
+describe('planning a time for someone in several circles', () => {
+  const names = () => screen.getAllByRole('checkbox').map((each) => each.closest('label')!.textContent);
+  const openFor = async (circle: string) => {
+    press(`Plan a time with ${circle}`);
+    await screen.findByRole('heading', { name: `Plan a time with ${circle}` });
+  };
+
+  it('has a row for each circle with its own friends and button', () => {
+    show([{ ...club, friends: [ben, cat], planId: 'p1' }, family]);
+    const [first, second, ...others] = screen.getAllByRole('listitem').map((row) => row.textContent);
+    expect(first).toMatch(/^Film clubBen, Cat/);
+    expect(second).toMatch(/^FamilyBen/);
+    expect(others).toEqual([]);
+    expect(screen.getByRole('link', { name: 'See the plan with Film club' }).getAttribute('href'))
+      .toBe('/friends/plans/p1');
+    expect(button('Plan a time with Family')).toBeTruthy();
+  });
+
+  it('names the circle when only one of them has someone who wants to see it', () => {
+    render(<FriendsAndPlan circles={[family]} isInSeveral movie={movie} showtimesEnabled />);
+    expect(screen.getByRole('listitem').textContent).toMatch(/^FamilyBen/);
+  });
+
+  it('looks for a plan a friend just started in the same circle only', async () => {
+    replies['GET /api/friends/plans'] = [{
+      body: { plans: [{ circle: { id: 'club' }, id: 'p2', movie: { tmdbId: 7 } }] },
+    }];
+    show([club, family], streaming);
+    await openFor('Family');
+    expect(router.push).not.toHaveBeenCalled();
+    press('Plan a time with Film club');
+    await waitFor(() => expect(router.push).toHaveBeenCalledWith('/friends/plans/p2'));
+  });
+
+  it('has one form open at a time, and keeps each circle’s choices to itself', async () => {
+    show([club, family], streaming);
+    await openFor('Film club');
+    expect(names()).toEqual(['BenWants to see it', 'Cat']);
+    fireEvent.click(screen.getByRole('checkbox', { name: /Cat/ }));
+    typeIn();
+
+    await openFor('Family');
+    expect(screen.queryByRole('heading', { name: 'Plan a time with Film club' })).toBeNull();
+    expect(names()).toEqual(['BenWants to see it', 'Mum']);
+    expect(button('Choose a time').disabled).toBe(true);
+    typeIn('Malco');
+    replies['POST /api/friends/plans'] = [refuse('movie_unavailable', 503)];
+    replies['GET /api/friends/plans/ID'] = [refuse('plan_not_found', 404)];
+    press('Ask about 1 time');
+    await screen.findByText(/couldn’t ask your friends/);
+
+    // The other circle has what was chosen there, and its own plan.
+    await openFor('Film club');
+    expect(screen.queryByText(/couldn’t ask your friends/)).toBeNull();
+    press('Ask about 1 time');
+    await screen.findByText(/couldn’t ask your friends/);
+    const [toFamily, toClub] = bodies();
+    expect(toFamily).toMatchObject({ memberIds: ['son'], times: [{ theaterName: 'Malco' }] });
+    expect(toClub).toMatchObject({ memberIds: ['cat', 'ben'], times: [{ theaterName: 'Rialto' }] });
+    expect(toClub.id).not.toBe(toFamily.id);
+  });
+
+  it('asks again under the same id after a lost answer, also when another form was open in between', async () => {
+    show([club, family], streaming);
+    await openFor('Family');
+    typeIn();
+    press('Ask about 1 time');
+    await screen.findByText(/couldn’t ask your friends/);
+    await openFor('Film club');
+    await openFor('Family');
+    replies['GET /api/friends/plans/ID'] = [madeWith({})];
+    press('Ask about 1 time');
+    await waitFor(() => expect(router.push).toHaveBeenCalled());
+    const [one, two, ...others] = bodies();
+    expect([two, others]).toEqual([one, []]);
+    expect(one.memberIds).toEqual(['son']);
+  });
+
+  it('looks at the same circle again when someone in it can’t be asked', async () => {
+    show([club, family], streaming);
+    await openFor('Family');
+    typeIn();
+    replies['POST /api/friends/plans'] = [refuse('member_not_found', 404)];
+    replies['GET /api/friends/plans/ID'] = [refuse('plan_not_found', 404)];
+    replies['GET /api/friends/circles/family'] = [
+      { body: { circle: { members: [{ ...mum, isYou: false }, { ...son, isYou: false }] } } },
+      { body: { circle: null } },
+    ];
+    press('Ask about 1 time');
+    expect(await screen.findByText(/no longer in Family\. Check who/)).toBeTruthy();
+    press('Ask about 1 time');
+    expect(await screen.findByText('You’re no longer in Family, so there’s nobody to ask.')).toBeTruthy();
+    expect(button('Choose who to ask').disabled).toBe(true);
   });
 });

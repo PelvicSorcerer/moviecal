@@ -109,6 +109,17 @@ describe('plans on the Friends page', () => {
 });
 
 describe('answering a plan', () => {
+  it('names its circle only for someone in several, also once a time is picked', () => {
+    open();
+    expect(document.body.textContent).not.toContain('Film club');
+
+    for (const initialPlan of [plan, picked]) {
+      cleanup();
+      render(<PlanPageClient accountId="account-1" initialPlan={initialPlan} namesCircle />);
+      expect(screen.getByText('Film club').parentElement!.textContent).toBe('With Film club');
+    }
+  });
+
   it('shows days and hours on the theater’s clock, who marked them, and the credit', () => {
     open();
     expect(screen.getByRole('heading', { name: 'Friday, January 8' })).toBeTruthy();

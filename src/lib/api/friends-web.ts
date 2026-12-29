@@ -9,7 +9,7 @@ import {
 } from '../auth/session';
 import { hasE2EAuthenticatedSession } from '../e2e/fixtures';
 import { createE2EFriends } from '../e2e/friends';
-import { getCircle, listFriendsForMovie } from '../friends';
+import { listCircles, listFriendsForMovie } from '../friends';
 import { listPlans } from '../friends/plans';
 import { createServerSupabaseClient, createServerSupabaseServiceRoleClient } from '../supabase/server';
 import { createSupabaseWatchlistRepository } from '../supabase/watchlist';
@@ -78,19 +78,27 @@ export async function getOptionalFriendsPageActor(): Promise<FriendsActor | null
   ).actor;
 }
 
+/** One of the visitor's circles in which a friend wants to see a movie. */
+export interface CircleForMovie {
+  friends: Array<{ id: string; name: string }>;
+  id: string;
+  name: string;
+  /** Everyone else in the circle, who can be asked along. */
+  people: Array<{ id: string; name: string }>;
+  /** The plan to see the movie that is already running in this circle. */
+  planId: string | null;
+}
+
 /**
- * The friends who want to see a movie too, everyone in the circle who can be asked
- * along, and the plan that is already running. Null when no friend wants to see it,
- * and when that can't be read, so that the movie's page works all the same.
+ * The friends who want to see a movie too, for each circle that has any, the one
+ * joined first at the top. `isInSeveral` counts all the visitor's circles. Null when
+ * no friend wants to see it, and when that can't be read, so that the movie's page
+ * works all the same.
  */
 export async function loadFriendsForMoviePage(
   { accessToken, user }: { accessToken: string; user: { id: string } },
   tmdbId: number,
-): Promise<{
-  friends: Array<{ id: string; name: string }>;
-  people: Array<{ id: string; name: string }>;
-  planId: string | null;
-} | null> {
+): Promise<{ circles: CircleForMovie[]; isInSeveral: boolean } | null> {
   try {
     const reader = await cookies();
     const { actor } = createWebActor({ accessToken, userId: user.id }, reader);
@@ -106,21 +114,29 @@ export async function loadFriendsForMoviePage(
       return movie?.id ?? null;
     };
 
-    const friends = (await listFriendsForMovie({ ...actor, findMovieId }))?.friends;
+    const wanting = (await listFriendsForMovie({ ...actor, findMovieId }))?.friendCircles;
 
-    if (!friends?.length) return null;
+    if (!wanting?.length) return null;
 
-    const [circle, plans] = await Promise.all([
-      getCircle(actor),
+    const [own, plans] = await Promise.all([
+      listCircles(actor),
       // The page looks again before it starts one.
       listPlans(actor).catch(() => []),
     ]);
+    const circles = wanting.flatMap(({ friends, id, name }) => {
+      const circle = own.find((each) => each.id === id);
 
-    return {
-      friends,
-      people: (circle?.members ?? []).filter(({ isYou }) => !isYou).map(({ id, name }) => ({ id, name })),
-      planId: plans.find(({ movie }) => movie.tmdbId === tmdbId)?.id ?? null,
-    };
+      // Not one they left meanwhile.
+      return circle ? [{
+        friends,
+        id,
+        name,
+        people: circle.members.filter(({ isYou }) => !isYou).map((member) => ({ id: member.id, name: member.name })),
+        planId: plans.find((plan) => plan.circle.id === id && plan.movie.tmdbId === tmdbId)?.id ?? null,
+      }] : [];
+    });
+
+    return circles.length > 0 ? { circles, isInSeveral: own.length > 1 } : null;
   } catch {
     console.error('[friends] Could not read who wants to see a movie.');
 
