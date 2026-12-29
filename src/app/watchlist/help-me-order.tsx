@@ -12,6 +12,7 @@ import {
 import { getMoviePosterUrl } from '../movie-poster';
 import { Badge, Button, EmptyState } from '../ui';
 import { cx } from '../ui/cx';
+import { AboutMovie } from './about-movie';
 import { useHelpMeOrder, type HelpStep } from './use-help-me-order';
 import type { ListOrderEditor } from './use-list-order';
 
@@ -192,6 +193,10 @@ export function Question({
             <span className="w-full font-semibold text-ink [overflow-wrap:anywhere]">{item.movie.title}</span>
           </button>
         ))}
+        {/* Below the cards, so that a press here never answers. */}
+        {answers.map(([answer, item]) => (
+          <AboutMovie key={`${answer} ${item.id}`} isDisabled={isWorking} movie={item.movie} />
+        ))}
       </div>
       <div className="flex flex-wrap justify-center gap-2">
         <Button aria-describedby={hintId} aria-disabled={isWorking || undefined} onClick={answerOnce('cantChoose')}>
@@ -273,6 +278,7 @@ function CheckPair({
               <p className="text-sm text-muted">{`Now ${toOrdinal(number + index)}`}</p>
               <p className="font-semibold text-ink [overflow-wrap:anywhere]">{movie.title}</p>
             </div>
+            <div className="mt-auto"><AboutMovie isDisabled={isSaving} movie={movie} /></div>
           </li>
         ))}
       </ol>

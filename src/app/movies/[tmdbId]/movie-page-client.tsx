@@ -4,12 +4,12 @@ import { useId, useState, type ReactNode } from 'react';
 
 import { formatReleaseDate } from '../../../lib/format-release-date';
 import { letterboxdMovieUrl } from '../../../lib/letterboxd';
-import { formatRuntime } from '../../../lib/movie-page';
 import type { TheaterStatus } from '../../../lib/showtimes/shared';
 import { mayHaveShowtimes } from '../../../lib/showtimes/theater-status';
-import type { MovieCastMember, MoviePageDetails } from '../../../lib/tmdb/client';
+import type { MoviePageDetails } from '../../../lib/tmdb/client';
 import type { WatchlistSummary } from '../../../lib/watchlist';
 import { ImdbLink } from '../../imdb-link';
+import { describeMovie, MovieCredits, MovieOverview } from '../../movie-info';
 import { MoviePoster } from '../../movie-poster';
 import { ListButton, ListChoices } from '../../search/list-picker';
 import { useMovieLists } from '../../search/use-movie-lists';
@@ -31,32 +31,6 @@ const NO_STANDING: MovieStanding = { itemIds: {}, watchedAt: null, watchlists: [
 
 // Side by side on phones when the words fit.
 const ACTION = 'flex-1 basis-auto [overflow-wrap:anywhere] sm:flex-none';
-
-function CastMember({ member }: { member: MovieCastMember }) {
-  const photo = 'size-18 rounded-full border border-line bg-subtle';
-
-  return (
-    <li className="flex w-21 shrink-0 flex-col items-center text-center [overflow-wrap:anywhere]">
-      {member.profilePath ? (
-        <img
-          src={`https://image.tmdb.org/t/p/w185${member.profilePath}`}
-          alt=""
-          width={72}
-          height={72}
-          loading="lazy"
-          // Portraits are taller than wide, so keep the top, where the face is.
-          className={`${photo} object-cover object-top`}
-        />
-      ) : (
-        <span aria-hidden="true" className={`${photo} flex items-center justify-center text-xl text-muted`}>
-          {member.name.charAt(0)}
-        </span>
-      )}
-      <span className="mt-2 text-xs font-semibold text-ink">{member.name}</span>
-      {member.character ? <span className="mt-0.5 text-xs text-muted">{member.character}</span> : null}
-    </li>
-  );
-}
 
 /** Everything about one movie, and what the visitor can do with it. */
 export function MoviePageClient({
@@ -107,11 +81,7 @@ export function MoviePageClient({
     }
   }
 
-  const facts = [
-    movie.releaseDate ? formatReleaseDate(movie.releaseDate) : null,
-    movie.runtimeMinutes ? formatRuntime(movie.runtimeMinutes) : null,
-    movie.genres.join(', '),
-  ].filter(Boolean).join(' · ');
+  const facts = describeMovie(movie);
 
   return (
     <div className="flex flex-col gap-2">
@@ -221,26 +191,8 @@ export function MoviePageClient({
             </Card>
           ) : null}
 
-          <section className="flex flex-col gap-2">
-            <h2 className="text-lg font-semibold text-ink">Overview</h2>
-            <p className={`max-w-2xl text-base ${movie.overview ? 'text-ink' : 'text-muted'}`}>
-              {movie.overview ?? 'No overview yet.'}
-            </p>
-          </section>
-
-          {movie.cast.length > 0 ? (
-            <section className="flex min-w-0 flex-col gap-3">
-              <h2 className="text-lg font-semibold text-ink">Cast</h2>
-              {/* One row that scrolls sideways on phones. Its edges line up with the screen's. */}
-              <ul className="-mx-4 flex gap-3 overflow-x-auto px-4 pb-2 sm:mx-0 sm:flex-wrap sm:gap-y-5 sm:overflow-visible sm:px-0">
-                {movie.cast.map((member, index) => <CastMember key={index} member={member} />)}
-              </ul>
-            </section>
-          ) : null}
-
-          {movie.directors.length > 0 ? (
-            <p className="text-sm text-muted">Directed by {movie.directors.join(', ')}</p>
-          ) : null}
+          <MovieOverview overview={movie.overview} />
+          <MovieCredits movie={movie} />
 
           <p className="flex flex-wrap items-center gap-x-6 gap-y-2">
             <ImdbLink movie={{ ...movie, imdbId: movie.imdbId ?? undefined }} />
