@@ -44,6 +44,13 @@ export interface CirclePreview {
   circle: { memberNames: string[]; name: string };
 }
 
+/** What the website's invite page shows. */
+export interface CircleInvitation extends Pick<CirclePreview, 'circle'> {
+  /** Null for someone who isn't in the circle. */
+  joinedCircleId: string | null;
+  ownCircleCount: number;
+}
+
 /** Who else in a circle wants to see a movie that the caller wants to see. */
 interface CircleInterest {
   /** Every friend named counts a shared list with this movie that the caller counts too. */

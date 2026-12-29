@@ -2,16 +2,20 @@
 
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import type { CircleView, CountableList, MovieInCircles } from '../../lib/friends';
 import type { PlanView } from '../../lib/friends/plan-types';
 import { Alert, Button, Card, OpeningIndicator, PageHeader, TextField } from '../ui';
+import { Disclosure } from './circle/disclosure';
 import { circleHref } from './circle-href';
 import {
   answerListsQuestion, forgetFriends, keepOnlyPlaces, useAnsweredPlaces,
 } from './friends-memory';
-import { NAME_LIMITS, describeProblem, findNameProblem, sendFriends } from './friends-requests';
+import {
+  MOST_CIRCLES, NAME_LIMITS, TOO_MANY_CIRCLES, describeProblem, findNameProblem, mayHaveWorked,
+  sendFriends, tidyName, type FriendsProblem,
+} from './friends-requests';
 import { ListsQuestion, MoviesInCommon } from './movies-in-common';
 import { PlansSection } from './plans/plans-section';
 import { WhatFriendsSee } from './what-friends-see';
@@ -91,10 +95,29 @@ function InCircles({ accountId, circles, lists, movies, plans }: FriendsInCommon
   );
 }
 
-function StartCircle({ onStarted, onAlreadyInCircle }: {
-  onAlreadyInCircle: (message: string) => Promise<void>;
+/**
+ * The circle that was started all the same when only the answer was lost: one that wasn't
+ * there `before`. Null when there is none, and undefined when that can't be checked.
+ */
+async function findStarted(name: string, before: string[]): Promise<CircleView | null | undefined> {
+  const answer = await sendFriends<{ circles: CircleView[] }>('GET', '/circles');
+
+  return answer.ok ? answer.data.circles.find((circle) => (
+    !before.includes(circle.id) && circle.name === tidyName(name)
+    && circle.isInCharge && circle.members.length === 1
+  )) ?? null : undefined;
+}
+
+function StartCircle({ circles, onCancel, onStarted }: {
+  /** The ones the person is in. */
+  circles: CircleView[];
+  /** Missing for someone in no circle, who always sees the form. */
+  onCancel?: () => void;
   onStarted: (circle: CircleView) => void;
 }) {
+  const router = useRouter();
+  /** The circles there were before a start whose answer was lost. */
+  const beforeLostStart = useRef<string[] | null>(null);
   const [name, setName] = useState('');
   const [memberName, setMemberName] = useState('');
   const [showsNameProblems, setShowsNameProblems] = useState(false);
@@ -102,6 +125,45 @@ function StartCircle({ onStarted, onAlreadyInCircle }: {
   const [isStarting, setIsStarting] = useState(false);
   const nameProblem = findNameProblem(name, NAME_LIMITS.circle);
   const memberNameProblem = findNameProblem(memberName, NAME_LIMITS.person);
+
+  /** Null once the circle is there. Trying again never starts a second one. */
+  async function tryToStart(): Promise<FriendsProblem | null> {
+    const before = beforeLostStart.current ?? circles.map(({ id }) => id);
+
+    if (beforeLostStart.current) {
+      const earlier = await findStarted(name, before);
+
+      // Without knowing, the first one may be there.
+      if (earlier === undefined) return { status: 0 };
+      if (earlier) {
+        onStarted(earlier);
+        return null;
+      }
+    }
+
+    const answer = await sendFriends<{ circle: CircleView | null }>(
+      'POST', '/circles', { memberName, name },
+    );
+
+    if (answer.ok && answer.data.circle) {
+      onStarted(answer.data.circle);
+      return null;
+    }
+
+    const refusal = answer.ok ? { status: 0 } : answer.problem;
+
+    if (mayHaveWorked(refusal)) {
+      beforeLostStart.current = before;
+      const started = await findStarted(name, before);
+
+      if (started) {
+        onStarted(started);
+        return null;
+      }
+    }
+
+    return refusal;
+  }
 
   async function start(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -111,27 +173,20 @@ function StartCircle({ onStarted, onAlreadyInCircle }: {
     if (isStarting || nameProblem || memberNameProblem) return;
 
     setIsStarting(true);
-    const answer = await sendFriends<{ circle: CircleView | null }>('POST', '', { memberName, name });
+    const refusal = await tryToStart();
+    if (refusal === null) return;
 
-    if (answer.ok && answer.data.circle) {
-      onStarted(answer.data.circle);
-      return;
-    }
-
-    const message = describeProblem(
-      answer.ok ? { status: 0 } : answer.problem,
-      'We couldn’t start your circle. Try again.',
-    );
-
-    if (!answer.ok && answer.problem.code === 'already_in_circle') await onAlreadyInCircle(message);
-    setProblem(message);
+    setProblem(describeProblem(refusal, 'We couldn’t start your circle. Try again.'));
     setIsStarting(false);
+    // The others were joined somewhere else.
+    if (refusal.code === 'too_many_circles') router.refresh();
   }
 
   return (
     <Card as="section" title="Start a circle" description="Then invite your friends with one link.">
       <form noValidate className="flex flex-col gap-6" onSubmit={(event) => void start(event)}>
         <TextField
+          autoFocus={onCancel !== undefined}
           label="Circle’s name"
           name="circle-name"
           autoComplete="off"
@@ -155,10 +210,57 @@ function StartCircle({ onStarted, onAlreadyInCircle }: {
           <Button type="submit" variant="primary" disabled={isStarting}>
             {isStarting ? 'Starting…' : 'Start circle'}
           </Button>
+          {onCancel ? <Button variant="quiet" disabled={isStarting} onClick={onCancel}>Cancel</Button> : null}
           <p className="text-sm text-muted">You can leave at any time.</p>
         </div>
       </form>
     </Card>
+  );
+}
+
+function JoinCircle() {
+  return (
+    <Card
+      as="section"
+      title="Join a friend’s circle"
+      description="Ask your friend for their circle’s invite link, and open it to join."
+    />
+  );
+}
+
+/** For someone in a circle already. */
+function StartOrJoinAnother({ circles, onStarted }: {
+  circles: CircleView[];
+  onStarted: (circle: CircleView) => void;
+}) {
+  const [startedName, setStartedName] = useState<string | null>(null);
+
+  return (
+    <div className="flex flex-col gap-4">
+      <div aria-live="polite" className="empty:-mb-4">
+        {startedName ? <Alert tone="success" role={undefined}>You started {startedName}.</Alert> : null}
+      </div>
+      {circles.length < MOST_CIRCLES ? (
+        <div className="flex flex-wrap gap-4">
+          <Disclosure label="Start or join another circle" variant="secondary">
+            {(close) => (
+              <div className="flex flex-col gap-4">
+                <JoinCircle />
+                <StartCircle
+                  circles={circles}
+                  onCancel={close}
+                  onStarted={(circle) => {
+                    setStartedName(circle.name);
+                    close();
+                    onStarted(circle);
+                  }}
+                />
+              </div>
+            )}
+          </Disclosure>
+        </div>
+      ) : <p className="text-sm text-muted">{TOO_MANY_CIRCLES}</p>}
+    </div>
   );
 }
 
@@ -183,10 +285,15 @@ export function FriendsPageClient({
 }) {
   const router = useRouter();
   const [circles, setCircles] = useState(initialCircles);
+  const [latestCircles, setLatestCircles] = useState(initialCircles);
   const [shownNotice, setShownNotice] = useState(notice);
-  const [errorMessage, setErrorMessage] = useState<string | null>(null);
-
   const isInCircle = circles.length > 0;
+
+  // The page was loaded again, with the movies and lists that go with these circles.
+  if (latestCircles !== initialCircles) {
+    setLatestCircles(initialCircles);
+    setCircles(initialCircles);
+  }
 
   useEffect(() => {
     // They left, were removed or never joined.
@@ -194,8 +301,8 @@ export function FriendsPageClient({
     else keepOnlyPlaces(accountId, circles.map(ownIdIn));
   }, [accountId, circles]);
 
-  function show(next: CircleView[]) {
-    setCircles(next);
+  function showStarted(circle: CircleView) {
+    setCircles([...circles, circle]);
     // It was about a circle from before.
     setShownNotice(null);
     if (notice) router.replace('/friends');
@@ -209,31 +316,17 @@ export function FriendsPageClient({
         title="Friends"
         description="A circle shows you and your friends which movies you all want to see."
       />
-      {errorMessage ? <Alert tone="error">{errorMessage}</Alert> : null}
       {shownNotice ? <Alert>{shownNotice}</Alert> : null}
       {isInCircle ? (
         <>
           <CircleRows circles={circles} />
+          <StartOrJoinAnother circles={circles} onStarted={showStarted} />
           <InCircles accountId={accountId} circles={circles} lists={lists} movies={movies} plans={plans} />
         </>
       ) : (
         <>
-          <StartCircle
-            onStarted={(circle) => show([circle])}
-            onAlreadyInCircle={async (message) => {
-              const answer = await sendFriends<{ circles: CircleView[] }>('GET', '/circles');
-
-              if (answer.ok && answer.data.circles.length > 0) {
-                setErrorMessage(message);
-                show(answer.data.circles);
-              }
-            }}
-          />
-          <Card
-            as="section"
-            title="Join a friend’s circle"
-            description="Ask your friend for their circle’s invite link, and open it to join."
-          />
+          <StartCircle circles={circles} onStarted={showStarted} />
+          <JoinCircle />
         </>
       )}
     </div>

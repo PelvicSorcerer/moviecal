@@ -11,7 +11,10 @@ const router = { push: vi.fn(), refresh: vi.fn() };
 const mocks = vi.hoisted(() => ({ getActor: vi.fn(), getAuthOptions: vi.fn() }));
 const fetchMock = vi.fn();
 
-vi.mock('next/navigation', () => ({ useRouter: () => router }));
+vi.mock('next/navigation', () => ({
+  redirect: (path: string) => { throw new Error(`redirect ${path}`); },
+  useRouter: () => router,
+}));
 vi.mock('../src/lib/api/friends-web', () => ({ getOptionalFriendsPageActor: mocks.getActor }));
 vi.mock('../src/lib/auth/options', () => ({ getAuthOptions: mocks.getAuthOptions }));
 
@@ -103,18 +106,32 @@ describe('friends invite page', () => {
     expect(new Set(pages).size).toBe(1);
   });
 
-  it('says so to someone in this circle, or in another', async () => {
-    await world.repositoryFor('cal').joinCircle(HASH, 'Cal');
-    await open();
-    expect(heading()).toBe('You’re already in Film club');
-    expect(screen.getByRole('link', { name: 'Open your circle' }).getAttribute('href'))
-      .toBe(`/friends/circles/${world.circleIdOf('cal')}`);
+  it('goes to the circle for someone in it, also when it isn’t their first', async () => {
+    const cal = world.repositoryFor('cal');
+    await cal.createCircle('Sunday matinee', 'Cal');
+    await cal.joinAnotherCircle(HASH, 'Cal');
 
-    await world.repositoryFor('ben').createCircle('Sunday matinee', 'Ben');
-    mocks.getActor.mockResolvedValue(actorFor('ben'));
+    await expect(open()).rejects.toThrow(`redirect /friends/circles/${world.circleIdOf('ana')}`);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('lets someone in another circle join too, with an empty name', async () => {
+    await world.repositoryFor('cal').createCircle('Sunday matinee', 'Callie');
+    const container = await open();
+
+    expect(heading()).toBe('Join Film club?');
+    expect(screen.getByLabelText<HTMLInputElement>('Your name').value).toBe('');
+    expect(screen.getByRole('button', { name: 'Join circle' })).toBeTruthy();
+    expect(container.textContent).not.toMatch(/Sunday matinee|Callie/);
+  });
+
+  it('tells someone in 10 circles to leave one first', async () => {
+    const cal = world.repositoryFor('cal');
+    for (let count = 1; count <= 10; count += 1) await cal.createAnotherCircle(`Circle ${count}`, 'Cal');
     await open();
-    expect(heading()).toBe('You’re in Sunday matinee');
-    expect(screen.getByText(/This invite is to Film club\..*leave yours first/)).toBeTruthy();
+
+    expect(heading()).toBe('You can’t join Film club yet');
+    expect(screen.getByText(/You’re in 10 circles.*leave one first\. Then open this link again\./)).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Join circle' })).toBeNull();
   });
 
@@ -149,13 +166,13 @@ describe('joining from the page', () => {
 
     await vi.waitFor(() => expect(router.push).toHaveBeenCalledWith('/friends/circles/film-club'));
     const [url, init] = fetchMock.mock.calls[0];
-    expect(url).toBe('/api/friends/join');
+    expect(url).toBe('/api/friends/circles/join');
     expect(JSON.parse(init.body)).toEqual({ memberName: 'Cal', token: TOKEN });
   });
 
   it.each([
     [404, 'invite_unavailable', 'This invite link no longer works. Ask for a new one.'],
-    [409, 'already_in_circle', 'You’re already in a circle. To start or join another, leave that one first.'],
+    [409, 'too_many_circles', 'You’re in 10 circles, which is the most you can be in. To start or join another, leave one first.'],
     [409, 'circle_full', 'This circle is full. It can have 20 people.'],
     [503, 'try_again', 'Something is changing right now.'],
     [500, undefined, 'We couldn’t add you to this circle. Try again.'],

@@ -56,7 +56,7 @@ export default function PrivacyPage() {
             share or have joined.
           </li>
           <li>
-            If you are in a friends circle: its name, the name you typed for your friends to see, when you
+            For each friends circle you are in: its name, the name you typed for your friends to see, when you
             joined, who else is in it and which of your shared lists you chose to compare in it.
           </li>
           <li>
@@ -72,7 +72,7 @@ export default function PrivacyPage() {
             If you are asked to a vote on a shared list: who was asked, the movies offered, your answers and
             when you finished.
           </li>
-          <li>Your private calendar link, and the invite links for lists you share and for your circle.</li>
+          <li>Your private calendar link, and the invite links for lists you share and for your circles.</li>
           <li>
             If you turn on notifications in the iPhone app: an address Apple gives the app for reaching it
             on that phone, when you turned them on and when the app last confirmed it. We delete it when
@@ -159,20 +159,24 @@ export default function PrivacyPage() {
       <Section title="Friends circles">
         <List>
           <li>
-            Everyone in your circle can see its name, the name you typed, when you joined and who is in
+            Everyone in a circle can see its name, the name you typed for it, when you joined and who is in
             charge, which is whoever has been in it longest.
+          </li>
+          <li>
+            You can be in several circles. We do not tell friends in one that you are in another, and each
+            compares only its own people’s movies.
           </li>
           <li>
             We compare your lists with your friends’ to find movies you both want to see. We take a movie
             as one you want to see if it is on your My Watchlist, or on a shared list you chose to
-            compare, and you have not marked it as watched. Friends who want to see the same movie see your
+            compare in that circle, and you have not marked it as watched. Friends in it who want to see the same movie see your
             name on it. When you mark it as watched, or it is no longer on a list you compare, your name
             stops showing on it.
           </li>
           <li>
-            A shared list is compared only if you turn it on. Then every movie on it is one you want to
+            A shared list is compared only if you turn it on, separately for each circle. Then every movie on it is one you want to
             see, whoever added it, until you mark it as watched. Only you choose this for yourself, and
-            we do not tell the list’s other members. Leaving the circle or the list ends it.
+            we do not tell the list’s other members. Leaving that circle or the list ends it.
           </li>
           <li>
             Being in a circle does not show friends your email address, your other movies, what you have
