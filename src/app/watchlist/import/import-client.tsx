@@ -43,9 +43,12 @@ async function inParallel<T>(items: T[], limit: number, task: (item: T) => Promi
 const count = (total: number, noun: string) => `${total} ${noun}${total === 1 ? '' : 's'}`;
 
 export function ImportClient({
+  arrangedWatchlistIds = [],
   watchlists,
   initialWatchlistId,
 }: {
+  /** The lists that have an order of their own. */
+  arrangedWatchlistIds?: string[];
   /** Lists the person can add to. */
   watchlists: WatchlistSummary[];
   initialWatchlistId: string | null;
@@ -178,9 +181,14 @@ export function ImportClient({
     setSaved(null);
     setRows((current) => current && current.map((row) => ({ ...row, isChanging: false })));
 
-    // One at a time, last line first: lists show the newest addition on top,
-    // so the saved list then reads in the pasted order.
-    for (const tmdbId of [...tmdbIds].reverse()) {
+    // One at a time, so the saved list reads in the pasted order. An arranged list
+    // shows new movies oldest first, so the first line goes first. Others can show
+    // the newest on top, so the last line does.
+    const inSavingOrder = arrangedWatchlistIds.includes(watchlistId)
+      ? tmdbIds
+      : [...tmdbIds].reverse();
+
+    for (const tmdbId of inSavingOrder) {
       try {
         const response = await fetch('/api/watchlist', {
           method: 'POST',

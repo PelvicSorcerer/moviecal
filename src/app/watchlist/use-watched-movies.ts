@@ -3,7 +3,7 @@
 import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
 
-import type { WatchedMovies, WatchlistItem } from '../../lib/watchlist';
+import type { ItemInList, WatchedMovies, WatchlistItem } from '../../lib/watchlist';
 import type { WatchlistShow } from '../../lib/watchlist-view';
 
 /** A change made in the view on screen. Its row stays, as a confirmation. */
@@ -21,7 +21,7 @@ export interface WatchedMoviesState {
   isRestored(item: WatchlistItem): boolean;
   isSaving(item: WatchlistItem): boolean;
   /** Items for one view. Watched is ordered by most recently watched. */
-  itemsFor(show: WatchlistShow): WatchlistItem[];
+  itemsFor(show: WatchlistShow): ItemInList[];
   /** Turns confirmations back into plain rows. Call it when the view changes. */
   settle(): void;
   setWatched(item: WatchlistItem, watched: boolean): Promise<void>;
@@ -34,7 +34,7 @@ export function useWatchedMovies({
   watchlistId,
 }: {
   initialWatched: WatchedMovies;
-  items: WatchlistItem[];
+  items: ItemInList[];
   /** Null means the person's own list. */
   watchlistId: string | null;
 }): WatchedMoviesState {
@@ -55,7 +55,7 @@ export function useWatchedMovies({
 
   const watchedAt = (item: WatchlistItem) => watched[item.movie.id] ?? null;
 
-  function itemsFor(show: WatchlistShow): WatchlistItem[] {
+  function itemsFor(show: WatchlistShow): ItemInList[] {
     if (show === 'to-watch') {
       return items.filter((item) => !watchedAt(item) || recent[item.id]?.watched);
     }

@@ -74,6 +74,7 @@ describe('watchlist detail page', () => {
         name: 'Friday movie night',
         ownerUserId: 'user-2',
       },
+      listOrder: { arranged: false, canChange: true, onlyOwnerCanChange: false },
       items: [
         {
           id: 'watchlist-item-1',

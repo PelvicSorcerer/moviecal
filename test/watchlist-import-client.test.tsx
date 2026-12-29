@@ -107,6 +107,16 @@ describe('ImportClient', () => {
     expect(screen.queryByRole('heading', { name: /^Matched/ })).toBeNull();
   });
 
+  it('saves to an arranged list first line first, because new movies go last there', async () => {
+    render(<ImportClient arrangedWatchlistIds={['friday']} watchlists={lists} initialWatchlistId="friday" />);
+    fireEvent.change(screen.getByLabelText('Movie titles'), { target: { value: 'Heat\nDune' } });
+    click('Find matches');
+    fireEvent.click(await screen.findByRole('button', { name: /^Choose Dune, .*1984/ }));
+    click('Save 2 movies');
+    await screen.findByText(/Added 1 movie\./);
+    expect(saves.map((saved) => saved.tmdb_id)).toEqual([1, 2]);
+  });
+
   it('settles an unsure line from its own search', async () => {
     await importLines('Zzyzx');
     const line = within(screen.getByRole('listitem', { name: 'Zzyzx' }));

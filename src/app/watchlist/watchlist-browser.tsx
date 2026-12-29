@@ -1,4 +1,4 @@
-import type { WatchlistItem } from '../../lib/watchlist';
+import type { WatchlistItem, WatchlistKind } from '../../lib/watchlist';
 import {
   hasLeftTheaters,
   selectWatchlistItems,
@@ -11,7 +11,9 @@ import { WatchedEmptyState, WatchlistMovies } from './watchlist-movies';
 
 /** The movies of one list, with its sort and filter. Goes inside a flush card. */
 export function WatchlistBrowser({
+  isArranged,
   isRemoving,
+  kind,
   listHref,
   onRemove,
   onViewChange,
@@ -19,7 +21,10 @@ export function WatchlistBrowser({
   view,
   watched,
 }: {
+  /** Whether the list has an order of its own. */
+  isArranged: boolean;
   isRemoving(item: WatchlistItem): boolean;
+  kind: WatchlistKind;
   listHref: string;
   /** Leave out when the person cannot change the list. */
   onRemove?(item: WatchlistItem): void;
@@ -50,11 +55,11 @@ export function WatchlistBrowser({
   }
 
   const visibleItems = selectWatchlistItems(shownItems, view, today);
-  // Soonest first puts these at the end, so they get a heading of their own.
-  const olderItems = view.sort === 'release-soonest'
-    ? visibleItems.filter(hasLeftTheaters)
-    : [];
-  const currentItems = visibleItems.slice(0, visibleItems.length - olderItems.length);
+  // The movies at the end that get a heading of their own.
+  const lastItems = visibleItems.filter((item) => (
+    view.sort === 'custom' ? !item.listPlace : view.sort === 'release-soonest' && hasLeftTheaters(item)
+  ));
+  const currentItems = visibleItems.slice(0, visibleItems.length - lastItems.length);
   const movieListProps = { isRemoving, listHref, onRemove, showtimesEnabled, watched };
 
   return (
@@ -66,6 +71,9 @@ export function WatchlistBrowser({
             value={view.sort}
             onChange={(event) => onViewChange({ ...view, sort: event.target.value as WatchlistView['sort'] })}
           >
+            {isArranged ? (
+              <option value="custom">{kind === 'shared' ? 'List order' : 'Custom order'}</option>
+            ) : null}
             <option value="added-newest">Date added: newest first</option>
             <option value="added-oldest">Date added: oldest first</option>
             <option value="release-soonest">Release date: soonest first</option>
@@ -90,12 +98,12 @@ export function WatchlistBrowser({
       {currentItems.length > 0 ? (
         <WatchlistMovies {...movieListProps} className="px-4 sm:px-6" items={currentItems} />
       ) : null}
-      {olderItems.length > 0 ? (
+      {lastItems.length > 0 ? (
         <WatchlistMovies
           {...movieListProps}
           className="px-4 sm:px-6"
-          heading="Left theaters"
-          items={olderItems}
+          heading={view.sort === 'custom' ? 'Not placed yet' : 'Left theaters'}
+          items={lastItems}
         />
       ) : null}
       {visibleItems.length === 0 ? (

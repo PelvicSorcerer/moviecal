@@ -1,36 +1,72 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useEffectEvent, useRef, useState } from 'react';
 
 import {
   DEFAULT_WATCHLIST_VIEW,
+  openingSort,
   parseWatchlistView,
   serializeWatchlistView,
   type WatchlistView,
 } from '../../lib/watchlist-view';
 
 /** How a list is shown, kept in the page address so it survives a reload. */
-export function useWatchlistView() {
-  const [view, setView] = useState(DEFAULT_WATCHLIST_VIEW);
+export function useWatchlistView({
+  isArranged,
+}: {
+  /** Whether the list has an order of its own now. */
+  isArranged: boolean;
+}) {
+  const defaultSort = openingSort(isArranged);
+  /** Null until the address has been read, which only the browser can do. */
+  const [chosen, setChosen] = useState<WatchlistView | null>(null);
+  const pagePath = useRef<string | null>(null);
+
+  const { filter, show, sort } = chosen ?? { ...DEFAULT_WATCHLIST_VIEW, sort: defaultSort };
+  // Without a placed movie there is no order to show.
+  const view: WatchlistView = {
+    filter,
+    show,
+    sort: sort === 'custom' && !isArranged ? DEFAULT_WATCHLIST_VIEW.sort : sort,
+  };
+
+  const readView = useEffectEvent(() => {
+    setChosen(parseWatchlistView(new URLSearchParams(window.location.search), defaultSort));
+  });
 
   useEffect(() => {
-    function readView() {
-      setView(parseWatchlistView(new URLSearchParams(window.location.search)));
-    }
+    const onPopState = () => readView();
 
+    pagePath.current = window.location.pathname;
     readView();
-    window.addEventListener('popstate', readView);
-    return () => window.removeEventListener('popstate', readView);
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
   }, []);
 
-  function updateView(nextView: WatchlistView) {
+  // What the address may leave out changes when the list gets or loses its order.
+  useEffect(() => {
+    // Going Back shows the other page's address before this page is gone.
+    if (!chosen || window.location.pathname !== pagePath.current) return;
+
     const url = new URL(window.location.href);
-    url.search = serializeWatchlistView(nextView, url.searchParams).toString();
+    const search = serializeWatchlistView(
+      { filter: view.filter, show: view.show, sort: view.sort },
+      url.searchParams,
+      defaultSort,
+    ).toString();
+
+    if (search === url.searchParams.toString()) return;
+
+    url.search = search;
     // Null lets the Next.js router note the new address. Given its own state
     // back, it does not, and its next refresh would restore the old one.
     window.history.replaceState(null, '', url);
-    setView(nextView);
-  }
+  }, [chosen, defaultSort, view.filter, view.show, view.sort]);
 
-  return { updateView, view };
+  return {
+    /** The address of the list as it is shown now, without its path. */
+    query: serializeWatchlistView(view, undefined, defaultSort).toString(),
+    updateView: (nextView: WatchlistView) => setChosen(nextView),
+    view,
+  };
 }

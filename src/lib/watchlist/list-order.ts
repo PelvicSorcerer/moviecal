@@ -1,6 +1,12 @@
 import { WatchlistInputError, WatchlistNotFoundError } from './errors';
 import { readId } from '../friends/read-id';
-import type { ListedWatchlistItem, ListOrderState, OrderTarget, WatchlistRepository } from './types';
+import type {
+  ItemInList,
+  ListedWatchlistItem,
+  ListOrderState,
+  OrderTarget,
+  WatchlistRepository,
+} from './types';
 
 /** The most movies one request can place. */
 export const MAX_ITEMS_PLACED_AT_ONCE = 1000;
@@ -15,6 +21,18 @@ export function findOpeningOrder(
   if (listOrder.arranged) return 'list';
 
   return ownOrder.arranged ? 'own' : 'soonest';
+}
+
+/** Which of these lists have an order of their own. */
+export async function findArrangedWatchlistIds(args: {
+  repository: WatchlistRepository;
+  watchlistIds: string[];
+}): Promise<string[]> {
+  const arranged = await Promise.all(
+    args.watchlistIds.map((id) => args.repository.isListArranged(id)),
+  );
+
+  return args.watchlistIds.filter((_id, index) => arranged[index]);
 }
 
 /**
@@ -38,7 +56,7 @@ function sortByPlace<T extends Pick<ListedWatchlistItem, 'addedAt' | 'id'>>(
 type Sortable<Place extends keyof ListedWatchlistItem> =
   Pick<ListedWatchlistItem, 'addedAt' | 'id' | Place>;
 
-export const sortByListOrder = <T extends Sortable<'listPlace'>>(items: readonly T[]): T[] =>
+export const sortByListOrder = <T extends Pick<ItemInList, 'addedAt' | 'id' | 'listPlace'>>(items: readonly T[]): T[] =>
   sortByPlace(items, (item) => item.listPlace?.position);
 
 export const sortByOwnOrder = <T extends Sortable<'ownPlace'>>(items: readonly T[]): T[] =>

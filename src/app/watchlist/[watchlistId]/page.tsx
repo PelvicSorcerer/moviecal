@@ -16,6 +16,7 @@ import {
   readE2EWatchedMovies,
   readE2EWatchlistItemsForWatchlist,
 } from '../../../lib/e2e/fixtures';
+import { readE2EListOrder } from '../../../lib/e2e/list-order';
 import { areShowtimesConfigured } from '../../../lib/showtimes/sources';
 import { SupabaseEnvironmentError } from '../../../lib/supabase/env';
 import {
@@ -94,12 +95,21 @@ export default async function WatchlistDetailPage({
         notFound();
       }
 
+      const placedIds = readE2EListOrder(cookieStore, watchlistId);
+
       detail = {
         watchlist,
         items: readE2EWatchlistItemsForWatchlist(cookieStore, watchlistId)
-          .map((item) => ({ ...item, everyonesPlace: null, listPlace: null, ownPlace: null })),
+          .map((item) => ({
+            ...item,
+            everyonesPlace: null,
+            listPlace: placedIds.includes(item.id)
+              ? { placedAt: item.addedAt, position: placedIds.indexOf(item.id), roughly: false }
+              : null,
+            ownPlace: null,
+          })),
         everyonesOrder: null,
-        listOrder: { arranged: false, canChange: watchlist.canEdit, onlyOwnerCanChange: false },
+        listOrder: { arranged: placedIds.length > 0, canChange: watchlist.canEdit, onlyOwnerCanChange: false },
         ownOrder: { arranged: false, canChange: watchlist.kind === 'shared' },
       };
 

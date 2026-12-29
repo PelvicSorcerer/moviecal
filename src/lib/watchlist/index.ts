@@ -27,6 +27,7 @@ export {
 export {
   MAX_ITEMS_PLACED_AT_ONCE,
   clearListOrder,
+  findArrangedWatchlistIds,
   findOpeningOrder,
   placeItemInListOrder,
   placeItemsLastInListOrder,
@@ -91,6 +92,7 @@ export type {
   CreatedWatchlistInviteLinkResult,
   DeletedSharedWatchlistResult,
   EveryonesOrderState,
+  ItemInList,
   ListedWatchlistItem,
   ListOrderState,
   OwnerControlledOrderState,

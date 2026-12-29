@@ -3,8 +3,8 @@
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 
-import type { WatchedMovies, WatchlistItem, WatchlistSummary } from '../../lib/watchlist';
-import { serializeWatchlistView, type WatchlistShow } from '../../lib/watchlist-view';
+import type { ItemInList, WatchedMovies, WatchlistItem, WatchlistSummary } from '../../lib/watchlist';
+import type { WatchlistShow } from '../../lib/watchlist-view';
 import {
   Alert,
   Button,
@@ -33,7 +33,7 @@ export function WatchlistDetailClient({
   showtimesEnabled,
   watchlist,
 }: {
-  initialItems: WatchlistItem[];
+  initialItems: ItemInList[];
   initialWatched?: WatchedMovies;
   /** Where the "Invite people" link goes. Only passed for the list's owner. */
   inviteHref?: string;
@@ -53,7 +53,8 @@ export function WatchlistDetailClient({
     {},
   );
 
-  const { updateView, view } = useWatchlistView();
+  const isArranged = items.some((item) => item.listPlace);
+  const { query: viewQuery, updateView, view } = useWatchlistView({ isArranged });
   const watched = useWatchedMovies({ initialWatched, items, watchlistId: watchlist.id });
 
   function showMovies(show: WatchlistShow) {
@@ -61,7 +62,6 @@ export function WatchlistDetailClient({
     updateView({ ...view, show });
   }
 
-  const viewQuery = serializeWatchlistView(view).toString();
   const listHref = `/watchlist/${watchlist.id}${viewQuery ? `?${viewQuery}` : ''}`;
   // Search then adds to this list. Someone who can only view it gets a plain search.
   const searchHref = watchlist.canEdit
@@ -251,7 +251,9 @@ export function WatchlistDetailClient({
           }
         >
           <WatchlistBrowser
+            isArranged={isArranged}
             isRemoving={(item) => removingItemIds[item.id] ?? false}
+            kind={watchlist.kind}
             listHref={listHref}
             onRemove={watchlist.canEdit ? (item) => void removeItem(item) : undefined}
             onViewChange={updateView}
