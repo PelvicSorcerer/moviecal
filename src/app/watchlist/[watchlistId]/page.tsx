@@ -221,6 +221,7 @@ export default async function WatchlistDetailPage({
       <WatchlistDetailClient
         initialItems={detail.items}
         initialWatched={watched}
+        canChangeOrder={detail.listOrder.canChange}
         inviteHref={ownerCanManage ? '#invite' : undefined}
         showtimesEnabled={areShowtimesConfigured()}
         watchlist={detail.watchlist}

@@ -288,6 +288,9 @@ page the person is on so the back link returns there.
 - **Every list has the same page.** Personal, shared and view-only lists all use
   `WatchlistDetailClient`, with sorting and filtering from `WatchlistBrowser`.
   Add a new way to look at a list there, not on one kind of list.
+- **Arranging a list** (`ArrangeList`) swaps the movie cards for short rows. Drag
+  only by the handle, so that a finger anywhere else scrolls, and give every drag
+  a button that does the same and an announcement of where the movie went.
 
 ## Shared states
 
