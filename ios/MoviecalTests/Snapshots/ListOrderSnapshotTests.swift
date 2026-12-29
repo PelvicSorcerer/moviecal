@@ -7,7 +7,8 @@ import XCTest
 extension AppShellSnapshotTests {
     private func orderedList(
         _ kind: WatchlistSummary.Kind = .personal, placed: Int = 3, canChange: Bool = true,
-        filter: WatchlistFilter = .all, isArranging: Bool = false
+        filter: WatchlistFilter = .all, isArranging: Bool = false, sort: WatchlistSort = .custom,
+        ownPlaced: Int = 0
     ) -> some View {
         let movies = [
             ("Paper Lanterns", "2027-02-05"), ("Autumn Road", "2026-10-02"), ("The Night Train", "2026-12-18"),
@@ -19,7 +20,10 @@ extension AppShellSnapshotTests {
                 movie: Movie(
                     id: index, tmdbId: index, title: movie.0, releaseDate: movie.1, posterPath: nil, overview: nil
                 ),
-                listPlace: index < placed ? ListPlace(position: index) : nil
+                listPlace: index < placed ? ListPlace(position: index) : nil,
+                // The other way round, so that the orders look different.
+                ownPlace: index < ownPlaced ? ListPlace(position: -index) : nil,
+                everyonesPlace: index < 4 ? 4 - index : nil
             )
         }
         let list = WatchlistSummary(
@@ -27,9 +31,12 @@ extension AppShellSnapshotTests {
         )
         return NavigationStack {
             WatchlistDetailContentView(
-                state: .loaded(WatchlistDetail(watchlist: list, items: items, canChangeOrder: canChange)),
+                state: .loaded(WatchlistDetail(
+                    watchlist: list, items: items, canChangeOrder: canChange, canChangeOwnOrder: kind == .shared,
+                    everyonesOrder: EveryonesOrder(orderCount: 2, peopleCount: 3)
+                )),
                 onRetry: {},
-                arrangement: WatchlistArrangement(sort: .custom, filter: filter),
+                arrangement: WatchlistArrangement(sort: sort, filter: filter),
                 isArranging: isArranging,
                 today: "2026-12-28"
             )
@@ -55,6 +62,25 @@ extension AppShellSnapshotTests {
         assertSnapshot(
             of: orderedList(placed: 0, isArranging: true).dynamicTypeSize(.accessibility5),
             named: "Order-Arranging-LargeText", size: CGSize(width: 390, height: 2400)
+        )
+    }
+
+    func testMyOrderAndEveryonesOrderSnapshots() {
+        assertSnapshot(of: orderedList(.shared, ownPlaced: 2), named: "Order-Shared-WithMine")
+        assertSnapshot(of: orderedList(.shared, sort: .own, ownPlaced: 2), named: "Order-Mine")
+        assertSnapshot(of: orderedList(.shared, isArranging: true, sort: .own, ownPlaced: 2), named: "Order-Mine-Arranging")
+        assertSnapshot(of: orderedList(.shared, sort: .everyones), named: "Order-Everyones")
+        assertSnapshot(
+            of: orderedList(.shared, sort: .own, ownPlaced: 2).dynamicTypeSize(.accessibility5),
+            named: "Order-Mine-LargeText", size: CGSize(width: 390, height: 2400)
+        )
+    }
+
+    func testWhoIsThisOrderForSnapshots() {
+        assertSnapshot(of: OrderAudienceView { _ in }, named: "Order-Question", size: CGSize(width: 390, height: 422))
+        assertSnapshot(
+            of: OrderAudienceView { _ in }.dynamicTypeSize(.accessibility5),
+            named: "Order-Question-LargeText", size: CGSize(width: 390, height: 1100)
         )
     }
 }
