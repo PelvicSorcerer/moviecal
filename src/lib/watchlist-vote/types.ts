@@ -1,4 +1,8 @@
+import type { WatchlistVoteAnswer } from '../supabase/database';
 import type { WatchlistMovie, WatchlistMovieRow, WatchlistRow } from '../watchlist';
+
+export type VoteAnswer = WatchlistVoteAnswer;
+export type VoteTotals = Record<VoteAnswer, number>;
 
 /** Someone on a shared list. `id` is their membership, never their account. */
 export interface ListPerson {
@@ -24,6 +28,23 @@ export interface OfferedMovie {
   runtimeMinutes: number | null;
 }
 
+export interface RankedMovie extends VoteTotals {
+  tmdbId: number;
+}
+
+/** What one person sees of a vote. Never who gave an answer. */
+export interface VoteView {
+  everyoneFinished: boolean;
+  id: string;
+  /** Empty for someone who wasn't asked. */
+  movies: Array<OfferedMovie & { yourAnswer: VoteAnswer | null }>;
+  people: Array<ListPerson & { finished: boolean }>;
+  /** Null until everyone has finished, and for someone who wasn't asked. */
+  result: { movies: RankedMovie[]; nothingSuitsEveryone: boolean } | null;
+  startedAt: string;
+  youAreInIt: boolean;
+}
+
 export interface PickView {
   movie: WatchlistMovie;
   pickedAt: string;
@@ -31,11 +52,24 @@ export interface PickView {
   pickedBy: string | null;
 }
 
+export interface StoredVote {
+  everyoneFinished: boolean;
+  id: string;
+  movies: Array<{ movieId: number; totals: VoteTotals | null; yourAnswer: VoteAnswer | null }>;
+  people: Array<ListPerson & { finished: boolean }>;
+  startedAt: string;
+  youAreInIt: boolean;
+}
+
 /**
  * Votes, for the person it was made for. Everything that names a list refuses with
  * `list_not_found` unless they are on it, except the two reads that say so.
  */
 export interface VoteRepository {
+  /** False when not everyone has finished, so nothing was added. */
+  addMovies(voteId: string, movieIds: number[]): Promise<boolean>;
+  end(voteId: string): Promise<void>;
+  finish(voteId: string): Promise<void>;
   /** Checks no access: call it only for a list the person was found to be on. */
   listItems(listId: string): Promise<WatchlistRow[]>;
   listMovies(movieIds: number[]): Promise<WatchlistMovieRow[]>;
@@ -52,6 +86,10 @@ export interface VoteRepository {
   readPick(
     listId: string,
   ): Promise<{ movieId: number; pickedAt: string; pickedBy: string | null } | null>;
+  readVote(listId: string): Promise<StoredVote | null>;
+  saveAnswers(voteId: string, answers: Record<number, VoteAnswer>): Promise<void>;
   setName(listId: string, name: string): Promise<void>;
   setPick(listId: string, movieId: number): Promise<void>;
+  /** False when a vote was open already. That one stays as it is. */
+  start(listId: string, memberIds: string[], movieIds: number[]): Promise<boolean>;
 }

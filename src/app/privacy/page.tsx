@@ -68,6 +68,10 @@ export default function PrivacyPage() {
             On a shared list: the name you chose for the others on it to see, and the movie picked for
             tonight, when and by whom.
           </li>
+          <li>
+            If you are asked to a vote on a shared list: who was asked, the movies offered, your answers and
+            when you finished.
+          </li>
           <li>Your private calendar link, and the invite links for lists you share and for your circle.</li>
           <li>
             If you turn on notifications in the iPhone app: an address Apple gives the app for reaching it
@@ -129,6 +133,20 @@ export default function PrivacyPage() {
 
       <Section title="Voting on what to watch tonight">
         <List>
+          <li>
+            Everyone on the shared list can see that a vote is on, who was asked and who has finished. Only
+            the people voting see its movies. You need a name on the list to start or answer one.
+          </li>
+          <li>
+            Nobody else sees your answers. Once everyone has finished, the people voting see only how many
+            said yes, fine or no to each movie. When only two of you vote, or when someone leaves, that can
+            be enough to work out what a person said.
+          </li>
+          <li>
+            A vote is over after 12 hours. Ending it deletes it with its answers. Otherwise we keep the last
+            vote on a list, shown to nobody, until the next one replaces it or the list is deleted. If you
+            leave the list, are removed or delete your account, your answers are deleted.
+          </li>
           <li>If you vote by passing one phone around, the answers stay on that phone and are never sent to us.</li>
           <li>
             The movie anyone picks for tonight, and who picked it, is shown to everyone on the list for 12

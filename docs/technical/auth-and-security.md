@@ -122,9 +122,10 @@ The question about a new account, and creating or connecting one, are the same c
 - A person's answers in tonight's vote (MOV-714) are private from everyone else on the list, its owner and the server: no API role can read `watchlist_vote_people.answers`. Never log answers or pass on anything finer than the totals from `read_watchlist_vote()`.
 - People on a list see each other's membership id and chosen name, never an account id or email. The rules are in `docs/technical/data-model.md`.
 - `/api/v1/watchlists/{id}/people`, `/one-phone-vote` and `/pick` (MOV-715), and the website's routes of the same name under `/api/watchlist/shared/[watchlistId]`, are one set of handlers (`src/lib/api/vote-routes.ts`). The first take the person from the bearer token only, and the others from the session cookies only.
-  - Names and picks are read and changed with the person's own client, so the database decides. The service role is used only once the person was found to be on the list: for its movies, and for which of them anyone voting has watched.
+  - `/vote` and what is under it (MOV-745) are more of the same handlers.
+  - Names, votes and picks are read and changed with the person's own client, so the database decides. The service role is used only once the person was found to be on the list: for its movies, and for which of them anyone voting has watched.
   - Which movies were watched, and by whom, is never returned. Leaving them out of what is offered can still tell others on the list, who choose who is asked. The privacy page says so.
-  - Database errors there are not logged, because they can contain a name.
+  - Database errors there are not logged, because they can contain a name. Answers are sent in a body only, never in a path or query string.
 
 ### The order of a list
 
