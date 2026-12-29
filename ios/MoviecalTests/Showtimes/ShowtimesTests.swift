@@ -5,14 +5,36 @@ final class ShowtimesTests: XCTestCase {
     private typealias Make = ShowtimesFixtures
 
     /// Ray Gunn: a limited run from December 4, and streaming from the 18th.
-    private func rayGunn(_ dates: ShowtimesDates?) -> Movie {
+    private func rayGunn(_ dates: ShowtimesDates?, _ status: TheaterStatus? = nil) -> Movie {
         Movie(
             id: 1, tmdbId: 1, title: "Ray Gunn", releaseDate: "2026-12-04", posterPath: nil, overview: nil,
-            showtimesDates: dates
+            showtimesDates: dates, theaterStatus: status
         )
     }
 
-    func testOffersShowtimesOnlyOnTheDaysTheServerSends() {
+    func testWhatTheServerFoundDecidesWhateverTheDates() {
+        let over = ShowtimesDates(from: "2026-11-04", until: "2026-12-17")
+        let now = ShowtimesDates(from: "2026-11-04", until: "2027-03-04")
+        for (status, offers, inTheaters, left) in [
+            (TheaterStatus.playing, true, true, false), (.upcoming, false, false, false), (.left, false, false, true),
+        ] {
+            for dates in [over, now, nil] {
+                let movie = rayGunn(dates, status)
+                XCTAssertEqual(movie.mayHaveShowtimes(on: "2026-12-26"), offers, "\(status)")
+                XCTAssertEqual(movie.isInTheaters(on: "2026-12-26"), inTheaters, "\(status)")
+                XCTAssertEqual(movie.hasLeftTheaters, left, "\(status)")
+            }
+        }
+        XCTAssertTrue(rayGunn(now, .unknown).mayHaveShowtimes(on: "2026-12-26"))
+        XCTAssertFalse(rayGunn(over, .unknown).mayHaveShowtimes(on: "2026-12-26"))
+        XCTAssertFalse(rayGunn(now, .unknown).isInTheaters(on: "2026-12-26"), "Nobody checked")
+        XCTAssertFalse(rayGunn(over, .unknown).hasLeftTheaters, "Nobody checked")
+        let early = rayGunn(now, .playing)
+        XCTAssertTrue(early.mayHaveShowtimes(on: "2026-12-03"), "Tickets are on sale")
+        XCTAssertFalse(early.isInTheaters(on: "2026-12-03"))
+    }
+
+    func testWithoutACheckOffersShowtimesOnlyOnTheDaysTheServerSends() {
         let movie = rayGunn(ShowtimesDates(from: "2026-11-04", until: "2026-12-17"))
         for day in ["2026-11-04", "2026-12-04", "2026-12-17"] {
             XCTAssertTrue(movie.mayHaveShowtimes(on: day), day)

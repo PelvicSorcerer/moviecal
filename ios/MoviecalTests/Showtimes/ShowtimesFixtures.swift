@@ -15,6 +15,14 @@ enum ShowtimesFixtures {
         return ShowtimesDates(from: from, until: until)
     }
 
+    /// What the server says of a movie with a wide run and tickets on sale a month
+    /// early, once it has checked.
+    static func status(_ releaseDate: String?, today: String) -> TheaterStatus {
+        guard let releaseDate else { return .upcoming }
+        if dates(releaseDate)?.contains(today) == true { return .playing }
+        return releaseDate > today ? .upcoming : .left
+    }
+
     static func showing(
         _ id: String, _ startsAt: String, format: String? = nil, bookingUrl: String? = nil, soldOut: Bool = false
     ) -> TheaterShowtimes.Showing {

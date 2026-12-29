@@ -107,7 +107,8 @@ final class MoviesInSeveralCirclesTests: XCTestCase {
         func movie(_ id: Int, _ date: String?, in circle: String) -> MovieInCommon {
             MovieInCommon(
                 movie: Movie(id: id, tmdbId: id, title: "Movie \(id)", releaseDate: date, posterPath: nil, overview: nil,
-                             showtimesDates: ShowtimesFixtures.dates(date)),
+                             showtimesDates: ShowtimesFixtures.dates(date),
+                             theaterStatus: ShowtimesFixtures.status(date, today: "2026-12-26")),
                 circles: [.init(circleId: circle, memberIds: ["s"], alreadyKnown: false)]
             )
         }
