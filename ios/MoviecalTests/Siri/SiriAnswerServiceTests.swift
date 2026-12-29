@@ -13,7 +13,7 @@ final class SiriAnswerServiceTests: XCTestCase {
     /// Replies by path after `/api/v1/`.
     private var replies: [String: (Int, String)] = [:]
 
-    private typealias Film = (id: Int, title: String, date: String?, watched: Bool, place: Int?)
+    private typealias Film = (id: Int, title: String, date: String?, watched: Bool, place: Int?, own: Int?, everyones: Int?)
 
     override func setUp() async throws {
         authClient = MockSupabaseAuthClient()
@@ -54,8 +54,11 @@ final class SiriAnswerServiceTests: XCTestCase {
         try? FileManager.default.removeItem(at: storeURL)
     }
 
-    private func film(_ id: Int, _ title: String, _ date: String?, watched: Bool = false, at place: Int? = nil) -> Film {
-        (id, title, date, watched, place)
+    private func film(
+        _ id: Int, _ title: String, _ date: String?, watched: Bool = false, at place: Int? = nil,
+        own: Int? = nil, everyones: Int? = nil
+    ) -> Film {
+        (id, title, date, watched, place, own, everyones)
     }
 
     private func facts(_ film: Film) -> String {
@@ -76,9 +79,14 @@ final class SiriAnswerServiceTests: XCTestCase {
                 let watched = film.watched ? #""2026-12-02T00:00:00Z""# : "null"
                 return #"{"id":"i\#(film.id)","addedAt":"2026-12-0\#(film.id)T00:00:00Z","watchedAt":\#(watched),"#
                     + #""listPlace":\#(film.place.map { #"{"position":\#($0)}"# } ?? "null"),"#
+                    + #""ownPlace":\#(film.own.map { #"{"position":\#($0)}"# } ?? "null"),"#
+                    + #""everyonesPlace":\#(film.everyones.map(String.init) ?? "null"),"#
                     + #""movie":{"id":\#(film.id),\#(facts(film))}}"#
             }
-            replies["watchlists/\(id)"] = (200, #"{"watchlist":\#(list),"items":[\#(items.joined(separator: ","))],\#(page)}"#)
+            let made = films.contains { $0.everyones != nil } ? #"{"orderCount":2,"peopleCount":3}"# : "null"
+            replies["watchlists/\(id)"] = (
+                200, #"{"watchlist":\#(list),"everyonesOrder":\#(made),"items":[\#(items.joined(separator: ","))],\#(page)}"#
+            )
         }
         replies["movies/search"] = (200, #"{"results":[\#(found.map { "{\(facts($0))}" }.joined(separator: ","))]}"#)
     }
@@ -194,8 +202,9 @@ final class SiriAnswerServiceTests: XCTestCase {
         let answer = try await answers.whatsOn(listID: "h")
 
         XCTAssertEqual(
-            answer.spoken, "There are 5 movies to watch on the list Horror. The first are First, Second, and Third."
+            answer.spoken, "There are 5 movies to watch on the list Horror. The first in the list order are First, Second, and Third."
         )
+        XCTAssertEqual(answer.heading, "To watch: Horror · List order")
         XCTAssertEqual(answer.lines.map(\.title), ["First", "Second", "Third", "Fourth", "Waiting"])
     }
 
@@ -211,6 +220,66 @@ final class SiriAnswerServiceTests: XCTestCase {
         stub(personal: [film(1, "Heat", nil, watched: true, at: 1), film(2, "Alien", nil), film(3, "Jaws", nil)])
         let unplaced = try await answers.whatsOn()
         XCTAssertEqual(unplaced.spoken, "There are 2 movies to watch on your MovieCal watchlist: Jaws and Alien.")
+    }
+
+    /// Each order puts another movie first, so a mix-up would show.
+    func testASharedListSaysWhichOrderItReads() async throws {
+        let films = [
+            film(1, "Heat", nil, at: 1, own: 9, everyones: 3), film(2, "Alien", nil, own: 2, everyones: 2),
+            film(3, "Jaws", nil, watched: true, at: 2, own: 1, everyones: 1), film(4, "Dune", nil),
+        ]
+        stub(horror: films)
+        let count = "There are 3 movies to watch on the list Horror."
+        for (order, spoken, label) in [
+            (nil, "The first in the list order is Heat. Not placed yet: Alien and Dune.", "List order"),
+            (.list, "The first in the list order is Heat. Not placed yet: Alien and Dune.", "List order"),
+            (.mine, "The first in your order are Alien and Heat. Not placed yet: Dune.", "My order"),
+            (.everyones, "The first in everyone’s order are Alien and Heat. Not placed yet: Dune.", "Everyone’s order"),
+        ] as [(OrderToRead?, String, String)] {
+            let answer = try await answers.whatsOn(listID: "h", in: order)
+            XCTAssertEqual(answer.spoken, "\(count) \(spoken)")
+            XCTAssertEqual(answer.heading, "To watch: Horror · \(label)")
+        }
+    }
+
+    /// As in the app, which never opens a list on everyone's order.
+    func testASharedListWithoutAListOrderReadsTheirOwnButNeverEveryones() async throws {
+        stub(horror: [film(1, "Heat", nil, own: 2, everyones: 1), film(2, "Alien", nil, own: 1, everyones: 2)])
+        let own = try await answers.whatsOn(listID: "h")
+        XCTAssertEqual(own.spoken, "There are 2 movies to watch on the list Horror. The first in your order are Alien and Heat.")
+
+        stub(horror: [film(1, "Heat", nil, everyones: 1), film(2, "Alien", nil, everyones: 2)])
+        let latest = try await answers.whatsOn(listID: "h")
+        XCTAssertEqual(latest.spoken, "There are 2 movies to watch on the list Horror: Alien and Heat.")
+        XCTAssertEqual(latest.heading, "To watch: Horror")
+    }
+
+    func testAnOrderThatIsNotThereGetsAPlainAnswer() async throws {
+        let films = [film(1, "Heat", nil), film(2, "Alien", nil)]
+        stub(personal: films, horror: films)
+        for (list, order, spoken) in [
+            ("h", .list, "Nobody has made a list order on the list Horror yet."),
+            ("h", .mine, "You haven’t made your own order on the list Horror yet."),
+            ("h", .everyones, "There isn’t an order from everyone on the list Horror yet. It takes at least two people’s own orders."),
+            ("p", .list, "You haven’t put your MovieCal watchlist in order yet."),
+            ("p", .mine, "You haven’t put your MovieCal watchlist in order yet."),
+            ("p", .everyones, "Only a shared list can have an everyone’s order, and your MovieCal watchlist isn’t shared."),
+        ] as [(String, OrderToRead, String)] {
+            let answer = try await answers.whatsOn(listID: list, in: order)
+            XCTAssertEqual(answer.spoken, spoken)
+            XCTAssertEqual(answer.lines, [])
+        }
+
+        stub(horror: [film(1, "Heat", nil, watched: true, own: 1), film(2, "Alien", nil)])
+        let watched = try await answers.whatsOn(listID: "h", in: .mine)
+        XCTAssertEqual(watched.spoken, "You’ve watched every movie that has a place in your order on the list Horror.")
+    }
+
+    func testMyOrderOnTheirOwnWatchlistIsItsOnlyOrder() async throws {
+        stub(personal: [film(1, "Heat", nil, at: 1), film(2, "Alien", nil, at: 2)])
+        let answer = try await answers.whatsOn(in: .mine)
+        XCTAssertEqual(answer.spoken, "There are 2 movies to watch on your MovieCal watchlist. The first are Heat and Alien.")
+        XCTAssertEqual(answer.heading, "To watch: My Watchlist")
     }
 
     func testAnEmptyListAndAllWatchedEachSaySo() async throws {
