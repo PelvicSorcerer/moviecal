@@ -21,6 +21,29 @@ export interface WatchlistItem {
   movie: WatchlistMovie;
 }
 
+/** Where someone put a movie in the list's own order. */
+export interface ListPlace {
+  /** When it was last placed. Being shifted by another movie's move doesn't count. */
+  placedAt: string;
+  /** Lowest first. For comparing only: there are gaps, and it can change when others move. */
+  position: number;
+  /** Whether that was a close call. */
+  roughly: boolean;
+}
+
+/** An item as the list itself shows it. */
+export interface ListedWatchlistItem extends WatchlistItem {
+  /** Null until someone places it. */
+  listPlace: ListPlace | null;
+}
+
+export interface ListOrderState {
+  /** Whether anyone has placed a movie. */
+  arranged: boolean;
+  /** Whether this person can change the order. */
+  canChange: boolean;
+}
+
 /** When the signed-in person watched each movie, keyed by movie id. */
 export type WatchedMovies = Record<number, string>;
 
@@ -99,6 +122,10 @@ export interface WatchlistRow {
   added_at: string;
   id: string;
   movie: WatchlistMovieRow | null;
+  /** These three are left out where the order doesn't matter. */
+  placed_at?: string | null;
+  placed_roughly?: boolean;
+  position?: number | null;
 }
 
 export interface AuthorizedWatchlistAccess {
@@ -249,6 +276,27 @@ export interface WatchlistRepository {
     name: string;
     watchlistId: string;
   }): Promise<WatchlistSummary | null>;
+  /**
+   * Whether the signed-in person can change the list's order. Like the four that
+   * change it, implementations must act as that person, never with a service-role
+   * client: the database decides who may.
+   */
+  canChangeListOrder(watchlistId: string): Promise<boolean>;
+  /**
+   * The four throw `WatchlistAccessError` for someone who can't change the order,
+   * also when there is no such list. Placing and unplacing throw
+   * `WatchlistNotFoundError` for a movie that isn't on the list.
+   */
+  clearListOrder(watchlistId: string): Promise<void>;
+  /** Throws `WatchlistOrderChangedError` when the movie to go after has no place. */
+  placeItemInListOrder(args: {
+    afterItemId: string | null;
+    itemId: string;
+    roughly: boolean;
+    watchlistId: string;
+  }): Promise<void>;
+  placeItemsLastInListOrder(watchlistId: string, itemIds: string[]): Promise<number>;
+  unplaceItemInListOrder(watchlistId: string, itemId: string): Promise<void>;
   /** Clears the user's mark. Does nothing when there is none. */
   unmarkMovieWatched(userId: string, movieId: number): Promise<void>;
   upsertMovie(detail: NormalizedMovieDetail): Promise<{ id: number }>;
@@ -261,7 +309,8 @@ export interface AddWatchlistItemResult {
 }
 
 export interface WatchlistDetail {
-  items: WatchlistItem[];
+  items: ListedWatchlistItem[];
+  listOrder: ListOrderState;
   watchlist: WatchlistSummary;
 }
 

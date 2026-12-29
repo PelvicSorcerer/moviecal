@@ -112,45 +112,94 @@ private struct MovieInCommonRowView: View {
     }
 }
 
-/// On a movie's page: the friends who want to see it too.
+/// On a movie's page: the friends who want to see it too. For someone in several
+/// circles, a row for each.
 struct MovieFriendsBox: View {
-    let friends: [MovieFriend]
-    /// Gives each friend the color they have on the Friends tab.
-    let circle: FriendCircle?
-    /// Whether a plan to see it is already running.
-    var hasPlan = false
+    /// Never empty.
+    let wanting: [MovieCircle]
+    /// All of the person's circles. They give each friend the color they have on
+    /// the Friends tab.
+    let circles: [FriendCircle]
+    /// Whether a plan to see it is already running in a circle.
+    var hasPlan: (FriendCircle.ID) -> Bool = { _ in false }
     var isOpening = false
-    var onPlan: () -> Void = {}
+    var onPlan: (MovieCircle) -> Void = { _ in }
+
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            wanting
-            Button(action: onPlan) {
-                Text(hasPlan ? "See the Plan" : "Plan a Time").frame(maxWidth: .infinity)
+            if circles.count > 1 || wanting.count > 1 {
+                Text("Friends who want to see it")
+                    .font(.headline)
+                    .accessibilityAddTraits(.isHeader)
+                ForEach(wanting) { circle in
+                    if circle.id != wanting.first?.id { Divider() }
+                    row(circle)
+                }
+            } else if let only = wanting.first {
+                friends(only)
+                Button { onPlan(only) } label: { Text(title(only)).frame(maxWidth: .infinity) }
+                    .font(.headline)
+                    .controlSize(.large)
+                    .buttonStyle(.borderedProminent)
+                    .buttonBorderShape(.capsule)
+                    .disabled(isOpening)
+                    .accessibilityIdentifier("movie.plan")
             }
-            .font(.headline)
-            .controlSize(.large)
-            .buttonStyle(.borderedProminent)
-            .buttonBorderShape(.capsule)
-            .disabled(isOpening)
-            .accessibilityIdentifier("movie.plan")
         }
         .padding(16)
         .background(Color.accentColor.opacity(0.12), in: .rect(cornerRadius: 20))
     }
 
-    private var wanting: some View {
-        let names = friends.map(\.name).joined(separator: ", ")
+    private func title(_ circle: MovieCircle) -> String { hasPlan(circle.id) ? "See the Plan" : "Plan a Time" }
+
+    private func names(_ circle: MovieCircle) -> String { circle.friends.map(\.name).joined(separator: ", ") }
+
+    private func friends(_ only: MovieCircle) -> some View {
+        let circle = circles.first { $0.id == only.id }
         return VStack(alignment: .leading, spacing: 8) {
             Text("Friends who want to see it")
                 .font(.headline)
-            FriendNames(names: names, people: circle.initials(of: friends.map { ($0.id, $0.name) }))
+            FriendNames(names: names(only), people: circle.initials(of: only.friends.map { ($0.id, $0.name) }))
                 .font(.subheadline)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Friends who want to see it: \(names)")
+        .accessibilityLabel("Friends who want to see it: \(names(only))")
         .accessibilityIdentifier("movie.friends")
+    }
+
+    private func row(_ circle: MovieCircle) -> some View {
+        let layout = typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 10)) : AnyLayout(HStackLayout(spacing: 12))
+        return layout {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(verbatim: circle.name).font(.headline)
+                Text(verbatim: names(circle)).font(.subheadline).foregroundStyle(.secondary)
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("\(circle.name): \(names(circle))")
+            .accessibilityIdentifier("movie.friends-\(circle.id)")
+            planButton(circle)
+                .font(.subheadline.weight(.semibold))
+                .buttonBorderShape(.capsule)
+                .disabled(isOpening)
+                .accessibilityLabel("\(title(circle)) with \(circle.name)")
+                .accessibilityIdentifier("movie.plan-\(circle.id)")
+        }
+    }
+
+    @ViewBuilder private func planButton(_ circle: MovieCircle) -> some View {
+        let button = Button { onPlan(circle) } label: { Text(title(circle)).frame(minHeight: 30) }
+        if hasPlan(circle.id) {
+            // A bordered button has no color of its own.
+            button.buttonStyle(.bordered).tint(Color.accentColor)
+        } else {
+            button.buttonStyle(.borderedProminent)
+        }
     }
 }
 

@@ -24,6 +24,7 @@ All errors use `{ "error": string }` with an appropriate HTTP status:
 | `401` | Missing, malformed, expired, or otherwise invalid bearer token — `{ "error": "Unauthorized." }`. |
 | `403` | Access denied by domain/RLS (`WatchlistAccessError`). |
 | `404` | Item or watchlist not found (`WatchlistNotFoundError`). |
+| `409` | The list's order changed, so the movie to go after has no place now (`WatchlistOrderChangedError`). |
 | `500` | Unexpected/data error. |
 | `503` | TMDb not configured (write paths that fetch movie metadata, and the movie search path), or TMDb limiting requests. |
 
@@ -86,7 +87,7 @@ Removes a movie from the personal watchlist.
 ### Shared and personal list reads
 
 `GET /api/v1/watchlists` returns `{ watchlists: WatchlistView[], page: Page }`.
-`GET /api/v1/watchlists/{id}` returns `{ watchlist: WatchlistView, items: WatchlistItem[], page: Page }`.
+`GET /api/v1/watchlists/{id}` returns `{ watchlist: WatchlistView, items: WatchlistItem[], page: Page, listOrder: ListOrder }`. `listOrder`, and each item's `listPlace`, are under [The list's own order](#the-lists-own-order).
 Neither endpoint accepts a body.
 
 - `WatchlistView`: `{ id: string, kind: "personal" | "shared", name: string, ownerUserId: string, role: "owner" | "editor", canEdit: boolean }`.
@@ -155,6 +156,35 @@ In `GET /api/v1/watchlists/{id}`, every item also carries `watchedAt`: when the 
 - Any access to the list is enough; edit access is not needed.
 - `401` for a missing or invalid bearer. A pending invitee or outsider gets the same `404` `{ "error": "Watchlist not found." }` as for an unknown list. An item that is not on that list is `404` `{ "error": "Watchlist item not found." }`.
 
+### The list's own order
+
+People can put a list in an order of their own (MOV-707). A shared list has one such order, the same for everyone on it. Only movies someone placed have a place, and the rest are "not placed yet".
+
+`GET /api/v1/watchlists/{id}` also has:
+
+- `listOrder`: `{ "arranged": boolean, "canChange": boolean }`. `arranged` says whether any movie on the list has a place, also one on another page. `canChange` says whether the caller may use the four endpoints below. Go by it, not by `canEdit`: they are the same today, and won't always be.
+- on every item, `listPlace`: `null`, or `{ "position": number, "placedAt": string, "roughly": boolean }`. `placedAt` is when someone last placed the movie, as UTC ISO-8601 with `Z`; being shifted by another movie's move doesn't count. `roughly` marks a close call.
+
+The items still come newest first, page by page. To show the order, read every page, then sort: movies with a place by `position`, lowest first, then the rest by `addedAt`, oldest first, and ties by `id`. `position` is only for comparing. It has gaps, and it changes when other movies move, so don't show it or keep it after a change. If someone moves a movie while the pages are being read, two items can have the same `position`; the next read puts that right. Other responses that return items carry neither field.
+
+| Request | Body | Answer |
+|---|---|---|
+| `PUT /api/v1/watchlists/{watchlistId}/items/{itemId}/place` | `{ "afterItemId": string \| null, "roughly"?: boolean }` | `204`. The movie is right after that one, or at the top for `null`. No other movie gets a place. |
+| `DELETE /api/v1/watchlists/{watchlistId}/items/{itemId}/place` | none | `204`. The movie is back to not placed. |
+| `POST /api/v1/watchlists/{watchlistId}/order` | `{ "itemIds": string[] }` | `200` `{ "placedCount": number }`. The movies come after the last placed one, in the order given. |
+| `DELETE /api/v1/watchlists/{watchlistId}/order` | none | `204`. No movie has a place, for everyone on the list. |
+
+- `afterItemId` must be sent, also when it is `null`. Leaving `roughly` out means `false`, and clears an earlier `true`.
+- `itemIds` holds at most 1,000 ids. Repeats, ids that aren't on the list and movies that already have a place are skipped, and don't count in `placedCount`. No movie is ever lost or taken out of its place.
+- All four are safe to repeat. The latest move wins, and moves of different movies don't undo each other. Send one person's moves one at a time, in order.
+- `400` for a body that breaks these rules, an entry that isn't an id, or a movie placed after itself. Nothing changes.
+- `401` for a missing or invalid bearer.
+- `403` `{ "error": "Watchlist access denied." }` for someone on the list who can't change its order.
+- `404` `{ "error": "Watchlist not found." }` for an unknown list, a pending invitee or an outsider, and `{ "error": "Watchlist item not found." }` when `itemId` isn't on the list.
+- `409` with `"code": "after_item_not_placed"` when the movie to go after was removed or lost its place. Read the list again.
+
+The website's own routes do the same with its session cookie: `PUT` and `DELETE /api/watchlist/{itemId}/place?watchlist_id=`, and `POST` and `DELETE /api/watchlist/order?watchlist_id=`.
+
 ### `DELETE /api/v1/watchlists/{id}`
 
 Permanently deletes a shared watchlist the caller owns, with its items, memberships, and invite links. There is no undo. It calls the same `deleteSharedWatchlist` domain operation as the web surface, so authorization and cascade behavior are identical.
@@ -175,6 +205,52 @@ Bearer-only, actor-scoped to the shared-domain operations the web routes use (`l
 - `DELETE /api/v1/watchlists/{id}/membership` (accepted editor) removes the caller's own membership and returns `{ left: true, watchlistId }`. The owner cannot leave (`403`).
 - An accepted editor attempting an owner-only action gets `403` and no member emails. Outsiders and pending invitees get the same `404` `Watchlist not found.` as an unknown list, and nothing changes. Invalid bearer returns `401` before repository construction.
 - Access and calendar contribution end on the next request after removal or leave. Emails are returned only by the owner-only listing.
+
+### Choosing a movie together on a shared list
+
+Bearer-only (MOV-715), for accepted members of a shared list. The database's rules are in `docs/technical/data-model.md`. All paths start with `/api/v1/watchlists/{id}`.
+
+| Request | Body | Answer |
+| --- | --- | --- |
+| `GET /people` | | `200` `{ people: Person[] }`: everyone who can be asked to a vote, longest on the list first |
+| `PUT /people/me` | `{ name }` | `200` `{ people }`; sets the caller's own name on this list, 1 to 40 characters |
+| `POST /one-phone-vote` | `{ memberIds, offered? }` | `200` `{ movies: OfferedMovie[] }`; saves nothing |
+| `GET /pick` | | `200` `{ pick: Pick \| null }`: tonight's pick |
+| `PUT /pick` | `{ tmdbId }` | `200` `{ pick }`; any movie on the list, by any member |
+
+- A `Person` is `{ "id": string, "name": string | null, "isYou": boolean }`. `id` is a membership id, the only id used for people here. `name` is `null` until they choose one. Nothing holds an email address or an account ID.
+- An `OfferedMovie` is:
+
+  ```json
+  {
+    "movie": {
+      "id": 12, "tmdbId": 603, "title": "The Matrix", "releaseDate": "1999-03-31",
+      "posterPath": "/matrix.jpg", "overview": "A hacker discovers the truth."
+    },
+    "runtimeMinutes": 136,
+    "genres": ["Action", "Science Fiction"],
+    "place": null
+  }
+  ```
+
+  `movie` is as in the list reads. `runtimeMinutes` is `null` and `genres` is `[]` when unknown. `place` is where the movie is in an order people made for the list: `{ "order": "list" | "everyone", "position": 1 }`, or `null`. It is always `null` for now (MOV-720). Show it when it is there.
+- A `Pick` is `{ movie, pickedAt, pickedBy }`. `pickedBy` is a membership id, or `null` once that person has left. A later pick replaces it. It is over after 12 hours.
+- **Which movies.** Up to eight at a time: out, not in theaters any more, and watched by none of the people voting. The longest on the list comes first. Whether a movie is still in theaters is an estimate from its release dates, the one "soonest first" uses, until MOV-686.
+- **One phone.** People pass one phone around, and their answers are never sent. `memberIds` are the others who are watching, at least one; the caller always counts too. For eight more, send the `tmdbId`s shown so far in `offered`. The client ranks the movies: those nobody turned down, then the most yes, then the order offered.
+- Every request is safe to send again.
+
+Refusals carry a `code` beside `error`:
+
+| Status | `code` | When |
+| --- | --- | --- |
+| `400` | `invalid_input` | A missing or bad field, or nobody else asked |
+| `404` | `list_not_found` | No such list, a personal one, or not the caller's to see: the same answer for all |
+| `404` | `member_not_found` | Someone asked isn't on the list. Read the people again |
+| `404` | `movie_not_found` | The picked movie isn't on the list |
+| `409` | `no_movies` | No movie on the list can be offered, or none is left |
+| `503` | `try_again` | Someone or something was leaving the list at that moment; nothing changed |
+
+`401` and `500` are as everywhere, without a `code`.
 
 ### Shared invite link management
 

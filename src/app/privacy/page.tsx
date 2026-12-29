@@ -64,6 +64,10 @@ export default function PrivacyPage() {
             theaters and times offered, which times you marked or that you said not this time, the time
             picked and whether you are going.
           </li>
+          <li>
+            On a shared list: the name you chose for the others on it to see, and the movie picked for
+            tonight, when and by whom.
+          </li>
           <li>Your private calendar link, and the invite links for lists you share and for your circle.</li>
           <li>
             If you turn on notifications in the iPhone app: an address Apple gives the app for reaching it
@@ -108,10 +112,28 @@ export default function PrivacyPage() {
         <List>
           <li>Everyone on a shared list can see its name and its movies.</li>
           <li>The owner of the list can also see each member’s email address. Other members cannot.</li>
-          <li>What you have marked as watched is private to you.</li>
+          <li>
+            If you choose a name for a shared list, everyone on it can see that name. It is used
+            only on that list, and deleted when you leave it.
+          </li>
+          <li>
+            We do not show others what you have marked as watched. Choosing what to vote on leaves out movies
+            that anyone voting has watched, though, so the others may be able to tell that you have watched one.
+          </li>
           <li>
             Anyone who has an invite link can sign in, see the list’s name and join it, so share it
             carefully.
+          </li>
+        </List>
+      </Section>
+
+      <Section title="Voting on what to watch tonight">
+        <List>
+          <li>If you vote by passing one phone around, the answers stay on that phone and are never sent to us.</li>
+          <li>
+            The movie anyone picks for tonight, and who picked it, is shown to everyone on the list for 12
+            hours. After that we keep the last pick, shown to nobody, until the next one replaces it or the
+            list is deleted. If you leave the list or delete your account, nothing records that you picked it.
           </li>
         </List>
       </Section>

@@ -169,11 +169,10 @@ struct MoviePageContentView: View {
     }
 
     @ViewBuilder private var friendsBox: some View {
-        // Still only the first of them (MOV-700).
-        if let first = viewModel.friendCircles.first {
+        if !viewModel.friendCircles.isEmpty {
             MovieFriendsBox(
-                friends: first.friends, circle: circles.first { $0.id == first.id }, hasPlan: hasPlan(first.id),
-                isOpening: isOpeningPlan, onPlan: { onPlan(first) }
+                wanting: viewModel.friendCircles, circles: circles, hasPlan: hasPlan, isOpening: isOpeningPlan,
+                onPlan: onPlan
             )
         }
     }

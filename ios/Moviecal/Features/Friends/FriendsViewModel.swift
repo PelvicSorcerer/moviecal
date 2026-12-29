@@ -89,6 +89,9 @@ final class FriendsViewModel {
 
     func circle(_ id: FriendCircle.ID) -> FriendCircle? { circles.first { $0.id == id } }
 
+    /// Only then do plans and movies say which circle they are with.
+    var isInSeveral: Bool { circles.count > 1 }
+
     func activity(in id: FriendCircle.ID) -> Activity? { activities[id] }
 
     func link(to id: FriendCircle.ID) -> Link { links[id] ?? Link() }
@@ -102,7 +105,7 @@ final class FriendsViewModel {
     func errorMessage(in id: FriendCircle.ID) -> String? { text(latestError, in: id) }
 
     private func text(_ message: Message?) -> String? {
-        guard let message, let id = message.circle, circles.count > 1, let circle = circle(id) else { return message?.text }
+        guard let message, let id = message.circle, isInSeveral, let circle = circle(id) else { return message?.text }
         return "\(circle.name): \(message.text)"
     }
 
