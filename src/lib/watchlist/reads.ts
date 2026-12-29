@@ -1,3 +1,4 @@
+import { readId } from '../friends/read-id';
 import { WatchlistAccessError, WatchlistNotFoundError } from './errors';
 import { getWatchlistDetail, toUtcIsoString } from './items';
 import { paginateById, type Page, type PageRequest } from './pagination';
@@ -5,9 +6,12 @@ import { listUserWatchlists } from './shared';
 import type {
   EveryonesOrderState,
   ListedWatchlistItem,
+  ListToPlaceIn,
   ListOrderState,
   ListPlace,
   OwnerControlledOrderState,
+  WatchedMovies,
+  WatchlistDetail,
   WatchlistItem,
   WatchlistKind,
   WatchlistMembershipRole,
@@ -167,4 +171,29 @@ export async function getAuthorizedWatchlistDetail(args: {
       watchlist: detail.watchlist,
     }),
   };
+}
+
+export function toListToPlaceIn(
+  { items, listOrder, ownOrder, watchlist }: WatchlistDetail,
+  watched: WatchedMovies,
+): ListToPlaceIn {
+  return { items: items.filter((item) => !watched[item.movie.id]), listOrder, ownOrder, watchlist };
+}
+
+/** Reads a list to place a movie in one of its orders. */
+export async function getListToPlaceIn(args: {
+  actorUserId: string;
+  repository: WatchlistRepository;
+  watchlistId: string;
+}): Promise<ListToPlaceIn> {
+  const watchlistId = readId(args.watchlistId);
+
+  if (!watchlistId) throw new WatchlistNotFoundError('Watchlist not found.');
+
+  const detail = await getWatchlistDetail({ ...args, watchlistId });
+  const watched = await listWatchedMovies({
+    items: detail.items, repository: args.repository, userId: args.actorUserId,
+  });
+
+  return toListToPlaceIn(detail, watched);
 }

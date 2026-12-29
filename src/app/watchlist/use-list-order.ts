@@ -47,7 +47,8 @@ function toRequest({ change, order }: QueuedChange): { body?: object; method: st
   }
 }
 
-async function save(queued: QueuedChange, watchlistId: string): Promise<SaveResult> {
+/** Sends one change and says how it went. */
+export async function saveOrderChange(queued: QueuedChange, watchlistId: string): Promise<SaveResult> {
   const { body, method, path } = toRequest(queued);
 
   try {
@@ -151,7 +152,7 @@ export function useListOrder({
     while (queue.current.length > 0) {
       const queued = queue.current[0];
       const { change, onResult, order } = queued;
-      result = await save(queued, watchlistId);
+      result = await saveOrderChange(queued, watchlistId);
 
       if (result === 'saved') {
         setItems((current) => applyOrderChange(current, change, order));

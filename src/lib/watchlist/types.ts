@@ -385,6 +385,9 @@ export interface WatchlistDetail {
   watchlist: WatchlistSummary;
 }
 
+/** What it takes to place a movie on a list: only the movies the person still wants to watch. */
+export type ListToPlaceIn = Pick<WatchlistDetail, 'items' | 'listOrder' | 'ownOrder' | 'watchlist'>;
+
 /** One movie in the calendar feed, with the names of the lists it is on. */
 export interface CalendarWatchlistItem extends WatchlistItem {
   watchlistNames: string[];

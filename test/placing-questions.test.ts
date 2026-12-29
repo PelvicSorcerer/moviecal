@@ -1,6 +1,7 @@
 import { expect, it } from 'vitest';
 
 import {
+  mostQuestionsFor,
   nextInPlacing,
   startPlacing,
   withAnswer,
@@ -27,10 +28,7 @@ function place(placed: string, answers: PlacingAnswer[]) {
   return { asks, change: nextInPlacing(questions).change };
 }
 
-// "That's close enough" is only offered right after adding a movie, which the website doesn't do yet.
-const examples = shared.examples.filter(({ answers }) => !answers.includes('closeEnough'));
-
-it.each(examples)('among "$placed", $answers', ({ after, answers, asks, placed, roughly }) => {
+it.each(shared.examples)('among "$placed", $answers', ({ after, answers, asks, placed, roughly }) => {
   expect(place(placed, answers as PlacingAnswer[])).toEqual({
     asks, change: { afterItemId: after, itemId: 'new', kind: 'place', roughly },
   });
@@ -69,6 +67,32 @@ it('puts a movie exactly right while seven or fewer are placed', () => {
     }
   }
 });
+
+it.each([[2, 2, 0], [7, 3, 0], [8, 3, 1], [30, 3, 2]])(
+  'among %i movies, asks %i questions at most and lands within %i places', (count, questionCount, places) => {
+    const ids = Array.from({ length: count }, (_, index) => `${index}`);
+    let most = 0;
+    let furthest = 0;
+
+    for (let above = 0; above <= count; above += 1) {
+      let questions = startPlacing(movie('new'), ids.map(movie));
+      let next = nextInPlacing(questions);
+
+      while (next.other) {
+        questions = withAnswer(questions, Number(next.other.id) < above ? 'other' : 'movie');
+        next = nextInPlacing(questions);
+      }
+
+      const change = next.change as { afterItemId: string | null };
+      const landed = change.afterItemId === null ? 0 : Number(change.afterItemId) + 1;
+      most = Math.max(most, questions.answers.length);
+      furthest = Math.max(furthest, Math.abs(landed - above));
+    }
+
+    expect({ furthest, most }).toEqual({ furthest: places, most: questionCount });
+    expect(mostQuestionsFor(startPlacing(movie('new'), ids.map(movie)))).toBe(questionCount);
+  },
+);
 
 it('goes back one question, and never asks about the movie itself', () => {
   const answered = withAnswer(withAnswer(start('abcdefg'), 'movie'), 'other');

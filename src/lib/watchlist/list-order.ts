@@ -1,6 +1,7 @@
 import { WatchlistInputError, WatchlistNotFoundError } from './errors';
 import { readId } from '../friends/read-id';
 import type {
+  ChangeableOrder,
   ItemInList,
   ListOrderState,
   OrderTarget,
@@ -21,6 +22,18 @@ export function findOpeningOrder(
   if (listOrder.arranged) return 'list';
 
   return ownOrder.arranged ? 'own' : 'soonest';
+}
+
+/**
+ * The one order a new movie is placed in without asking which: the one the list opens
+ * on if this person can change it, and otherwise their own if they have one.
+ */
+export function findPlacingOrder(
+  { listOrder, ownOrder }: Record<'listOrder' | 'ownOrder', ListOrderState>,
+): ChangeableOrder | null {
+  if (listOrder.arranged && listOrder.canChange) return 'list';
+
+  return ownOrder.arranged && ownOrder.canChange ? 'own' : null;
 }
 
 /** Which of these lists have an order of their own. */

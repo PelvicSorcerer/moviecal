@@ -65,6 +65,7 @@ export function useHelpMeOrder({
   editor,
   isToWatch,
   items,
+  movieToPlace,
   onSkippedChange,
   order,
   skippedIds,
@@ -74,6 +75,8 @@ export function useHelpMeOrder({
   isToWatch(item: ItemInList): boolean;
   /** The whole list, since hidden movies keep their places too. */
   items: ItemInList[];
+  /** Asks about this one alone, without picking. For a movie that was just added. */
+  movieToPlace?: ItemInList;
   onSkippedChange(ids: string[]): void;
   order: ChangeableOrder;
   /** Movies the person skipped. They aren't suggested again. */
@@ -103,7 +106,13 @@ export function useHelpMeOrder({
     return { kind: 'picking', suggested: suggested.map((item) => item.id) };
   }
 
-  const [firstStep] = useState(() => openRound(rowsOf(items)));
+  const [firstStep] = useState(() => {
+    const rows = rowsOf(items);
+
+    return movieToPlace
+      ? { kind: 'asking' as const, turn: { previous: null, questions: startPlacing(movieToPlace, rows.placed), queue: [] } }
+      : openRound(rows);
+  });
   const [step, setStep] = useState<HelpStep>(firstStep);
   const [isCheck, setIsCheck] = useState(firstStep.kind === 'checking');
   /** First picked first, which is also the order they are asked about. */

@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createListOrderAggregate } from '../src/lib/supabase/watchlist/list-order';
 import type { ServerSupabaseClient } from '../src/lib/supabase/server';
 import { WatchlistAccessError } from '../src/lib/watchlist';
-import { buildWatchlistSummary, createWatchlistRepository } from './support';
+import { buildWatchlistRow, buildWatchlistSummary, createWatchlistRepository } from './support';
 
 const mocks = vi.hoisted(() => ({
   createServerSupabaseClient: vi.fn(),
@@ -394,4 +394,53 @@ it('reads the person’s own places, and everyone’s order without saying whose
   // Someone who left at this very moment.
   database({ code: '42501' });
   await expect(reads.readEveryonesOrder(LIST)).rejects.toBeInstanceOf(WatchlistAccessError);
+});
+
+describe('through the website, reading a list to place a movie on it', () => {
+  const read = (headers: Record<string, string> = COOKIE, listId = LIST) => webOrder.GET(
+    new NextRequest(`https://moviecal.test/api?watchlist_id=${listId}`, { headers }),
+  );
+  const watched = buildWatchlistRow(603, { id: ITEM });
+  const listWatchedMovies = vi.fn(async () => ({ [watched.movie!.id]: '2026-12-20T00:00:00.000Z' }));
+
+  function onList(access: Access) {
+    mocks.createSupabaseWatchlistRepository.mockReturnValue(createWatchlistRepository({
+      canChangeListOrder: async () => false,
+      getWatchlistAccess: async () => (access === 'authorized'
+        ? { canEdit: true, status: access, watchlist: buildWatchlistSummary({ id: LIST, kind: 'shared' }) }
+        : { status: access }),
+      listItemsForWatchlist: async () => [watched, buildWatchlistRow(27205, { id: AFTER })],
+      listOwnPlaces: async () => ({ [AFTER]: { placedAt: '2026-12-20T00:00:00.000Z', position: 5, roughly: false } }),
+      listWatchedMovies,
+    }));
+  }
+
+  it('gives the movies the signed-in person still wants to watch, and which orders they can change', async () => {
+    onList('authorized');
+    const response = await read();
+
+    expect(response.status).toBe(200);
+    const body = await response.json();
+    expect(body.items.map((item: { id: string }) => item.id)).toEqual([AFTER]);
+    expect(body).toMatchObject({
+      items: [{ ownPlace: { position: 5 } }],
+      listOrder: { arranged: false, canChange: false },
+      ownOrder: { arranged: true, canChange: true },
+      watchlist: { id: LIST, kind: 'shared' },
+    });
+    expect(listWatchedMovies).toHaveBeenCalledWith('user-1', expect.any(Array));
+  });
+
+  it('hides the list from outsiders, and needs the website’s own sign-in', async () => {
+    for (const access of ['forbidden', 'not_found'] as const) {
+      onList(access);
+      const response = await read();
+      expect(response.status).toBe(404);
+      expect(await response.json()).toEqual(NOT_FOUND);
+    }
+
+    expect((await read(COOKIE, 'not-a-list')).status).toBe(404);
+    expect((await read({})).status).toBe(401);
+    expect((await read(BEARER)).status).toBe(401);
+  });
 });
