@@ -81,6 +81,8 @@ export function WatchlistBrowser({
   const [asksFor, setAsksFor] = useState<'arranging' | 'help' | null>(null);
   /** The order that Help me order is working on. */
   const [helping, setHelping] = useState<ChangeableOrder | null>(null);
+  /** Movies skipped there. They aren't suggested again until the page is opened again. */
+  const [skippedIds, setSkippedIds] = useState<string[]>([]);
   const startable = ordersToStart(orders);
   const changeable = (['list', 'own'] as const).filter((candidate) => orders[candidate].canChange);
 
@@ -149,8 +151,10 @@ export function WatchlistBrowser({
   const visibleItems = selectWatchlistItems(shownItems, view, today);
   // The order on screen, or else the ones to choose from.
   const helpable = changeableOrder ? [changeableOrder] : changeable;
+  const toWatch = shownItems.filter((item) => !watched.watchedAt(item));
+  // Two movies that have a place can be checked.
   const offersHelp = helpable.some((candidate) => (
-    shownItems.some((item) => !watched.watchedAt(item) && !isPlacedIn(item, candidate))
+    toWatch.length > 1 || toWatch.some((item) => !isPlacedIn(item, candidate))
   ));
   // The movies at the end that get a heading of their own.
   const lastItems = visibleItems.filter((item) => (
@@ -174,20 +178,23 @@ export function WatchlistBrowser({
           canChange={orders[helping].canChange}
           editor={order}
           isToWatch={(item) => !watched.watchedAt(item)}
-          items={shownItems}
+          items={watched.allItems}
           kind={kind}
-          onClose={({ isSaving, placedCount }) => {
+          onClose={({ hasSaved, placedCount }) => {
             setHelping(null);
             if (placedCount > 0) {
               setAnnouncement(`Placed ${placedCount} ${placedCount === 1 ? 'movie' : 'movies'}.`);
             }
             // Shows the order that was worked out, also when the person stopped halfway.
-            if ((placedCount > 0 || isSaving) && orders[helping].arranged) {
+            if (hasSaved && orders[helping].arranged) {
               onViewChange({ filter: 'all', show: 'to-watch', sort: SORT_FOR_ORDER[helping] });
             }
           }}
           onlyOwnerCanChangeOrder={onlyOwnerCanChangeOrder}
+          onSkippedChange={setSkippedIds}
           order={helping}
+          skippedIds={skippedIds}
+          today={today}
         />
       </>
     );

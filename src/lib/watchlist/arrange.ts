@@ -46,23 +46,37 @@ export function changePlacedIds(
   }
 }
 
-/** The items after a change to that order, which leaves the other orders alone. */
+/**
+ * The items after a change to that order, which leaves the other orders alone. Like on the
+ * server, only the movies it places get a new time, and are placed roughly or not.
+ */
 export function applyOrderChange<T extends ItemInList>(
   items: readonly T[],
   change: OrderChange,
   order: ChangeableOrder,
+  placedAt = new Date().toISOString(),
 ): T[] {
   const placedIds = sortByOrder(items, order)
     .filter((item) => isPlacedIn(item, order))
     .map((item) => item.id);
   const positions = new Map(
     changePlacedIds(placedIds, change, items.map((item) => item.id))
-      .map((id, position) => [id, { position }] as const),
+      .map((id, position) => [id, position] as const),
   );
 
   const key = order === 'own' ? 'ownPlace' : 'listPlace';
 
-  return items.map((item) => ({ ...item, [key]: positions.get(item.id) ?? null }));
+  return items.map((item) => {
+    const position = positions.get(item.id);
+
+    if (position === undefined) return { ...item, [key]: null };
+
+    const isPlacedAgain = change.kind === 'place' && change.itemId === item.id
+      && (change.afterItemId === null || positions.has(change.afterItemId));
+    const given = { placedAt, roughly: change.kind === 'place' && change.roughly === true };
+
+    return { ...item, [key]: { ...(isPlacedAgain || !item[key] ? given : item[key]), position } };
+  });
 }
 
 /**

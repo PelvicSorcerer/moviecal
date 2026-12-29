@@ -60,11 +60,13 @@ export interface ListedWatchlistItem extends WatchlistItem {
   ownPlace: ListPlace | null;
 }
 
+type PlaceInList = Pick<ListPlace, 'position'> & Partial<ListPlace>;
+
 /** An item on a list's page, which also works without a place. */
 export type ItemInList = WatchlistItem & {
   everyonesPlace?: number | null;
-  listPlace?: Pick<ListPlace, 'position'> | null;
-  ownPlace?: Pick<ListPlace, 'position'> | null;
+  listPlace?: PlaceInList | null;
+  ownPlace?: PlaceInList | null;
 };
 
 export interface ListOrderState {
