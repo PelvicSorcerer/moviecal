@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createListOrderAggregate } from '../src/lib/supabase/watchlist/list-order';
 import type { ServerSupabaseClient } from '../src/lib/supabase/server';
+import { WatchlistAccessError } from '../src/lib/watchlist';
 import { buildWatchlistSummary, createWatchlistRepository } from './support';
 
 const mocks = vi.hoisted(() => ({
@@ -22,6 +23,10 @@ vi.mock('../src/lib/supabase/watchlist', () => ({
   createSupabaseWatchlistRepository: mocks.createSupabaseWatchlistRepository,
 }));
 
+import * as webOwnPlace from '../src/app/api/watchlist/[id]/own-place/route';
+import * as webOwnOrder from '../src/app/api/watchlist/own-order/route';
+import * as v1OwnPlace from '../src/app/api/v1/watchlists/[watchlistId]/items/[itemId]/own-place/route';
+import * as v1OwnOrder from '../src/app/api/v1/watchlists/[watchlistId]/own-order/route';
 import * as webPlace from '../src/app/api/watchlist/[id]/place/route';
 import * as webOrder from '../src/app/api/watchlist/order/route';
 import * as v1Place from '../src/app/api/v1/watchlists/[watchlistId]/items/[itemId]/place/route';
@@ -80,12 +85,32 @@ function callWith(handlers: Record<Action, Handler>, credentials: Record<string,
 const BEARER = { authorization: `Bearer ${TOKEN}` };
 const COOKIE = { cookie: `moviecal-access-token=${TOKEN}; moviecal-refresh-token=refresh` };
 const surfaces = {
-  app: callWith({
-    clear: v1Order.DELETE, place: v1Place.PUT, placeLast: v1Order.POST, unplace: v1Place.DELETE,
-  }, BEARER),
-  website: callWith({
-    clear: webOrder.DELETE, place: webPlace.PUT, placeLast: webOrder.POST, unplace: webPlace.DELETE,
-  }, COOKIE),
+  app: {
+    list: callWith({
+      clear: v1Order.DELETE, place: v1Place.PUT, placeLast: v1Order.POST, unplace: v1Place.DELETE,
+    }, BEARER),
+    own: callWith({
+      clear: v1OwnOrder.DELETE, place: v1OwnPlace.PUT, placeLast: v1OwnOrder.POST, unplace: v1OwnPlace.DELETE,
+    }, BEARER),
+  },
+  website: {
+    list: callWith({
+      clear: webOrder.DELETE, place: webPlace.PUT, placeLast: webOrder.POST, unplace: webPlace.DELETE,
+    }, COOKIE),
+    own: callWith({
+      clear: webOwnOrder.DELETE, place: webOwnPlace.PUT, placeLast: webOwnOrder.POST, unplace: webOwnPlace.DELETE,
+    }, COOKIE),
+  },
+};
+const FUNCTIONS = {
+  list: {
+    clear: 'clear_list_order', place: 'place_watchlist_item',
+    placeLast: 'place_watchlist_items_last', unplace: 'unplace_watchlist_item',
+  },
+  own: {
+    clear: 'clear_own_list_order', place: 'place_own_watchlist_item',
+    placeLast: 'place_own_watchlist_items_last', unplace: 'unplace_own_watchlist_item',
+  },
 };
 
 beforeEach(() => {
@@ -102,8 +127,11 @@ beforeEach(() => {
   database({});
 });
 
-describe.each(['app', 'website'] as const)('changing a list’s order through the %s', (surface) => {
-  const call = surfaces[surface];
+describe.each([
+  ['app', 'list'], ['app', 'own'], ['website', 'list'], ['website', 'own'],
+] as const)('through the %s, changing the order of: %s', (surface, order) => {
+  const call = surfaces[surface][order];
+  const functions = FUNCTIONS[order];
 
   it.each([
     [{ afterItemId: null }, null, false],
@@ -114,7 +142,7 @@ describe.each(['app', 'website'] as const)('changing a list’s order through th
     expect(response.status).toBe(204);
     expect(await response.text()).toBe('');
     expect(mocks.createServerSupabaseClient).toHaveBeenLastCalledWith(TOKEN);
-    expect(rpc).toHaveBeenCalledExactlyOnceWith('place_watchlist_item', {
+    expect(rpc).toHaveBeenCalledExactlyOnceWith(functions.place, {
       after_item_id, roughly, target_item_id: ITEM, target_watchlist_id: LIST,
     });
   });
@@ -126,7 +154,7 @@ describe.each(['app', 'website'] as const)('changing a list’s order through th
 
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ placedCount: 2 });
-    expect(rpc).toHaveBeenCalledExactlyOnceWith('place_watchlist_items_last', {
+    expect(rpc).toHaveBeenCalledExactlyOnceWith(functions.placeLast, {
       target_item_ids: itemIds, target_watchlist_id: LIST,
     });
   });
@@ -137,8 +165,8 @@ describe.each(['app', 'website'] as const)('changing a list’s order through th
     }
 
     expect(rpc.mock.calls).toEqual([
-      ...Array(2).fill(['unplace_watchlist_item', { target_item_id: ITEM, target_watchlist_id: LIST }]),
-      ...Array(2).fill(['clear_list_order', { target_watchlist_id: LIST }]),
+      ...Array(2).fill([functions.unplace, { target_item_id: ITEM, target_watchlist_id: LIST }]),
+      ...Array(2).fill([functions.clear, { target_watchlist_id: LIST }]),
     ]);
   });
 
@@ -206,11 +234,12 @@ describe.each(['app', 'website'] as const)('changing a list’s order through th
     });
   });
 
-  it('tries again when it met another change, and keeps other failures to itself', async () => {
+  it('tries again when a movie is being removed, and keeps other failures to itself', async () => {
     database({});
+    rpc.mockResolvedValueOnce({ data: null, error: { code: '55P03', message: 'busy' } });
     rpc.mockResolvedValueOnce({ data: null, error: { code: '40P01', message: 'deadlock' } });
     expect((await call('clear')).status).toBe(204);
-    expect(rpc).toHaveBeenCalledTimes(2);
+    expect(rpc).toHaveBeenCalledTimes(3);
 
     database({ code: 'XX000' });
     const response = await call('clear');
@@ -231,7 +260,8 @@ describe.each(['app', 'website'] as const)('changing a list’s order through th
 
 it('changes no list when the website doesn’t say which', async () => {
   for (const action of ACTIONS) {
-    expect((await surfaces.website(action, { listId: '' })).status).toBe(404);
+    expect((await surfaces.website.list(action, { listId: '' })).status).toBe(404);
+    expect((await surfaces.website.own(action, { listId: '' })).status).toBe(404);
   }
 
   expect(rpc).not.toHaveBeenCalled();
@@ -243,4 +273,26 @@ it('asks the database who can change the order', async () => {
 
   await expect(canChangeListOrder(LIST)).resolves.toBe(false);
   expect(rpc).toHaveBeenCalledWith('can_change_list_order', { target_watchlist_id: LIST });
+});
+
+it('reads the person’s own places, and everyone’s order without saying whose it is', async () => {
+  const eq = vi.fn().mockReturnThis();
+  const order = vi.fn(async () => ({
+    data: [{ item_id: ITEM, placed_at: '2026-12-29T01:00:00+00:00', placed_roughly: true, position: 4 }], error: null,
+  }));
+  const from = vi.fn(() => ({ eq, order, select: vi.fn().mockReturnThis() }));
+  const reads = createListOrderAggregate({ userClient: { from, rpc } as unknown as ServerSupabaseClient });
+
+  await expect(reads.listOwnPlaces('user-1', LIST)).resolves.toEqual({
+    [ITEM]: { placedAt: '2026-12-29T01:00:00+00:00', position: 4, roughly: true },
+  });
+  expect(from).toHaveBeenCalledExactlyOnceWith('watchlist_own_places');
+  expect(eq.mock.calls).toEqual([['user_id', 'user-1'], ['watchlist_id', LIST]]);
+
+  await expect(reads.readEveryonesOrder(LIST)).resolves.toBeNull();
+  database({ data: { item_ids: [ITEM], not_placed_item_ids: [AFTER], order_count: 2, people_count: 3 } });
+  await expect(reads.readEveryonesOrder(LIST)).resolves.toEqual({ itemIds: [ITEM], orderCount: 2, peopleCount: 3 });
+  // Someone who left at this very moment.
+  database({ code: '42501' });
+  await expect(reads.readEveryonesOrder(LIST)).rejects.toBeInstanceOf(WatchlistAccessError);
 });

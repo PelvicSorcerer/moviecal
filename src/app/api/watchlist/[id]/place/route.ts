@@ -11,12 +11,12 @@ interface RouteContext {
 export async function PUT(request: NextRequest, context: RouteContext) {
   const { id } = await context.params;
 
-  return withListOrderWebActor(request, (watchlistId) => placeItem(watchlistId, id));
+  return withListOrderWebActor(request, (watchlistId) => placeItem('list', watchlistId, id));
 }
 
 /** Puts one movie back to not placed. */
 export async function DELETE(request: NextRequest, context: RouteContext) {
   const { id } = await context.params;
 
-  return withListOrderWebActor(request, (watchlistId) => unplaceItem(watchlistId, id));
+  return withListOrderWebActor(request, (watchlistId) => unplaceItem('list', watchlistId, id));
 }

@@ -68,9 +68,15 @@ export function createWatchlistRepository(
     async canChangeListOrder() {
       return true;
     },
+    async listOwnPlaces() {
+      return {};
+    },
+    async readEveryonesOrder() {
+      return null;
+    },
     async clearListOrder() {},
     async placeItemInListOrder() {},
-    async placeItemsLastInListOrder(_watchlistId, itemIds) {
+    async placeItemsLastInListOrder({ itemIds }) {
       return itemIds.length;
     },
     async unplaceItemInListOrder() {},

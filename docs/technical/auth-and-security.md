@@ -133,6 +133,7 @@ The question about a new account, and creating or connecting one, are the same c
 - The server does so in `src/lib/supabase/watchlist/list-order.ts` (MOV-707). It makes no check of its own before a change, and looks up whether the person is on the list only after a refusal, to answer `403` to a member and the same `404` to an outsider as for an unknown list. The `/api/v1` routes take only a bearer token and the website's only its session cookie.
 - Everyone who can open a list can read its order. Nothing says who placed a movie.
 - A person's own order of a shared list (MOV-728) is private from everyone else on it, its owner and the server: row level security on `watchlist_own_places` gives people only their own rows, and the service role has no access. Never log places or say who has made an order. One exception is accepted: everyone's order is hidden while someone who has an order is unaccepted, so an owner who unaccepts a member can learn that they have one, never what is in it. Pass on only what `read_everyones_list_order()` returns. With two people, everyone's order can often be used to guess the other's; that is accepted.
+- The server reads and changes own orders in `src/lib/supabase/watchlist/list-order.ts` too (MOV-729), only with the signed-in person's client. The routes refuse as those for the list order do. An answer holds the caller's own places, each movie's place in everyone's order and two counts.
 
 ## Invite links
 

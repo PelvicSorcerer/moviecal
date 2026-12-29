@@ -12,6 +12,7 @@ import type {
   AddWatchlistItemResult,
   AuthorizedWatchlistAccess,
   ListedWatchlistItem,
+  ListPlace,
   WatchlistDetail,
   WatchlistItem,
   WatchlistMovie,
@@ -90,7 +91,9 @@ export function mapWatchlistRow(row: WatchlistRow): WatchlistItem {
   return { id: row.id, addedAt: row.added_at, movie: mapWatchlistMovieRow(row.movie) };
 }
 
-function mapListedWatchlistRow(row: WatchlistRow): ListedWatchlistItem {
+function mapListedWatchlistRow(
+  row: WatchlistRow,
+): Omit<ListedWatchlistItem, 'everyonesPlace' | 'ownPlace'> {
   return {
     ...mapWatchlistRow(row),
     listPlace: typeof row.position === 'number' && row.placed_at
@@ -150,15 +153,30 @@ export async function getWatchlistDetail(args: {
     repository: args.repository,
     watchlistId: args.watchlistId,
   });
-  const [rows, canChange] = await Promise.all([
-    args.repository.listItemsForWatchlist(watchlistAccess.watchlist.id),
-    args.repository.canChangeListOrder(watchlistAccess.watchlist.id),
+  const { id, kind } = watchlistAccess.watchlist;
+  const isShared = kind === 'shared';
+  const noPlaces: Record<string, ListPlace> = {};
+  const [rows, canChange, ownPlaces, everyones] = await Promise.all([
+    args.repository.listItemsForWatchlist(id),
+    args.repository.canChangeListOrder(id),
+    isShared ? args.repository.listOwnPlaces(args.actorUserId, id) : noPlaces,
+    isShared ? args.repository.readEveryonesOrder(id) : null,
   ]);
-  const items = rows.map(mapListedWatchlistRow);
+  const everyonesPlaces = new Map(
+    everyones?.itemIds.map((itemId, index) => [itemId, index + 1] as const),
+  );
+  const items = rows.map((row) => ({
+    ...mapListedWatchlistRow(row),
+    everyonesPlace: everyonesPlaces.get(row.id) ?? null,
+    ownPlace: ownPlaces[row.id] ?? null,
+  }));
 
   return {
     watchlist: watchlistAccess.watchlist,
+    everyonesOrder: everyones
+      && { orderCount: everyones.orderCount, peopleCount: everyones.peopleCount },
     listOrder: { arranged: items.some((item) => item.listPlace !== null), canChange },
+    ownOrder: { arranged: items.some((item) => item.ownPlace !== null), canChange: isShared },
     items,
   };
 }
