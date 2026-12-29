@@ -323,7 +323,7 @@ A `Vote` is what the caller sees of it:
 
 - `people` are `Person`s with `finished`, and `movies` are `OfferedMovie`s with `yourAnswer`, up to eight at a time, chosen as above.
 - `movies` comes in the order offered. Changing an order during a vote changes neither the movies nor how they come: only `place`, which is where a movie is now, and what "more" adds next. Voting never changes an order.
--  `yourAnswer` is `null` until the caller answers, so a client can go on where the person stopped. A movie taken off the list disappears from the vote.
+- `yourAnswer` is `null` until the caller answers, so a client can go on where the person stopped. A movie taken off the list disappears from the vote.
 - `result` is `null` until everyone has finished. Its movies come best first: those nobody turned down, then the most yes, then the order offered. `nothingSuitsEveryone` means someone turned down each of them. No answer ever says who said what.
 - Someone on the list who wasn't asked gets `youAreInIt: false`, `movies: []` and `result: null`.
 - A vote is over, and reads as `null`, 12 hours after it started, when someone in it ends it, or with fewer than two people left. Starting a vote ends the last pick, and ending one leaves it.
