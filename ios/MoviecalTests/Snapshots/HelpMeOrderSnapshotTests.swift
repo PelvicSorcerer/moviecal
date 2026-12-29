@@ -23,9 +23,10 @@ extension AppShellSnapshotTests {
             apiClient: APIClient(
                 environment: APIEnvironment(baseURL: URL(string: "https://api.moviecal.test")!),
                 tokenProvider: NoToken()
-            )
+            ),
+            shuffle: { $0 }
         )
-        helper.rows.waiting.prefix(picks).forEach { helper.toggle($0.id) }
+        helper.picked.dropFirst(picks).forEach(helper.toggle)
         return HelpMeOrderView(helper: helper)
     }
 
@@ -34,17 +35,47 @@ extension AppShellSnapshotTests {
         return NavigationStack {
             OrderQuestionView(
                 questions: PlacingQuestions(movie: movies[6], placed: Array(movies.prefix(6))),
-                progress: "Movie 3 of 5", notice: notice, isWorking: isWorking
+                listProgress: OrderProgress(placed: 6, total: 30), progress: "Movie 3 of 5 in this round",
+                notice: notice, isWorking: isWorking, onSkip: {}
             ) { _ in }
             .navigationTitle("Help Me Order")
             .navigationBarTitleDisplayMode(.inline)
         }
     }
 
+    private func roundDone(placed: Int, isCheck: Bool = false) -> some View {
+        NavigationStack {
+            OrderRoundDoneView(
+                rows: ListOrderRows(movies(placed: placed)), changedIds: ["i1", "i2"], isCheck: isCheck,
+                audience: isCheck ? "List order · The same for everyone" : nil, nextRoundSize: isCheck ? nil : 2,
+                onNextRound: {}, onClose: {}
+            )
+            .navigationTitle(isCheck ? "Check Done" : "Round Done")
+            .navigationBarTitleDisplayMode(.inline)
+        }
+    }
+
+    func testHelpMeOrderRoundDoneSnapshots() {
+        assertSnapshot(of: roundDone(placed: 5), named: "HelpOrder-RoundDone")
+        assertSnapshot(of: roundDone(placed: 7, isCheck: true).preferredColorScheme(.dark), named: "HelpOrder-CheckDone-Dark")
+        assertSnapshot(
+            of: roundDone(placed: 5).dynamicTypeSize(.accessibility5), named: "HelpOrder-RoundDone-LargeText",
+            size: CGSize(width: 390, height: 2600)
+        )
+    }
+
+    /// Opened on a list where every movie has a place.
+    func testHelpMeOrderCheckSnapshots() {
+        assertSnapshot(of: picking(0, placed: 7), named: "HelpOrder-Check")
+        assertSnapshot(
+            of: picking(0, kind: .shared, placed: 7).dynamicTypeSize(.accessibility5), named: "HelpOrder-Check-LargeText",
+            size: CGSize(width: 390, height: 1800)
+        )
+    }
+
     func testHelpMeOrderPickingSnapshots() {
         assertSnapshot(of: picking(2, kind: .shared), named: "HelpOrder-Picking")
         assertSnapshot(of: picking(5).preferredColorScheme(.dark), named: "HelpOrder-Picking-Five-Dark")
-        assertSnapshot(of: picking(0, placed: 7), named: "HelpOrder-AllPlaced")
         assertSnapshot(
             of: picking(1, kind: .shared).dynamicTypeSize(.accessibility5), named: "HelpOrder-Picking-LargeText",
             size: CGSize(width: 390, height: 1600)
@@ -59,7 +90,7 @@ extension AppShellSnapshotTests {
         )
         assertSnapshot(
             of: question().dynamicTypeSize(.accessibility5), named: "HelpOrder-Question-LargeText",
-            size: CGSize(width: 390, height: 1500)
+            size: CGSize(width: 390, height: 1800)
         )
     }
 }

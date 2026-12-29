@@ -50,7 +50,7 @@ struct HelpMeOrderIntent: AppIntent {
         """
         Brings up the MovieCal app to help the person decide which order to watch their movies in, as \
         in "Help me order my MovieCal watchlist". The app then asks which of two movies they would \
-        rather watch. This doesn't change anything by itself. To move one movie, use Move a Movie \
+        rather watch, a few movies at a time, or checks the order once every movie has a place. This doesn't change anything by itself. To move one movie, use Move a Movie \
         in a List instead.
         """,
         searchKeywords: ["sort", "rank", "arrange", "prioritize", "decide", "what to watch first", "film", "list"]
@@ -74,7 +74,7 @@ struct HelpMeOrderIntent: AppIntent {
     func perform() async throws -> some IntentResult & ProvidesDialog {
         guard opener.isSignedIn else { return .result(dialog: OpenMoviePageIntent.signInFirst) }
         try await opener.helpOrder(listID: list?.id)
-        return .result(dialog: "Pick the movies to start with.")
+        return .result(dialog: "Let’s work out the order together.")
     }
 }
 

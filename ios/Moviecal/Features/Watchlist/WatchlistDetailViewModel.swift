@@ -41,6 +41,8 @@ final class WatchlistDetailViewModel {
     private(set) var isAskingWhoFor = false
     /// Help Me Order, while it is open.
     private(set) var helper: HelpMeOrder?
+    /// Movies skipped there, which it doesn't suggest again while this list is open.
+    private var skippedIds: Set<String> = []
     private(set) var orderErrorMessage: String?
     /// The owner is deciding who can change the list order.
     private(set) var isChoosingWhoCanOrder = false
@@ -165,7 +167,9 @@ final class WatchlistDetailViewModel {
         let orders = order.map { [$0] } ?? detail.changeableOrders
         guard !orders.isEmpty, orders.allSatisfy(detail.canChange) else { return }
         isAskingWhoFor = false
-        helper = HelpMeOrder(detail: detail, orders: orders, apiClient: apiClient, earlierSaves: orderTask)
+        helper = HelpMeOrder(
+            detail: detail, orders: orders, apiClient: apiClient, earlierSaves: orderTask, skippedIds: skippedIds
+        )
     }
 
     /// Shows the order that was worked out, also when the person stopped halfway.
@@ -174,11 +178,12 @@ final class WatchlistDetailViewModel {
     func finishHelping() -> Task<Void, Never>? {
         guard let helper else { return nil }
         self.helper = nil
+        skippedIds = helper.skippedIds
         helper.stop()
-        // While earlier moves are still being saved, nothing was placed yet.
+        // While earlier moves are still being saved, nothing was saved there yet.
         guard helper.task != nil, orderTask == nil else { return orderTask }
-        let hadPlaced = !helper.placedIds.isEmpty
-        if hadPlaced {
+        let hadSaved = helper.hasSaved
+        if hadSaved {
             takeOrder(from: helper)
             showOrder(helper.order)
         }
@@ -186,9 +191,9 @@ final class WatchlistDetailViewModel {
         // Help Me Order when it is opened again, wait for it.
         orderTask = Task {
             await helper.task?.value
-            if !helper.placedIds.isEmpty {
+            if helper.hasSaved {
                 takeOrder(from: helper)
-                if !hadPlaced, !isArranging { showOrder(helper.order) }
+                if !hadSaved, !isArranging { showOrder(helper.order) }
             }
             await savePendingChanges()
         }
