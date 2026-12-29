@@ -15,6 +15,8 @@ struct OrderQuestionView: View {
     var offersCloseEnough = false
     /// Leaves the movie without a place, when that is offered.
     var onSkip: (() -> Void)?
+    /// Shows what a movie is about.
+    let onAbout: (Movie) -> Void
     let onAnswer: (PlacingQuestions.Answer) -> Void
 
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -87,13 +89,16 @@ struct OrderQuestionView: View {
     }
 
     private func card(_ movie: Movie, _ answer: PlacingQuestions.Answer, isLarge: Bool) -> some View {
-        Button { onAnswer(answer) } label: {
-            OrderMovieCard(movie: movie, isLarge: isLarge)
+        VStack(spacing: 4) {
+            Button { onAnswer(answer) } label: {
+                OrderMovieCard(movie: movie, isLarge: isLarge)
+            }
+            .buttonStyle(.plain)
+            .opacity(isWorking ? 0.4 : 1)
+            .accessibilityLabel(movie.title)
+            .accessibilityIdentifier("order.\(answer.rawValue)")
+            OrderAboutButton(movie: movie, onAbout: onAbout)
         }
-        .buttonStyle(.plain)
-        .opacity(isWorking ? 0.4 : 1)
-        .accessibilityLabel(movie.title)
-        .accessibilityIdentifier("order.\(answer.rawValue)")
     }
 }
 

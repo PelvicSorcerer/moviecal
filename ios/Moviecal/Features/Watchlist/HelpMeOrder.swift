@@ -249,6 +249,11 @@ final class HelpMeOrder: Identifiable {
         isStopped = true
     }
 
+    /// Reading it changes nothing here.
+    func info(about movie: Movie) -> OrderMovieInfo {
+        OrderMovieInfo(movie: movie, apiClient: apiClient)
+    }
+
     // MARK: - Checking pairs
 
     /// Which pair is being asked about, from 1.
