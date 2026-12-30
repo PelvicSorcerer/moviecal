@@ -42,16 +42,36 @@ function renderList(showtimesEnabled = true) {
   );
 }
 
+/** Answers showtimes searches. The ZIP code routes answer by the two below. */
+const lookUp = vi.fn();
+let homeZip: () => Response;
+let nearestZip: () => Response;
 const respond = (body: unknown, status = 200) =>
-  vi.mocked(fetch).mockResolvedValueOnce(Response.json(body, { status }));
+  lookUp.mockResolvedValueOnce(Response.json(body, { status }));
 const press = (name: string | RegExp, index = 0) =>
   fireEvent.click(screen.getAllByRole('button', { name })[index]);
-const requests = () => vi.mocked(fetch).mock.calls.map(([url]) => url);
+const requests = () => lookUp.mock.calls.map(([url]) => url);
+const sent = (path: string) => vi.mocked(fetch).mock.calls
+  .filter(([url]) => url === path)
+  .map(([, init]) => ({ body: init?.body && JSON.parse(String(init.body)), method: init?.method ?? 'GET' }));
+const zipField = () => screen.findByLabelText<HTMLInputElement>('ZIP code');
+const searchFor = async (zip: string) => {
+  fireEvent.change(await zipField(), { target: { value: zip } });
+  press('Find theaters');
+};
+const savedInBrowser = () => window.localStorage.getItem('moviecal:showtimes-zip');
 
 describe('showtimes on a list', () => {
   beforeEach(() => {
     vi.useFakeTimers({ now: new Date(`${TODAY}T18:00:00`), toFake: ['Date'] });
-    vi.stubGlobal('fetch', vi.fn());
+    lookUp.mockReset();
+    homeZip = () => Response.json({ zip: null });
+    nearestZip = () => Response.json({ zip: '38103' });
+    vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+      if (url === '/api/nearest-zip') return nearestZip();
+      if (url !== '/api/home-zip') return lookUp(url);
+      return init?.method === 'PUT' ? Response.json(JSON.parse(String(init.body))) : homeZip();
+    }));
     window.localStorage.clear();
   });
 
@@ -75,14 +95,12 @@ describe('showtimes on a list', () => {
   it('asks for a ZIP code once, then shows times that open the booking page', async () => {
     renderList();
     press('Showtimes');
-    fireEvent.change(screen.getByLabelText('ZIP code'), { target: { value: '123' } });
-    press('Find theaters');
+    await searchFor('123');
     expect(screen.getByText('Enter a five-digit ZIP code.')).toBeTruthy();
-    expect(fetch).not.toHaveBeenCalled();
+    expect(lookUp).not.toHaveBeenCalled();
 
     respond(found);
-    fireEvent.change(screen.getByLabelText('ZIP code'), { target: { value: '66062' } });
-    press('Find theaters');
+    await searchFor('66062');
 
     const link = await screen.findByRole('link', {
       name: /1:15 PM \(A Movie Out Now at AMC Test Town 12, opens in a new tab\)/,
@@ -245,5 +263,159 @@ describe('showtimes on a list', () => {
     expect(await screen.findByText(/theaters we could check near 66062 have no showtimes/)).toBeTruthy();
     expect(screen.getByText(message)).toBeTruthy();
     expect(screen.queryByText(/No showtimes found/)).toBeNull();
+  });
+
+  describe('with a home ZIP', () => {
+    beforeEach(() => {
+      homeZip = () => Response.json({ zip: '72712' });
+      // What this browser remembers comes second.
+      window.localStorage.setItem('moviecal:showtimes-zip', '66062');
+      lookUp.mockImplementation(async () => Response.json(found));
+    });
+
+    it('starts from it, and goes elsewhere for one visit only', async () => {
+      renderList();
+      press('Showtimes');
+      expect((await screen.findByText(/, your home ZIP/)).textContent).toBe('Near 72712, your home ZIP');
+      await waitFor(() => expect(requests()).toEqual([expect.stringContaining('zip=72712')]));
+      expect(screen.queryByRole('button', { name: /^Back to|^Save as home/ })).toBeNull();
+
+      press('Use another ZIP');
+      expect(screen.getByText('Your home ZIP stays 72712.')).toBeTruthy();
+      await searchFor('38103');
+      await waitFor(() => expect(requests()[1]).toContain('zip=38103'));
+      expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Use another ZIP' }));
+      expect(screen.queryByRole('button', { name: 'Save as home ZIP' })).toBeNull();
+
+      press('Back to 72712');
+      expect(screen.getByText(/, your home ZIP/)).toBeTruthy();
+      press('Use another ZIP');
+      await searchFor('38103');
+      press('Hide showtimes');
+      press('Showtimes');
+      expect(await screen.findByText(/, your home ZIP/)).toBeTruthy();
+      await waitFor(() => expect(requests().at(-1)).toContain('zip=72712'));
+      expect(savedInBrowser()).toBe('66062');
+      expect(sent('/api/home-zip').every(({ method }) => method === 'GET')).toBe(true);
+    });
+
+    it('can leave the form without a search', async () => {
+      renderList();
+      press('Showtimes');
+      await screen.findByText(/, your home ZIP/);
+      press('Use another ZIP');
+      press('Back to 72712');
+      expect(screen.getByText(/, your home ZIP/)).toBeTruthy();
+    });
+  });
+
+  it('offers to save the ZIP code as home, and does so only on that tap', async () => {
+    respond(found);
+    renderList();
+    press('Showtimes');
+    await searchFor('66062');
+    const save = await screen.findByRole('button', { name: 'Save as home ZIP' });
+    expect(savedInBrowser()).toBe('66062');
+    expect(sent('/api/home-zip')).toHaveLength(1);
+
+    fireEvent.click(save);
+    expect(await screen.findByText(/^66062 is your home ZIP\./)).toBeTruthy();
+    expect(sent('/api/home-zip')[1]).toEqual({ body: { zip: '66062' }, method: 'PUT' });
+    expect(screen.getByText(/, your home ZIP/)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Save as home ZIP' })).toBeNull();
+    expect(requests()).toHaveLength(1);
+  });
+
+  it('works as without a home ZIP when it can’t be loaded, and doesn’t offer to replace it', async () => {
+    homeZip = () => Response.json({}, { status: 500 });
+    window.localStorage.setItem('moviecal:showtimes-zip', '66062');
+    respond(found);
+    renderList();
+    press('Showtimes');
+
+    expect(await screen.findByText('AMC Test Town 12')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Save as home ZIP' })).toBeNull();
+  });
+
+  describe('at the current location', () => {
+    const locate = vi.fn();
+
+    beforeEach(() => {
+      locate.mockReset();
+      vi.stubGlobal('navigator', Object.assign(Object.create(navigator), {
+        geolocation: { getCurrentPosition: locate },
+      }));
+    });
+
+    const arrive = () => locate.mock.lastCall![0]({ coords: { latitude: 35.14953, longitude: -90.04898 } });
+
+    it('asks only on the tap, and sends it rounded', async () => {
+      homeZip = () => Response.json({ zip: '72712' });
+      lookUp.mockImplementation(async () => Response.json(found));
+      renderList();
+      press('Showtimes');
+      await screen.findByText(/, your home ZIP/);
+      expect(locate).not.toHaveBeenCalled();
+
+      press('Use my current location');
+      expect(locate).toHaveBeenCalledTimes(1);
+      expect(screen.getByRole('button', { name: 'Finding your location…' })).toBeTruthy();
+      arrive();
+      await waitFor(() => expect(requests()[1]).toContain('zip=38103'));
+      expect(sent('/api/nearest-zip')).toEqual([{ body: { latitude: 35.15, longitude: -90.05 }, method: 'POST' }]);
+      expect(screen.getByRole('button', { name: 'Back to 72712' })).toBeTruthy();
+      expect(savedInBrowser()).toBeNull();
+    });
+
+    it.each([
+      ['refused', () => locate.mock.lastCall![1]({ code: 1 }), /didn’t share your location/],
+      ['unavailable', () => locate.mock.lastCall![1]({ code: 2 }), /isn’t available right now/],
+      ['slow', () => locate.mock.lastCall![1]({ code: 3 }), /took too long/],
+      ['nowhere near a ZIP code', () => {
+        nearestZip = () => Response.json({ code: 'no_zip_nearby', error: 'None near you.' }, { status: 422 });
+        arrive();
+      }, /^None near you\.$/],
+      ['not looked up', () => {
+        nearestZip = () => Response.json({ error: 'Internal server error.' }, { status: 500 });
+        arrive();
+      }, /couldn’t find the ZIP code for your location/],
+    ])('leaves a working ZIP field when it is %s', async (_case, fail, message) => {
+      window.localStorage.setItem('moviecal:showtimes-zip', '66062');
+      lookUp.mockImplementation(async () => Response.json(found));
+      renderList();
+      press('Showtimes');
+      await screen.findByText('AMC Test Town 12');
+      press('Use my current location');
+      fail();
+
+      expect((await screen.findByRole('alert')).textContent).toMatch(message);
+      expect(document.activeElement).toBe(await zipField());
+      await searchFor('38103');
+      await waitFor(() => expect(requests()[1]).toContain('zip=38103'));
+      expect(screen.queryByRole('alert')).toBeNull();
+    });
+
+    it('says so when the browser has no location at all', async () => {
+      vi.stubGlobal('navigator', Object.assign(Object.create(navigator), { geolocation: undefined }));
+      renderList();
+      press('Showtimes');
+      await zipField();
+      press('Use my current location');
+      expect((await screen.findByRole('alert')).textContent).toMatch(/This browser can’t share/);
+    });
+
+    it('gives way to a ZIP code typed meanwhile', async () => {
+      lookUp.mockImplementation(async () => Response.json(found));
+      renderList();
+      press('Showtimes');
+      await zipField();
+      press('Use my current location');
+      await searchFor('66062');
+      await screen.findByText('AMC Test Town 12');
+      arrive();
+      await new Promise((resolve) => setTimeout(resolve, 20));
+
+      expect(requests()).toEqual([expect.stringContaining('zip=66062')]);
+    });
   });
 });
