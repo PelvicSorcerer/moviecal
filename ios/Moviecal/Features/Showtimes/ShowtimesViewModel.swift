@@ -48,6 +48,8 @@ final class ShowtimesViewModel {
     private let savedZip: SavedZipCode
     private let locate: @MainActor () async throws -> CLLocationCoordinate2D
     @ObservationIgnored private var hasBegun = false
+    /// Goes up each time the screen opens again.
+    @ObservationIgnored private var visit = 0
     /// Goes up when a location being read is no longer wanted.
     @ObservationIgnored private var locationRound = 0
 
@@ -82,15 +84,23 @@ final class ShowtimesViewModel {
     /// chose a place meanwhile.
     func begin() async {
         guard !hasBegun else { return }
+        let visit = visit
+        let answer: Result<String?, any Error>
         do {
-            homeZip = try await savedZip.refreshHome(with: apiClient)
-            hasNoHome = homeZip == nil
+            answer = .success(try await savedZip.refreshHome(with: apiClient))
         } catch {
+            answer = .failure(error)
+        }
+        guard !hasBegun, visit == self.visit else { return }
+        hasBegun = true
+        switch answer {
+        case .success(let zip):
+            homeZip = zip
+            hasNoHome = zip == nil
+        case .failure:
             homeZip = savedZip.home
             hasNoHome = false
         }
-        guard !hasBegun else { return }
-        hasBegun = true
         guard search == nil, !isEditingZip, !isLocating else { return }
         guard let zip = homeZip ?? savedZip.value else { return editZip() }
         let first = Search(zip: zip, date: date)
@@ -101,6 +111,7 @@ final class ShowtimesViewModel {
     /// For a screen that opens again. Another place lasted only while it was open.
     func startOver() {
         stopLocating()
+        visit += 1
         hasBegun = false
         isEditingZip = false
         homeError = nil

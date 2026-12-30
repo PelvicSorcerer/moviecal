@@ -69,12 +69,14 @@ final class ShowtimesViewModelTests: XCTestCase {
         return (200, home.map { #"{"zip":"\#($0)"}"# } ?? #"{"zip":null}"#)
     }
 
-    private func makeViewModel(releaseDate: String? = "2026-12-18") -> ShowtimesViewModel {
+    private func makeViewModel(
+        releaseDate: String? = "2026-12-18", token: any AuthTokenProviding = ShowtimesStubTokenProvider()
+    ) -> ShowtimesViewModel {
         ShowtimesViewModel(
             movie: Movie(id: 1, tmdbId: 603, title: "The Matrix", releaseDate: releaseDate, posterPath: nil, overview: nil),
             apiClient: APIClient(
                 environment: APIEnvironment(baseURL: URL(string: "https://api.moviecal.test")!),
-                tokenProvider: ShowtimesStubTokenProvider(),
+                tokenProvider: token,
                 session: MockURLProtocol.makeSession()
             ),
             savedZip: savedZip,
@@ -165,6 +167,21 @@ final class ShowtimesViewModelTests: XCTestCase {
         await viewModel.begin()
         XCTAssertEqual(viewModel.search?.zip, "59001")
         XCTAssertEqual(viewModel.otherHomeZip, "72712")
+    }
+
+    func testAStartFromBeforeTheScreenOpenedAgainIsDropped() async {
+        savedZip.save("38017")
+        homeFails = true
+        let token = HeldToken()
+        let viewModel = makeViewModel(token: token)
+        token.beforeNextRequest = { viewModel.startOver() }
+        await viewModel.begin()
+        XCTAssertNil(viewModel.search)
+
+        home = "72712"
+        homeFails = false
+        await viewModel.begin()
+        XCTAssertEqual(viewModel.search?.zip, "72712")
     }
 
     // MARK: - The current location
@@ -272,6 +289,36 @@ final class ShowtimesViewModelTests: XCTestCase {
         XCTAssertNil(home)
         XCTAssertNil(setting.zip)
         XCTAssertNil(savedZip.home)
+    }
+
+    func testAnOlderCheckDoesNotUndoASavedZipCode() async {
+        let token = HeldToken()
+        let setting = HomeZipSetting(
+            apiClient: APIClient(
+                environment: APIEnvironment(baseURL: URL(string: "https://api.moviecal.test")!),
+                tokenProvider: token,
+                session: MockURLProtocol.makeSession()
+            ),
+            savedZip: savedZip
+        )
+        token.beforeNextRequest = {
+            setting.draft = "38017"
+            _ = await setting.save()
+            // The check's answer is from before the save.
+            self.home = "72712"
+        }
+        await setting.load()
+        XCTAssertEqual(setting.zip, "38017")
+    }
+
+    func testTheSettingOffersNothingUntilTheServerSaidThereIsNoHomeZipCode() async {
+        savedZip.save("38017")
+        homeFails = true
+        let setting = HomeZipSetting(apiClient: api, savedZip: savedZip)
+        await setting.load()
+        setting.edit()
+        XCTAssertNil(setting.offeredZip)
+        XCTAssertEqual(setting.draft, "")
     }
 
     func testTheSettingSaysWhenItCannotCheckOrRemove() async {
@@ -447,6 +494,19 @@ final class ShowtimesViewModelTests: XCTestCase {
 
 struct ShowtimesStubTokenProvider: AuthTokenProviding {
     func currentAccessToken() async throws -> String { "test-access-token" }
+}
+
+@MainActor
+private final class HeldToken: AuthTokenProviding {
+    /// Runs once, before the next request goes out, and holds it until done.
+    var beforeNextRequest: (() async -> Void)?
+
+    func currentAccessToken() async throws -> String {
+        let hook = beforeNextRequest
+        beforeNextRequest = nil
+        await hook?()
+        return "test-access-token"
+    }
 }
 
 /// Answers as iOS would, a moment later. A question is answered with yes.
