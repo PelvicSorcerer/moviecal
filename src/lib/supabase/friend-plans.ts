@@ -2,12 +2,11 @@ import type { PostgrestError, PostgrestSingleResponse } from '@supabase/supabase
 
 import { FriendsError, accessDenied, planNotFound } from '../friends/errors';
 import type { ConfirmedPlanTime, FriendPlansRepository, PlanAnswer, StoredPlan } from '../friends/plan-types';
-import type { TheaterCheck } from '../showtimes/theater-status';
 import { WatchlistDataError, mapWatchlistMovieRow, type WatchlistMovieRow } from '../watchlist';
+import { loadTheaterFacts, type TheaterFacts } from './area-checks';
 import type { Database } from './database';
 import { retryWhenBusy } from './retry-busy';
 import type { ServerSupabaseClient } from './server';
-import { loadTheaterCheck } from './theater-checks';
 import { createSupabaseWatchlistRepository } from './watchlist';
 
 /** One request, so that a plan's parts are all from the same moment. */
@@ -37,11 +36,11 @@ interface PlanRow {
   times: TimeRow[];
 }
 
-function toPlan(row: PlanRow, theaterCheck: TheaterCheck | null): StoredPlan {
+function toPlan(row: PlanRow, theaterFacts: TheaterFacts): StoredPlan {
   return {
     circleId: row.circle_id,
     id: row.id,
-    movie: mapWatchlistMovieRow({ ...row.movie, theater_check: theaterCheck }),
+    movie: mapWatchlistMovieRow({ ...row.movie, ...theaterFacts }),
     people: row.people.map((person) => ({
       answer: person.answer,
       going: person.going,
@@ -138,15 +137,15 @@ export function createSupabaseFriendPlansRepository(clients: {
     async getPlan(planId) {
       const row = await run<unknown>(() => readPlans().eq('id', planId).maybeSingle());
 
-      return row ? toPlan(row as PlanRow, await loadTheaterCheck(adminClient)) : null;
+      return row ? toPlan(row as PlanRow, await loadTheaterFacts(clients)) : null;
     },
 
     async listPlans() {
       const rows = await run<unknown>(() => readPlans().order('created_at', { ascending: false }));
 
-      const theaterCheck = await loadTheaterCheck(adminClient);
+      const theaterFacts = await loadTheaterFacts(clients);
 
-      return (rows as PlanRow[]).map((row) => toPlan(row, theaterCheck));
+      return (rows as PlanRow[]).map((row) => toPlan(row, theaterFacts));
     },
 
     async pick(planId, timeId) {
