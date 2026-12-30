@@ -16,6 +16,8 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 import * as webRoute from '../src/app/api/home-zip/route';
 import * as appRoute from '../src/app/api/v1/home-zip/route';
+import { readStoredAreas, saveAreaCheck, saveRegionList } from '../src/lib/supabase/area-checks';
+import { listHomeZips } from '../src/lib/supabase/home-zips';
 import type { Database } from '../src/lib/supabase/database';
 
 const url = process.env.NEXT_PUBLIC_SUPABASE_URL!;
@@ -245,6 +247,21 @@ describe('home ZIP codes and checks near them — real database', () => {
       }
       expect(await storedCheck()).toEqual([check]);
       expect((await admin.from('region_theaters').select().eq('region', REGION)).data).toEqual([region]);
+    });
+
+    it('come back by region, and home ZIPs without a name', async () => {
+      const area = {
+        area: AREA, checkedAt: '2026-12-31T06:00:00.000Z', showingsOn: '2027-01-02', theaters: null,
+      };
+      const list = { readAt: area.checkedAt, region: REGION, theaters: region.theaters };
+      await saveAreaCheck(admin, area);
+      await saveRegionList(admin, list);
+      await save(ana, '72712');
+      await save(ben, '72712');
+
+      expect(await readStoredAreas(admin, [REGION, '99'])).toEqual({ areas: [area], regions: [list] });
+      expect(await readStoredAreas(admin, ['99'])).toEqual({ areas: [], regions: [] });
+      expect((await listHomeZips(admin)).filter((zip) => zip === '72712')).toEqual(['72712']);
     });
 
     it('replaces a check as a whole, or changes nothing', async () => {

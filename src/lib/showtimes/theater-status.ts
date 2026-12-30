@@ -22,7 +22,7 @@ const PLAYING_IS_FRESH_MS = 8 * 24 * 60 * 60 * 1000;
 const CHECK_DAYS = [1, 4];
 
 /** Whether there has been no check since the latest day one was due. */
-export function isTheaterCheckDue(check: TheaterCheck | null, now: Date): boolean {
+export function isTheaterCheckDue(check: Pick<TheaterCheck, 'checkedAt'> | null, now: Date): boolean {
   const due = new Date(now);
   due.setUTCHours(0, 0, 0, 0);
 
