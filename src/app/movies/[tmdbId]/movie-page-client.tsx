@@ -32,11 +32,19 @@ const NO_STANDING: MovieStanding = { itemIds: {}, watchedAt: null, watchlists: [
 // Side by side on phones when the words fit.
 const ACTION = 'flex-1 basis-auto [overflow-wrap:anywhere] sm:flex-none';
 
+/** For a movie that plays in the US, but wasn't found near the person's home. */
+export interface NotNearHome {
+  /** The day of the check, YYYY-MM-DD in UTC. */
+  checkedOn: string;
+  zip: string;
+}
+
 /** Everything about one movie, and what the visitor can do with it. */
 export function MoviePageClient({
   back,
   friends,
   movie,
+  notNearHome = null,
   showtimesEnabled,
   signInHref,
   standing,
@@ -45,6 +53,8 @@ export function MoviePageClient({
   /** Who else wants to see it, which can come later than the rest. */
   friends?: ReactNode;
   movie: MoviePageDetails & { theaterStatus: TheaterStatus };
+  /** Null also when it plays nearby, or when that isn't known. */
+  notNearHome?: NotNearHome | null;
   showtimesEnabled: boolean;
   signInHref: string;
   /** Null for a visitor who is not signed in. */
@@ -70,6 +80,7 @@ export function MoviePageClient({
   // Showtimes need an account.
   const hasShowtimes = showtimesEnabled && standing !== null && !watchedAt
     && mayHaveShowtimes(movie, today);
+  const farAway = hasShowtimes ? notNearHome : null;
   const listError = lists.errorFor(tmdbId);
 
   function toggleWatched() {
@@ -82,6 +93,18 @@ export function MoviePageClient({
   }
 
   const facts = describeMovie(movie);
+
+  const showtimesButton = (
+    <Button
+      variant={farAway ? 'secondary' : 'primary'}
+      className={farAway ? undefined : ACTION}
+      aria-controls={isShowingTimes ? showtimesId : undefined}
+      aria-expanded={isShowingTimes}
+      onClick={() => setIsShowingTimes(!isShowingTimes)}
+    >
+      {isShowingTimes ? 'Hide showtimes' : farAway ? 'Check showtimes' : 'Showtimes'}
+    </Button>
+  );
 
   return (
     <div className="flex flex-col gap-2">
@@ -101,17 +124,7 @@ export function MoviePageClient({
         <div className="col-span-2 flex min-w-0 flex-col gap-6 sm:col-span-1 sm:col-start-2">
           <div className="flex flex-col gap-4 empty:hidden">
             <div className="flex flex-wrap gap-2 empty:hidden">
-              {hasShowtimes ? (
-                <Button
-                  variant="primary"
-                  className={ACTION}
-                  aria-controls={isShowingTimes ? showtimesId : undefined}
-                  aria-expanded={isShowingTimes}
-                  onClick={() => setIsShowingTimes(!isShowingTimes)}
-                >
-                  {isShowingTimes ? 'Hide showtimes' : 'Showtimes'}
-                </Button>
-              ) : null}
+              {hasShowtimes && !farAway ? showtimesButton : null}
               {watchedAt ? (
                 <RateOnLetterboxdLink movie={movie} variant="primary" className={ACTION} />
               ) : null}
@@ -129,7 +142,7 @@ export function MoviePageClient({
                   movie={movie}
                   onChoosingChange={setIsChoosing}
                   removeLabel={`Remove from ${editable[0].name}`}
-                  variant={isOnAList || hasShowtimes ? 'secondary' : 'primary'}
+                  variant={isOnAList || (hasShowtimes && !farAway) ? 'secondary' : 'primary'}
                   watchlists={editable}
                 />
               ) : null}
@@ -153,6 +166,19 @@ export function MoviePageClient({
               <Alert role="note">
                 We could not load your watchlists, so you cannot see or change them here right now.
               </Alert>
+            ) : null}
+            {farAway ? (
+              <Card className="flex flex-col items-start gap-3 text-sm">
+                <div>
+                  <p className="font-semibold text-ink">No showtimes found near {farAway.zip}</p>
+                  <p className="mt-1 text-muted">
+                    {/* The day in UTC can be ahead of the visitor's. */}
+                    Last checked {farAway.checkedOn < today ? formatReleaseDate(farAway.checkedOn) : 'today'}.
+                    {' '}It is playing elsewhere in the US.
+                  </p>
+                </div>
+                {showtimesButton}
+              </Card>
             ) : null}
             {hasShowtimes && isShowingTimes ? (
               <div className="text-sm text-muted">

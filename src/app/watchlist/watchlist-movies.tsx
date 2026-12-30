@@ -143,7 +143,7 @@ export function WatchlistMovies({
   listHref: string;
   /** Leave out when the person cannot change the list. */
   onRemove?(item: WatchlistItem): void;
-  /** Offers showtimes for movies that may have them. */
+  /** Offers showtimes for movies that may have them near the person's home ZIP code. */
   showtimesEnabled?: boolean;
   watched: WatchedMoviesState;
 }) {
@@ -180,7 +180,9 @@ export function WatchlistMovies({
           const error = watched.errorFor(item);
           const removing = isRemoving(item);
           const hasShowtimes = showtimesEnabled && !watchedAt
-            && mayHaveShowtimes(item.movie, today);
+            && mayHaveShowtimes(item.movie, today)
+            // Its page still leads to a lookup.
+            && item.movie.nearHome?.status !== 'no';
           const showtimesOpen = hasShowtimes && showtimesItemId === item.id;
 
           return (

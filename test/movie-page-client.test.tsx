@@ -45,15 +45,19 @@ const newMovie: PageMovie = {
 };
 const streamingMovie = { ...newMovie, showtimesDates: null };
 
+const playingElsewhere: PageMovie = { ...newMovie, theaterStatus: 'playing' };
+
 function show(
   standing: Partial<MovieStanding> | 'unavailable' | null,
   movie: PageMovie = oldMovie,
   showtimesEnabled = true,
+  notNearHome: Parameters<typeof MoviePageClient>[0]['notNearHome'] = undefined,
 ) {
   render(
     <MoviePageClient
       back={{ href: '/search?q=matrix', label: 'Search' }}
       movie={movie}
+      notNearHome={notNearHome}
       showtimesEnabled={showtimesEnabled}
       signInHref="/sign-in?next=%2Fmovies%2F603"
       standing={standing && standing !== 'unavailable'
@@ -133,6 +137,47 @@ describe('the main button', () => {
     expect(screen.queryByRole('button', { name: 'Showtimes' })).toBeNull();
     expect(screen.queryByRole('link', { name: /^Letterboxd/ })).toBeNull();
     expect(screen.getByText('Dec 23, 2026')).toBeTruthy();
+  });
+});
+
+describe('a movie that isn’t playing near home', () => {
+  const notNearHome = { checkedOn: '2020-12-28', zip: '72712' };
+
+  it('says so, and leads to a lookup in one tap', async () => {
+    show({}, playingElsewhere, true, notNearHome);
+
+    expect(screen.getByText('No showtimes found near 72712')).toBeTruthy();
+    expect(screen.getByText('Last checked Dec 28, 2020. It is playing elsewhere in the US.')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Showtimes' })).toBeNull();
+    expect(primary()).toEqual(['Add to a list']);
+    expect(fetch).not.toHaveBeenCalled();
+
+    vi.mocked(fetch).mockImplementation(async (url) => Response.json(
+      url === '/api/home-zip' ? { zip: '72712' } : { sources: [{ source: 'amc', status: 'ok', theaters: [] }] },
+    ));
+    const check = button('Check showtimes');
+    check.focus();
+    fireEvent.click(check);
+    expect(await screen.findByRole('button', { name: 'Use another ZIP' })).toBeTruthy();
+    expect(button('Use my current location')).toBeTruthy();
+    expect(document.activeElement).toBe(button('Hide showtimes'));
+  });
+
+  it('never names a day ahead of the visitor’s', () => {
+    show({}, playingElsewhere, true, { ...notNearHome, checkedOn: '2999-01-01' });
+    expect(screen.getByText('Last checked today. It is playing elsewhere in the US.')).toBeTruthy();
+  });
+
+  it.each<[string, Parameters<typeof show>]>([
+    ['once it is watched', [
+      { itemIds: { mine: 'a' }, watchedAt: WATCHED_AT }, playingElsewhere, true, notNearHome,
+    ]],
+    ['without a showtimes source', [{}, playingElsewhere, false, notNearHome]],
+    ['when it isn’t known', [{}, playingElsewhere, true, null]],
+  ])('says nothing %s', (_case, args) => {
+    show(...args);
+    expect(screen.queryByText(/No showtimes found/)).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Check showtimes' })).toBeNull();
   });
 });
 

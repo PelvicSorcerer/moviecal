@@ -8,7 +8,7 @@ export interface WatchlistMovie {
   id: number;
   /** Left out when the stored details have no IMDb id. */
   imdbId?: string;
-  /** For the signed-in person alone. Every server answer has it; only browser tests' movies don't. */
+  /** For the signed-in person alone. Every server answer has it; only the movies browser tests save don't. */
   nearHome?: NearHome;
   overview: string | null;
   posterPath: string | null;

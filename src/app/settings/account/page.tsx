@@ -96,7 +96,14 @@ export default async function AccountPage({
       <Card
         as="section"
         title="Showtimes"
-        description="Showtimes starts from your home ZIP. It’s saved with your account, and other people can’t see it."
+        description={(
+          <>
+            Showtimes starts from your home ZIP, and your lists offer it only for movies playing near
+            there. After you save a new ZIP, your lists usually catch up within a minute, but it can take
+            until the next morning or longer. Your home ZIP is saved with your account, and other people
+            can’t see it.
+          </>
+        )}
       >
         <HomeZip />
       </Card>

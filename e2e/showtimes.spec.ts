@@ -1,3 +1,6 @@
+import {
+  createE2EWatchlistItem, E2E_PERSONAL_WATCHLIST_ID, E2E_WATCHLIST_COOKIE, serializeE2EWatchlistItems,
+} from '../src/lib/e2e/fixtures';
 import { expect, test } from './test-fixtures';
 
 test('a movie in theaters shows nearby times that link to booking', async ({
@@ -103,4 +106,64 @@ test('a home ZIP is where showtimes start, and looking elsewhere is one tap away
   await expect(page.getByText('Your home ZIP was removed.')).toBeVisible();
   await openShowtimes();
   await expect(page.getByLabel('ZIP code')).toBeVisible();
+});
+
+test('with a home ZIP, a movie playing only elsewhere is looked up from its page', async ({
+  baseURL,
+  context,
+  page,
+  seedAuthenticatedSession,
+}) => {
+  const playing = (tmdbId: number, status: 'yes' | 'no') => {
+    const item = createE2EWatchlistItem(tmdbId);
+
+    return {
+      ...item,
+      movie: {
+        ...item.movie, nearHome: { checkedOn: '2010-07-19', status }, theaterStatus: 'playing' as const,
+      },
+    };
+  };
+  await page.setViewportSize({ width: 375, height: 800 });
+  await seedAuthenticatedSession();
+  await context.addCookies([{
+    name: E2E_WATCHLIST_COOKIE,
+    value: serializeE2EWatchlistItems({
+      [E2E_PERSONAL_WATCHLIST_ID]: [playing(27205, 'yes'), playing(603, 'no')],
+    }),
+    url: baseURL!,
+  }]);
+  await page.clock.setFixedTime(new Date('2010-07-20T18:00:00Z'));
+  const showtimes = page.getByRole('button', { name: 'Showtimes' });
+
+  // Without a home ZIP code, both are offered.
+  await page.goto('/watchlist/e2e-personal-watchlist');
+  await expect(showtimes).toHaveCount(2);
+
+  await page.goto('/settings/account');
+  await page.getByLabel('Home ZIP code').fill('72712');
+  await page.getByRole('button', { name: 'Save' }).click();
+  await expect(page.getByText('72712 is your home ZIP.')).toBeVisible();
+
+  await page.goto('/watchlist/e2e-personal-watchlist');
+  await expect(showtimes).toHaveCount(1);
+  await expect(page.getByRole('listitem').filter({ has: showtimes })).toContainText('Inception');
+  await expect(page.getByText('Left theaters')).toHaveCount(0);
+
+  await page.getByRole('link', { name: 'The Matrix' }).click();
+  await expect(page.getByText('No showtimes found near 72712')).toBeVisible();
+  await expect(page.getByText('Last checked Jul 19, 2010. It is playing elsewhere in the US.')).toBeVisible();
+  await page.getByRole('button', { name: 'Check showtimes' }).click();
+  await expect(page.getByText('Near 72712, your home ZIP')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Use my current location' })).toBeVisible();
+  await page.getByRole('button', { name: 'Use another ZIP' }).click();
+  await page.getByLabel('ZIP code').fill('66062');
+  await page.getByRole('button', { name: 'Find theaters' }).click();
+  await expect(page.getByRole('heading', { name: 'AMC Test Town 12' })).toBeVisible();
+
+  await page.goto('/settings/account');
+  await page.getByRole('button', { name: 'Remove home ZIP' }).click();
+  await expect(page.getByText('Your home ZIP was removed.')).toBeVisible();
+  await page.goto('/watchlist/e2e-personal-watchlist');
+  await expect(showtimes).toHaveCount(2);
 });

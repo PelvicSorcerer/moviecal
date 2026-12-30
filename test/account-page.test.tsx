@@ -7,7 +7,14 @@ import AccountDeletedPage from '../src/app/account-deleted/page';
 import AccountPage from '../src/app/settings/account/page';
 import type { AccountDeletionPreview } from '../src/lib/auth/account-deletion';
 
-const mocks = vi.hoisted(() => ({ getAccountDeletionPreview: vi.fn(), getOptionalUser: vi.fn() }));
+const mocks = vi.hoisted(() => ({
+  getAccountDeletionPreview: vi.fn(), getOptionalUser: vi.fn(), refresh: vi.fn(),
+}));
+
+vi.mock('next/navigation', async (importOriginal) => ({
+  ...await importOriginal<typeof import('next/navigation')>(),
+  useRouter: () => ({ refresh: mocks.refresh }),
+}));
 
 vi.mock('next/headers', () => ({ cookies: async () => ({ get: () => undefined }) }));
 vi.mock('../src/lib/auth/account-deletion', () => ({
@@ -42,6 +49,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
+  mocks.refresh.mockClear();
   window.localStorage.clear();
   vi.unstubAllGlobals();
 });
@@ -77,6 +85,8 @@ describe('home ZIP on the account page', () => {
     press('Remove home ZIP');
     expect(await screen.findByText('Your home ZIP was removed.')).toBeTruthy();
     expect(changes()).toEqual([['DELETE', '/api/home-zip', undefined]]);
+    // So that going back to a list shows its labels without the ZIP code.
+    expect(mocks.refresh).toHaveBeenCalledTimes(1);
     expect((await field()).value).toBe('');
     expect(document.activeElement).toBe(await field());
   });
