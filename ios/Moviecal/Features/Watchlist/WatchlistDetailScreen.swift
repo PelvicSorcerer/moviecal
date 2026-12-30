@@ -502,9 +502,15 @@ struct WatchlistDetailContentView: View {
         let shownItems = detail.items.shown(show, recent: recentChanges)
         // Watched keeps its own order, most recently watched first.
         let arranges = show == .toWatch && !shownItems.isEmpty
-        let (items, leftTheaters, notPlaced) = arranges
+        let groups = arranges
             ? arrangement.groups(of: shownItems, today: today)
-            : (current: shownItems, leftTheaters: [], notPlaced: [])
+            : WatchlistArrangement.Groups(current: shownItems)
+        // The groups at the end, each under its own heading.
+        let sections = [
+            ("No showtimes found nearby", groups.elsewhere),
+            ("Left theaters", groups.leftTheaters),
+            ("Not placed yet", groups.notPlaced),
+        ].filter { !$0.1.isEmpty }
         let offersTonight = show == .toWatch && tonight?.isOffer == true
         // Movies move only while all of them are on screen.
         let movingOrder = arranges && arrangement.filter == .all ? arrangement.sort.order : nil
@@ -533,23 +539,16 @@ struct WatchlistDetailContentView: View {
                         onTonight: offersTonight ? { onTonight(detail.watchlist) } : nil
                     )
                 }
-                ForEach(items) { item in
+                ForEach(groups.current) { item in
                     row(item, canEdit: detail.watchlist.canEdit, orderRows: orderRows)
                 }
-                if arranges && items.isEmpty && leftTheaters.isEmpty && notPlaced.isEmpty {
+                if arranges && groups.current.isEmpty && sections.isEmpty {
                     ArrangementEmptyRow { onArrange(WatchlistArrangement(sort: arrangement.sort)) }
                 }
             }
-            if !leftTheaters.isEmpty {
-                Section("Left theaters") {
-                    ForEach(leftTheaters) { item in
-                        row(item, canEdit: detail.watchlist.canEdit, orderRows: orderRows)
-                    }
-                }
-            }
-            if !notPlaced.isEmpty {
-                Section("Not placed yet") {
-                    ForEach(notPlaced) { item in
+            ForEach(sections, id: \.0) { heading, items in
+                Section(heading) {
+                    ForEach(items) { item in
                         row(item, canEdit: detail.watchlist.canEdit, orderRows: orderRows)
                     }
                 }

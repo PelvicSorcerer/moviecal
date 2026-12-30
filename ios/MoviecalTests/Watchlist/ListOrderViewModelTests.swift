@@ -19,6 +19,8 @@ final class ListOrderViewModelTests: XCTestCase {
         var release = "null"
         var placedAt = "2026-06-20T00:00:00.000Z"
         var roughly = false
+        /// Whether it plays near this person's home.
+        var near = "unknown"
     }
 
     /// Oldest addition first.
@@ -27,6 +29,7 @@ final class ListOrderViewModelTests: XCTestCase {
     /// The owner's choice. Nil for a reply saved before there was one.
     var onlyOwnerCanChange: Bool?
     var role = "editor"
+    private var listKind = "shared"
     /// Nil for a server that doesn't know these orders.
     var canChangeOwn: Bool?
     private var everyonesOrder = "null"
@@ -104,7 +107,7 @@ final class ListOrderViewModelTests: XCTestCase {
             return #"{"id":"\#(movie.id)","addedAt":"2026-06-1\#(index)T05:00:00.000Z","watchedAt":\#(movie.watched ? #""2026-06-20T00:00:00.000Z""# : "null")"#
                 + (knowsOrders ? #","listPlace":\#(json(movie.position))"# : "")
                 + (canChangeOwn == nil ? "" : #","ownPlace":\#(json(movie.ownPosition)),"everyonesPlace":\#(movie.everyones.map(String.init) ?? "null")"#)
-                + #","movie":{"id":1,"tmdbId":603,"title":"\#(movie.id)","releaseDate":\#(movie.release),"posterPath":null,"overview":null}}"#
+                + #","movie":{"id":1,"tmdbId":603,"title":"\#(movie.id)","releaseDate":\#(movie.release),"posterPath":null,"overview":null,"nearHome":{"status":"\#(movie.near)","checkedOn":null}}}"#
         }.joined(separator: ",")
         let isArranged = movies.contains { $0.position != nil }
         let choice = onlyOwnerCanChange.map { #","onlyOwnerCanChange":\#($0)"# } ?? ""
@@ -113,7 +116,7 @@ final class ListOrderViewModelTests: XCTestCase {
         let others = canChangeOwn.map {
             #","ownOrder":{"arranged":\#(isOwnArranged),"canChange":\#($0)},"everyonesOrder":\#(everyonesOrder)"#
         } ?? ""
-        return #"{"watchlist":{"id":"s1","kind":"shared","name":"Movie Night","ownerUserId":"u2","role":"\#(role)","canEdit":true},"items":[\#(items)],"page":{"limit":50,"nextCursor":null}\#(order)\#(others)}"#
+        return #"{"watchlist":{"id":"s1","kind":"\#(listKind)","name":"Movie Night","ownerUserId":"u2","role":"\#(role)","canEdit":true},"items":[\#(items)],"page":{"limit":50,"nextCursor":null}\#(order)\#(others)}"#
     }
 
     func opened(_ movies: [Movie]) async -> WatchlistDetailViewModel {
@@ -340,6 +343,30 @@ final class ListOrderViewModelTests: XCTestCase {
 
         XCTAssertEqual(requests, [#"POST /order {"itemIds":["c","w","a"]}"#])
         XCTAssertEqual(order(viewModel), "ca|")
+    }
+
+    /// Everyone on a shared list sees its order, so one person's home stays out of it.
+    func testStartWithAllGoesByHomeExceptInTheOrderOfASharedList() async {
+        canChangeOwn = true
+        let cases: [(kind: String, order: ListOrderKind, request: String)] = [
+            ("shared", .list, #"POST /order {"itemIds":["a","b"]}"#),
+            ("shared", .own, #"POST /own-order {"itemIds":["b","a"]}"#),
+            ("personal", .list, #"POST /order {"itemIds":["b","a"]}"#),
+        ]
+        for (kind, order, request) in cases {
+            listKind = kind
+            requests = []
+            let viewModel = await opened([
+                Movie(id: "a", release: #""1988-11-22""#, near: "no"),
+                Movie(id: "b", release: #""1999-03-31""#, near: "yes"),
+            ])
+            viewModel.startArranging(order)
+
+            viewModel.placeAllSoonestFirst(today: "2026-06-20")
+            await viewModel.orderTask?.value
+
+            XCTAssertEqual(requests, [request], "\(kind) \(order)")
+        }
     }
 
     func testAWatchedMovieComesBackToItsPlace() async {

@@ -72,30 +72,47 @@ struct WatchlistArrangement: Equatable {
     }
 
     /// The items to show, in order. `today` comes from `day(_:timeZone:)`.
-    func apply(to items: [WatchlistItem], today: String) -> [WatchlistItem] {
-        let groups = groups(of: items, today: today)
-        return groups.current + groups.leftTheaters + groups.notPlaced
+    /// `byHome` is false for an order that others see too: what plays near this
+    /// person's home stays out of it.
+    func apply(to items: [WatchlistItem], today: String, byHome: Bool = true) -> [WatchlistItem] {
+        let groups = groups(of: items, today: today, byHome: byHome)
+        return groups.current + groups.elsewhere + groups.leftTheaters + groups.notPlaced
     }
 
-    /// The items to show, in order. "Soonest first" puts the movies that have left
-    /// theaters in their own group below the rest, most recent first. The
-    /// list's own order does the same with the movies nobody has placed. The other
-    /// orders keep every movie in `current`.
-    func groups(
-        of items: [WatchlistItem], today: String
-    ) -> (current: [WatchlistItem], leftTheaters: [WatchlistItem], notPlaced: [WatchlistItem]) {
+    /// The parts of the list, top to bottom. Every order fills `current`.
+    struct Groups: Equatable {
+        var current: [WatchlistItem] = []
+        /// Out, but not found near this person's home.
+        var elsewhere: [WatchlistItem] = []
+        var leftTheaters: [WatchlistItem] = []
+        var notPlaced: [WatchlistItem] = []
+    }
+
+    /// The items to show, in order. "Soonest first" ends with the movies not found
+    /// near home and then the ones that have left theaters, each most recent first.
+    /// The orders people make end with the movies nobody has placed.
+    func groups(of items: [WatchlistItem], today: String, byHome: Bool = true) -> Groups {
         let shown = items.filter { matches($0, today: today) }
         if let order = sort.order {
             let rows = ListOrderRows(shown, in: order)
-            return (rows.placed, [], rows.waiting)
+            return Groups(current: rows.placed, notPlaced: rows.waiting)
         }
-        guard sort == .releaseSoonest else { return (shown.sorted(by: isOrderedBefore), [], []) }
+        guard sort == .releaseSoonest else { return Groups(current: shown.sorted(by: isOrderedBefore)) }
         let latestFirst = WatchlistArrangement(sort: .releaseLatest)
-        return (
-            shown.filter { !$0.movie.hasLeftTheaters }.sorted(by: isOrderedBefore),
-            shown.filter { $0.movie.hasLeftTheaters }.sorted(by: latestFirst.isOrderedBefore),
-            []
-        )
+        var groups = Groups()
+        for item in shown {
+            if item.movie.hasLeftTheaters {
+                groups.leftTheaters.append(item)
+            } else if byHome && item.movie.isOutButNotNearHome(on: today) {
+                groups.elsewhere.append(item)
+            } else {
+                groups.current.append(item)
+            }
+        }
+        groups.current.sort(by: isOrderedBefore)
+        groups.elsewhere.sort(by: latestFirst.isOrderedBefore)
+        groups.leftTheaters.sort(by: latestFirst.isOrderedBefore)
+        return groups
     }
 
     private func matches(_ item: WatchlistItem, today: String) -> Bool {
@@ -157,5 +174,12 @@ struct WatchlistArrangement: Equatable {
 extension Movie {
     var knownReleaseDate: String? {
         releaseDate?.isEmpty == false ? releaseDate : nil
+    }
+
+    /// One that isn't out yet can have a "no" too, with tickets on sale elsewhere,
+    /// and stays with what is coming.
+    fileprivate func isOutButNotNearHome(on today: String) -> Bool {
+        guard nearHome?.status == .no, let knownReleaseDate else { return false }
+        return knownReleaseDate <= today
     }
 }

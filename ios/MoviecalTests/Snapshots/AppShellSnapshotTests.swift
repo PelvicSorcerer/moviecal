@@ -549,13 +549,17 @@ final class AppShellSnapshotTests: XCTestCase {
     }
 
     func testWatchlistSortAndFilterSnapshots() {
-        func movie(_ id: String, _ title: String, _ releaseDate: String?) -> WatchlistItem {
+        func movie(
+            _ id: String, _ title: String, _ releaseDate: String?, near: NearHome.Status? = nil
+        ) -> WatchlistItem {
             WatchlistItem(
                 id: id,
                 addedAt: "2026-06-13T05:00:00.000Z",
                 movie: Movie(id: 1, tmdbId: 1, title: title, releaseDate: releaseDate, posterPath: nil, overview: nil,
                              showtimesDates: ShowtimesFixtures.dates(releaseDate),
-                             theaterStatus: ShowtimesFixtures.status(releaseDate, today: "2026-06-20"))
+                             theaterStatus: near == nil
+                                 ? ShowtimesFixtures.status(releaseDate, today: "2026-06-20") : .playing,
+                             nearHome: near.map { NearHome(status: $0, checkedOn: "2026-06-19") })
             )
         }
         let items = [
@@ -580,6 +584,15 @@ final class AppShellSnapshotTests: XCTestCase {
         let soonest = WatchlistArrangement(sort: .releaseSoonest)
         assertSnapshot(of: list(items, soonest), named: "Watchlist-SoonestFirst")
         assertSnapshot(of: list([items[0]], soonest), named: "Watchlist-AllLeftTheaters")
+        let elsewhere = [
+            movie("i5", "Scrooged", "1988-11-22", near: .no),
+            movie("i6", "The Holdovers", "2023-10-27", near: .no),
+        ]
+        let nearby = movie("i7", "Playing Nearby", "2026-06-12", near: .yes)
+        assertSnapshot(of: list(items + elsewhere + [nearby], soonest), named: "Watchlist-NotFoundNearby")
+        assertSnapshot(
+            of: list(elsewhere, WatchlistArrangement(filter: .released)), named: "Watchlist-OnlyNotFoundNearby"
+        )
         assertSnapshot(of: list([items[0]], WatchlistArrangement(filter: .upcoming)), named: "Watchlist-FilterEmpty")
         assertSnapshot(
             of: list([items[0]], WatchlistArrangement(filter: .upcoming)).dynamicTypeSize(.accessibility3),
