@@ -4,7 +4,7 @@ import Foundation
 /// last gave it, and the one last searched. `AuthStore` clears both at sign-out.
 struct SavedZipCode {
     private static let key = "showtimes-zip"
-    private static let homeKey = "showtimes-home-zip"
+    static let homeKey = "showtimes-home-zip"
     private static let signOutsKey = "showtimes-zip-sign-outs"
     private let defaults: UserDefaults
 

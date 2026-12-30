@@ -47,6 +47,28 @@ extension AppShellSnapshotTests {
         }
     }
 
+    /// Two movies playing in the US, the second not near the person's home.
+    private var nearHomeRows: some View {
+        func item(_ id: Int, _ title: String, _ near: NearHome.Status) -> WatchlistItem {
+            WatchlistItem(
+                id: "\(id)", addedAt: "2026-12-0\(9 - id)T05:00:00.000Z",
+                movie: Movie(
+                    id: id, tmdbId: id, title: title, releaseDate: "2026-12-18", posterPath: nil, overview: nil,
+                    theaterStatus: .playing, nearHome: NearHome(status: near, checkedOn: "2026-12-24")
+                )
+            )
+        }
+        let items = [item(1, "Dune: Part Three", .yes), item(2, "Ray Gunn", .no)]
+        return NavigationStack {
+            WatchlistDetailContentView(
+                state: .loaded(WatchlistDetail(watchlist: rowLists[0], items: items)), onRetry: {},
+                arrangement: WatchlistArrangement(sort: .addedNewest), today: "2026-12-26"
+            )
+            .navigationTitle("My Watchlist")
+            .navigationBarTitleDisplayMode(.inline)
+        }
+    }
+
     private var searchRows: some View {
         func result(_ id: Int, _ title: String, _ releaseDate: String) -> MovieSearchResult {
             MovieSearchResult(
@@ -82,6 +104,10 @@ extension AppShellSnapshotTests {
             named: "Rows-List-LargeText",
             size: CGSize(width: 390, height: 2000)
         )
+    }
+
+    func testListRowNotNearHomeSnapshot() {
+        assertSnapshot(of: nearHomeRows, named: "Rows-List-NotNearHome")
     }
 
     func testSearchRowSnapshots() {

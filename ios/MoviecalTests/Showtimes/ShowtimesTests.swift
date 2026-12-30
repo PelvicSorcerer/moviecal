@@ -45,6 +45,27 @@ final class ShowtimesTests: XCTestCase {
         XCTAssertFalse(rayGunn(nil).mayHaveShowtimes(on: "2026-12-04"), "Only streaming")
     }
 
+    func testAListLeavesOutOnlyWhatWasNotFoundNearHome() {
+        let now = ShowtimesDates(from: "2026-11-04", until: "2027-03-04")
+        func movie(_ status: TheaterStatus, _ near: NearHome.Status?) -> Movie {
+            Movie(
+                id: 1, tmdbId: 1, title: "M", releaseDate: "2026-12-04", posterPath: nil, overview: nil,
+                showtimesDates: now, theaterStatus: status,
+                nearHome: near.map { NearHome(status: $0, checkedOn: nil) }
+            )
+        }
+        for near in [NearHome.Status.yes, .unknown, nil] {
+            XCTAssertTrue(movie(.playing, near).offersShowtimesOnLists(on: "2026-12-26"))
+            XCTAssertTrue(movie(.unknown, near).offersShowtimesOnLists(on: "2026-12-26"))
+            XCTAssertFalse(movie(.left, near).offersShowtimesOnLists(on: "2026-12-26"))
+        }
+        let away = movie(.playing, .no)
+        XCTAssertFalse(away.offersShowtimesOnLists(on: "2026-12-26"))
+        XCTAssertTrue(away.mayHaveShowtimes(on: "2026-12-26"), "Its page, plans and Siri still look")
+        XCTAssertTrue(away.isInTheaters(on: "2026-12-26"))
+        XCTAssertFalse(away.hasLeftTheaters)
+    }
+
     func testZipCodeIsFiveDigits() {
         XCTAssertTrue(ShowtimesRules.isZipCode("02134"))
         for zip in ["", "3801", "380177", "38o17", "38017-1234", "٣٨٠١٧"] {

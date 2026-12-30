@@ -350,6 +350,7 @@ struct WatchlistDetailScreen: View {
                 await viewModel.load()
             }
         }
+        .onHomeZipChange { await viewModel.load() }
         .task(id: siriRequest) { await openHelpForSiri() }
         // Also on the way back from the vote.
         .task(id: scenePhase) {
@@ -593,7 +594,7 @@ struct WatchlistDetailContentView: View {
     private func movieRow(_ item: WatchlistItem, canEdit: Bool, orderRows: ListOrderRows?) -> some View {
         // Any list the person can see can be marked, since marks are their own.
         let hasShowtimes = item.watchedAt == nil
-            && item.movie.mayHaveShowtimes(on: today)
+            && item.movie.offersShowtimesOnLists(on: today)
         let row = WatchlistMovieRow(
             movie: item.movie,
             isWatched: item.watchedAt != nil,

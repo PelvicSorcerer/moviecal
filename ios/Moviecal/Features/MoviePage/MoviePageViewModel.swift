@@ -28,6 +28,13 @@ final class MoviePageViewModel {
         case rateOnLetterboxd
     }
 
+    /// For a movie that plays in the US, but wasn't found near the person's home.
+    struct NotNearHome: Equatable {
+        let zip: String
+        /// "Dec 29, 2026" or "today".
+        let checked: String
+    }
+
     private(set) var details: MovieDetails?
     /// The lists the person can change. Nil until loaded.
     private(set) var editableLists: [WatchlistSummary]?
@@ -43,10 +50,13 @@ final class MoviePageViewModel {
     private(set) var isSavingWatched = false
     private(set) var errorMessage: String?
 
+    /// The home ZIP code, as last known here.
+    private var homeZip: String?
     private let known: Movie
     private let today: String
     private let apiClient: APIClient
     private let siriDonations: SiriAddDonations
+    private let savedZip: SavedZipCode
     /// Lets the screen behind the page catch up with a change.
     private let onChange: () async -> Void
     private var latestLoad = 0
@@ -55,6 +65,7 @@ final class MoviePageViewModel {
         opening: MovieOpening,
         apiClient: APIClient,
         siriDonations: SiriAddDonations = SiriAddDonations(),
+        savedZip: SavedZipCode = SavedZipCode(),
         today: String = WatchlistArrangement.day(),
         onChange: @escaping () async -> Void = {}
     ) {
@@ -63,6 +74,8 @@ final class MoviePageViewModel {
         watched = opening.watched
         self.apiClient = apiClient
         self.siriDonations = siriDonations
+        self.savedZip = savedZip
+        homeZip = savedZip.home
         self.today = today
         self.onChange = onChange
     }
@@ -79,15 +92,31 @@ final class MoviePageViewModel {
     /// Nil while it isn't known which one fits, or when none does.
     var mainAction: MainAction? {
         guard let placements else { return nil }
-        let inTheaters = movie.mayHaveShowtimes(on: today)
+        let leadsToShowtimes = offersShowtimes && notNearHome == nil
         if placements.isEmpty {
-            if inTheaters { return .showtimes }
+            if leadsToShowtimes { return .showtimes }
             // Search doesn't say whether it has showtimes, so the button waits.
             return details == nil && !loadFailed ? nil : .addToList
         }
         guard case .known(let watchedAt) = watched else { return nil }
         if watchedAt != nil { return .rateOnLetterboxd }
-        return inTheaters ? .showtimes : nil
+        return leadsToShowtimes ? .showtimes : nil
+    }
+
+    /// Then the page says so, and offers to look anyway. Without the ZIP code to
+    /// name, it is as when nothing is known.
+    var notNearHome: NotNearHome? {
+        guard offersShowtimes, let nearHome = movie.nearHome, nearHome.status == .no,
+              let day = nearHome.checkedOn, let homeZip
+        else { return nil }
+        // The day in UTC can be ahead of the person's.
+        return NotNearHome(zip: homeZip, checked: day < today ? Movie.formattedReleaseDate(day) : "today")
+    }
+
+    /// Not for a movie the person has watched, or before that is known.
+    private var offersShowtimes: Bool {
+        guard let placements, movie.mayHaveShowtimes(on: today) else { return false }
+        return placements.isEmpty || watched == .known(at: nil)
     }
 
     /// A failed reload keeps what is already on the page.
@@ -120,6 +149,12 @@ final class MoviePageViewModel {
             }
         }
         loadFailed = details == nil || editableLists == nil
+
+        // It may have changed on the website.
+        if movie.nearHome?.status == .no {
+            let zip = (try? await savedZip.refreshHome(with: apiClient)) ?? savedZip.home
+            if load == latestLoad, !Task.isCancelled { homeZip = zip }
+        }
     }
 
     /// Adds the movie to `list` or takes it off, changing no other list.

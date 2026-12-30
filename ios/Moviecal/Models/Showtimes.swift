@@ -238,25 +238,53 @@ public enum TheaterStatus: String, Codable, Hashable, Sendable {
     }
 }
 
+/// Whether a movie plays within 30 miles of the person's home ZIP code, from the
+/// server's last check there.
+public struct NearHome: Codable, Hashable, Sendable {
+    public enum Status: String, Codable, Hashable, Sendable {
+        case yes
+        /// Not found on the one day that was read. It is playing elsewhere in the US.
+        case no
+        /// There is no home ZIP code, or no usable check. `TheaterStatus` alone decides.
+        case unknown
+
+        /// A value this version doesn't know counts as `unknown`.
+        public init(from decoder: any Decoder) throws {
+            self = Self(rawValue: try decoder.singleValueContainer().decode(String.self)) ?? .unknown
+        }
+    }
+
+    public let status: Status
+    /// The day of the check in UTC, `yyyy-MM-dd`. Nil while it is `unknown`.
+    public let checkedOn: String?
+}
+
 /// What the server says about a movie's time in theaters.
 protocol TheaterRun {
     var releaseDate: String? { get }
     var showtimesDates: ShowtimesDates? { get }
     var theaterStatus: TheaterStatus? { get }
+    var nearHome: NearHome? { get }
 }
 
 extension Movie: TheaterRun {}
 extension MovieDetails: TheaterRun {}
 
 extension TheaterRun {
-    /// Whether to offer showtimes. The server looks up any movie it is asked
-    /// about, and one source has a small weekly limit.
+    /// Whether it may have showtimes anywhere in the US. The server looks up any
+    /// movie it is asked about, and one source has a small weekly limit.
     func mayHaveShowtimes(on today: String) -> Bool {
         switch theaterStatus ?? .unknown {
         case .playing: true
         case .upcoming, .left: false
         case .unknown: showtimesDates?.contains(today) == true
         }
+    }
+
+    /// Whether a list offers showtimes. The page of a movie left out here still
+    /// leads to them.
+    func offersShowtimesOnLists(on today: String) -> Bool {
+        mayHaveShowtimes(on: today) && nearHome?.status != .no
     }
 
     /// Whether it is out and has showtimes. Tickets on sale early don't count.

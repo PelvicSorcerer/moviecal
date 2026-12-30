@@ -98,14 +98,15 @@ final class SiriMoreActionsTests: XCTestCase {
 
     /// Every movie has a wide run, unless it is only streaming.
     private func stubDetails(
-        _ movies: [(id: Int, date: String)], streaming: Set<Int> = [], status: TheaterStatus = .unknown
+        _ movies: [(id: Int, date: String)], streaming: Set<Int> = [], status: TheaterStatus = .unknown,
+        nearHome: String = "unknown"
     ) {
         for (id, date) in movies {
             let dates = streaming.contains(id) ? nil : ShowtimesFixtures.dates(date)
             let field = dates.map { #"{"from":"\#($0.from)","until":"\#($0.until)"}"# } ?? "null"
             replies["GET movies/\(id)"] = (200, """
             {"movie":{"title":"M","releaseDate":"\(date)","showtimesDates":\(field),
-            "theaterStatus":"\(status.rawValue)","genres":[],"directors":[],"cast":[]},
+            "theaterStatus":"\(status.rawValue)","nearHome":{"status":"\(nearHome)","checkedOn":null},"genres":[],"directors":[],"cast":[]},
             "lists":[],"watchedAt":null}
             """)
         }
@@ -386,6 +387,21 @@ final class SiriMoreActionsTests: XCTestCase {
         for said in ["Memphis", "381", ""] {
             await assertThrows(.badZipCode) { try await self.showtimes.requireReady(near: said) }
         }
+    }
+
+    /// The person asked for it by name, so it is looked up even so.
+    func testAMovieNotFoundNearHomeIsStillLookedUp() async throws {
+        replies["GET home-zip"] = (200, #"{"zip":"72712"}"#)
+        stubSearch([(1, "Dune", "2026-12-18")])
+        stubDetails([(1, "2026-12-18")], status: .playing, nearHome: "no")
+        stubShowtimes()
+
+        guard case .clear(let movie) = try await showtimes.movies(titled: "Dune", year: nil) else {
+            return XCTFail("It is playing in the US")
+        }
+        let answer = try await showtimes.showtimes(for: MovieEntity(movie), on: nil)
+        XCTAssertEqual(answer.zip, "72712")
+        XCTAssertEqual(requests.last, "GET showtimes")
     }
 
     private func answer(_ sources: [ShowtimesSource]) -> SiriShowtimes {

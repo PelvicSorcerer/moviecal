@@ -53,6 +53,7 @@ struct MoviePageScreen: View {
                 await viewModel.load()
             }
         }
+        .onHomeZipChange { await viewModel.load() }
     }
 
     /// Looks for a plan a friend may have just started before making another.
@@ -113,6 +114,7 @@ struct MoviePageContentView: View {
                 heading
             }
             buttons
+            notNearHome
             friendsBox
             standing
             about
@@ -131,6 +133,7 @@ struct MoviePageContentView: View {
             VStack(alignment: .leading, spacing: 24) {
                 heading
                 buttons
+                notNearHome
                 friendsBox
                 about
             }
@@ -215,6 +218,23 @@ struct MoviePageContentView: View {
             }
         case nil:
             EmptyView()
+        }
+    }
+
+    @ViewBuilder private var notNearHome: some View {
+        if let away = viewModel.notNearHome {
+            let details = "Last checked \(away.checked). It’s playing elsewhere in the US."
+            MoviePageCard {
+                MoviePageRow(title: "No showtimes found near \(away.zip)", subtitle: details) { EmptyView() }
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(Text("No showtimes found near \(Text.zipCode(away.zip)). \(details)"))
+                Divider()
+                Button(action: onShowtimes) {
+                    MoviePageRow(title: "Check Showtimes") {
+                        Image(systemName: "ticket").foregroundStyle(Color.accentColor)
+                    }
+                }
+            }
         }
     }
 

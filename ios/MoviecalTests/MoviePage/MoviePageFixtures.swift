@@ -23,6 +23,9 @@ final class FakeMovieServer {
 
     var movie = full
     var watchedAt: String?
+    /// The home ZIP code, or nil without one.
+    var homeZip: String?
+    var homeZipStatus = 200
     /// The friends who want to see it by circle, as JSON, or nil to leave them out.
     var friendCircles: String?
     /// List ID to item ID, as the server has them.
@@ -50,6 +53,7 @@ final class FakeMovieServer {
         let path = Array(parts)
         let method = request.httpMethod ?? "GET"
         if path == ["movies", "603"] { return (detailsStatus, detailsStatus == 200 ? details : refusal) }
+        if path == ["home-zip"] { return (homeZipStatus, #"{"zip":\#(quoted(homeZip))}"#) }
         if path == ["watchlists"] {
             let all = lists.map { id, name, canEdit in
                 let kind = id == "p1" ? "personal" : "shared"
@@ -71,6 +75,14 @@ final class FakeMovieServer {
             items[list] = nil
             return (204, "")
         }
+    }
+
+    /// Makes the movie one that plays in the US, with this answer about home.
+    func plays(nearHome status: String, checkedOn: String = "2026-12-29") {
+        movie = Self.full.replacing(
+            #""posterPath":null,"#,
+            with: #""posterPath":null,"theaterStatus":"playing","nearHome":{"status":"\#(status)","checkedOn":"\#(checkedOn)"},"#
+        )
     }
 
     private var details: String {
@@ -95,12 +107,13 @@ final class FakeMovieServer {
     func page(
         _ opening: MovieOpening = MovieOpening(movie: row),
         today: String = "2026-12-26",
+        savedZip: SavedZipCode = SavedZipCode(),
         donations: SiriAddDonations = RecordingSiriAddDonations(),
         onChange: @escaping () async -> Void = {}
     ) -> MoviePageViewModel {
         MoviePageViewModel(
             opening: opening, apiClient: FakeImportServer.makeClient(), siriDonations: donations,
-            today: today, onChange: onChange
+            savedZip: savedZip, today: today, onChange: onChange
         )
     }
 }
