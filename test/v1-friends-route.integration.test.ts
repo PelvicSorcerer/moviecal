@@ -329,7 +329,7 @@ describe('v1 friends routes (mobile Bearer surface)', () => {
       memberIds: string[]; movie: { tmdbId: number };
     }) => [movie.tmdbId, memberIds])).toEqual([[103, [ben, cat]], [101, [ben]], [102, [ben]]]);
     expect(Object.keys(body.movies[0].movie).sort())
-      .toEqual(['id', 'overview', 'posterPath', 'releaseDate', 'showtimesDates', 'theaterStatus', 'title', 'tmdbId']);
+      .toEqual(['id', 'nearHome', 'overview', 'posterPath', 'releaseDate', 'showtimesDates', 'theaterStatus', 'title', 'tmdbId']);
 
     await call(BEN, meRoute.DELETE);
     expect((await call(ANA, moviesRoute.GET)).body.movies).toMatchObject([{ memberIds: [cat] }]);
