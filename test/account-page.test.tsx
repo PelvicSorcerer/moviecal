@@ -33,8 +33,80 @@ async function open(changes: Partial<AccountDeletionPreview> = {}, params: Recor
 
 const confirmStep = () => screen.queryByRole('group', { name: 'Delete your account for good?' });
 
-beforeEach(() => mocks.getOptionalUser.mockResolvedValue(null));
-afterEach(cleanup);
+const fetchMock = vi.fn();
+
+beforeEach(() => {
+  mocks.getOptionalUser.mockResolvedValue(null);
+  fetchMock.mockReset().mockImplementation(async () => Response.json({ zip: null }));
+  vi.stubGlobal('fetch', fetchMock);
+});
+afterEach(() => {
+  cleanup();
+  window.localStorage.clear();
+  vi.unstubAllGlobals();
+});
+
+describe('home ZIP on the account page', () => {
+  const field = () => screen.findByLabelText<HTMLInputElement>('Home ZIP code');
+  const press = (name: string) => fireEvent.click(screen.getByRole('button', { name }));
+  const changes = () => fetchMock.mock.calls
+    .filter(([, init]) => init.method).map(([url, { body, method }]) => [method, url, body]);
+
+  it('offers the ZIP code the browser remembers, and saves it only on the tap', async () => {
+    window.localStorage.setItem('moviecal:showtimes-zip', '66062');
+    await open();
+    expect((await field()).value).toBe('66062');
+    expect(screen.getByText(/It isn’t saved as home yet/)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Remove home ZIP' })).toBeNull();
+    expect(changes()).toEqual([]);
+
+    press('Save');
+    expect(await screen.findByText('66062 is your home ZIP.')).toBeTruthy();
+    expect(changes()).toEqual([['PUT', '/api/home-zip', '{"zip":"66062"}']]);
+    expect(screen.queryByText(/It isn’t saved as home yet/)).toBeNull();
+    expect(screen.getByRole('button', { name: 'Remove home ZIP' })).toBeTruthy();
+  });
+
+  it('shows the saved one first, and removes it', async () => {
+    window.localStorage.setItem('moviecal:showtimes-zip', '66062');
+    fetchMock.mockResolvedValueOnce(Response.json({ zip: '72712' }));
+    await open();
+    expect((await field()).value).toBe('72712');
+
+    fetchMock.mockResolvedValueOnce(new Response(null, { status: 204 }));
+    press('Remove home ZIP');
+    expect(await screen.findByText('Your home ZIP was removed.')).toBeTruthy();
+    expect(changes()).toEqual([['DELETE', '/api/home-zip', undefined]]);
+    expect((await field()).value).toBe('');
+    expect(document.activeElement).toBe(await field());
+  });
+
+  it('says what is wrong with a ZIP code, beside the field', async () => {
+    await open();
+    fireEvent.change(await field(), { target: { value: '123' } });
+    press('Save');
+    expect(screen.getByText('Enter a five-digit ZIP code.')).toBeTruthy();
+    expect(changes()).toEqual([]);
+
+    fetchMock.mockResolvedValueOnce(Response.json({ code: 'unknown_zip', error: 'Not known.' }, { status: 422 }));
+    fireEvent.change(await field(), { target: { value: '99999' } });
+    press('Save');
+    expect(await screen.findByText('Not known.')).toBeTruthy();
+
+    fetchMock.mockResolvedValueOnce(Response.json({ error: 'Internal server error.' }, { status: 500 }));
+    press('Save');
+    expect(await screen.findByText('We couldn’t save your home ZIP. Try again.')).toBeTruthy();
+    expect(document.activeElement).toBe(await field());
+  });
+
+  it('can be tried again when it doesn’t load', async () => {
+    fetchMock.mockResolvedValueOnce(Response.json({}, { status: 500 }));
+    await open();
+    expect(await screen.findByText('We couldn’t load your home ZIP.')).toBeTruthy();
+    press('Try again');
+    expect((await field()).value).toBe('');
+  });
+});
 
 describe('account page', () => {
   it('shows the account and leaves shared lists out when there are none', async () => {
