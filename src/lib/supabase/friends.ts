@@ -10,9 +10,9 @@ import {
   type OwnCircle,
 } from '../friends';
 import { WatchlistDataError } from '../watchlist';
-import { loadTheaterFacts } from './area-checks';
 import { retryWhenBusy } from './retry-busy';
 import type { ServerSupabaseClient } from './server';
+import { loadTheaterCheck } from './theater-checks';
 import { createSupabaseWatchlistRepository } from './watchlist';
 import { assertWatchlistMovieRow } from './watchlist/items';
 
@@ -177,9 +177,9 @@ export function createSupabaseFriendsRepository({ adminClient, userClient }: {
       const rows = await Promise.all(batches.map((batch) => run(adminClient.from('movies')
         .select('id, tmdb_id, title, release_date, raw_json, updated_at').in('id', batch))));
 
-      const theaterFacts = await loadTheaterFacts({ adminClient, userClient });
+      const theaterCheck = await loadTheaterCheck(adminClient);
 
-      return rows.flat().map((row) => ({ ...assertWatchlistMovieRow(row), ...theaterFacts }));
+      return rows.flat().map((row) => ({ ...assertWatchlistMovieRow(row), theater_check: theaterCheck }));
     },
 
     async listSharedMovies(movieId) {

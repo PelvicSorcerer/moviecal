@@ -55,20 +55,6 @@ export async function removeHomeZip(
   }
 }
 
-/**
- * The same for whoever `userClient` is signed in as, where their id isn't at hand. Row
- * level security picks the row, so never pass the server's own client.
- */
-export async function readOwnHomeZip(userClient: ServerSupabaseClient): Promise<string | null> {
-  const { data, error } = await userClient.from('home_zips').select('zip').maybeSingle();
-
-  if (error) {
-    throw failed('read', error.code);
-  }
-
-  return data?.zip ?? null;
-}
-
 /** Everyone's, each once and naming nobody, to know which areas to check. Never log them. */
 export async function listHomeZips(adminClient: ServerSupabaseClient): Promise<string[]> {
   const { data, error } = await adminClient.from('home_zips').select('zip');

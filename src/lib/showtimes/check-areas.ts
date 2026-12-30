@@ -116,7 +116,8 @@ export async function checkAreasNearHomes(
     .sort((a, b) => lastCheckedAt(a).localeCompare(lastCheckedAt(b)) || a.localeCompare(b));
 
   for (const area of due) {
-    // With one area too big, a home ZIP can't get a "no", so its others aren't worth a lookup.
+    // With one area too big, nobody can say what doesn't play near that home, so its others
+    // aren't worth a lookup.
     const isUseful = areasOfHomes.some((areas) => areas.includes(area)
       && !areas.some((other) => isTooBig(checks.get(other), now)));
 

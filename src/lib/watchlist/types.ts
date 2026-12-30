@@ -1,5 +1,4 @@
-import type { NearbyTheaters } from '../showtimes/near-home';
-import type { NearHome, ShowtimesDates, TheaterStatus } from '../showtimes/shared';
+import type { ShowtimesDates, TheaterStatus } from '../showtimes/shared';
 import type { TheaterCheck } from '../showtimes/theater-status';
 import type { Json } from '../supabase/database';
 import type { NormalizedMovieDetail } from '../tmdb/client';
@@ -8,8 +7,6 @@ export interface WatchlistMovie {
   id: number;
   /** Left out when the stored details have no IMDb id. */
   imdbId?: string;
-  /** For the signed-in person alone. Every server answer has it; only browser tests' movies don't. */
-  nearHome?: NearHome;
   overview: string | null;
   posterPath: string | null;
   releaseDate: string | null;
@@ -161,8 +158,6 @@ export interface ResolvedWatchlistInvite {
 
 export interface WatchlistMovieRow {
   id: number;
-  /** Added by the repository, for the person asking. Not a column. */
-  nearby_theaters?: NearbyTheaters | null;
   raw_json: Json;
   release_date: string | null;
   /** Added by the repository, not a column. */

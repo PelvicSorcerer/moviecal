@@ -15,14 +15,14 @@ import {
   readE2EWatchlists,
 } from '../../../lib/e2e/fixtures';
 import { moviePageHref, readMoviePageOrigin } from '../../../lib/movie-page';
-import { readTheaterStanding } from '../../../lib/showtimes/near-home';
-import type { NearHome, TheaterStatus } from '../../../lib/showtimes/shared';
+import type { TheaterStatus } from '../../../lib/showtimes/shared';
 import { areShowtimesConfigured } from '../../../lib/showtimes/sources';
-import { loadTheaterFacts } from '../../../lib/supabase/area-checks';
+import { readTheaterStatus } from '../../../lib/showtimes/theater-status';
 import {
   createServerSupabaseClient,
   createServerSupabaseServiceRoleClient,
 } from '../../../lib/supabase/server';
+import { loadTheaterCheck } from '../../../lib/supabase/theater-checks';
 import { createSupabaseWatchlistRepository } from '../../../lib/supabase/watchlist';
 import {
   getMoviePageDetails,
@@ -73,22 +73,16 @@ const loadMovie = cache(async (
   }
 });
 
-async function loadTheaterStanding(
-  movie: MoviePageDetails,
-  accessToken: string,
-): Promise<{ nearHome?: NearHome; theaterStatus: TheaterStatus }> {
+async function loadTheaterStatus(movie: MoviePageDetails): Promise<TheaterStatus> {
   if (isE2ETestModeEnabled()) {
-    return { theaterStatus: getE2ETheaterStatus(movie.tmdbId) };
+    return getE2ETheaterStatus(movie.tmdbId);
   }
 
   try {
-    return readTheaterStanding(movie, await loadTheaterFacts({
-      adminClient: createServerSupabaseServiceRoleClient(),
-      userClient: createServerSupabaseClient(accessToken),
-    }));
+    return readTheaterStatus(movie, await loadTheaterCheck(createServerSupabaseServiceRoleClient()));
   } catch {
     // Supabase is not set up. The page still shows the details.
-    return { theaterStatus: 'unknown' };
+    return 'unknown';
   }
 }
 
@@ -189,12 +183,7 @@ export default async function MoviePage({ params, searchParams }: MoviePageProps
   const session = await getOptionalPageSession();
   const standing = await loadStanding(session, details.tmdbId);
   // Only showtimes and plans need the status, and they need an account.
-  const movie = {
-    ...details,
-    ...(session
-      ? await loadTheaterStanding(details, session.accessToken)
-      : { theaterStatus: 'unknown' as const }),
-  };
+  const movie = { ...details, theaterStatus: session ? await loadTheaterStatus(details) : 'unknown' as const };
   // The name of a list is shown only to someone who can open it.
   const originList = origin?.kind === 'list' && standing && standing !== 'unavailable'
     ? standing.watchlists.find(({ id }) => id === origin.watchlistId)

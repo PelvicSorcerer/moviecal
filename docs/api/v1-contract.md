@@ -59,7 +59,6 @@ Returns the authenticated user's personal watchlist items.
           "releaseDate": "1999-03-31",
           "showtimesDates": { "from": "1999-03-01", "until": "1999-06-29" },
           "theaterStatus": "left",
-          "nearHome": { "status": "unknown", "checkedOn": null },
           "posterPath": "/matrix.jpg",
           "overview": "A hacker discovers the truth."
         }
@@ -94,7 +93,7 @@ Neither endpoint accepts a body.
 
 - `WatchlistView`: `{ id: string, kind: "personal" | "shared", name: string, ownerUserId: string, role: "owner" | "editor", canEdit: boolean }`.
 - `Page`: `{ limit: number, nextCursor: string | null }`.
-- Item and movie shapes match the personal API above. List/item IDs are stable database IDs; movie `id` is the database integer and `tmdbId` is TMDb identity. Shared read `addedAt` is UTC ISO-8601 with `Z`; release dates remain `YYYY-MM-DD` or `null`. The singular personal API preserves its existing stored timestamp spelling. A movie also carries `imdbId` (for example `"tt0133093"`) when its stored details have one; the field is absent otherwise, on every endpoint that returns items. `showtimesDates` holds the first and last day the movie may have showtimes, and is absent when it has none to expect (see [Showtimes](#showtimes)). `theaterStatus` is always present: `playing`, `upcoming`, `left` or `unknown`. So is `nearHome` (see [Near home](#near-home)).
+- Item and movie shapes match the personal API above. List/item IDs are stable database IDs; movie `id` is the database integer and `tmdbId` is TMDb identity. Shared read `addedAt` is UTC ISO-8601 with `Z`; release dates remain `YYYY-MM-DD` or `null`. The singular personal API preserves its existing stored timestamp spelling. A movie also carries `imdbId` (for example `"tt0133093"`) when its stored details have one; the field is absent otherwise, on every endpoint that returns items. `showtimesDates` holds the first and last day the movie may have showtimes, and is absent when it has none to expect (see [Showtimes](#showtimes)). `theaterStatus` is always present: `playing`, `upcoming`, `left` or `unknown`.
 - Optional `limit` defaults to 50 (absent/blank) and accepts integers 1–100. Optional `cursor` is an opaque canonical base64url encoding of the last returned row ID. Send `nextCursor` unchanged for the next page; `null` ends pagination.
 - Lists are ordered personal first, then ascending list ID. Items are newest `addedAt` first, then ascending item ID for ties. Pagination applies to the currently authorized collection, not a frozen snapshot: concurrent additions may require restarting; deleted/revoked cursor rows produce `400` with `{ "error": "Invalid pagination cursor." }`.
 - Owner and accepted editor see shared lists; pending invitees and outsiders do not. Detail returns identical `404` `{ "error": "Watchlist not found." }` for forbidden and nonexistent lists. Invalid bearer returns `401` before repository construction. Pagination errors return `400`; unexpected errors return `500`, always using the common error shape.
@@ -782,7 +781,6 @@ Everything the movie page shows about one movie, and where it stands for the cal
       "releaseDate": "1999-03-31",
       "showtimesDates": { "from": "1999-03-01", "until": "1999-06-29" },
       "theaterStatus": "left",
-      "nearHome": { "status": "unknown", "checkedOn": null },
       "posterPath": "/matrix.jpg",
       "overview": "A hacker discovers the truth.",
       "imdbId": "tt0133093",
@@ -877,16 +875,6 @@ Bearer-only (MOV-763). `/api/v1/home-zip` holds the ZIP code the caller saved as
 - `DELETE` answers `204`, also when there was none.
 - `400` for anything but a string of five digits. `422` with `"code": "unknown_zip"` for five digits that aren't a ZIP code the server knows; the old one stays. Show its `error`. `401` and `500` are as everywhere.
 - Deleting the account deletes it.
-
-### Near home
-
-Every movie with a `theaterStatus` also has `nearHome` (MOV-764): whether it plays within 30 miles of the caller's home ZIP code.
-
-- `{ "status": "yes" | "no" | "unknown", "checkedOn": "2026-12-31" }`. `checkedOn` is the day of the check, in UTC, and `null` while the status is `unknown`.
-- `no` is only sent for a movie that is `playing` in the US. Say that no showtimes were found nearby, not that there are none: one day is read, about twice a week.
-- For `unknown`, a value the app does not know, or an answer without the field, go by `theaterStatus` alone. It is `unknown` without a home ZIP code, until an area check has covered it (06:00 UTC runs, so up to a day after saving one, or later when few lookups are left), and always in the biggest metros.
-- `theaterStatus` stays US-wide. The rules are in `docs/technical/showtimes.md`.
-- It is worked out for the caller alone. Two people on one shared list can get different answers for the same movie.
 
 ### `POST /api/v1/nearest-zip`
 

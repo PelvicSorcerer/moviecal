@@ -90,16 +90,6 @@ export interface ShowtimesDates {
  */
 export type TheaterStatus = 'playing' | 'upcoming' | 'left' | 'unknown';
 
-/**
- * Whether a movie plays near the signed-in person's home ZIP code, by the latest check
- * of the theaters around it. `unknown` also covers a person without a home ZIP code.
- */
-export interface NearHome {
-  /** The day of that check, YYYY-MM-DD in UTC. Null while the status is unknown. */
-  checkedOn: string | null;
-  status: 'yes' | 'no' | 'unknown';
-}
-
 export function isZipCode(value: string): boolean {
   return /^\d{5}$/.test(value);
 }

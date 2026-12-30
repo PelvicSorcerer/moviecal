@@ -16,9 +16,8 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 import * as webRoute from '../src/app/api/home-zip/route';
 import * as appRoute from '../src/app/api/v1/home-zip/route';
-import { findRegionsNear } from '../src/lib/showtimes/nearby-theaters';
-import { findZipCoordinates } from '../src/lib/showtimes/zip-codes';
-import { loadTheaterFacts, saveAreaCheck, saveRegionList } from '../src/lib/supabase/area-checks';
+import { readStoredAreas, saveAreaCheck, saveRegionList } from '../src/lib/supabase/area-checks';
+import { listHomeZips } from '../src/lib/supabase/home-zips';
 import type { Database } from '../src/lib/supabase/database';
 
 const url = process.env.NEXT_PUBLIC_SUPABASE_URL!;
@@ -250,45 +249,19 @@ describe('home ZIP codes and checks near them — real database', () => {
       expect((await admin.from('region_theaters').select().eq('region', REGION)).data).toEqual([region]);
     });
 
-    it('tell each person what plays near their own home ZIP', async () => {
-      const home = findZipCoordinates('72712')!;
-      const regions = findRegionsNear(home);
-      const now = new Date().toISOString();
+    it('come back by region, and home ZIPs without a name', async () => {
+      const area = {
+        area: AREA, checkedAt: '2026-12-31T06:00:00.000Z', showingsOn: '2027-01-02', theaters: null,
+      };
+      const list = { readAt: area.checkedAt, region: REGION, theaters: region.theaters };
+      await saveAreaCheck(admin, area);
+      await saveRegionList(admin, list);
+      await save(ana, '72712');
+      await save(ben, '72712');
 
-      try {
-        for (const name of regions) {
-          await saveRegionList(admin, { readAt: now, region: name, theaters: [{ ...home, zip: '72712' }] });
-        }
-        await saveAreaCheck(admin, {
-          area: '727', checkedAt: now, showingsOn: now.slice(0, 10), theaters: [{ ...theater, ...home }],
-        });
-        await save(ana, '72712');
-        await save(ben, '38103');
-
-        // A client each time, as for each request, because what is read is kept with it.
-        const factsOf = async (person: Person) => {
-          const { access_token: token } = (await person.client.auth.getSession()).data.session!;
-          return loadTheaterFacts({
-            adminClient: admin,
-            userClient: createClient<Database>(url, anonKey, {
-              ...options, global: { headers: { Authorization: `Bearer ${token}` } },
-            }),
-          });
-        };
-        const day = now.slice(0, 10);
-        expect((await factsOf(ana)).nearby_theaters).toEqual({
-          complete: { checkedOn: day, showingsOn: day },
-          playing: new Map([[603, day], [604, day]]),
-          unmatchedTitles: new Set(['probe']),
-        });
-        expect((await factsOf(ben)).nearby_theaters).toMatchObject({ complete: null, playing: new Map() });
-
-        await ana.client.from('home_zips').delete().eq('user_id', ana.id);
-        expect((await factsOf(ana)).nearby_theaters).toBeNull();
-      } finally {
-        await admin.from('area_checks').delete().eq('area', '727');
-        await admin.from('region_theaters').delete().in('region', regions);
-      }
+      expect(await readStoredAreas(admin, [REGION, '99'])).toEqual({ areas: [area], regions: [list] });
+      expect(await readStoredAreas(admin, ['99'])).toEqual({ areas: [], regions: [] });
+      expect((await listHomeZips(admin)).filter((zip) => zip === '72712')).toEqual(['72712']);
     });
 
     it('replaces a check as a whole, or changes nothing', async () => {

@@ -3,10 +3,10 @@ import { NextResponse } from 'next/server';
 import { apiError, handleDomainError } from '../../../../../lib/api/response';
 import { resolveBearerIdentity } from '../../../../../lib/auth/bearer-identity';
 import { listFriendsForMovie } from '../../../../../lib/friends';
-import { readTheaterStanding } from '../../../../../lib/showtimes/near-home';
-import { loadTheaterFacts } from '../../../../../lib/supabase/area-checks';
+import { readTheaterStatus } from '../../../../../lib/showtimes/theater-status';
 import { createSupabaseFriendsRepository } from '../../../../../lib/supabase/friends';
 import { createServerSupabaseServiceRoleClient } from '../../../../../lib/supabase/server';
+import { loadTheaterCheck } from '../../../../../lib/supabase/theater-checks';
 import { createSupabaseWatchlistRepository } from '../../../../../lib/supabase/watchlist';
 import {
   getMoviePageDetails,
@@ -47,9 +47,9 @@ export async function GET(
     };
     const repository = createSupabaseWatchlistRepository(clients);
     const userId = identity.user.id;
-    const [movie, theaterFacts, state, friends] = await Promise.all([
+    const [movie, theaterCheck, state, friends] = await Promise.all([
       getMoviePageDetails(tmdbId),
-      loadTheaterFacts(clients),
+      loadTheaterCheck(clients.adminClient),
       getMovieListState({ repository, tmdbId, userId }),
       listFriendsForMovie({
         findMovieId: async () => (await repository.findMovieByTmdbId(tmdbId))?.id ?? null,
@@ -63,7 +63,7 @@ export async function GET(
     ]);
 
     return NextResponse.json({
-      movie: { ...movie, ...readTheaterStanding(movie, theaterFacts) },
+      movie: { ...movie, theaterStatus: readTheaterStatus(movie, theaterCheck) },
       ...state,
       ...friends,
     });
