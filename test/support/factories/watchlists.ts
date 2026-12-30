@@ -34,6 +34,7 @@ export function buildWatchlistMovie(
     posterPath: detail.posterPath,
     releaseDate: detail.releaseDate,
     showtimesDates: readShowtimesDates(releaseDate, detail.rawJson) ?? undefined,
+    nearHome: { checkedOn: null, status: 'unknown' },
     theaterStatus: 'unknown',
     title: detail.title,
     tmdbId: detail.tmdbId,

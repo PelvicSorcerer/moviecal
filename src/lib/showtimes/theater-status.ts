@@ -16,10 +16,14 @@ interface CheckedMovie {
 }
 
 /** Two missed checks. After that, "playing" may be long over. */
-const PLAYING_IS_FRESH_MS = 8 * 24 * 60 * 60 * 1000;
+const CHECK_IS_FRESH_MS = 8 * 24 * 60 * 60 * 1000;
 
 /** Checks are due on Mondays and Thursdays (UTC). */
 const CHECK_DAYS = [1, 4];
+
+export function isFreshCheck(checkedAt: string, now: Date): boolean {
+  return now.getTime() - Date.parse(checkedAt) <= CHECK_IS_FRESH_MS;
+}
 
 /** Whether there has been no check since the latest day one was due. */
 export function isTheaterCheckDue(check: Pick<TheaterCheck, 'checkedAt'> | null, now: Date): boolean {
@@ -46,8 +50,7 @@ export function readTheaterStatus(
   check: TheaterCheck | null | undefined,
   now = new Date(),
 ): TheaterStatus {
-  const isFresh = check != null
-    && now.getTime() - Date.parse(check.checkedAt) <= PLAYING_IS_FRESH_MS;
+  const isFresh = check != null && isFreshCheck(check.checkedAt, now);
   const wasPlaying = check?.playingTmdbIds.has(tmdbId) ?? false;
 
   if (wasPlaying && isFresh) return 'playing';

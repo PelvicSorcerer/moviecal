@@ -74,9 +74,9 @@ export default function PrivacyPage() {
           </li>
           <li>
             If you save a home ZIP code: that ZIP code, with your account. Only you can see it. Friends
-            and people on your shared lists cannot. You can change or remove it at any time, and
-            deleting your account deletes it. We use it to choose the areas whose theaters we check. What we
-            find out about them is kept without anyone’s name or ZIP code.
+            and people on your shared lists cannot. We use it to work out which movies play near you, for
+            you alone. You can change or remove it at any time, and deleting your account deletes it. What
+            we find out about the theaters in an area is kept without anyone’s name or ZIP code.
           </li>
           <li>Your private calendar link, and the invite links for lists you share and for your circles.</li>
           <li>
