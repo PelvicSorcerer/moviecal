@@ -45,9 +45,40 @@ export type EveryonesListOrder = {
   people_count: number;
 };
 
+/** A theater in `area_checks.theaters`, with what it shows on the day that was read. */
+export type AreaTheater = {
+  latitude: number;
+  longitude: number;
+  tmdb_ids: number[];
+  unmatched_titles: string[];
+};
+
+/** A theater in `region_theaters.theaters`. The ZIP code is the theater's own. */
+export type RegionTheater = {
+  latitude: number;
+  longitude: number;
+  zip: string;
+};
+
 export interface Database {
   public: {
     Tables: {
+      area_checks: {
+        Row: {
+          area: string;
+          checked_at: string;
+          showings_on: string;
+          theaters: AreaTheater[] | null;
+        };
+        Insert: {
+          area: string;
+          checked_at: string;
+          showings_on: string;
+          theaters?: AreaTheater[] | null;
+        };
+        Update: Partial<Database['public']['Tables']['area_checks']['Row']>;
+        Relationships: [];
+      };
       calendar_tokens: {
         Row: {
           created_at: string;
@@ -259,6 +290,18 @@ export interface Database {
         };
         Relationships: [];
       };
+      home_zips: {
+        Row: {
+          user_id: string;
+          zip: string;
+        };
+        Insert: {
+          user_id: string;
+          zip: string;
+        };
+        Update: Partial<Database['public']['Tables']['home_zips']['Row']>;
+        Relationships: [];
+      };
       push_devices: {
         Row: {
           confirmed_at: string;
@@ -273,6 +316,20 @@ export interface Database {
           user_id: string;
         };
         Update: Partial<Database['public']['Tables']['push_devices']['Row']>;
+        Relationships: [];
+      };
+      region_theaters: {
+        Row: {
+          read_at: string;
+          region: string;
+          theaters: RegionTheater[];
+        };
+        Insert: {
+          read_at: string;
+          region: string;
+          theaters: RegionTheater[];
+        };
+        Update: Partial<Database['public']['Tables']['region_theaters']['Row']>;
         Relationships: [];
       };
       theater_checks: {

@@ -29,6 +29,7 @@ Each movie is sent with a `theaterStatus` (`readTheaterStatus` in `src/lib/showt
 - After eight days without a check, `playing` becomes `unknown`. `left` stays, because movies rarely come back.
 - A few movies at the source have no TMDb id yet. A released movie with the same title is `unknown`, not `left`.
 - On the free plan, theaters are read again every one to three days, so the answer can lag by about that long, plus the time since the check.
+- The database has room for a home ZIP code for each account and a check of the area around it (MOV-762), described in `docs/technical/data-model.md`. Nothing uses them yet.
 
 ## Which movies may have showtimes
 
