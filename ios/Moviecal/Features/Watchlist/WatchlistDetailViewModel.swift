@@ -240,10 +240,12 @@ final class WatchlistDetailViewModel {
 
     /// Places every movie in the order on screen, also the ones this person has
     /// watched: on a shared list, leaving those out would show the others which
-    /// they are.
+    /// they are. The order everyone on a shared list sees leaves out what plays
+    /// near this person's home.
     func placeAllSoonestFirst(today: String = WatchlistArrangement.day()) {
         guard let detail = serverDetail, let order = arrangement.sort.order else { return }
-        let ids = WatchlistArrangement().apply(to: detail.items, today: today).map(\.id)
+        let isForEveryone = detail.watchlist.kind == .shared && order == .list
+        let ids = WatchlistArrangement().apply(to: detail.items, today: today, byHome: !isForEveryone).map(\.id)
         for start in stride(from: 0, to: ids.count, by: Self.mostPlacedAtOnce) {
             changeOrder(.placeLast(Array(ids[start..<min(start + Self.mostPlacedAtOnce, ids.count)])), in: order)
         }

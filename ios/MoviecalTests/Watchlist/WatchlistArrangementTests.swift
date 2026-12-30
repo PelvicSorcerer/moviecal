@@ -5,12 +5,13 @@ import XCTest
 final class WatchlistArrangementTests: XCTestCase {
     private let today = "2026-06-20"
 
-    private func item(_ id: String, added: String = "2026-06-13T05:00:00.000Z", title: String = "Movie", release: String?, status: TheaterStatus? = nil) -> WatchlistItem {
+    private func item(_ id: String, added: String = "2026-06-13T05:00:00.000Z", title: String = "Movie", release: String?, status: TheaterStatus? = nil,
+                      near: NearHome.Status? = nil) -> WatchlistItem {
         WatchlistItem(
             id: id,
             addedAt: added,
             movie: Movie(id: 1, tmdbId: 1, title: title, releaseDate: release, posterPath: nil, overview: nil,
-                         theaterStatus: status)
+                         theaterStatus: status, nearHome: near.map { NearHome(status: $0, checkedOn: nil) })
         )
     }
 
@@ -86,6 +87,40 @@ final class WatchlistArrangementTests: XCTestCase {
         for sort in WatchlistSort.allCases where sort != .releaseSoonest && sort.order == nil {
             XCTAssertEqual(groups(sort)[0].count, list.count, "\(sort)")
             XCTAssertEqual(groups(sort)[1], [], "\(sort)")
+        }
+    }
+
+    func testSoonestFirstPutsReleasedMoviesNotFoundNearHomeAboveTheOnesThatLeft() {
+        let list = [
+            item("left", release: "2026-06-01", status: .left, near: .no),
+            item("scrooged", release: "1988-11-22", status: .playing, near: .no),
+            // Its title is playing, but the source doesn't say which movie that is.
+            item("labyrinth", release: "1986-06-27", status: .unknown, near: .no),
+            item("today-elsewhere", release: today, status: .playing, near: .no),
+            item("advance-sales", release: "2026-06-21", status: .playing, near: .no),
+            item("undated-no", release: nil, status: .playing, near: .no),
+            item("nearby", release: "2026-05-01", status: .playing, near: .yes),
+            item("not-known", release: "2020-01-01", status: .playing, near: .unknown),
+            item("no-answer", release: "2021-01-01", status: .playing),
+        ]
+        func groups(_ filter: WatchlistFilter = .all, byHome: Bool = true) -> [[String]] {
+            let groups = WatchlistArrangement(filter: filter).groups(of: list, today: today, byHome: byHome)
+            XCTAssertEqual(groups.notPlaced, [])
+            return [groups.current, groups.elsewhere, groups.leftTheaters].map { $0.map(\.id) }
+        }
+        let near = ["not-known", "no-answer", "nearby"]
+        let elsewhere = ["today-elsewhere", "scrooged", "labyrinth"]
+
+        XCTAssertEqual(groups(), [near + ["advance-sales", "undated-no"], elsewhere, ["left"]])
+        XCTAssertEqual(groups(.released), [near, elsewhere, ["left"]])
+        XCTAssertEqual(groups(.upcoming), [["advance-sales"], [], []])
+        XCTAssertEqual(ids(.releaseSoonest, of: list), near + ["advance-sales", "undated-no"] + elsewhere + ["left"])
+        XCTAssertEqual(
+            groups(byHome: false),
+            [["labyrinth", "scrooged"] + near + ["today-elsewhere", "advance-sales", "undated-no"], [], ["left"]]
+        )
+        for sort in WatchlistSort.allCases where sort != .releaseSoonest {
+            XCTAssertEqual(WatchlistArrangement(sort: sort).groups(of: list, today: today).elsewhere, [], "\(sort)")
         }
     }
 

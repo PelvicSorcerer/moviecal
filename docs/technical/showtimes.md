@@ -56,7 +56,7 @@ Each movie that has a `theaterStatus` also has `nearHome` (`readNearHome` in `sr
 - The movie page of a `no` says "No showtimes found near 72712", when that was checked, and that the movie is playing elsewhere in the US. "Check showtimes" opens the usual panel, with another ZIP and the current location in it. When the home ZIP can't be read, the page is as for `unknown`; the app first falls back to the one it last knew.
 - A new home ZIP reloads the list or movie page that is open. It shows the US-wide answer until the area's check is done, and the new one the next time it loads.
 - Siri's Find Showtimes looks up any movie playing in the US, because the person asked for it by name.
-- "Release date: soonest" on the website (MOV-772) puts a `no` that is out by today, on the person's own clock, under "No showtimes found nearby", most recent first. That is below everything that plays nearby, is coming or has no date, and above "Left theaters". A `no` that isn't out yet, with tickets on sale elsewhere, stays among what is coming.
+- "Release date: soonest" (MOV-772, and MOV-773 in the app) puts a `no` that is out by today, on the person's own clock, under "No showtimes found nearby", most recent first. That is below everything that plays nearby, is coming or has no date, and above "Left theaters". A `no` that isn't out yet, with tickets on sale elsewhere, stays among what is coming.
 - "Start with all, soonest first" saves that same order, except in a shared list's own order. There it leaves `nearHome` out, because everyone on the list sees the result.
 - "Left theaters", the other sorts, the Friends page, votes and movie plans never look at `nearHome`.
 
