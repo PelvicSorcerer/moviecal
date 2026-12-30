@@ -1,6 +1,7 @@
 /**
  * MOV-762: who can read and change a home ZIP code, and the data about what plays
- * near one, straight at the database.
+ * near one, straight at the database. MOV-763: the same ZIP code through the routes
+ * of the app and the website.
  *
  * `ana` and `ben` share a list and a friends circle, which is where a home ZIP
  * would be most likely to leak.
@@ -10,8 +11,11 @@
 import { createHash, randomUUID } from 'node:crypto';
 
 import { createClient } from '@supabase/supabase-js';
+import { NextRequest } from 'next/server';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
+import * as webRoute from '../src/app/api/home-zip/route';
+import * as appRoute from '../src/app/api/v1/home-zip/route';
 import type { Database } from '../src/lib/supabase/database';
 
 const url = process.env.NEXT_PUBLIC_SUPABASE_URL!;
@@ -155,6 +159,50 @@ describe('home ZIP codes and checks near them — real database', () => {
     expect(await storedZips(leaving.id, ana.id)).toEqual([{ user_id: ana.id, zip: '72712' }]);
     // Their token still works for a while.
     expect((await save(leaving, '72712')).error?.code).toBe('23503');
+  });
+
+  it('is the same one in the app and on the website, for its owner alone', async () => {
+    const callers = await Promise.all([ana, ben].map(async ({ client }) => {
+      const { access_token: access, refresh_token: refresh } = (await client.auth.getSession()).data.session!;
+      const send = async (
+        handler: (request: NextRequest) => Promise<Response>,
+        method: string,
+        headers: Record<string, string>,
+        zip?: string,
+      ) => {
+        const response = await handler(new NextRequest('https://moviecal.test/api/home-zip', {
+          body: zip && JSON.stringify({ zip }), headers, method,
+        }));
+        const text = await response.text();
+        return { body: text ? JSON.parse(text) : null, status: response.status };
+      };
+      const side = (route: typeof appRoute | typeof webRoute, headers: Record<string, string>) => ({
+        read: () => send(route.GET, 'GET', headers),
+        remove: () => send(route.DELETE, 'DELETE', headers),
+        save: (zip: string) => send(route.PUT, 'PUT', headers, zip),
+      });
+      return {
+        app: side(appRoute, { authorization: `Bearer ${access}` }),
+        web: side(webRoute, { cookie: `moviecal-access-token=${access}; moviecal-refresh-token=${refresh}` }),
+      };
+    }));
+    const [own, other] = callers;
+    const answers = (zip: string | null) => ({ body: { zip }, status: 200 });
+    const removed = { body: null, status: 204 };
+
+    expect(await own.web.read()).toEqual(answers(null));
+    expect(await own.app.save('72712')).toEqual(answers('72712'));
+    expect(await own.web.read()).toEqual(answers('72712'));
+    expect(await own.web.save('38103')).toEqual(answers('38103'));
+    expect(await own.app.read()).toEqual(answers('38103'));
+
+    expect(await other.app.read()).toEqual(answers(null));
+    expect(await other.web.remove()).toEqual(removed);
+    expect(await storedZips(ana.id)).toEqual([{ user_id: ana.id, zip: '38103' }]);
+
+    expect(await own.app.remove()).toEqual(removed);
+    expect(await own.web.remove()).toEqual(removed);
+    expect(await own.web.read()).toEqual(answers(null));
   });
 
   // No ZIP code starts with 000, so these can't be anyone's.

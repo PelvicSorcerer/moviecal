@@ -866,6 +866,26 @@ When a movie plays near a ZIP code on one day. It is the same lookup as the webs
 - `400` for a bad movie id, ZIP code or date. `401` for a missing or invalid bearer. `404` if TMDb does not know the movie; other TMDb failures pass through their status. `503` `{ "error": "Showtimes are not set up." }` with no source set up, or `"Showtimes are unavailable right now."` when the lookup fails.
 - The ZIP code and token are never logged.
 
+### Home ZIP code
+
+Bearer-only (MOV-763). `/api/v1/home-zip` holds the ZIP code the caller saved as home. Nobody else can read or change it. The website uses the same one.
+
+- `GET` answers `200` `{ "zip": "72712" }`, or `{ "zip": null }` with none saved.
+- `PUT` with `{ "zip": "72712" }` saves it, replacing the one before, and answers the same shape. Save only on the person's own tap, never a ZIP code they merely searched for.
+- `DELETE` answers `204`, also when there was none.
+- `400` for anything but a string of five digits. `422` with `"code": "unknown_zip"` for five digits that aren't a ZIP code the server knows; the old one stays. Show its `error`. `401` and `500` are as everywhere.
+- Deleting the account deletes it.
+
+### `POST /api/v1/nearest-zip`
+
+Turns the person's location into a ZIP code for `GET /api/v1/showtimes`. Bearer-only (MOV-763).
+
+- Request body: `{ "latitude": 36.37, "longitude": -94.21 }`, in degrees. Round to two decimals, about a kilometer, before sending. Never put a location in an address.
+- Response `200`: `{ "zip": "72712" }`, the ZIP code whose middle is closest.
+- `422` with `"code": "no_zip_nearby"` when there is none within 30 miles, as in most places outside the US. Show its `error` and let the person type a ZIP code. A few empty parts of the US get it too, so don't say that they are abroad.
+- `400` for a missing or impossible latitude or longitude. `401` and `500` are as everywhere.
+- The location is not saved or logged, and no other service gets it. This doesn't change the home ZIP.
+
 ### Import matching
 
 Matches one line of a pasted movie list, the way the website's **Import a list** page does. It writes nothing. Bearer-authenticated, like movie search.
