@@ -159,9 +159,11 @@ describe.each([
       expect(mocks.after).not.toHaveBeenCalled();
     });
 
-    it('is left out on previews and without a key', async () => {
-      vi.stubEnv('VERCEL_ENV', 'preview');
-      expect(await save()).toEqual(saved);
+    it('is left out outside production and without a key', async () => {
+      for (const place of ['preview', 'development', undefined]) {
+        vi.stubEnv('VERCEL_ENV', place);
+        expect(await save()).toEqual(saved);
+      }
       vi.stubEnv('VERCEL_ENV', 'production');
       vi.stubEnv('API_CINEMA_KEY', '');
       expect(await save()).toEqual(saved);

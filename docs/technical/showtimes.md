@@ -70,7 +70,7 @@ A theater without stored showings may be closed for the season or for good, or i
 - **On a new home ZIP** (MOV-771). When `PUT home-zip` changes the ZIP code, the server answers, then reads the areas near it (`checkAreasNearNewHome`, in `after`). It only reads what no stored check can answer: an area checked within eight days, a region read within 30, and an area known to be too big are reused. Whatever it leaves out, the daily run covers.
   - Each person can start three such checks a day (UTC). One that needs no lookup doesn't count. `claim_home_zip_check` counts them.
   - The same lookups are kept as in the daily run, and 15 more while today's US check is due and not made yet. Every check stores how many lookups it was told are left (`showtimes_lookups`), so that once there are too few, saves stop asking until the next week.
-  - Not on previews: they share the lookups, and have their own database.
+  - Only in production. Previews and local servers share the lookups, but have their own database.
   - Its log lines say `Area near a new home ZIP: 5 lookup(s), …` without the area, because they stand beside the person's request.
 - An incomplete check changes nothing stored. The log has one line for each region and area with its lookups, such as `[showtimes] Area 727: 5 lookup(s), 6 theaters on 2027-01-02.`, and never a ZIP code or a person. Vercel's free plan keeps logs for an hour.
 - AMC theaters in this source count, whether or not `AMC_API_KEY` is set. A theater whose place the source doesn't know counts as being in the middle of its ZIP code.

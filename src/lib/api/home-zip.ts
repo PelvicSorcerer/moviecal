@@ -69,8 +69,8 @@ export const getHomeZip: ZipOperation = async ({ createUserClient, userId }) => 
  * Never fails: without it, the daily run checks them.
  */
 function checkTheatersLater(userId: string, zip: string): void {
-  // Previews share the week's lookups, and nobody uses their answers.
-  if (!readApiCinemaKey() || process.env.VERCEL_ENV === 'preview') return;
+  // Elsewhere, such as on previews, it would use the week's shared lookups for nobody.
+  if (!readApiCinemaKey() || process.env.VERCEL_ENV !== 'production') return;
 
   const check = async () => {
     try {
