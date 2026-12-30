@@ -19,6 +19,7 @@ struct MovieDetails: Decodable, Equatable {
     let imdbId: String?
     let showtimesDates: ShowtimesDates?
     let theaterStatus: TheaterStatus?
+    let nearHome: NearHome?
     let runtimeMinutes: Int?
     let genres: [String]
     let directors: [String]
@@ -53,7 +54,8 @@ extension Movie {
             imdbId: details.imdbId ?? imdbId,
             // Once loaded, no days means no showtimes.
             showtimesDates: details.showtimesDates,
-            theaterStatus: details.theaterStatus
+            theaterStatus: details.theaterStatus,
+            nearHome: details.nearHome
         )
     }
 

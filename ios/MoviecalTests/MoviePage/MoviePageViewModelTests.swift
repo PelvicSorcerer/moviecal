@@ -193,6 +193,54 @@ final class MoviePageViewModelTests: XCTestCase {
         XCTAssertEqual(failed.mainAction, .addToList)
     }
 
+    func testSaysWhenNothingWasFoundNearHomeAndStillLeadsToALookup() async {
+        let defaults = UserDefaults(suiteName: "movie-page-near-home")!
+        defer { defaults.removePersistentDomain(forName: "movie-page-near-home") }
+        let savedZip = SavedZipCode(defaults: defaults)
+        func page(today: String = "2026-12-30") async -> MoviePageViewModel {
+            let page = server.page(today: today, savedZip: savedZip)
+            await page.load()
+            return page
+        }
+        server.items = ["p1": "a"]
+        server.homeZip = "72712"
+
+        for status in ["yes", "unknown", "something-new"] {
+            server.plays(nearHome: status)
+            let near = await page()
+            XCTAssertNil(near.notNearHome, status)
+            XCTAssertEqual(near.mainAction, .showtimes, status)
+        }
+
+        server.plays(nearHome: "no")
+        let away = await page()
+        XCTAssertEqual(away.notNearHome, .init(zip: "72712", checked: "Dec 29, 2026"))
+        XCTAssertNil(away.mainAction)
+        for today in ["2026-12-29", "2026-12-28"] {
+            let sameDay = await page(today: today)
+            XCTAssertEqual(sameDay.notNearHome?.checked, "today", "The check's day is in UTC")
+        }
+
+        server.homeZipStatus = 500
+        let offline = await page()
+        XCTAssertEqual(offline.notNearHome?.zip, "72712", "The one known from before")
+        server.homeZipStatus = 200
+
+        await away.setWatched(true)
+        XCTAssertNil(away.notNearHome)
+        XCTAssertEqual(away.mainAction, .rateOnLetterboxd)
+        server.watchedAt = nil
+        server.items = [:]
+        let onNoList = await page()
+        XCTAssertNotNil(onNoList.notNearHome)
+        XCTAssertEqual(onNoList.mainAction, .addToList)
+
+        server.homeZip = nil
+        await onNoList.load()
+        XCTAssertNil(onNoList.notNearHome, "Without a home ZIP code it is as before")
+        XCTAssertEqual(onNoList.mainAction, .showtimes)
+    }
+
     func testSearchOpensThePageWithTheListsItKnows() {
         let result = MovieSearchResult(tmdbId: 603, title: "The Matrix", releaseDate: nil, posterPath: nil, overview: nil)
         let list = WatchlistSummary(

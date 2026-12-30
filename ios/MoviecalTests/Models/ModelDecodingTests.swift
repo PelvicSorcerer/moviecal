@@ -61,6 +61,25 @@ final class ModelDecodingTests: XCTestCase {
         XCTAssertNil(try status(""), "As in answers saved before the field existed")
     }
 
+    func testNearHomeDecodesWhateverTheServerSends() throws {
+        func nearHome(_ field: String) throws -> NearHome? {
+            let json = #"{"id":1,"tmdbId":2,"title":"M","releaseDate":"1999-03-31"\#(field)}"#
+            return try decoder.decode(Movie.self, from: Data(json.utf8)).nearHome
+        }
+        XCTAssertEqual(
+            try nearHome(#","nearHome":{"status":"no","checkedOn":"2026-12-29"}"#),
+            NearHome(status: .no, checkedOn: "2026-12-29")
+        )
+        XCTAssertEqual(try nearHome(#","nearHome":{"status":"yes","checkedOn":"2026-12-29"}"#)?.status, .yes)
+        for name in ["unknown", "something-new"] {
+            XCTAssertEqual(
+                try nearHome(#","nearHome":{"status":"\#(name)","checkedOn":null}"#),
+                NearHome(status: .unknown, checkedOn: nil)
+            )
+        }
+        XCTAssertNil(try nearHome(""), "As in answers saved before the field existed")
+    }
+
     func testMovieSearchResultDecodesFromContractExampleAndOmitsWatchlistId() throws {
         let json = """
         {

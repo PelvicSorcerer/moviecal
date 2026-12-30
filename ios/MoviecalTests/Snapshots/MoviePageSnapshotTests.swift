@@ -10,12 +10,13 @@ extension AppShellSnapshotTests {
         opening: MovieOpening = MovieOpening(movie: FakeMovieServer.row),
         circles: [FriendCircle] = [],
         hasPlan: @escaping (FriendCircle.ID) -> Bool = { _ in false },
+        savedZip: SavedZipCode = SavedZipCode(),
         _ configure: (FakeMovieServer) -> Void = { _ in }
     ) async -> some View {
         let server = FakeMovieServer()
         configure(server)
         server.start()
-        let viewModel = server.page(opening, today: today)
+        let viewModel = server.page(opening, today: today, savedZip: savedZip)
         await viewModel.load()
         MockURLProtocol.requestHandler = nil
         return NavigationStack {
@@ -78,6 +79,22 @@ extension AppShellSnapshotTests {
     func testMoviePageOnNoListSnapshots() async {
         assertSnapshot(of: await moviePage(), named: "MoviePage-OnNoList", size: tall)
         assertSnapshot(of: await moviePage(today: "1999-04-10"), named: "MoviePage-OnNoList-InTheaters", size: tall)
+    }
+
+    func testMoviePageNotNearHomeSnapshots() async {
+        let suite = "MoviePageSnapshotTests"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let page = await moviePage(savedZip: SavedZipCode(defaults: defaults)) {
+            $0.items = ["p1": "a"]
+            $0.homeZip = "72712"
+            $0.plays(nearHome: "no", checkedOn: "2026-12-24")
+        }
+        assertSnapshot(of: page, named: "MoviePage-NotNearHome", size: tall)
+        assertSnapshot(
+            of: page.dynamicTypeSize(.accessibility5), named: "MoviePage-NotNearHome-LargeText",
+            size: CGSize(width: 390, height: 1700)
+        )
     }
 
     func testMoviePageWatchedSnapshot() async {

@@ -8,12 +8,12 @@ The Showtimes button on a list shows when a movie plays nearby, with links to th
 - A service's limit has its own status, so a screen never passes it off as "no showtimes" or an outage: `limit-reached` for a long one, with `resetsAt`, and `busy` for one that passes within minutes. A source throws `ShowtimesBusyError` for the second.
 - With no source configured, the button is hidden and both routes answer 503.
 - A ZIP code used for a search stays in the browser's local storage, or in the app's preferences until sign-out. It is sent with each search and is not saved on the server beyond the cached lookup of its coordinates. A home ZIP is saved with the account; see below.
-- The website shows the button for movies that are playing, by the server's own checks. On lists, a home ZIP narrows that to movies playing nearby. Showing a list or a movie looks nothing up. See below.
+- Both show the button for movies that are playing, by the server's own checks. On lists, a home ZIP narrows that to movies playing nearby. Showing a list or a movie looks nothing up. See below.
 - The app keeps each day's answer while its screen is open, so going back to a day asks nothing. Try Again asks again.
 
 ## Home ZIP and current location
 
-The server part is MOV-763, and the website's screens are MOV-765. The iOS app doesn't use it yet.
+The server part is MOV-763. The website's screens are MOV-765, and the app's are MOV-766 and MOV-770.
 
 On the website (`src/app/watchlist/showtimes-panel.tsx`, `src/app/home-zip-client.ts`, and the Account page's `home-zip.tsx`):
 
@@ -50,10 +50,12 @@ Each movie is sent with a `theaterStatus` (`readTheaterStatus` in `src/lib/showt
 
 ## Which movies play near home
 
-Each movie that has a `theaterStatus` also has `nearHome` (`readNearHome` in `src/lib/showtimes/near-home.ts`, MOV-769): whether it plays within 30 miles of the home ZIP code of the person asking, and the day of the check that says so. The iOS app doesn't use it yet. On the website (MOV-767):
+Each movie that has a `theaterStatus` also has `nearHome` (`readNearHome` in `src/lib/showtimes/near-home.ts`, MOV-769): whether it plays within 30 miles of the home ZIP code of the person asking, and the day of the check that says so. On the website (MOV-767) and in the iOS app (MOV-768):
 
 - A list leaves Showtimes out for a `no`. `yes` and `unknown` go by `theaterStatus` alone.
-- The movie page of a `no` says "No showtimes found near 72712", when that was checked, and that the movie is playing elsewhere in the US. "Check showtimes" opens the usual panel, with another ZIP and the current location in it.
+- The movie page of a `no` says "No showtimes found near 72712", when that was checked, and that the movie is playing elsewhere in the US. "Check showtimes" opens the usual panel, with another ZIP and the current location in it. When the home ZIP can't be read, the page is as for `unknown`; the app first falls back to the one it last knew.
+- A new home ZIP reloads the list or movie page that is open. It shows the US-wide answer until the area's check is done, and the new one the next time it loads.
+- Siri's Find Showtimes looks up any movie playing in the US, because the person asked for it by name.
 - "Left theaters", sorting, the Friends page, votes and movie plans never look at `nearHome`.
 
 | Status | Meaning |

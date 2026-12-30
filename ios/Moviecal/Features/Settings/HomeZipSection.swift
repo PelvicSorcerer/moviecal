@@ -30,7 +30,11 @@ struct HomeZipSection: View {
         } footer: {
             VStack(alignment: .leading, spacing: 4) {
                 if let error = setting.errorMessage { Text(error).foregroundStyle(.red) }
-                Text("Showtimes start from here. It’s saved with your account. Other people can’t see it.")
+                Text("""
+                    Showtimes start from here, and your lists offer them only for movies playing nearby. After you \
+                    save a new ZIP code, lists usually catch up within a minute, but it can take until the next \
+                    morning or longer. It’s saved with your account. Other people can’t see it.
+                    """)
             }
         }
     }
@@ -76,5 +80,22 @@ struct HomeZipView: View {
             setting.edit()
             isFocused = true
         }
+    }
+}
+
+extension View {
+    /// Runs `action` when the home ZIP code changes, wherever that was done, because
+    /// the server then answers differently about which movies play nearby.
+    func onHomeZipChange(_ action: @escaping () async -> Void) -> some View {
+        modifier(HomeZipChange(action: action))
+    }
+}
+
+private struct HomeZipChange: ViewModifier {
+    let action: () async -> Void
+    @AppStorage(SavedZipCode.homeKey) private var zip: String?
+
+    func body(content: Content) -> some View {
+        content.onChange(of: zip) { Task { await action() } }
     }
 }

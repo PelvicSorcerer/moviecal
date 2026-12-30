@@ -15,6 +15,8 @@ public struct Movie: Codable, Hashable, Identifiable {
     public let showtimesDates: ShowtimesDates?
     /// Nil from a server, or in an answer saved, from before the field existed.
     public let theaterStatus: TheaterStatus?
+    /// Nil in the same cases.
+    public let nearHome: NearHome?
 
     public init(
         id: Int,
@@ -25,7 +27,8 @@ public struct Movie: Codable, Hashable, Identifiable {
         overview: String?,
         imdbId: String? = nil,
         showtimesDates: ShowtimesDates? = nil,
-        theaterStatus: TheaterStatus? = nil
+        theaterStatus: TheaterStatus? = nil,
+        nearHome: NearHome? = nil
     ) {
         self.id = id
         self.tmdbId = tmdbId
@@ -36,6 +39,7 @@ public struct Movie: Codable, Hashable, Identifiable {
         self.imdbId = imdbId
         self.showtimesDates = showtimesDates
         self.theaterStatus = theaterStatus
+        self.nearHome = nearHome
     }
 }
 
