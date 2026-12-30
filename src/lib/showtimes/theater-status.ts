@@ -42,6 +42,20 @@ export function simplifyTitle(title: string): string {
 }
 
 /**
+ * Whether a movie with this title is playing, but the source doesn't say which one.
+ * It is why such a movie is `unknown` once it is out.
+ */
+export function isTitlePlaying(
+  { title }: Pick<CheckedMovie, 'title'>,
+  check: TheaterCheck | null | undefined,
+  now = new Date(),
+): boolean {
+  return check != null
+    && isFreshCheck(check.checkedAt, now)
+    && check.unmatchedTitles.has(simplifyTitle(title));
+}
+
+/**
  * Where a movie stands with US theaters. "Left" needs a check made after the
  * movie came out. It does not go stale, because movies rarely come back.
  */

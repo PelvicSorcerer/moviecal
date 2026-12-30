@@ -883,7 +883,7 @@ Bearer-only (MOV-763). `/api/v1/home-zip` holds the ZIP code the caller saved as
 Every movie with a `theaterStatus` also has `nearHome` (MOV-769): whether it plays within 30 miles of the caller's home ZIP code.
 
 - `{ "status": "yes" | "no" | "unknown", "checkedOn": "2026-12-31" }`. `checkedOn` is the day of the check, in UTC, and `null` while the status is `unknown`.
-- `no` is only sent for a movie that is `playing` in the US. Say that no showtimes were found nearby, not that there are none: one day is read, about twice a week.
+- `no` is only sent for a movie that is `playing` in the US, or `unknown` because a movie with its title is playing there and the source doesn't say which one. It can come before the release date, when tickets are on sale elsewhere. Say that no showtimes were found nearby, not that there are none: one day is read, about twice a week.
 - For `unknown`, a value the app does not know, or an answer without the field, go by `theaterStatus` alone. It is `unknown` without a home ZIP code, until an area check has covered it (usually within a minute of saving one; otherwise after a 06:00 UTC run, or later when few lookups are left), while most theaters nearby have no showings stored, and always in the biggest metros.
 - `theaterStatus` stays US-wide. The rules are in `docs/technical/showtimes.md`.
 - It is worked out for the caller alone. Two people on one shared list can get different answers for the same movie.

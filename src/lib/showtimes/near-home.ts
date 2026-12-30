@@ -1,5 +1,5 @@
 import type { NearHome, TheaterStatus } from './shared';
-import { readTheaterStatus, simplifyTitle, type TheaterCheck } from './theater-status';
+import { isTitlePlaying, readTheaterStatus, simplifyTitle, type TheaterCheck } from './theater-status';
 
 /** Without the ZIP codes of `nearby-theaters.ts`, because the browser can load this file. */
 
@@ -21,7 +21,11 @@ interface CheckedMovie {
 
 /** "No" only when a check would have found the movie. Anything else that isn't "yes" is unknown. */
 export function readNearHome(
-  { releaseDate, theaterStatus, title, tmdbId }: CheckedMovie & { theaterStatus: TheaterStatus },
+  { releaseDate, theaterStatus, title, titleIsPlaying = false, tmdbId }: CheckedMovie & {
+    theaterStatus: TheaterStatus;
+    /** From `isTitlePlaying`. Then `unknown` can get a "no" like `playing`. */
+    titleIsPlaying?: boolean;
+  },
   nearby: NearbyTheaters | null | undefined,
 ): NearHome {
   const foundOn = nearby?.playing.get(tmdbId);
@@ -29,7 +33,7 @@ export function readNearHome(
   if (foundOn) return { checkedOn: foundOn, status: 'yes' };
 
   const wouldHaveBeenFound = nearby?.complete
-    && theaterStatus === 'playing'
+    && (theaterStatus === 'playing' || (theaterStatus === 'unknown' && titleIsPlaying))
     && releaseDate !== null && releaseDate <= nearby.complete.showingsOn
     && !nearby.unmatchedTitles.has(simplifyTitle(title));
 
@@ -45,5 +49,10 @@ export function readTheaterStanding(
 ): { nearHome: NearHome; theaterStatus: TheaterStatus } {
   const theaterStatus = readTheaterStatus(movie, facts.theater_check);
 
-  return { nearHome: readNearHome({ ...movie, theaterStatus }, facts.nearby_theaters), theaterStatus };
+  const titleIsPlaying = isTitlePlaying(movie, facts.theater_check);
+
+  return {
+    nearHome: readNearHome({ ...movie, theaterStatus, titleIsPlaying }, facts.nearby_theaters),
+    theaterStatus,
+  };
 }

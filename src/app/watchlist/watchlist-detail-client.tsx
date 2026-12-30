@@ -69,7 +69,7 @@ export function WatchlistDetailClient({
   const router = useRouter();
   const [savedItems, setItems] = useState(initialItems);
   const { shownItems, ...order } = useListOrder({
-    initialItems, items: savedItems, setItems, watchlistId: watchlist.id,
+    initialItems, isShared: watchlist.kind === 'shared', items: savedItems, setItems, watchlistId: watchlist.id,
   });
   // Nobody moves movies in everyone's order here, so it is always the latest one read.
   const everyonesPlaces = new Map(initialItems.map((item) => [item.id, item.everyonesPlace]));

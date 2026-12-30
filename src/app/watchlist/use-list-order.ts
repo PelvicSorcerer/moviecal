@@ -94,12 +94,14 @@ export interface ListOrderEditor {
  */
 export function useListOrder({
   initialItems,
+  isShared,
   items,
   setItems,
   watchlistId,
 }: {
   /** As the server sent them with the page, and again after each refresh. */
   initialItems: ItemInList[];
+  isShared: boolean;
   items: ItemInList[];
   setItems(update: ItemInList[] | ((current: ItemInList[]) => ItemInList[])): void;
   watchlistId: string;
@@ -207,8 +209,12 @@ export function useListOrder({
     placeAllSoonestFirst(today, order) {
       // Also the ones this person has watched: on a shared list, leaving them out
       // would show the others which they are.
+      // What plays near this person's home stays out of an order that others see too.
+      const items = isShared && order === 'list'
+        ? shownItems.map((item) => ({ ...item, movie: { ...item.movie, nearHome: undefined } }))
+        : shownItems;
       const itemIds = selectWatchlistItems(
-        shownItems, { filter: 'all', sort: 'release-soonest' }, today,
+        items, { filter: 'all', sort: 'release-soonest' }, today,
       ).map((item) => item.id);
 
       for (let start = 0; start < itemIds.length; start += MAX_ITEMS_PLACED_AT_ONCE) {

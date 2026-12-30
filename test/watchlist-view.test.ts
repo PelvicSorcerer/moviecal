@@ -116,6 +116,31 @@ describe('watchlist view', () => {
       .map((item) => item.id)).toEqual(['future', 'another-unknown', 'unknown']);
   });
 
+  it('puts movies that are out but not found near home below what is coming, most recent first', () => {
+    const movie = (id: string, releaseDate: string | null, status: 'yes' | 'no' | 'unknown', theaterStatus: TheaterStatus) =>
+      buildWatchlistItem({
+        id, movie: buildWatchlistMovie(undefined, { nearHome: { checkedOn: null, status }, releaseDate, theaterStatus }),
+      });
+    const list = [
+      movie('left', '2026-06-01', 'unknown', 'left'),
+      movie('scrooged', '1988-11-22', 'no', 'playing'),
+      // Its title is playing, but the source doesn't say which movie that is.
+      movie('labyrinth', '1986-06-27', 'no', 'unknown'),
+      movie('today-elsewhere', today, 'no', 'playing'),
+      movie('advance-sales', '2026-06-21', 'no', 'playing'),
+      movie('nearby', '2026-05-01', 'yes', 'playing'),
+      movie('not-known', '2020-01-01', 'unknown', 'playing'),
+      movie('undated', null, 'unknown', 'upcoming'),
+    ];
+    const shown = (sort: 'release-latest' | 'release-soonest') =>
+      selectWatchlistItems(list, { sort, filter: 'all' }, today).map((item) => item.id);
+
+    expect(shown('release-soonest')).toEqual([
+      'not-known', 'nearby', 'advance-sales', 'undated', 'today-elsewhere', 'scrooged', 'labyrinth', 'left',
+    ]);
+    expect(shown('release-latest').slice(0, 3)).toEqual(['advance-sales', 'today-elsewhere', 'left']);
+  });
+
   describe('movies that have left theaters', () => {
     const released = (id: string, releaseDate: string, theaterStatus: TheaterStatus) => buildWatchlistItem({
       id, movie: buildWatchlistMovie(undefined, { releaseDate, theaterStatus }),

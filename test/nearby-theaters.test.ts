@@ -117,6 +117,21 @@ describe('whether a movie plays near home', () => {
       .toEqual({ nearHome: NO, theaterStatus: 'playing' });
     expect(readTheaterStanding(movie, facts)).toEqual({ nearHome: UNKNOWN, theaterStatus: 'unknown' });
   });
+
+  it('is no for a movie whose US answer is not known only because its title is playing', () => {
+    const standing = (checkedAt: string, title: string, areaTitles: string[] = []) => readTheaterStanding(movie, {
+      nearby_theaters: findNearbyTheaters(
+        HOME, { areas: [near, check('656', 29, {}, [], areaTitles)], regions: BOTH }, NOW,
+      ),
+      theater_check: { checkedAt, playingTmdbIds: new Set(), unmatchedTitles: new Set([title]) },
+    });
+    const now = new Date().toISOString();
+
+    expect(standing(now, 'other')).toEqual({ nearHome: NO, theaterStatus: 'unknown' });
+    expect(standing(now, 'other', ['other'])).toEqual({ nearHome: UNKNOWN, theaterStatus: 'unknown' });
+    // Too old to say that the title is still playing.
+    expect(standing('2026-01-01T06:00:00.000Z', 'other').nearHome).toEqual(UNKNOWN);
+  });
 });
 
 describe('the rules of a check', () => {

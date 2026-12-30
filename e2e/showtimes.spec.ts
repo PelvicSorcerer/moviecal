@@ -149,6 +149,7 @@ test('with a home ZIP, a movie playing only elsewhere is looked up from its page
   await expect(showtimes).toHaveCount(1);
   await expect(page.getByRole('listitem').filter({ has: showtimes })).toContainText('Inception');
   await expect(page.getByText('Left theaters')).toHaveCount(0);
+  await expect(page.getByRole('list', { name: 'No showtimes found nearby' })).toContainText('The Matrix');
 
   await page.getByRole('link', { name: 'The Matrix' }).click();
   await expect(page.getByText('No showtimes found near 72712')).toBeVisible();

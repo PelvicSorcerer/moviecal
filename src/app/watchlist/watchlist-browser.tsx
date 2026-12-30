@@ -10,9 +10,9 @@ import { describeOrderChange, toOrderRows, type OrderChange } from '../../lib/wa
 import { isPlacedIn } from '../../lib/watchlist/list-order';
 import { buildOrderMenu, nameOrder } from '../../lib/watchlist/order-menu';
 import {
-  hasLeftTheaters,
   orderShownBy,
   selectWatchlistItems,
+  soonestGroup,
   SORT_FOR_ORDER,
   WATCHLIST_FILTERS,
   type OrderStates,
@@ -179,11 +179,16 @@ export function WatchlistBrowser({
   const { change, help, make } = menu;
   const sortLabel = shownOrder
     ? nameOrder(shownOrder, kind) : DATE_AND_TITLE_SORTS.find(([sort]) => sort === view.sort)?.[1];
-  // The movies at the end that get a heading of their own.
-  const lastItems = visibleItems.filter((item) => (
-    shownOrder ? !isPlacedIn(item, shownOrder) : view.sort === 'release-soonest' && hasLeftTheaters(item)
-  ));
-  const currentItems = visibleItems.slice(0, visibleItems.length - lastItems.length);
+  /** The heading a movie goes under, for the ones at the end. */
+  function headingFor(item: WatchlistItem): string | null {
+    if (shownOrder) return isPlacedIn(item, shownOrder) ? null : 'Not placed yet';
+    if (view.sort !== 'release-soonest') return null;
+
+    return { current: null, elsewhere: 'No showtimes found nearby', left: 'Left theaters' }[soonestGroup(item, today)];
+  }
+
+  // In the order they come in, because the movies are already sorted this way.
+  const headings = [...new Set(visibleItems.map(headingFor))];
   const movieListProps = { isRemoving, listHref, onRemove, showtimesEnabled, watched };
 
   const orderMessages = (
@@ -327,17 +332,15 @@ export function WatchlistBrowser({
         </div>
       )}
 
-      {currentItems.length > 0 ? (
-        <WatchlistMovies {...movieListProps} className="px-4 sm:px-6" items={currentItems} />
-      ) : null}
-      {lastItems.length > 0 ? (
+      {headings.map((heading) => (
         <WatchlistMovies
           {...movieListProps}
+          key={heading ?? ''}
           className="px-4 sm:px-6"
-          heading={shownOrder ? 'Not placed yet' : 'Left theaters'}
-          items={lastItems}
+          heading={heading ?? undefined}
+          items={visibleItems.filter((item) => headingFor(item) === heading)}
         />
-      ) : null}
+      ))}
       {visibleItems.length === 0 ? (
         <div className="border-t border-line">
           <EmptyState
