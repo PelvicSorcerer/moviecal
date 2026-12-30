@@ -1,7 +1,7 @@
 /**
  * MOV-762: who can read and change a home ZIP code, and the data about what plays
  * near one, straight at the database. MOV-763: the same ZIP code through the routes
- * of the app and the website.
+ * of the app and the website. MOV-771: how many checks a person can start in a day.
  *
  * `ana` and `ben` share a list and a friends circle, which is where a home ZIP
  * would be most likely to leak.
@@ -19,9 +19,12 @@ import * as appRoute from '../src/app/api/v1/home-zip/route';
 import { findRegionsNear } from '../src/lib/showtimes/nearby-theaters';
 import { findZipCoordinates } from '../src/lib/showtimes/zip-codes';
 import {
+  claimHomeZipCheck,
   loadTheaterFacts,
+  readLookupsLeft,
   readStoredAreas,
   saveAreaCheck,
+  saveLookupsLeft,
   saveRegionList,
 } from '../src/lib/supabase/area-checks';
 import { listHomeZips } from '../src/lib/supabase/home-zips';
@@ -212,6 +215,64 @@ describe('home ZIP codes and checks near them — real database', () => {
     expect(await own.app.remove()).toEqual(removed);
     expect(await own.web.remove()).toEqual(removed);
     expect(await own.web.read()).toEqual(answers(null));
+  });
+
+  describe('the checks a person starts', () => {
+    const today = () => new Date().toISOString().slice(0, 10);
+    const countOf = async ({ id }: Person) => (
+      await admin.from('home_zip_checks').select('started_on, checks').eq('user_id', id)
+    ).data;
+
+    beforeEach(async () => {
+      expect((await admin.from('home_zip_checks').delete().in('user_id', [ana.id, ben.id])).error).toBeNull();
+    });
+
+    it('stop at the limit, also when requests come at once, and only for that person', async () => {
+      const claims = await Promise.all(Array.from({ length: 8 }, () => claimHomeZipCheck(admin, ana.id, 3)));
+
+      expect(claims.filter(Boolean)).toHaveLength(3);
+      expect(await countOf(ana)).toEqual([{ checks: 3, started_on: today() }]);
+      expect(await claimHomeZipCheck(admin, ben.id, 3)).toBe(true);
+    });
+
+    it('start over the next day', async () => {
+      await admin.from('home_zip_checks').insert({ checks: 3, started_on: '2026-12-01', user_id: ana.id });
+
+      expect(await claimHomeZipCheck(admin, ana.id, 3)).toBe(true);
+      expect(await countOf(ana)).toEqual([{ checks: 1, started_on: today() }]);
+    });
+
+    it('go with the account', async () => {
+      const leaving = await makePerson();
+      await claimHomeZipCheck(admin, leaving.id, 3);
+      expect((await admin.auth.admin.deleteUser(leaving.id)).error).toBeNull();
+      expect(await countOf(leaving)).toEqual([]);
+      await expect(claimHomeZipCheck(admin, leaving.id, 3)).rejects.toThrow('Could not count a check.');
+    });
+
+    it('are for the server alone, like the lookups left', async () => {
+      for (const client of [ana.client, connect()]) {
+        const refusals = await Promise.all([
+          client.rpc('claim_home_zip_check', { daily_limit: 99, target_user_id: ana.id }),
+          client.from('home_zip_checks').select('checks'),
+          client.from('home_zip_checks').delete().eq('user_id', ana.id),
+          client.from('showtimes_lookups').select('left_this_week'),
+          client.from('showtimes_lookups').upsert({ left_this_week: 100, read_at: '2026-12-30T00:00:00Z' }),
+        ]);
+        expect(refusals.map(({ error }) => error?.code)).toEqual(refusals.map(() => '42501'));
+      }
+    });
+
+    it('remember the lookups left until the week is over', async () => {
+      try {
+        await saveLookupsLeft(admin, { left: 70, readAt: new Date('2026-12-28T06:00:00Z') });
+        await saveLookupsLeft(admin, { left: 60, readAt: new Date('2026-12-30T06:00:00Z') });
+        expect(await readLookupsLeft(admin, new Date('2026-12-28T00:00:00Z'))).toBe(60);
+        expect(await readLookupsLeft(admin, new Date('2027-01-04T00:00:00Z'))).toBeNull();
+      } finally {
+        await admin.from('showtimes_lookups').delete().eq('id', true);
+      }
+    });
   });
 
   // No ZIP code starts with 000, so these can't be anyone's.

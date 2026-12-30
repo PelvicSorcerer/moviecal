@@ -5,6 +5,9 @@ import { withZipCookies } from '../../../lib/api/home-zip-web';
 import { hasE2EAuthenticatedSession } from '../../../lib/e2e/fixtures';
 import { answerE2EHomeZip } from '../../../lib/e2e/home-zip';
 
+/** Saving a new one starts a check of the theaters near it, after the answer. */
+export const maxDuration = 300;
+
 const answer = (request: NextRequest, operation: ZipOperation) => (
   hasE2EAuthenticatedSession(request.cookies)
     ? answerE2EHomeZip(request)

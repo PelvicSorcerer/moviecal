@@ -873,7 +873,7 @@ When a movie plays near a ZIP code on one day. It is the same lookup as the webs
 Bearer-only (MOV-763). `/api/v1/home-zip` holds the ZIP code the caller saved as home. Nobody else can read or change it. The website uses the same one.
 
 - `GET` answers `200` `{ "zip": "72712" }`, or `{ "zip": null }` with none saved.
-- `PUT` with `{ "zip": "72712" }` saves it, replacing the one before, and answers the same shape. Save only on the person's own tap, never a ZIP code they merely searched for.
+- `PUT` with `{ "zip": "72712" }` saves it, replacing the one before, and answers the same shape. Save only on the person's own tap, never a ZIP code they merely searched for. A new one starts a check of the theaters near it after the answer (MOV-771), at most three a day for each person; the answer doesn't say so.
 - `DELETE` answers `204`, also when there was none.
 - `400` for anything but a string of five digits. `422` with `"code": "unknown_zip"` for five digits that aren't a ZIP code the server knows; the old one stays. Show its `error`. `401` and `500` are as everywhere.
 - Deleting the account deletes it.
@@ -884,7 +884,7 @@ Every movie with a `theaterStatus` also has `nearHome` (MOV-769): whether it pla
 
 - `{ "status": "yes" | "no" | "unknown", "checkedOn": "2026-12-31" }`. `checkedOn` is the day of the check, in UTC, and `null` while the status is `unknown`.
 - `no` is only sent for a movie that is `playing` in the US. Say that no showtimes were found nearby, not that there are none: one day is read, about twice a week.
-- For `unknown`, a value the app does not know, or an answer without the field, go by `theaterStatus` alone. It is `unknown` without a home ZIP code, until an area check has covered it (06:00 UTC runs, so up to a day after saving one, or later when few lookups are left), while most theaters nearby have no showings stored, and always in the biggest metros.
+- For `unknown`, a value the app does not know, or an answer without the field, go by `theaterStatus` alone. It is `unknown` without a home ZIP code, until an area check has covered it (usually within a minute of saving one; otherwise after a 06:00 UTC run, or later when few lookups are left), while most theaters nearby have no showings stored, and always in the biggest metros.
 - `theaterStatus` stays US-wide. The rules are in `docs/technical/showtimes.md`.
 - It is worked out for the caller alone. Two people on one shared list can get different answers for the same movie.
 

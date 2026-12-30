@@ -302,6 +302,20 @@ export interface Database {
         Update: Partial<Database['public']['Tables']['home_zips']['Row']>;
         Relationships: [];
       };
+      home_zip_checks: {
+        Row: {
+          checks: number;
+          started_on: string;
+          user_id: string;
+        };
+        Insert: {
+          checks: number;
+          started_on: string;
+          user_id: string;
+        };
+        Update: Partial<Database['public']['Tables']['home_zip_checks']['Row']>;
+        Relationships: [];
+      };
       push_devices: {
         Row: {
           confirmed_at: string;
@@ -330,6 +344,20 @@ export interface Database {
           theaters: RegionTheater[];
         };
         Update: Partial<Database['public']['Tables']['region_theaters']['Row']>;
+        Relationships: [];
+      };
+      showtimes_lookups: {
+        Row: {
+          id: boolean;
+          left_this_week: number;
+          read_at: string;
+        };
+        Insert: {
+          id?: boolean;
+          left_this_week: number;
+          read_at: string;
+        };
+        Update: Partial<Database['public']['Tables']['showtimes_lookups']['Row']>;
         Relationships: [];
       };
       theater_checks: {
@@ -543,6 +571,10 @@ export interface Database {
     Functions: {
       can_change_list_order: {
         Args: { target_watchlist_id: string };
+        Returns: boolean;
+      };
+      claim_home_zip_check: {
+        Args: { daily_limit: number; target_user_id: string };
         Returns: boolean;
       };
       clear_list_order: {

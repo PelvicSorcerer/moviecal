@@ -191,6 +191,7 @@ The question about a new account, and creating or connecting one, are the same c
 - Never log a home ZIP, or the text of a database error about one, which can hold it.
 - `/api/v1/home-zip` (MOV-763) takes the person from the bearer token only, and `/api/home-zip` from the session cookies only. Both use that person's own client, never the service role, and nothing in a request can name another account. A failure is logged with the database's error code alone.
 - `/api/v1/nearest-zip` and `/api/nearest-zip` need the same sign-in. They take a location in the body, never in the address, because addresses are logged. It is used in memory to find a ZIP code and is not saved, logged, repeated in an answer or sent to another service.
+- `home_zip_checks` (MOV-771) counts the theater checks a person started on the latest day they did, without a ZIP code or area. Only the service role can touch it, `showtimes_lookups` and `claim_home_zip_check`.
 - `area_checks` and `region_theaters` hold no person and no home ZIP. No signed-in client can read them, because which areas are checked hints at where people live.
 
 ## Phones that get notifications

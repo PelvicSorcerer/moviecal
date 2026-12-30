@@ -74,6 +74,43 @@ export async function saveRegionList(adminClient: ServerSupabaseClient, list: Re
   if (error) throw new Error('Could not save the theaters of a region.');
 }
 
+/** How many lookups the week has left, by the last check that asked. Null when none did since `weekStart`. */
+export async function readLookupsLeft(
+  adminClient: ServerSupabaseClient,
+  weekStart: Date,
+): Promise<number | null> {
+  const { data, error } = await adminClient.from('showtimes_lookups')
+    .select('left_this_week').gte('read_at', weekStart.toISOString()).maybeSingle();
+
+  if (error) throw new Error('Could not read how many lookups are left.');
+
+  return data?.left_this_week ?? null;
+}
+
+export async function saveLookupsLeft(
+  adminClient: ServerSupabaseClient,
+  { left, readAt }: { left: number; readAt: Date },
+): Promise<void> {
+  const { error } = await adminClient.from('showtimes_lookups')
+    .upsert({ id: true, left_this_week: left, read_at: readAt.toISOString() });
+
+  if (error) throw new Error('Could not save how many lookups are left.');
+}
+
+/** Counts one more check that a person started today. `false` means they have had as many as the limit. */
+export async function claimHomeZipCheck(
+  adminClient: ServerSupabaseClient,
+  userId: string,
+  dailyLimit: number,
+): Promise<boolean> {
+  const { data, error } = await adminClient
+    .rpc('claim_home_zip_check', { daily_limit: dailyLimit, target_user_id: userId });
+
+  if (error) throw new Error('Could not count a check.');
+
+  return data;
+}
+
 async function readNearbyTheaters(
   adminClient: ServerSupabaseClient,
   userClient: ServerSupabaseClient,
