@@ -31,3 +31,11 @@ test('the privacy policy says when a shared list is compared with friends’ lis
   await expect(page.locator('main')).toContainText('We do not tell friends in one that you are in another');
   await expect(page.locator('main')).not.toContainText('shared lists do not count');
 });
+
+test('the privacy policy says what happens to a home ZIP code and a location', async ({ page }) => {
+  await page.goto('/privacy');
+
+  await expect(page.locator('main')).toContainText('If you save a home ZIP code: that ZIP code, with your account. Only you can see it.');
+  await expect(page.locator('main')).toContainText('We do not save it with your account unless you choose to save it as your home ZIP code.');
+  await expect(page.locator('main')).toContainText('We do not keep your location.');
+});

@@ -7,9 +7,20 @@ The Showtimes button on a list shows when a movie plays nearby, with links to th
 - One source failing (`status: "unavailable"`) does not hide the others.
 - A service's limit has its own status, so a screen never passes it off as "no showtimes" or an outage: `limit-reached` for a long one, with `resetsAt`, and `busy` for one that passes within minutes. A source throws `ShowtimesBusyError` for the second.
 - With no source configured, the button is hidden and both routes answer 503.
-- The ZIP code stays in the browser's local storage, or in the app's preferences until sign-out. It is sent with each search and is not saved on the server beyond the cached lookup of its coordinates.
+- A ZIP code used for a search stays in the browser's local storage, or in the app's preferences until sign-out. It is sent with each search and is not saved on the server beyond the cached lookup of its coordinates. A home ZIP is saved with the account; see below.
 - The website shows the button for movies that are playing, by the server's own check. Showing a list or a movie looks nothing up. See below.
 - The app keeps each day's answer while its screen is open, so going back to a day asks nothing. Try Again asks again.
+
+## Home ZIP and current location
+
+The server part is there (MOV-763). No screen uses it yet.
+
+- `GET`, `PUT` and `DELETE /api/home-zip` read, save and remove the signed-in person's home ZIP. `/api/v1/home-zip` is the same for the app. They share `src/lib/api/home-zip.ts`, and the bodies and refusals are in `docs/api/v1-contract.md`.
+- A page reads it with `readHomeZip` in `src/lib/supabase/home-zips.ts`, with the person's own client.
+- A ZIP code has to be in the `us-zips` package, which also gives the coordinates API Cinéma lookups use. It has the ZIP codes of areas, so one for a single company or for PO boxes can be missing.
+- `POST /api/nearest-zip` and `/api/v1/nearest-zip` turn a latitude and longitude into the closest ZIP code by the middle of its area (`findNearestZip` in `src/lib/showtimes/zip-codes.ts`). No other service sees the location, and it is neither saved nor logged.
+- With no ZIP code's middle within 30 miles, the answer is a refusal. That covers Toronto, and also a few empty places such as parts of Nevada and Alaska, so the message doesn't claim that the person is abroad. A place just across the border, such as Tijuana or Vancouver, gets the closest US ZIP code.
+- Screens never put a location in an address, because addresses are logged, and round it to about a kilometer (two decimals) before sending it.
 
 ## Which movies are playing
 
@@ -29,7 +40,7 @@ Each movie is sent with a `theaterStatus` (`readTheaterStatus` in `src/lib/showt
 - After eight days without a check, `playing` becomes `unknown`. `left` stays, because movies rarely come back.
 - A few movies at the source have no TMDb id yet. A released movie with the same title is `unknown`, not `left`.
 - On the free plan, theaters are read again every one to three days, so the answer can lag by about that long, plus the time since the check.
-- The database has room for a home ZIP code for each account and a check of the area around it (MOV-762), described in `docs/technical/data-model.md`. Nothing uses them yet.
+- The database has room for a home ZIP code for each account and a check of the area around it (MOV-762), described in `docs/technical/data-model.md`. The home ZIP can be saved (MOV-763); nothing checks an area yet.
 
 ## Which movies may have showtimes
 

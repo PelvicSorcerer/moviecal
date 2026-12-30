@@ -11,7 +11,7 @@ export const metadata: Metadata = {
 // Every statement on this page describes what the code and the production setup
 // do today. If you change what is stored, sent to another company or kept in the
 // browser, change this page and the date in the same pull request.
-const LAST_UPDATED = 'December 29, 2026';
+const LAST_UPDATED = 'December 30, 2026';
 const CONTACT_EMAIL = 'privacy@pelvicsorcerer.com';
 const GOOGLE_POLICY_URL = 'https://developers.google.com/terms/api-services-user-data-policy';
 
@@ -72,6 +72,11 @@ export default function PrivacyPage() {
             If you are asked to a vote on a shared list: who was asked, the movies offered, your answers and
             when you finished.
           </li>
+          <li>
+            If you save a home ZIP code: that ZIP code, with your account. Only you can see it. Friends
+            and people on your shared lists cannot. You can change or remove it at any time, and
+            deleting your account deletes it.
+          </li>
           <li>Your private calendar link, and the invite links for lists you share and for your circles.</li>
           <li>
             If you turn on notifications in the iPhone app: an address Apple gives the app for reaching it
@@ -84,6 +89,12 @@ export default function PrivacyPage() {
         <p>
           If you start creating an account and do not finish, we may still have the email address you
           typed or, with Google or Apple, the details they sent us. You can ask us to delete them.
+        </p>
+        <p>
+          We do not keep your location. If you choose to look up showtimes where you are, your browser or
+          the app sends us your approximate location once. We use it to find the nearest ZIP code and do
+          not save it, log it or pass it on to the showtimes services, which get only the ZIP code or the
+          area around it.
         </p>
       </Section>
 
@@ -247,7 +258,8 @@ export default function PrivacyPage() {
           </li>
           <li>
             If you look up showtimes, your ZIP code is saved in your browser, or in the app until you sign
-            out, so you do not have to type it again. We do not save it with your account.
+            out, so you do not have to type it again. We do not save it with your account unless you
+            choose to save it as your home ZIP code.
           </li>
           <li>
             Your browser, or the app on your phone, remembers for each account whether you are done with

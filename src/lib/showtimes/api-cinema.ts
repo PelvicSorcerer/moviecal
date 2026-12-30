@@ -1,5 +1,3 @@
-import zipCoordinates from 'us-zips/object';
-
 import { readAmcApiKey } from './amc';
 import { simplifyTitle, type TheaterCheck } from './theater-status';
 import {
@@ -10,6 +8,7 @@ import {
   type ShowtimesSourceResult,
   type TheaterShowtimes,
 } from './shared';
+import { findZipCoordinates, milesBetween, type Coordinates } from './zip-codes';
 
 /** Showtimes of most US theaters, from API Cinéma (https://api-cinema.com/en/docs). */
 const API_BASE_URL = 'https://api.api-cinema.com';
@@ -31,13 +30,6 @@ const MAX_MOVIES_PAGES = 15;
 const REQUESTS_KEPT_FOR_PEOPLE = 40;
 /** Theaters are read again every one to three days, so asking more often gains nothing. */
 const CACHE_SECONDS = 12 * 60 * 60;
-
-const EARTH_RADIUS_MILES = 3_959;
-
-interface Coordinates {
-  latitude: number;
-  longitude: number;
-}
 
 interface CinemaPage {
   data: Record<string, unknown>[];
@@ -213,13 +205,7 @@ async function requestShowings(
 function distanceMiles(from: Coordinates, cinema: JsonRecord): number | null {
   if (typeof cinema.lat !== 'number' || typeof cinema.lng !== 'number') return null;
 
-  const radians = (degrees: number) => (degrees * Math.PI) / 180;
-  const latitude = radians(cinema.lat - from.latitude);
-  const longitude = radians(cinema.lng - from.longitude);
-  const a = Math.sin(latitude / 2) ** 2
-    + Math.cos(radians(from.latitude)) * Math.cos(radians(cinema.lat)) * Math.sin(longitude / 2) ** 2;
-
-  return 2 * EARTH_RADIUS_MILES * Math.asin(Math.sqrt(a));
+  return milesBetween(from, { latitude: cinema.lat, longitude: cinema.lng });
 }
 
 function readLink(value: unknown): string | null {
@@ -305,7 +291,7 @@ function groupByTheater(showtimes: JsonRecord[], center: Coordinates): TheaterSh
 export async function findApiCinemaShowtimes(
   query: ShowtimesQuery,
 ): Promise<Omit<ShowtimesSourceResult, 'source'>> {
-  const center = (zipCoordinates as Record<string, Coordinates | undefined>)[query.zip];
+  const center = findZipCoordinates(query.zip);
 
   if (!center) return { status: 'unknown-area', theaters: [] };
 
