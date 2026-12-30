@@ -40,14 +40,28 @@ Each movie is sent with a `theaterStatus` (`readTheaterStatus` in `src/lib/showt
 | `left` | out, and a check since then found no showtimes | no | yes |
 | `unknown` | out, but no check can tell | by `showtimesDates`, below | no |
 
-- The answer covers the whole US, because a list has no ZIP code. A movie can be `playing` with no theater near the person.
+- The answer covers the whole US. A movie can be `playing` with no theater near the person.
 - `GET /api/cron/refresh-theaters` asks API Cinéma for every movie with showtimes ahead (`/v1/movies?playing=true`) and replaces the one row in `theater_checks`. That takes a request for each 200 movies, an estimated 10 in December 2026. TMDb's "now playing" is no use here: it goes by release dates.
 - Vercel calls it daily at 06:00 UTC, on production only. It asks when there has been no check since the last Monday or Thursday, so a failed check is tried again the next day.
 - It gives up, and keeps the last answer, when a page is missing or short, when the total is missing or changes between pages, or when fewer than 40 of the week's 100 requests would be left for people.
 - After eight days without a check, `playing` becomes `unknown`. `left` stays, because movies rarely come back.
 - A few movies at the source have no TMDb id yet. A released movie with the same title is `unknown`, not `left`.
 - On the free plan, theaters are read again every one to three days, so the answer can lag by about that long, plus the time since the check.
-- The database has room for a home ZIP code for each account and a check of the area around it (MOV-762), described in `docs/technical/data-model.md`. The home ZIP can be saved (MOV-763, MOV-765); nothing checks an area yet.
+
+## Checks near home ZIP codes
+
+The server also learns what plays within 30 miles of each home ZIP code (MOV-764), for a label that goes by it. No movie carries the answer yet (MOV-769).
+
+**The check** (`src/lib/showtimes/check-areas.ts`) runs in the same daily cron call, after the US check.
+
+- An area is the first three digits of a ZIP code, and a region the first two. `/v1/movies` can't be asked about a place, so a check reads every showing in an area on one day (`/v1/showtimes`, 50 per lookup). People in one area share its check.
+- Theaters across an area's edge count. The theaters of each region around a home ZIP (`/v1/cinemas`) are read at most once in 30 days, and say which areas have one within 30 miles. A region the source has no theaters for says nothing, so no area of a home ZIP near it is read.
+- An area is due when it has had no check since the last Monday or Thursday, so a new or failed one is read the next day. It reads the next Tuesday or Saturday, today included: Tuesday on Mondays, Saturday on Thursdays.
+- An area that needs more than 10 lookups is given up after its first one, and left alone for 30 days. Nobody near it can be told that a movie doesn't play nearby, so other areas that only matter to such home ZIPs aren't read either.
+- **Lookups.** The US check goes first, and on a day it is due and fails, no area is read. Areas checked longest ago go first. A check that would leave people fewer than 40 lookups of the week's 100 isn't made. Area checks stop 6 earlier, because on a day without a US check only a lookup tells how many are left, and Monday to Wednesday another 15 earlier, for Thursday's US check.
+- An incomplete check changes nothing stored. The log has one line for each region and area with its lookups, such as `[showtimes] Area 727: 5 lookup(s), 6 theaters on 2027-01-02.`, and never a ZIP code or a person. Vercel's free plan keeps logs for an hour.
+- AMC theaters in this source count, whether or not `AMC_API_KEY` is set. A theater whose place the source doesn't know counts as being in the middle of its ZIP code.
+- Requests to API Cinéma hold the area or region and the day, and nothing about a person.
 
 ## Which movies may have showtimes
 
