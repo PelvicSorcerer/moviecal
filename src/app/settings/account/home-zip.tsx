@@ -1,5 +1,6 @@
 'use client';
 
+import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 
 import { isZipCode } from '../../../lib/showtimes/shared';
@@ -12,6 +13,7 @@ type Saved = { status: 'loading' } | { status: 'failed' } | { status: 'known'; z
 
 /** Setting, changing and removing the home ZIP code. */
 export default function HomeZip() {
+  const router = useRouter();
   const formRef = useRef<HTMLFormElement>(null);
   const [saved, setSaved] = useState<Saved>({ status: 'loading' });
   const [attempt, setAttempt] = useState(0);
@@ -59,6 +61,8 @@ export default function HomeZip() {
       setZip(next ?? '');
       setIsOffered(false);
       setNotice(done);
+      // Going back to a list then shows it for the new ZIP code.
+      router.refresh();
     } catch (problem) {
       setError(problem instanceof ZipMessageError ? problem.message : failed);
     } finally {

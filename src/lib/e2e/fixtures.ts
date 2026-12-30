@@ -12,7 +12,7 @@ import {
   TEST_USER_IDS,
 } from '../test-data/catalog';
 import { readShowtimesDates } from '../showtimes/dates';
-import type { TheaterStatus } from '../showtimes/shared';
+import type { NearHome, TheaterStatus } from '../showtimes/shared';
 import type {
   MoviePageDetails,
   NormalizedMovieDetail,
@@ -389,6 +389,24 @@ export function readE2ESavedMovies(reader: CookieValueReader): SavedMovies {
   }
 
   return savedMovies;
+}
+
+export function readE2EHomeZip(reader: CookieValueReader): string | null {
+  return reader.get(E2E_HOME_ZIP_COOKIE)?.value || null;
+}
+
+/** What a test saved with the movie on a list. Without a home ZIP code, nothing is known nearby. */
+export function readE2ETheaterStanding(
+  reader: CookieValueReader,
+  tmdbId: number,
+): { nearHome: NearHome; theaterStatus: TheaterStatus } {
+  const saved = Object.values(readE2EWatchlistItemsByWatchlist(reader)).flat()
+    .find(({ movie }) => movie.tmdbId === tmdbId)?.movie;
+
+  return {
+    nearHome: (readE2EHomeZip(reader) && saved?.nearHome) || { checkedOn: null, status: 'unknown' },
+    theaterStatus: saved?.theaterStatus ?? getE2ETheaterStatus(tmdbId),
+  };
 }
 
 function isWatchlistSummary(value: unknown): value is WatchlistSummary {

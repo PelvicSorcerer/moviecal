@@ -11,6 +11,7 @@ import {
   E2E_LIST_ORDERS_COOKIE,
   findE2EWatchlist,
   isE2ETestModeEnabled,
+  readE2ETheaterStanding,
   readE2EUser,
   readE2EWatchedMovies,
   readE2EWatchlistItemsForWatchlist,
@@ -87,6 +88,7 @@ export function readE2EWatchlistDetail(
     everyonesOrder: orders.length > 1 ? { orderCount: orders.length, peopleCount: people.length } : null,
     items: items.map((item) => ({
       ...item,
+      movie: { ...item.movie, nearHome: readE2ETheaterStanding(reader, item.movie.tmdbId).nearHome },
       everyonesPlace: everyonesIds.includes(item.id) ? everyonesIds.indexOf(item.id) + 1 : null,
       listPlace: placeIn(placedIds, item),
       ownPlace: placeIn(ownIds, item),

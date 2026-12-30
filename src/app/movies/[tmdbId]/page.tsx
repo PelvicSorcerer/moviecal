@@ -8,9 +8,10 @@ import { getOptionalPageSession } from '../../../lib/auth/session';
 import {
   findE2EUserById,
   getE2EMoviePageDetails,
-  getE2ETheaterStatus,
   isE2ETestModeEnabled,
+  readE2EHomeZip,
   readE2ESavedMovies,
+  readE2ETheaterStanding,
   readE2EWatchedMovies,
   readE2EWatchlists,
 } from '../../../lib/e2e/fixtures';
@@ -19,6 +20,7 @@ import { readTheaterStanding } from '../../../lib/showtimes/near-home';
 import type { NearHome, TheaterStatus } from '../../../lib/showtimes/shared';
 import { areShowtimesConfigured } from '../../../lib/showtimes/sources';
 import { loadTheaterFacts } from '../../../lib/supabase/area-checks';
+import { readHomeZip } from '../../../lib/supabase/home-zips';
 import {
   createServerSupabaseClient,
   createServerSupabaseServiceRoleClient,
@@ -35,7 +37,7 @@ import { getMovieListState, listUserWatchlists } from '../../../lib/watchlist';
 import { getMoviePosterUrl } from '../../movie-poster';
 import { Alert, PageHeader } from '../../ui';
 import { MovieFriends } from './movie-friends';
-import { MoviePageClient, type MovieStanding } from './movie-page-client';
+import { MoviePageClient, type MovieStanding, type NotNearHome } from './movie-page-client';
 
 interface MoviePageProps {
   params: Promise<{ tmdbId: string }>;
@@ -73,23 +75,42 @@ const loadMovie = cache(async (
   }
 });
 
+/** Where the movie stands with theaters, for someone signed in. */
 async function loadTheaterStanding(
   movie: MoviePageDetails,
-  accessToken: string,
-): Promise<{ nearHome?: NearHome; theaterStatus: TheaterStatus }> {
+  session: { accessToken: string; user: { id: string } },
+): Promise<{ notNearHome: NotNearHome | null; theaterStatus: TheaterStatus }> {
   if (isE2ETestModeEnabled()) {
-    return { theaterStatus: getE2ETheaterStatus(movie.tmdbId) };
+    const cookieStore = await cookies();
+    const { nearHome, theaterStatus } = readE2ETheaterStanding(cookieStore, movie.tmdbId);
+    const zip = readE2EHomeZip(cookieStore);
+
+    return { notNearHome: describeNotNearHome(nearHome, zip), theaterStatus };
   }
 
   try {
-    return readTheaterStanding(movie, await loadTheaterFacts({
+    const userClient = createServerSupabaseClient(session.accessToken);
+    const { nearHome, theaterStatus } = readTheaterStanding(movie, await loadTheaterFacts({
       adminClient: createServerSupabaseServiceRoleClient(),
-      userClient: createServerSupabaseClient(accessToken),
+      userClient,
     }));
+    // Without the ZIP code, the page offers showtimes as it does when nothing is known.
+    const zip = nearHome.status === 'no'
+      ? await readHomeZip(userClient, session.user.id).catch(() => null)
+      : null;
+
+    return { notNearHome: describeNotNearHome(nearHome, zip), theaterStatus };
   } catch {
     // Supabase is not set up. The page still shows the details.
-    return { theaterStatus: 'unknown' };
+    return { notNearHome: null, theaterStatus: 'unknown' };
   }
+}
+
+function describeNotNearHome(
+  { checkedOn, status }: NearHome,
+  zip: string | null,
+): NotNearHome | null {
+  return status === 'no' && checkedOn && zip ? { checkedOn, zip } : null;
 }
 
 /** The visitor's lists and mark: null when signed out, "unavailable" when they can't be read. */
@@ -189,12 +210,10 @@ export default async function MoviePage({ params, searchParams }: MoviePageProps
   const session = await getOptionalPageSession();
   const standing = await loadStanding(session, details.tmdbId);
   // Only showtimes and plans need the status, and they need an account.
-  const movie = {
-    ...details,
-    ...(session
-      ? await loadTheaterStanding(details, session.accessToken)
-      : { theaterStatus: 'unknown' as const }),
-  };
+  const { notNearHome, theaterStatus } = session
+    ? await loadTheaterStanding(details, session)
+    : { notNearHome: null, theaterStatus: 'unknown' as const };
+  const movie = { ...details, theaterStatus };
   // The name of a list is shown only to someone who can open it.
   const originList = origin?.kind === 'list' && standing && standing !== 'unavailable'
     ? standing.watchlists.find(({ id }) => id === origin.watchlistId)
@@ -215,6 +234,7 @@ export default async function MoviePage({ params, searchParams }: MoviePageProps
         </Suspense>
       ) : null}
       movie={movie}
+      notNearHome={notNearHome}
       showtimesEnabled={areShowtimesConfigured()}
       signInHref={`/sign-in?next=${encodeURIComponent(moviePageHref(movie.tmdbId, origin?.href))}`}
       standing={standing}

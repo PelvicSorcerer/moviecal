@@ -13,12 +13,12 @@ const mocks = vi.hoisted(() => ({
   getOptionalPageSession: vi.fn(),
   createSupabaseFriendsRepository: vi.fn(),
   createSupabaseWatchlistRepository: vi.fn(),
-  loadTheaterCheck: vi.fn(),
+  loadTheaterFacts: vi.fn(),
+  readHomeZip: vi.fn(),
 }));
 
-vi.mock('../src/lib/supabase/theater-checks', () => ({
-  loadTheaterCheck: mocks.loadTheaterCheck,
-}));
+vi.mock('../src/lib/supabase/area-checks', () => ({ loadTheaterFacts: mocks.loadTheaterFacts }));
+vi.mock('../src/lib/supabase/home-zips', () => ({ readHomeZip: mocks.readHomeZip }));
 
 vi.mock('next/headers', () => ({ cookies: async () => ({ get: () => undefined }) }));
 vi.mock('next/navigation', () => ({
@@ -83,6 +83,8 @@ beforeEach(() => {
     credits: { cast: [{ name: 'Keanu Reeves', character: 'Neo' }], crew: [] },
   }));
   mocks.getOptionalPageSession.mockResolvedValue(null);
+  mocks.loadTheaterFacts.mockResolvedValue({ nearby_theaters: null, theater_check: null });
+  mocks.readHomeZip.mockResolvedValue('72712');
 });
 
 describe('movie page', () => {
@@ -138,6 +140,46 @@ describe('movie page', () => {
     expect(markup).toContain('Keanu Reeves');
     expect(markup).toContain('We could not load your watchlists');
     expect(markup).not.toContain('secret detail');
+  });
+
+  describe('while it is playing in the US', () => {
+    const playNear = (playing: [number, string][] | null) => {
+      vi.stubEnv('API_CINEMA_KEY', 'test-key');
+      signIn({ async listWatchedMovies() { return {}; } });
+      const today = new Date().toISOString();
+      mocks.loadTheaterFacts.mockResolvedValue({
+        nearby_theaters: playing && {
+          complete: { checkedOn: '2020-12-28', showingsOn: '2020-12-29' },
+          playing: new Map(playing),
+          unmatchedTitles: new Set(),
+        },
+        theater_check: { checkedAt: today, playingTmdbIds: new Set([MATRIX]), unmatchedTitles: new Set() },
+      });
+    };
+
+    it('says when it wasn’t found near the home ZIP code', async () => {
+      playNear([]);
+      const markup = await renderPage();
+
+      expect(markup).toContain('No showtimes found near 72712');
+      expect(markup).toContain('Last checked Dec 28, 2020.');
+      expect(markup).toContain('>Check showtimes<');
+      expect(mocks.readHomeZip).toHaveBeenCalledWith(undefined, TEST_USER_IDS.OWNER);
+    });
+
+    it.each<[string, [number, string][] | null, () => void]>([
+      ['it plays nearby', [[MATRIX, '2020-12-28']], () => {}],
+      ['nothing is known nearby', null, () => {}],
+      ['the home ZIP code was just removed', [], () => mocks.readHomeZip.mockResolvedValue(null)],
+      ['the home ZIP code can’t be read', [], () => mocks.readHomeZip.mockRejectedValue(new Error('no'))],
+    ])('offers showtimes as before when %s', async (_case, playing, arrange) => {
+      playNear(playing);
+      arrange();
+      const markup = await renderPage();
+
+      expect(markup).toContain('>Showtimes<');
+      expect(markup).not.toContain('No showtimes found');
+    });
   });
 
   it.each(['abc', '0', '99999999999'])('is not found for the address %s, without asking TMDb', async (id) => {

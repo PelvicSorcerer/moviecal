@@ -179,6 +179,32 @@ describe('WatchlistDetailClient', () => {
       expect(screen.queryByText('Left theaters')).toBeNull();
     });
 
+    it('leaves showtimes out only for a movie known not to play near home, without moving it', () => {
+      window.history.replaceState(null, '', '/watchlist/list-1');
+      const playing = (title: string, status: 'yes' | 'no' | 'unknown') => buildWatchlistItem({
+        id: title,
+        movie: buildWatchlistMovie(undefined, {
+          nearHome: { checkedOn: status === 'unknown' ? null : '2026-12-28', status },
+          releaseDate: '2020-11-11',
+          theaterStatus: 'playing',
+          title,
+        }),
+      });
+      render(
+        <WatchlistDetailClient
+          initialItems={[playing('Nearby', 'yes'), playing('Elsewhere', 'no'), playing('Not known', 'unknown')]}
+          showtimesEnabled
+          watchlist={watchlist}
+        />,
+      );
+
+      const offered = screen.getAllByRole('button', { name: 'Showtimes' })
+        .map((showtimes) => within(showtimes.closest('li')!).getByRole('heading').textContent);
+      expect(offered.sort()).toEqual(['Nearby', 'Not known']);
+      expect(screen.getByRole('heading', { name: 'Elsewhere' })).toBeTruthy();
+      expect(screen.queryByText('Left theaters')).toBeNull();
+    });
+
     it('shows a list on which every movie has left theaters', () => {
       window.history.replaceState(null, '', '/watchlist/list-1');
       render(

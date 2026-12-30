@@ -1,12 +1,12 @@
 import { NextResponse, type NextRequest } from 'next/server';
 
 import { createAccessTokenCookieOptions, createExpiredCookieOptions } from '../auth/cookies';
-import { E2E_COOKIE_MAX_AGE_SECONDS, E2E_HOME_ZIP_COOKIE } from './fixtures';
+import { E2E_COOKIE_MAX_AGE_SECONDS, E2E_HOME_ZIP_COOKIE, readE2EHomeZip } from './fixtures';
 
 /** Answers for the home ZIP code in browser tests, which keep it in a cookie. */
 export async function answerE2EHomeZip(request: NextRequest): Promise<NextResponse> {
   if (request.method === 'GET') {
-    return NextResponse.json({ zip: request.cookies.get(E2E_HOME_ZIP_COOKIE)?.value || null });
+    return NextResponse.json({ zip: readE2EHomeZip(request.cookies) });
   }
 
   if (request.method === 'DELETE') {
