@@ -87,8 +87,10 @@ test('a home ZIP is where showtimes start, and looking elsewhere is one tap away
   await page.getByRole('button', { name: 'Back to 72712' }).click();
   await expect(isHome).toBeVisible();
 
-  // Without the permission, a browser with nobody to ask refuses.
+  // Without the permission, a browser with nobody to ask refuses. It takes a new page,
+  // because this one may keep the position it was given.
   await context.clearPermissions();
+  await openShowtimes();
   await page.getByRole('button', { name: 'Use my current location' }).click();
   await expect(page.getByRole('main').getByRole('alert')).toContainText('didn’t share your location');
   await expect(page.getByLabel('ZIP code')).toBeFocused();
