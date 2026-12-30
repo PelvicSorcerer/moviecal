@@ -15,9 +15,10 @@ import {
   type TheaterShowtimes,
 } from '../../lib/showtimes/shared';
 import type { WatchlistItem } from '../../lib/watchlist';
-import { Button, ButtonLink, TextField, TextLink } from '../ui';
-
-const ZIP_STORAGE_KEY = 'moviecal:showtimes-zip';
+import {
+  findZipHere, loadHomeZip, readBrowserZip, saveBrowserZip, saveHomeZip, ZipMessageError,
+} from '../home-zip-client';
+import { Button, ButtonLink, buttonClasses, TextField, TextLink } from '../ui';
 
 /** For choosing showings for a movie plan instead of buying tickets. */
 export interface ShowingChoice {
@@ -38,27 +39,37 @@ type Search =
   | { status: 'failed'; isLimited: boolean }
   | { status: 'done'; response: ShowtimesResponse };
 
-// Storage can be turned off in the browser. The ZIP code is then asked for each time.
-function readSavedZip(): string {
-  try {
-    const zip = window.localStorage.getItem(ZIP_STORAGE_KEY) ?? '';
-    return isZipCode(zip) ? zip : '';
-  } catch {
-    return '';
-  }
+/** The home ZIP code. "unknown" means that it couldn't be loaded. */
+type Home = 'loading' | 'unknown' | { zip: string | null };
+
+function LocationButton({ isLocating, onClick }: { isLocating: boolean; onClick(): void }) {
+  return (
+    <Button variant="quiet" onClick={onClick}>
+      {isLocating ? 'Finding your location…' : 'Use my current location'}
+    </Button>
+  );
 }
 
-function saveZip(zip: string) {
-  try {
-    window.localStorage.setItem(ZIP_STORAGE_KEY, zip);
-  } catch {
-    // It still works for this visit.
-  }
-}
-
-function ZipForm({ initialZip, onSubmit }: { initialZip: string; onSubmit(zip: string): void }) {
+function ZipForm({ backTo, hint, initialZip, isLocating, onBack, onLocate, onSubmit, onType, problem }: {
+  /** The ZIP code to go back to, if any. */
+  backTo: string;
+  hint: string;
+  initialZip: string;
+  isLocating: boolean;
+  onBack(): void;
+  onLocate(): void;
+  onSubmit(zip: string): void;
+  onType(): void;
+  /** Why the location couldn't be used. */
+  problem: string | null;
+}) {
+  const formRef = useRef<HTMLFormElement>(null);
   const [zip, setZip] = useState(initialZip);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (problem) formRef.current?.querySelector('input')?.focus();
+  }, [problem]);
 
   function submit(event: FormEvent) {
     event.preventDefault();
@@ -71,24 +82,33 @@ function ZipForm({ initialZip, onSubmit }: { initialZip: string; onSubmit(zip: s
   }
 
   return (
-    <form className="flex items-start gap-3" noValidate onSubmit={submit}>
-      <TextField
-        label="ZIP code"
-        name="zip"
-        autoComplete="postal-code"
-        autoFocus
-        inputMode="numeric"
-        maxLength={5}
-        value={zip}
-        onChange={(event) => {
-          setZip(event.target.value);
-          setError(null);
-        }}
-        error={error}
-        hint="Saved in this browser only."
-        className="w-40"
-      />
-      <Button type="submit" className="mt-[1.625rem] shrink-0">Find theaters</Button>
+    <form ref={formRef} className="flex flex-col gap-2" noValidate onSubmit={submit}>
+      {problem ? <p role="alert" className="mb-2 font-medium text-ink">{problem}</p> : null}
+      <div className="flex items-start gap-3">
+        <TextField
+          label="ZIP code"
+          name="zip"
+          autoComplete="postal-code"
+          autoFocus
+          inputMode="numeric"
+          maxLength={5}
+          value={zip}
+          onChange={(event) => {
+            setZip(event.target.value);
+            setError(null);
+            onType();
+          }}
+          onFocus={(event) => event.target.select()}
+          error={error}
+          hint={hint}
+          className="w-40"
+        />
+        <Button type="submit" className="mt-[1.625rem] shrink-0">Find theaters</Button>
+      </div>
+      <div className="-ml-4 flex flex-wrap">
+        <LocationButton isLocating={isLocating} onClick={onLocate} />
+        {backTo ? <Button variant="quiet" onClick={onBack}>Back to {backTo}</Button> : null}
+      </div>
     </form>
   );
 }
@@ -215,8 +235,21 @@ export function ShowtimesPanel({
   movie: Pick<WatchlistItem['movie'], 'releaseDate' | 'title' | 'tmdbId'>;
   today: string;
 }) {
-  const [zip, setZip] = useState(readSavedZip);
+  const [home, setHome] = useState<Home>('loading');
+  const homeZip = typeof home === 'object' ? home.zip : null;
+  /** Searched here instead of the home ZIP code. Gone once the panel closes. */
+  const [otherZip, setOtherZip] = useState('');
+  const [browserZip] = useState(readBrowserZip);
+  const zip = home === 'loading' ? '' : otherZip || homeZip || browserZip;
   const [isEditingZip, setIsEditingZip] = useState(false);
+  const [isLocating, setIsLocating] = useState(false);
+  const [locationProblem, setLocationProblem] = useState<string | null>(null);
+  /** Changes when a location still being looked for is no longer wanted. */
+  const locationRunRef = useRef(0);
+  const [homeNotice, setHomeNotice] = useState('');
+  const [isSavingHome, setIsSavingHome] = useState(false);
+  const otherZipButtonRef = useRef<HTMLButtonElement>(null);
+  const [focusRuns, setFocusRuns] = useState(0);
   const [ownDate, setDate] = useState(
     movie.releaseDate && movie.releaseDate > today ? movie.releaseDate : today,
   );
@@ -226,6 +259,25 @@ export function ShowtimesPanel({
   /** The days already looked up here, by ZIP code and date. */
   const answersRef = useRef(new Map<string, ShowtimesResponse>());
   const { tmdbId } = movie;
+
+  useEffect(() => {
+    let isCurrent = true;
+
+    loadHomeZip().then(
+      (saved) => isCurrent && setHome({ zip: saved }),
+      () => isCurrent && setHome('unknown'),
+    );
+
+    return () => {
+      isCurrent = false;
+      locationRunRef.current += 1;
+    };
+  }, []);
+
+  useEffect(() => {
+    // What was tapped has gone away, so the keyboard would lose its place.
+    if (focusRuns > 0) otherZipButtonRef.current?.focus();
+  }, [focusRuns]);
 
   useEffect(() => {
     // The date is empty while someone is typing it.
@@ -262,21 +314,103 @@ export function ShowtimesPanel({
     return () => controller.abort();
   }, [attempt, date, tmdbId, zip]);
 
-  function changeZip(nextZip: string) {
-    saveZip(nextZip);
-    setZip(nextZip);
+  function stopLocating() {
+    locationRunRef.current += 1;
+    setIsLocating(false);
+  }
+
+  function showZip(nextZip: string) {
+    stopLocating();
+    // With a home ZIP code, the next visit starts from that one.
+    if (!homeZip) saveBrowserZip(nextZip);
+    setOtherZip(nextZip === homeZip ? '' : nextZip);
+    setLocationProblem(null);
+    setHomeNotice('');
     setIsEditingZip(false);
+    setFocusRuns((runs) => runs + 1);
+  }
+
+  function editZip() {
+    stopLocating();
+    setLocationProblem(null);
+    setHomeNotice('');
+    setIsEditingZip(true);
+  }
+
+  async function searchNearMe() {
+    stopLocating();
+    const run = locationRunRef.current;
+    setIsLocating(true);
+    setLocationProblem(null);
+    setHomeNotice('');
+
+    try {
+      const nearest = await findZipHere();
+      if (run === locationRunRef.current) showZip(nearest);
+    } catch (error) {
+      if (run === locationRunRef.current) {
+        setIsLocating(false);
+        setLocationProblem((error as Error).message);
+        setIsEditingZip(true);
+      }
+    }
+  }
+
+  async function saveAsHome() {
+    if (isSavingHome) return;
+    setIsSavingHome(true);
+    setHomeNotice('');
+
+    try {
+      await saveHomeZip(zip);
+      setHome({ zip });
+      // Whatever was searched meanwhile stays on screen.
+      setOtherZip((current) => (current === zip ? '' : current));
+      setHomeNotice(`${zip} is your home ZIP. You can change it on the Account page.`);
+      setFocusRuns((runs) => runs + 1);
+    } catch (error) {
+      setHomeNotice(error instanceof ZipMessageError
+        ? error.message : 'We couldn’t save your home ZIP. Try again.');
+    } finally {
+      setIsSavingHome(false);
+    }
   }
 
   const heading = isOnMoviePage
     ? <h2 className="mb-4 text-lg font-semibold text-ink">Showtimes</h2>
     : null;
 
-  if (!zip || isEditingZip) {
+  const locatingStatus = (
+    <span role="status" className="sr-only">{isLocating ? 'Finding your location…' : ''}</span>
+  );
+
+  if (home === 'loading') {
     return (
       <section id={id} aria-label={`Showtimes for ${movie.title}`} className="border-t border-line pt-4">
         {heading}
-        <ZipForm initialZip={zip} onSubmit={changeZip} />
+        <p role="status">Looking for showtimes…</p>
+      </section>
+    );
+  }
+
+  if (!zip || isEditingZip) {
+    const backTo = homeZip ?? zip;
+
+    return (
+      <section id={id} aria-label={`Showtimes for ${movie.title}`} className="border-t border-line pt-4">
+        {heading}
+        <ZipForm
+          backTo={backTo}
+          hint={homeZip ? `Your home ZIP stays ${homeZip}.` : 'Saved in this browser only.'}
+          initialZip={zip}
+          isLocating={isLocating}
+          onBack={() => showZip(backTo)}
+          onLocate={searchNearMe}
+          onSubmit={showZip}
+          onType={stopLocating}
+          problem={locationProblem}
+        />
+        {locatingStatus}
       </section>
     );
   }
@@ -305,6 +439,9 @@ export function ShowtimesPanel({
       || (farther.length > 0 && result.nearestFarther === farther[0]))
     .flatMap(({ source }) => SHOWTIMES_CREDITS[source] ?? []);
   const isProblem = search.status === 'failed' || sources.some(hasNoAnswer);
+  // Not one that no source knows, which is probably mistyped.
+  const canSaveAsHome = typeof home === 'object' && !homeZip
+    && sources.some(({ status }) => status !== 'unknown-area');
   const canRetry = search.status === 'failed' || missing.length > 0;
 
   return (
@@ -325,9 +462,29 @@ export function ShowtimesPanel({
             className="w-40"
           />
         )}
-        <Button variant="quiet" onClick={() => setIsEditingZip(true)}>
-          Change ZIP ({zip})
-        </Button>
+        <div className="flex flex-wrap max-sm:-ml-4">
+          <button
+            ref={otherZipButtonRef}
+            type="button"
+            className={buttonClasses({ variant: 'quiet' })}
+            onClick={editZip}
+          >
+            Use another ZIP
+          </button>
+          <LocationButton isLocating={isLocating} onClick={searchNearMe} />
+          {homeZip && otherZip ? (
+            <Button variant="quiet" onClick={() => showZip(homeZip)}>Back to {homeZip}</Button>
+          ) : null}
+        </div>
+        {locatingStatus}
+      </div>
+
+      <div className="flex flex-wrap items-center gap-x-1">
+        <p>Near <span className="font-medium text-ink">{zip}</span>{zip === homeZip ? ', your home ZIP' : ''}</p>
+        {canSaveAsHome ? (
+          <Button variant="quiet" aria-disabled={isSavingHome} onClick={saveAsHome}>Save as home ZIP</Button>
+        ) : null}
+        <p role="status" className={homeNotice ? 'w-full' : 'sr-only'}>{homeNotice}</p>
       </div>
 
       {date ? (

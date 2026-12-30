@@ -13,7 +13,14 @@ The Showtimes button on a list shows when a movie plays nearby, with links to th
 
 ## Home ZIP and current location
 
-The server part is there (MOV-763). No screen uses it yet.
+The server part is MOV-763, and the website's screens are MOV-765. The iOS app doesn't use it yet.
+
+On the website (`src/app/watchlist/showtimes-panel.tsx`, `src/app/home-zip-client.ts`, and the Account page's `home-zip.tsx`):
+
+- The Account page sets, changes and removes the home ZIP. A ZIP the browser remembers is offered as the value, and saved only when the person saves it.
+- The showtimes panel, on lists, the movie page and movie plans, asks for the home ZIP each time it opens, so it never starts from an old one. If that fails, it works as without a home ZIP, but doesn't offer to save one.
+- With a home ZIP, another ZIP or the current location lasts until the panel closes, and nothing is written to the browser's storage. Without one, the last ZIP is remembered in the browser, and the panel offers to save it as home.
+- The browser is asked for the location only when "Use my current location" is tapped. Every failure opens the ZIP field with a message.
 
 - `GET`, `PUT` and `DELETE /api/home-zip` read, save and remove the signed-in person's home ZIP. `/api/v1/home-zip` is the same for the app. They share `src/lib/api/home-zip.ts`, and the bodies and refusals are in `docs/api/v1-contract.md`.
 - A page reads it with `readHomeZip` in `src/lib/supabase/home-zips.ts`, with the person's own client.
