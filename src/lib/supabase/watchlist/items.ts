@@ -1,6 +1,6 @@
 import type { NormalizedMovieDetail } from '../../tmdb/client';
+import { loadTheaterFacts } from '../area-checks';
 import type { ServerSupabaseClient } from '../server';
-import { loadTheaterCheck } from '../theater-checks';
 import type { WatchlistMovieRow, WatchlistRow } from '../../watchlist';
 import {
   throwSupabaseError,
@@ -91,9 +91,9 @@ export function createItemsAggregate(args: {
   adminClient: ServerSupabaseClient;
   userClient: ServerSupabaseClient;
 }) {
-  async function withTheaterCheck(row: WatchlistRow): Promise<WatchlistRow> {
+  async function withTheaterFacts(row: WatchlistRow): Promise<WatchlistRow> {
     return row.movie
-      ? { ...row, movie: { ...row.movie, theater_check: await loadTheaterCheck(args.adminClient) } }
+      ? { ...row, movie: { ...row.movie, ...await loadTheaterFacts(args) } }
       : row;
   }
 
@@ -132,7 +132,7 @@ export function createItemsAggregate(args: {
         throwSupabaseError(error);
       }
 
-      return data ? withTheaterCheck(assertWatchlistRow(data)) : null;
+      return data ? withTheaterFacts(assertWatchlistRow(data)) : null;
     },
 
     async insertItemForWatchlist(
@@ -156,7 +156,7 @@ export function createItemsAggregate(args: {
       }
 
       return {
-        row: await withTheaterCheck(assertWatchlistRow(data)),
+        row: await withTheaterFacts(assertWatchlistRow(data)),
         errorCode: null,
       };
     },
@@ -172,7 +172,7 @@ export function createItemsAggregate(args: {
         throwSupabaseError(error);
       }
 
-      return Promise.all(assertWatchlistRows(data).map(withTheaterCheck));
+      return Promise.all(assertWatchlistRows(data).map(withTheaterFacts));
     },
 
     async listSavedMovies(

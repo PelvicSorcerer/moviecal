@@ -1,6 +1,9 @@
+import type { AreaTheater, RegionTheater } from '../supabase/database';
 import { readAmcApiKey } from './amc';
+import type { LookupBudget } from './lookup-budget';
 import { simplifyTitle, type TheaterCheck } from './theater-status';
 import {
+  isZipCode,
   SHOWTIMES_RADIUS_MILES,
   ShowtimesBusyError,
   type Showing,
@@ -26,13 +29,18 @@ const MAX_NEAR_KM = 10;
 /** The most a list of movies gives at once, on every plan. */
 const MOVIES_PAGE_SIZE = 200;
 const MAX_MOVIES_PAGES = 15;
-/** Of the 100 a week. A check that would leave fewer is not made. */
-const REQUESTS_KEPT_FOR_PEOPLE = 40;
+/** The most cinemas of a region it gives at once. */
+const CINEMAS_PAGE_SIZE = 200;
+const MAX_CINEMAS_PAGES = 6;
+/** An area that takes more is not checked. */
+const MAX_CHECK_PAGES = 10;
 /** Theaters are read again every one to three days, so asking more often gains nothing. */
 const CACHE_SECONDS = 12 * 60 * 60;
 
 interface CinemaPage {
   data: Record<string, unknown>[];
+  /** The page size it used, which can be smaller than asked for. Null when the answer doesn't say. */
+  limit: number | null;
   /** Of this week's requests. Null when the answer doesn't say. */
   requestsLeft: number | null;
   /** Null when the answer doesn't say. */
@@ -41,7 +49,7 @@ interface CinemaPage {
 
 type JsonRecord = Record<string, unknown>;
 
-class WeeklyLimitError extends Error {}
+export class WeeklyLimitError extends Error {}
 
 /** The weekly limit starts over on Monday at 00:00 UTC. */
 function nextWeeklyReset(now = new Date()): string {
@@ -81,7 +89,7 @@ async function request(
 
   if (response.status === 429) {
     const body = asRecord(await response.json().catch(() => null));
-    if (asRecord(body.error).code === 'weekly_quota_exceeded') throw new WeeklyLimitError();
+    if (asRecord(body.error).code === 'weekly_quota_exceeded') throw new WeeklyLimitError('The weekly limit is reached.');
     // The other limit is 60 requests a minute.
     throw new ShowtimesBusyError('API Cinéma got too many requests at once.');
   }
@@ -92,10 +100,11 @@ async function request(
   const data = Array.isArray(body.data) ? body.data.map(asRecord) : [];
 
   const requestsLeft = response.headers.get('x-weekly-quota-remaining');
-  const { total } = asRecord(body.meta);
+  const { limit, total } = asRecord(body.meta);
 
   return {
     data,
+    limit: typeof limit === 'number' && limit > 0 ? limit : null,
     requestsLeft: requestsLeft ? Number(requestsLeft) : null,
     total: typeof total === 'number' ? total : null,
   };
@@ -110,59 +119,148 @@ function requestPage(params: Record<string, string>, page: number): Promise<Cine
 }
 
 /**
- * Every movie with showtimes ahead in US theaters. It takes a request for each 200
- * movies, about 10 in December 2026. It throws rather than give part of the answer,
- * which would make movies look as if they had left, or use what people need.
+ * Every row of a list, or null when that takes more than `maxPages` requests. It
+ * throws rather than give part of the answer, or use what people need.
  */
-export async function findPlayingMovies(): Promise<Omit<TheaterCheck, 'checkedAt'>> {
-  const movies = new Map<string, JsonRecord>();
+async function requestAll(
+  path: string,
+  params: Record<string, string>,
+  { budget, maxPages, pageSize }: { budget: LookupBudget; maxPages: number; pageSize: number },
+): Promise<JsonRecord[] | null> {
+  const rows: JsonRecord[] = [];
+  let size = pageSize;
   let pageCount = 1;
   let firstTotal: number | null = null;
 
   for (let page = 0; page < pageCount; page += 1) {
-    const { data, requestsLeft, total } = await request('/v1/movies', {
-      playing: 'true',
-      limit: String(MOVIES_PAGE_SIZE),
-      offset: String(page * MOVIES_PAGE_SIZE),
+    budget.spend();
+    const { data, limit, requestsLeft, total } = await request(path, {
+      ...params,
+      limit: String(size),
+      offset: String(page * size),
     }, { cache: 'no-store' });
+    budget.update(requestsLeft);
 
-    if (total === null) throw new Error('The number of playing movies is missing.');
+    if (total === null) throw new Error('The length of a list is missing.');
 
     if (page === 0) {
       firstTotal = total;
-      pageCount = Math.ceil(total / MOVIES_PAGE_SIZE);
+      size = Math.min(size, limit ?? size);
+      pageCount = Math.ceil(total / size);
 
-      if (pageCount > MAX_MOVIES_PAGES) throw new Error(`Too many movies are playing (${total}).`);
-      if (requestsLeft !== null && requestsLeft - (pageCount - 1) < REQUESTS_KEPT_FOR_PEOPLE) {
-        throw new Error(`Too few requests are left this week (${requestsLeft}).`);
-      }
+      if (pageCount > maxPages) return null;
+      budget.assertRoomFor(pageCount - 1);
     }
 
-    // A list that changes between pages can skip a movie.
-    if (total !== firstTotal) throw new Error('The playing movies changed during the check.');
-
-    const expected = Math.min(MOVIES_PAGE_SIZE, total - page * MOVIES_PAGE_SIZE);
-    if (data.length === 0 || data.length < expected) throw new Error('A page of playing movies is incomplete.');
-    for (const movie of data) movies.set(String(movie.id), movie);
+    // A list that changes between pages can skip a row.
+    if (total !== firstTotal) throw new Error('A list changed while it was read.');
+    if (data.length < Math.min(size, total - page * size)) throw new Error('A page of a list is incomplete.');
+    rows.push(...data);
   }
+
+  return rows;
+}
+
+/** The titles of a movie without a TMDb id, as `simplifyTitle` gives them. */
+function readUnmatchedTitles({ rawTitle, title }: JsonRecord): string[] {
+  return [title, rawTitle].map((name) => simplifyTitle(asText(name) ?? '')).filter(Boolean);
+}
+
+/**
+ * Every movie with showtimes ahead in US theaters. It takes a request for each 200
+ * movies, about 10 in December 2026. Part of the answer would make movies look as if
+ * they had left, so it throws instead.
+ */
+export async function findPlayingMovies(budget: LookupBudget): Promise<Omit<TheaterCheck, 'checkedAt'>> {
+  const rows = await requestAll('/v1/movies', { playing: 'true' }, {
+    budget, maxPages: MAX_MOVIES_PAGES, pageSize: MOVIES_PAGE_SIZE,
+  });
+
+  if (!rows) throw new Error('Too many movies are playing.');
 
   const playingTmdbIds = new Set<number>();
   const unmatchedTitles = new Set<string>();
 
-  for (const { rawTitle, title, tmdbId } of movies.values()) {
-    if (Number.isSafeInteger(tmdbId)) {
-      playingTmdbIds.add(tmdbId as number);
+  for (const movie of rows) {
+    if (Number.isSafeInteger(movie.tmdbId)) {
+      playingTmdbIds.add(movie.tmdbId as number);
     } else {
-      for (const name of [title, rawTitle]) {
-        const simplified = simplifyTitle(asText(name) ?? '');
-        if (simplified) unmatchedTitles.add(simplified);
-      }
+      for (const title of readUnmatchedTitles(movie)) unmatchedTitles.add(title);
     }
   }
 
   if (playingTmdbIds.size === 0) throw new Error('No playing movie has a TMDb id.');
 
   return { playingTmdbIds, unmatchedTitles };
+}
+
+/** Its own ZIP code, and where it is: the middle of that ZIP code when the source has no place. */
+function readTheaterPlace(cinema: JsonRecord): RegionTheater | null {
+  const zip = asText(cinema.postalCode)?.slice(0, 5) ?? '';
+  const place = typeof cinema.lat === 'number' && typeof cinema.lng === 'number'
+    ? { latitude: cinema.lat, longitude: cinema.lng }
+    : findZipCoordinates(zip);
+
+  return place && isZipCode(zip)
+    ? { latitude: place.latitude, longitude: place.longitude, zip }
+    : null;
+}
+
+/** The theaters of a region, the first two digits of a ZIP code. */
+export async function findRegionTheaters(region: string, budget: LookupBudget): Promise<RegionTheater[]> {
+  const rows = await requestAll('/v1/cinemas', { zip_code: region }, {
+    budget, maxPages: MAX_CINEMAS_PAGES, pageSize: CINEMAS_PAGE_SIZE,
+  });
+
+  if (!rows) throw new Error('A region has too many theaters.');
+
+  return rows.flatMap((cinema) => readTheaterPlace(cinema) ?? []);
+}
+
+/**
+ * What each theater of an area, the first three digits of a ZIP code, shows on one day.
+ * Null when the area takes too many requests. AMC theaters are always included.
+ */
+export async function findAreaTheaters(
+  area: string,
+  date: string,
+  budget: LookupBudget,
+): Promise<AreaTheater[] | null> {
+  const rows = await requestAll('/v1/showtimes', { zip_code: area, date }, {
+    budget, maxPages: MAX_CHECK_PAGES, pageSize: PAGE_SIZE,
+  });
+
+  if (!rows) return null;
+
+  const theaters = new Map<string, { place: RegionTheater; titles: Set<string>; tmdbIds: Set<number> }>();
+
+  for (const showtime of rows) {
+    if (showtime.removedAt) continue;
+
+    const cinema = asRecord(showtime.cinema);
+    const movie = asRecord(showtime.movie);
+    const place = readTheaterPlace(cinema);
+    const id = asText(cinema.id);
+
+    // A theater without a place can't be shown as nearby in a person's own search either.
+    if (!id || !place) continue;
+
+    const theater = theaters.get(id) ?? { place, titles: new Set(), tmdbIds: new Set() };
+    theaters.set(id, theater);
+
+    if (Number.isSafeInteger(movie.tmdbId)) {
+      theater.tmdbIds.add(movie.tmdbId as number);
+    } else {
+      for (const title of readUnmatchedTitles(movie)) theater.titles.add(title);
+    }
+  }
+
+  return [...theaters.values()].map(({ place, titles, tmdbIds }) => ({
+    latitude: place.latitude,
+    longitude: place.longitude,
+    tmdb_ids: [...tmdbIds],
+    unmatched_titles: [...titles],
+  }));
 }
 
 function countShowings({ data, total }: CinemaPage): number {

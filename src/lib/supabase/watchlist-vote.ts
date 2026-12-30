@@ -3,9 +3,9 @@ import type { PostgrestError, PostgrestSingleResponse } from '@supabase/supabase
 import { WatchlistDataError } from '../watchlist';
 import { VoteError, listNotFound, tryAgain, voteOver } from '../watchlist-vote/errors';
 import type { VoteRepository } from '../watchlist-vote/types';
+import { loadTheaterFacts } from './area-checks';
 import { retryWhenBusy } from './retry-busy';
 import type { ServerSupabaseClient } from './server';
-import { loadTheaterCheck } from './theater-checks';
 import { createSupabaseWatchlistRepository } from './watchlist';
 import { assertWatchlistMovieRow } from './watchlist/items';
 
@@ -87,13 +87,13 @@ export function createSupabaseVoteRepository(clients: {
     async listMovies(movieIds) {
       if (movieIds.length === 0) return [];
 
-      const [rows, theaterCheck] = await Promise.all([
+      const [rows, theaterFacts] = await Promise.all([
         run(() => adminClient.from('movies')
           .select('id, tmdb_id, title, release_date, raw_json, updated_at').in('id', movieIds)),
-        loadTheaterCheck(adminClient),
+        loadTheaterFacts(clients),
       ]);
 
-      return rows.map((row) => ({ ...assertWatchlistMovieRow(row), theater_check: theaterCheck }));
+      return rows.map((row) => ({ ...assertWatchlistMovieRow(row), ...theaterFacts }));
     },
 
     async listPeople(listId) {

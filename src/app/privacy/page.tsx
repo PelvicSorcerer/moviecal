@@ -74,8 +74,9 @@ export default function PrivacyPage() {
           </li>
           <li>
             If you save a home ZIP code: that ZIP code, with your account. Only you can see it. Friends
-            and people on your shared lists cannot. You can change or remove it at any time, and
-            deleting your account deletes it.
+            and people on your shared lists cannot. We use it to work out which movies play near you, for
+            you alone. You can change or remove it at any time, and deleting your account deletes it. What
+            we find out about the theaters in an area is kept without anyone’s name or ZIP code.
           </li>
           <li>Your private calendar link, and the invite links for lists you share and for your circles.</li>
           <li>
@@ -305,7 +306,10 @@ export default function PrivacyPage() {
           <li>
             <strong>API Cinéma</strong> provides showtimes, and <strong>AMC</strong> may provide them for
             AMC theaters. When you look up showtimes we send the movie, the date and your ZIP code or the
-            area around it, without your name or email.
+            area around it, without your name or email. We also ask API Cinéma twice a week or so what is
+            playing in the areas around people’s home ZIP codes, without anyone looking it up. Those
+            requests have only the first two or three digits of ZIP codes and the date, and nothing that
+            says who they are for.
           </li>
           <li>
             <strong>Apple</strong> and <strong>Google</strong>, if you use them to sign in.
