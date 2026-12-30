@@ -83,11 +83,11 @@ final class SiriShowtimesService {
         self.today = today
     }
 
-    /// Returns the saved ZIP code. Without one there's no point in asking which movie.
+    /// Returns the home ZIP code or the last one searched, as saved in the app. Without one there's no point in asking which movie.
     @discardableResult
     func requireReady() throws -> String {
         try watchlist.requireSignedIn()
-        guard let zip = savedZip.value else { throw SiriError.noZipCode }
+        guard let zip = savedZip.start else { throw SiriError.noZipCode }
         return zip
     }
 

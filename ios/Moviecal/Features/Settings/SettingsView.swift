@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// Settings, a sheet opened from the account button: account info, the page the
-/// app opens on, notifications, the calendar subscription's own page (MOV-602), the privacy
+/// app opens on, notifications, the home ZIP code, the calendar subscription's own page (MOV-602), the privacy
 /// policy, sign-out and deleting the account.
 struct SettingsView: View {
     let apiClient: APIClient
@@ -10,6 +10,7 @@ struct SettingsView: View {
 
     @Environment(OpeningPageSetting.self) private var openingPage: OpeningPageSetting?
     @Environment(PlanNotifications.self) private var notifications: PlanNotifications?
+    @Environment(HomeZipSetting.self) private var homeZip: HomeZipSetting?
     @State private var openPage: SitePage?
     @State private var isSigningOut = false
     @State private var errorMessage: String?
@@ -35,6 +36,8 @@ struct SettingsView: View {
                 }
 
                 if let notifications { PlanNotificationsSection(notifications: notifications) }
+
+                if let homeZip { HomeZipSection(setting: homeZip) }
 
                 Section {
                     NavigationLink("Calendar Subscription") {

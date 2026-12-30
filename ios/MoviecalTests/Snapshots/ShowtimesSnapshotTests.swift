@@ -7,10 +7,17 @@ import XCTest
 extension AppShellSnapshotTests {
     private typealias Make = ShowtimesFixtures
 
-    private func showtimesSheet(_ state: ShowtimesViewModel.LoadState) -> some View {
+    /// With a home ZIP code of 38017, or without one but with that one remembered.
+    /// `change` is what the person did since.
+    private func showtimesSheet(
+        _ state: ShowtimesViewModel.LoadState, hasHome: Bool = true,
+        change: (ShowtimesViewModel) async -> Void = { _ in }
+    ) async -> some View {
         let suite = "ShowtimesSnapshotTests"
         let defaults = UserDefaults(suiteName: suite)!
         defer { defaults.removePersistentDomain(forName: suite) }
+        MockURLProtocol.requestHandler = Self.homeZipServer(hasHome ? "38017" : nil)
+        defer { MockURLProtocol.requestHandler = nil }
         let savedZip = SavedZipCode(defaults: defaults)
         savedZip.save("38017")
         let viewModel = ShowtimesViewModel(
@@ -24,10 +31,55 @@ extension AppShellSnapshotTests {
             today: "2026-12-26",
             state: state
         )
+        await viewModel.begin()
+        await change(viewModel)
         return NavigationStack { ShowtimesContentView(viewModel: viewModel) }
     }
 
-    func testShowtimesResultsSnapshots() {
+    private static func homeZipServer(_ zip: String?) -> (URLRequest) throws -> (HTTPURLResponse, Data) {
+        { request in
+            let reply = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!
+            return (reply, Data(zip.map { #"{"zip":"\#($0)"}"# }?.utf8 ?? #"{"zip":null}"#.utf8))
+        }
+    }
+
+    func testShowtimesElsewhereSnapshots() async {
+        let none = ShowtimesViewModel.LoadState.loaded(Make.response(Make.source()))
+        assertSnapshot(of: await showtimesSheet(none, hasHome: false), named: "Showtimes-WithoutHome")
+        let form = await showtimesSheet(none) { $0.editZip() }
+        assertSnapshot(of: form, named: "Showtimes-ZipForm")
+        assertSnapshot(
+            of: form.dynamicTypeSize(.accessibility5), named: "Showtimes-ZipForm-LargeText",
+            size: CGSize(width: 390, height: 1500)
+        )
+        let elsewhere = await showtimesSheet(.loading) {
+            $0.zipDraft = "38103"
+            $0.submitZip()
+        }
+        assertSnapshot(of: elsewhere, named: "Showtimes-Elsewhere")
+    }
+
+    func testHomeZipSettingSnapshots() async {
+        let suite = "HomeZipSnapshotTests"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        MockURLProtocol.requestHandler = Self.homeZipServer("72712")
+        defer { MockURLProtocol.requestHandler = nil }
+        let setting = HomeZipSetting(apiClient: FakeImportServer.makeClient(), savedZip: SavedZipCode(defaults: defaults))
+        await setting.load()
+        let settings = SettingsView(
+            apiClient: FakeImportServer.makeClient(), authStore: AuthStore(authClient: MockSupabaseAuthClient()),
+            links: SiteLinks(environment: APIEnvironment(baseURL: URL(string: "https://api.moviecal.test")!))
+        )
+        .environment(setting)
+        assertSnapshot(of: settings, named: "Settings-HomeZip")
+        assertSnapshot(
+            of: settings.dynamicTypeSize(.accessibility5), named: "Settings-HomeZip-LargeText",
+            size: CGSize(width: 390, height: 2000)
+        )
+    }
+
+    func testShowtimesResultsSnapshots() async {
         let page = "https://tickets.example.test"
         let results = Make.response(
             Make.source(
@@ -47,37 +99,38 @@ extension AppShellSnapshotTests {
             Make.source("AMC", .unavailable)
         )
         let size = CGSize(width: 390, height: 1000)
-        assertSnapshot(of: showtimesSheet(.loaded(results)), named: "Showtimes-Results", size: size)
+        let sheet = await showtimesSheet(.loaded(results))
+        assertSnapshot(of: sheet, named: "Showtimes-Results", size: size)
         assertSnapshot(
-            of: showtimesSheet(.loaded(results)).dynamicTypeSize(.accessibility3),
+            of: sheet.dynamicTypeSize(.accessibility3),
             named: "Showtimes-Results-LargeText",
-            size: CGSize(width: 390, height: 1600)
+            size: CGSize(width: 390, height: 2000)
         )
     }
 
-    func testShowtimesFartherTheaterSnapshot() {
+    func testShowtimesFartherTheaterSnapshot() async {
         let theater = Make.theater("Far Away Cinema", miles: 41.3, showings: [Make.showing("1", "2026-12-26T19:00")])
         assertSnapshot(
-            of: showtimesSheet(.loaded(Make.response(Make.source(farther: theater, credit: Make.credit)))),
+            of: await showtimesSheet(.loaded(Make.response(Make.source(farther: theater, credit: Make.credit)))),
             named: "Showtimes-Farther"
         )
     }
 
-    func testShowtimesNoShowingsSnapshot() {
-        assertSnapshot(of: showtimesSheet(.loaded(Make.response(Make.source()))), named: "Showtimes-None")
+    func testShowtimesNoShowingsSnapshot() async {
+        assertSnapshot(of: await showtimesSheet(.loaded(Make.response(Make.source()))), named: "Showtimes-None")
     }
 
     func testShowtimesLimitReachedSnapshots() async {
         await Make.inCentralTime {
             let limited = Make.source("Other theater", .limitReached, resetsAt: Make.resetsAt)
-            assertSnapshot(of: showtimesSheet(.loaded(Make.response(limited))), named: "Showtimes-LimitReached")
+            assertSnapshot(of: await showtimesSheet(.loaded(Make.response(limited))), named: "Showtimes-LimitReached")
             assertSnapshot(
-                of: showtimesSheet(.loaded(Make.response(Make.source("AMC", .busy), limited))), named: "Showtimes-Busy"
+                of: await showtimesSheet(.loaded(Make.response(Make.source("AMC", .busy), limited))), named: "Showtimes-Busy"
             )
         }
     }
 
-    func testShowtimesFailedSnapshot() {
-        assertSnapshot(of: showtimesSheet(.failed), named: "Showtimes-Failed")
+    func testShowtimesFailedSnapshot() async {
+        assertSnapshot(of: await showtimesSheet(.failed), named: "Showtimes-Failed")
     }
 }

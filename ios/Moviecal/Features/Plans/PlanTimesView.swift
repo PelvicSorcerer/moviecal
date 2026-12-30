@@ -81,6 +81,7 @@ struct PlanTimesView: View {
                 }
             }
         }
+        .task { await draft.showtimes?.begin() }
         .task(id: draft.showtimes?.search) {
             guard let showtimes = draft.showtimes, showtimes.search != nil, showtimes.state == .loading else { return }
             await showtimes.load()
@@ -128,6 +129,7 @@ struct PlanTimesContentView: View {
                     ShowtimesZipSection(viewModel: showtimes)
                 } else {
                     days(showtimes)
+                    Section { ShowtimesPlaceRows(viewModel: showtimes) }
                     ShowtimesResults(viewModel: showtimes) { theater(at: $0, on: showtimes.date) }
                 }
             }
@@ -135,11 +137,6 @@ struct PlanTimesContentView: View {
                 if let text = draft.noShowtimesText { Text(text) }
                 Button("Type In a Time", action: onTypeTime)
                     .accessibilityIdentifier("plan.type-time")
-                if let showtimes = draft.showtimes, !showtimes.isEditingZip {
-                    Button("Change ZIP (\(showtimes.search?.zip ?? ""))") { showtimes.editZip() }
-                        .accessibilityLabel("Change ZIP code")
-                        .accessibilityValue(Text(showtimes.search?.zip ?? "").speechSpellsOutCharacters())
-                }
             }
             if !draft.chosen.isEmpty {
                 Section(draft.existing == nil ? "Times you’ll ask about" : "Times you’ll add") {

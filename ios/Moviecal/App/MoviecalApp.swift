@@ -20,6 +20,7 @@ private struct AppDependencies {
     let friends: FriendsViewModel
     let votes: TonightsVotes
     let notifications: PlanNotifications
+    let homeZip: HomeZipSetting
     let siriLibrary: SiriLibrary
 
     init() throws {
@@ -35,6 +36,8 @@ private struct AppDependencies {
         apiClient.onListsChanged = { [weak library] in Task { @MainActor in library?.scheduleSync() } }
         let opening = OpeningPageSetting(navigator: navigator, apiClient: apiClient)
         openingPage = opening
+        let homeZip = HomeZipSetting(apiClient: apiClient)
+        self.homeZip = homeZip
         let steps = FirstSteps()
         firstSteps = steps
         let notifications = PlanNotifications(apiClient: apiClient, system: .live)
@@ -57,6 +60,7 @@ private struct AppDependencies {
             library.accountChanged(to: user?.id)
             steps.accountChanged(to: user?.id, createdAt: user?.createdAt)
             opening.accountChanged(to: user?.id)
+            homeZip.accountChanged(to: user?.id)
             notifications.accountChanged(to: user?.id)
             opener.accountChanged(to: user?.id)
         }
@@ -139,6 +143,7 @@ struct MoviecalApp: App {
                 )
                 .environment(dependencies.siriLibrary)
                 .environment(dependencies.notifications)
+                .environment(dependencies.homeZip)
                 // In the meantime, someone may have been taken off a list, or
                 // changed what iOS allows.
                 .onChange(of: scenePhase, initial: true) { _, phase in
