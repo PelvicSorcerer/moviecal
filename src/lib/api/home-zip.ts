@@ -1,10 +1,12 @@
-import { NextResponse } from 'next/server';
+import { NextResponse, after } from 'next/server';
 
 import { resolveBearerIdentity } from '../auth/bearer-identity';
+import { readApiCinemaKey } from '../showtimes/api-cinema';
+import { checkAreasNearNewHome } from '../showtimes/check-areas';
 import { isZipCode, SHOWTIMES_RADIUS_MILES } from '../showtimes/shared';
 import { findNearestZip, findZipCoordinates } from '../showtimes/zip-codes';
 import { readHomeZip, removeHomeZip, saveHomeZip } from '../supabase/home-zips';
-import type { ServerSupabaseClient } from '../supabase/server';
+import { createServerSupabaseServiceRoleClient, type ServerSupabaseClient } from '../supabase/server';
 import { readBodyFields } from './friends';
 import { apiError } from './response';
 
@@ -62,6 +64,29 @@ export const getHomeZip: ZipOperation = async ({ createUserClient, userId }) => 
   NextResponse.json({ zip: await readHomeZip(createUserClient(), userId) })
 );
 
+/**
+ * Checks the theaters near a new home ZIP code once the request has been answered.
+ * Never fails: without it, the daily run checks them.
+ */
+function checkTheatersLater(userId: string, zip: string): void {
+  // Elsewhere, such as on previews, it would use the week's shared lookups for nobody.
+  if (!readApiCinemaKey() || process.env.VERCEL_ENV !== 'production') return;
+
+  const check = async () => {
+    try {
+      await checkAreasNearNewHome(createServerSupabaseServiceRoleClient(), { now: new Date(), userId, zip });
+    } catch (error) {
+      console.error('[showtimes] No check near a new home ZIP:', error instanceof Error ? error.message : 'unknown error');
+    }
+  };
+
+  try {
+    after(check);
+  } catch {
+    console.error('[showtimes] Could not schedule a check near a new home ZIP.');
+  }
+}
+
 export const putHomeZip: ZipOperation = async ({ createUserClient, userId }, request) => {
   const { zip } = await readBodyFields(request);
 
@@ -73,9 +98,17 @@ export const putHomeZip: ZipOperation = async ({ createUserClient, userId }, req
     return apiError('We don’t know that ZIP code. Check it, or use one nearby.', 422, 'unknown_zip');
   }
 
-  return await saveHomeZip(createUserClient(), userId, zip)
-    ? NextResponse.json({ zip })
-    : apiError('Unauthorized.', 401);
+  const userClient = createUserClient();
+  // Saving works without this one. It only tells whether there is anything to check.
+  const before = await readHomeZip(userClient, userId).catch(() => null);
+
+  if (!await saveHomeZip(userClient, userId, zip)) {
+    return apiError('Unauthorized.', 401);
+  }
+
+  if (zip !== before) checkTheatersLater(userId, zip);
+
+  return NextResponse.json({ zip });
 };
 
 export const deleteHomeZip: ZipOperation = async ({ createUserClient, userId }) => {

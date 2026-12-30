@@ -60,13 +60,18 @@ Each movie that has a `theaterStatus` also has `nearHome` (`readNearHome` in `sr
 
 A theater without stored showings may be closed for the season or for good, or its chain's program may be late. One of those can't block a `no`, or a closed drive-in would keep every movie nearby `unknown` for good. When most are missing, late programs are the likely reason, and the answer is `unknown`.
 
-**The check** (`src/lib/showtimes/check-areas.ts`) runs in the same daily cron call, after the US check.
+**The check** (`src/lib/showtimes/check-areas.ts`) runs in the same daily cron call, after the US check, and when someone saves a new home ZIP code.
 
 - An area is the first three digits of a ZIP code, and a region the first two. `/v1/movies` can't be asked about a place, so a check reads every showing in an area on one day (`/v1/showtimes`, 50 per lookup). People in one area share its check.
 - Theaters across an area's edge count. The theaters of each region around a home ZIP (`/v1/cinemas`) are read at most once in 30 days, and say which areas have one within 30 miles. A region the source has no theaters for says nothing, so it gives `unknown`.
-- An area is due when it has had no check since the last Monday or Thursday, so a new or failed one is read the next day. It reads the next Tuesday or Saturday, today included: Tuesday on Mondays, Saturday on Thursdays.
+- An area is due when it has had no check since the last Monday or Thursday, so a new or failed one is read the next day. It reads the next Tuesday or Saturday, today included: Tuesday on Mondays, Saturday on Thursdays. From 12:00 UTC on, today doesn't count, because its first showings may be over and not listed.
 - An area that needs more than 10 lookups is given up after its first one, and left alone for 30 days. A home ZIP near it can't get a `no`, so other areas that only matter to such home ZIPs aren't read either. Big metros therefore stay `unknown`.
 - **Lookups.** The US check goes first, and on a day it is due and fails, no area is read. Areas checked longest ago go first. A check that would leave people fewer than 40 lookups of the week's 100 isn't made. Area checks stop 6 earlier, because on a day without a US check only a lookup tells how many are left, and Monday to Wednesday another 15 earlier, for Thursday's US check.
+- **On a new home ZIP** (MOV-771). When `PUT home-zip` changes the ZIP code, the server answers, then reads the areas near it (`checkAreasNearNewHome`, in `after`). It only reads what no stored check can answer: an area checked within eight days, a region read within 30, and an area known to be too big are reused. Whatever it leaves out, the daily run covers.
+  - Each person can start three such checks a day (UTC). One that needs no lookup doesn't count. `claim_home_zip_check` counts them.
+  - The same lookups are kept as in the daily run, and 15 more while today's US check is due and not made yet. Every check stores how many lookups it was told are left (`showtimes_lookups`), so that once there are too few, saves stop asking until the next week.
+  - Only in production. Previews and local servers share the lookups, but have their own database.
+  - Its log lines say `Area near a new home ZIP: 5 lookup(s), …` without the area, because they stand beside the person's request.
 - An incomplete check changes nothing stored. The log has one line for each region and area with its lookups, such as `[showtimes] Area 727: 5 lookup(s), 6 theaters on 2027-01-02.`, and never a ZIP code or a person. Vercel's free plan keeps logs for an hour.
 - AMC theaters in this source count, whether or not `AMC_API_KEY` is set. A theater whose place the source doesn't know counts as being in the middle of its ZIP code.
 - Requests to API Cinéma hold the area or region and the day, and nothing about a person.

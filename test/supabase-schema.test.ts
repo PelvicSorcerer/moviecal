@@ -714,6 +714,30 @@ describe('home ZIP migration (MOV-762)', () => {
   });
 });
 
+describe('home ZIP checks migration (MOV-771)', () => {
+  const sql = readFileSync('supabase/migrations/20261230170000_mov_771_home_zip_checks.sql', 'utf8');
+  const tables = ['home_zip_checks', 'showtimes_lookups'];
+
+  it('only adds two tables and a function', () => {
+    expect(sql).not.toMatch(/^(drop|update|delete|truncate|insert)\b|or replace|create (trigger|policy)/im);
+    expect(sql.match(/(?<=^create table public\.)\w+/gm)).toEqual(tables);
+    expect(sql.match(/(?<=^alter table public\.)\w+(?= enable row level security;$)/gm)).toEqual(tables);
+    expect(sql.match(/(?<=^create function public\.)\w+/gm)).toEqual(['claim_home_zip_check']);
+  });
+
+  it('is for the server alone, and goes with the account', () => {
+    for (const table of tables) {
+      expect(sql).toContain(`revoke all on table public.${table} from public, anon, authenticated, service_role;`);
+    }
+    expect(sql).toMatch(/^revoke all on function public\.claim_home_zip_check\(uuid, integer\)\nfrom public, anon, authenticated, service_role;$/m);
+    const grants = sql.match(/^grant .*;$/gm)!;
+    expect(grants).toHaveLength(3);
+    for (const grant of grants) expect(grant).toMatch(/ to service_role;$/);
+    expect(sql).not.toMatch(/security definer/i);
+    expect(sql).toContain('user_id uuid primary key references auth.users (id) on delete cascade');
+  });
+});
+
 describe("tonight's vote migration (MOV-714)", () => {
   const sql = readFileSync('supabase/migrations/20261229010000_mov_714_tonights_vote.sql', 'utf8');
   const list = (pattern: RegExp) => [...(sql.match(pattern)?.[1] ?? '').matchAll(/public\.(\w+)\(/g)]

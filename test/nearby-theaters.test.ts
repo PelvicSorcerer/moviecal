@@ -124,6 +124,9 @@ describe('the rules of a check', () => {
     // From Monday to Sunday.
     expect([28, 29, 30, 31, 32, 33, 34].map((day) => findDayToRead(new Date(Date.UTC(2026, 11, day, 6)))))
       .toEqual(['2026-12-29', '2026-12-29', '2027-01-02', '2027-01-02', '2027-01-02', '2027-01-02', '2027-01-05']);
+    // On a Tuesday, today counts until its showings can be over.
+    expect(findDayToRead(new Date('2026-12-29T11:59:00Z'))).toBe('2026-12-29');
+    expect(findDayToRead(new Date('2026-12-29T12:00:00Z'))).toBe('2027-01-02');
   });
 
   it('allows one lookup while it does not know how many are left', () => {

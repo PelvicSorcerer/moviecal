@@ -9,6 +9,8 @@ export class TooFewLookupsError extends Error {
 export class LookupBudget {
   /** How many this check has made. */
   used = 0;
+  /** What an answer last said is left this week. Null when none did. */
+  lastAnswer: number | null = null;
 
   /**
    * `kept` is how many must stay for people. `left` is how many the week still has, or
@@ -36,5 +38,6 @@ export class LookupBudget {
   /** What an answer says is left. It says nothing on a plan without a weekly limit. */
   update(left: number | null): void {
     this.leftThisWeek = left ?? Infinity;
+    this.lastAnswer = left;
   }
 }

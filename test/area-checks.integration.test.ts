@@ -5,9 +5,10 @@ const mocks = vi.hoisted(() => ({ createServerSupabaseServiceRoleClient: vi.fn()
 vi.mock('../src/lib/supabase/server', () => mocks);
 
 import { GET } from '../src/app/api/cron/refresh-theaters/route';
+import { checkAreasNearNewHome } from '../src/lib/showtimes/check-areas';
 import { findZipCoordinates } from '../src/lib/showtimes/zip-codes';
 
-/** The daily run's area checks, against a small database and a small API Cinéma. */
+/** The area checks of the daily run and of a new home ZIP code, against a small database and a small API Cinéma. */
 
 type Row = Record<string, unknown>;
 
@@ -17,7 +18,9 @@ const MONDAY = '2027-01-04T06:00:00.000Z';
 const HOME = findZipCoordinates('72712')!;
 const BIG = 501;
 
-let db: { area_checks: Map<string, Row>; home_zips: string[]; region_theaters: Map<string, Row>; theater_checks: Row | null };
+let db: { area_checks: Map<string, Row>; home_zips: string[]; region_theaters: Map<string, Row>; showtimes_lookups: Row | null; theater_checks: Row | null };
+/** Checks started today, by person. */
+let claims: Map<string, number>;
 let left: number;
 /** Showings of each area. */
 let showings: Record<string, Row[] | number>;
@@ -38,6 +41,12 @@ function table(name: keyof typeof db) {
   return {
     select: () => {
       if (name === 'home_zips') return answer(db.home_zips.map((zip) => ({ zip })));
+      if (name === 'showtimes_lookups') {
+        return { gte: (_column: string, from: string) => ({
+          maybeSingle: () => answer(db.showtimes_lookups && (db.showtimes_lookups.read_at as string) >= from
+            ? db.showtimes_lookups : null),
+        }) };
+      }
       if (name === 'theater_checks') return { maybeSingle: () => answer(db.theater_checks) };
 
       const rows = [...(db[name] as Map<string, Row>).values()];
@@ -50,7 +59,7 @@ function table(name: keyof typeof db) {
       };
     },
     upsert: async (row: Row) => {
-      if (name === 'theater_checks') db.theater_checks = row;
+      if (name === 'theater_checks' || name === 'showtimes_lookups') db[name] = row;
       else (db[name] as Map<string, Row>).set((row.area ?? row.region) as string, row);
 
       return { error: null };
@@ -78,6 +87,29 @@ function answerLookup(url: URL): Response {
   );
 }
 
+const client = {
+  from: table,
+  rpc: async (_name: string, { daily_limit: limit, target_user_id: person }: { daily_limit: number; target_user_id: string }) => {
+    const count = claims.get(person) ?? 0;
+    if (count < limit) claims.set(person, count + 1);
+
+    return { data: count < limit, error: null };
+  },
+};
+
+const asked = () => fetchMock.mock.calls.map(([url]) =>
+  `${url.pathname.slice(4)} ${url.searchParams.get('zip_code') ?? 'US'}`);
+
+/** What saving a new home ZIP code looks up. */
+async function save(zip: string, at: string, userId = 'ana') {
+  fetchMock.mockClear();
+  await checkAreasNearNewHome(client as never, { now: new Date(at), userId, zip }).catch((error: Error) => {
+    console.error(error.message);
+  });
+
+  return asked();
+}
+
 async function run(at: string) {
   vi.setSystemTime(new Date(at));
   fetchMock.mockClear();
@@ -86,8 +118,7 @@ async function run(at: string) {
   }));
 
   return {
-    asked: fetchMock.mock.calls.map(([url]) =>
-      `${url.pathname.slice(4)} ${url.searchParams.get('zip_code') ?? 'US'}`),
+    asked: asked(),
     status: response.status,
   };
 }
@@ -95,7 +126,7 @@ async function run(at: string) {
 const usChecked = (at: string) => { db.theater_checks = { checked_at: at, playing_tmdb_ids: [603], unmatched_titles: [] }; };
 const REGION_LOOKUPS = ['cinemas 64', 'cinemas 65', 'cinemas 72', 'cinemas 74'];
 
-describe('the daily checks around home ZIP codes', () => {
+describe('checks around home ZIP codes', () => {
   beforeEach(() => {
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.stubEnv('CRON_SECRET', 'cron-secret-for-tests');
@@ -104,12 +135,13 @@ describe('the daily checks around home ZIP codes', () => {
     vi.stubGlobal('fetch', fetchMock.mockImplementation(async (url) => answerLookup(url)));
     vi.spyOn(console, 'error').mockImplementation(() => {});
     vi.spyOn(console, 'info').mockImplementation(() => {});
-    db = { area_checks: new Map(), home_zips: ['72712'], region_theaters: new Map(), theater_checks: null };
+    db = { area_checks: new Map(), home_zips: ['72712'], region_theaters: new Map(), showtimes_lookups: null, theater_checks: null };
+    claims = new Map();
     left = 100;
     cinemas = { 72: [cinema('72712')] };
     showings = { 727: [showing(1, '72712')] };
     intercept = () => undefined;
-    mocks.createServerSupabaseServiceRoleClient.mockImplementation(() => ({ from: table }));
+    mocks.createServerSupabaseServiceRoleClient.mockImplementation(() => client);
   });
 
   afterEach(() => {
@@ -266,5 +298,99 @@ describe('the daily checks around home ZIP codes', () => {
     expect(await run(THURSDAY)).toEqual({ asked: ['movies US'], status: 200 });
     expect(db.theater_checks).toMatchObject({ checked_at: THURSDAY });
     expect(JSON.stringify(vi.mocked(console.error).mock.calls)).not.toContain('72712');
+  });
+
+  describe('when someone saves a new one', () => {
+    const WEDNESDAY = '2026-12-30T17:00:00.000Z';
+
+    beforeEach(() => usChecked('2026-12-28T06:00:00.000Z'));
+
+    it('reads the areas near it at once, and the daily run reads them again when due', async () => {
+      expect(await save('72712', WEDNESDAY)).toEqual([...REGION_LOOKUPS, 'showtimes 727']);
+      expect(db.area_checks.get('727')).toMatchObject({ checked_at: WEDNESDAY, showings_on: '2027-01-02' });
+      expect(db.showtimes_lookups).toEqual({ id: true, left_this_week: 95, read_at: WEDNESDAY });
+
+      expect((await run(THURSDAY)).asked).toEqual(['movies US', 'showtimes 727']);
+    });
+
+    it('looks nothing up, and counts nothing, while the stored checks can answer', async () => {
+      await run(THURSDAY);
+
+      // Eight days, although the daily run would have read it again on Monday.
+      expect(await save('72712', '2027-01-08T05:00:00.000Z')).toEqual([]);
+      expect(claims.size).toBe(0);
+      expect(await save('72712', '2027-01-08T07:00:00.000Z')).toEqual(['showtimes 727']);
+
+      db.area_checks.get('727')!.theaters = null;
+      expect(await save('72712', '2027-01-20T07:00:00.000Z')).toEqual([]);
+    });
+
+    it('starts at most three a day for each person', async () => {
+      const again = (userId?: string) => {
+        db.area_checks.clear();
+
+        return save('72712', WEDNESDAY, userId);
+      };
+
+      expect(await again()).toHaveLength(5);
+      expect(await again()).toHaveLength(1);
+      expect(await again()).toHaveLength(1);
+      expect(await again()).toEqual([]);
+      expect(await again('ben')).toHaveLength(1);
+      expect(JSON.stringify(vi.mocked(console.info).mock.calls)).toContain('the daily limit is reached');
+    });
+
+    it('leaves people 40 lookups however often it is asked', async () => {
+      // 40 for people, 6 for the daily runs and 15 for Thursday's US check.
+      left = 60;
+      expect(await save('72712', WEDNESDAY)).toHaveLength(1);
+      expect(left).toBe(59);
+
+      for (const person of ['ben', 'cara', 'dan']) expect(await save('72712', WEDNESDAY, person)).toEqual([]);
+      expect([...claims.keys()]).toEqual(['ana']);
+
+      // Nothing is known about a new week.
+      left = 100;
+      usChecked(MONDAY);
+      expect(await save('72712', '2027-01-04T17:00:00.000Z')).toHaveLength(5);
+    });
+
+    it('remembers what the US check left, and that the week is used up', async () => {
+      db.home_zips = [];
+      left = 47;
+      await run(THURSDAY);
+      expect(db.showtimes_lookups).toMatchObject({ left_this_week: 46 });
+      expect(await save('72712', FRIDAY)).toEqual([]);
+
+      db.showtimes_lookups = null;
+      intercept = () => Response.json({ error: { code: 'weekly_quota_exceeded' } }, { status: 429 });
+      expect(await save('72712', FRIDAY)).toHaveLength(1);
+      expect(db.showtimes_lookups).toMatchObject({ left_this_week: 0 });
+    });
+
+    it('keeps enough for a US check that is due but not made yet', async () => {
+      // Thursday before 06:00 UTC: 40, 6 and 15.
+      left = 61;
+      expect(await save('72712', '2026-12-31T03:00:00.000Z')).toHaveLength(1);
+      // Monday, with Thursday's ahead as well.
+      left = 80;
+      expect(await save('72712', '2027-01-04T03:00:00.000Z')).toHaveLength(4);
+      expect(left).toBe(76);
+    });
+
+    it('does not take a failed lookup for the end of the week’s', async () => {
+      intercept = () => new Response(null, { status: 500 });
+      await save('72712', WEDNESDAY);
+      expect(db.showtimes_lookups).toBeNull();
+      expect(db.area_checks.size).toBe(0);
+    });
+
+    it('logs the lookups without the ZIP code, its area or the person', async () => {
+      await save('72712', WEDNESDAY);
+      const logged = JSON.stringify([vi.mocked(console.info).mock.calls, vi.mocked(console.error).mock.calls]);
+
+      expect(logged).toContain('[showtimes] Area near a new home ZIP: 1 lookup(s), 1 theaters on 2027-01-02.');
+      expect(logged).not.toMatch(/727|ana/);
+    });
   });
 });

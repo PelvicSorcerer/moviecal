@@ -7,6 +7,11 @@
 import { NextRequest } from 'next/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+const mocks = vi.hoisted(() => ({ after: vi.fn<(work: () => Promise<void>) => void>(), check: vi.fn() }));
+
+vi.mock('next/server', async (load) => ({ ...await load<object>(), after: mocks.after }));
+vi.mock('../src/lib/showtimes/check-areas', () => ({ checkAreasNearNewHome: mocks.check }));
+
 import * as webHomeZip from '../src/app/api/home-zip/route';
 import * as webNearestZip from '../src/app/api/nearest-zip/route';
 import * as appHomeZip from '../src/app/api/v1/home-zip/route';
@@ -32,6 +37,10 @@ beforeEach(() => {
   vi.stubEnv('NEXT_PUBLIC_SUPABASE_URL', 'https://project.example.co');
   vi.stubEnv('NEXT_PUBLIC_SUPABASE_ANON_KEY', 'anon-key');
   vi.stubEnv('SUPABASE_SERVICE_ROLE_KEY', 'service-key');
+  vi.stubEnv('API_CINEMA_KEY', 'api-cinema-key-for-tests');
+  vi.stubEnv('VERCEL_ENV', 'production');
+  mocks.after.mockReset();
+  mocks.check.mockReset().mockResolvedValue(undefined);
   for (const level of ['error', 'warn', 'info', 'log', 'debug'] as const) {
     vi.spyOn(console, level).mockImplementation((...parts) => void logs.push(parts));
   }
@@ -118,9 +127,63 @@ describe.each([
     const body = { userId: BEN, user_id: BEN, zip: '72712' };
 
     expect(await send(home.PUT, 'PUT', signedIn, body)).toEqual({ body: { zip: '72712' }, status: 200 });
-    expect(calls).toHaveLength(1);
-    expect(calls[0]).toMatchObject({ authorization: `Bearer ${TOKEN}`, method: 'POST' });
-    expect(JSON.parse(calls[0].body)).toEqual({ user_id: ANA, zip: '72712' });
+    expect(calls.map(({ method }) => method)).toEqual(['GET', 'POST']);
+    expect(calls[1].authorization).toBe(`Bearer ${TOKEN}`);
+    expect(JSON.parse(calls[1].body)).toEqual({ user_id: ANA, zip: '72712' });
+  });
+
+  describe('checking the theaters near a new one', () => {
+    const save = () => send(home.PUT, 'PUT', signedIn, { zip: '72712' });
+    const saved = { body: { zip: '72712' }, status: 200 };
+    const storedZip = (zip: string) => (method: string) => (
+      method === 'GET' ? Response.json([{ zip }]) : new Response(null, { status: 204 })
+    );
+
+    it('starts after the answer, for the caller', async () => {
+      answer = storedZip('38103');
+      expect(await save()).toEqual(saved);
+      expect(mocks.after).toHaveBeenCalledTimes(1);
+      expect(mocks.check).not.toHaveBeenCalled();
+
+      await mocks.after.mock.calls[0][0]();
+      expect(mocks.check).toHaveBeenCalledExactlyOnceWith(
+        expect.anything(), { now: expect.any(Date), userId: ANA, zip: '72712' },
+      );
+    });
+
+    it('has nothing to do when the ZIP code is the same, or was not saved', async () => {
+      answer = storedZip('72712');
+      expect(await save()).toEqual(saved);
+      answer = (method) => (method === 'GET' ? Response.json([]) : databaseFailure('23514', 400)());
+      expect((await save()).status).toBe(500);
+      expect(mocks.after).not.toHaveBeenCalled();
+    });
+
+    it('is left out outside production and without a key', async () => {
+      for (const place of ['preview', 'development', undefined]) {
+        vi.stubEnv('VERCEL_ENV', place);
+        expect(await save()).toEqual(saved);
+      }
+      vi.stubEnv('VERCEL_ENV', 'production');
+      vi.stubEnv('API_CINEMA_KEY', '');
+      expect(await save()).toEqual(saved);
+      expect(mocks.after).not.toHaveBeenCalled();
+    });
+
+    it('never fails the save, whatever goes wrong', async () => {
+      mocks.check.mockRejectedValue(new Error('Too few lookups are left this week.'));
+      expect(await save()).toEqual(saved);
+      await expect(mocks.after.mock.calls[0][0]()).resolves.toBeUndefined();
+
+      mocks.after.mockImplementation(() => { throw new Error('no request'); });
+      expect(await save()).toEqual(saved);
+
+      // Not knowing the one before is no reason to refuse, or to skip the check.
+      mocks.after.mockReset();
+      answer = (method) => (method === 'GET' ? databaseFailure('57014')() : new Response(null, { status: 204 }));
+      expect(await save()).toEqual(saved);
+      expect(mocks.after).toHaveBeenCalledTimes(1);
+    });
   });
 
   it.each([

@@ -79,6 +79,8 @@ describe('Supabase migration ordering', () => {
     // Production already has the ones before it, so it has to come after them all.
     expect(migrations.indexOf('20261230020000_mov_762_home_zips.sql'))
       .toBeGreaterThan(migrations.indexOf('20261229050000_mov_733_order_owner_choice.sql'));
+    expect(migrations.indexOf('20261230170000_mov_771_home_zip_checks.sql'))
+      .toBeGreaterThan(migrations.indexOf('20261230020000_mov_762_home_zips.sql'));
     expect(new Set(timestamps).size).toBe(timestamps.length);
   });
 });

@@ -116,6 +116,16 @@ region_theaters
 - read_at TIMESTAMP WITH TIME ZONE NOT NULL
 - theaters JSONB NOT NULL (an array)
 
+home_zip_checks
+- user_id UUID PRIMARY KEY REFERENCES users(id)
+- started_on DATE NOT NULL (UTC)
+- checks INTEGER NOT NULL (more than 0)
+
+showtimes_lookups
+- id BOOLEAN PRIMARY KEY DEFAULT true CHECK (id) (so one row at most)
+- read_at TIMESTAMP WITH TIME ZONE NOT NULL
+- left_this_week INTEGER NOT NULL
+
 friend_plans
 - id UUID PRIMARY KEY (chosen by the caller)
 - circle_id UUID NOT NULL REFERENCES friend_circles(id)
@@ -341,6 +351,13 @@ Home ZIP codes and what plays near them (MOV-762, `20261230020000_mov_762_home_z
 - `region_theaters` has the theaters that exist in each region, as `{ zip, latitude, longitude }` with the theater's own ZIP code.
 - Only the service role can touch those two tables, and they say nothing about who asked. An area or region is one row: replace it with one upsert, so that a reader never sees half of it. The database checks that `theaters` is an array, not what is in it.
 - To undo it, a new migration drops the three tables. That deletes every saved home ZIP. Nothing refers to them.
+
+Checks started by a new home ZIP code (MOV-771, `20261230170000_mov_771_home_zip_checks.sql`):
+
+- `home_zip_checks` has one row for each person who started a check, with the latest day and how many that day. `claim_home_zip_check(person, limit)` counts one more, or returns false at the limit; it is one statement, so requests at once can't pass it together. The row goes with the account.
+- `showtimes_lookups` has how many of the week's API Cinéma lookups were left when a check last asked. A row from before this Monday (UTC) says nothing.
+- Only the service role can touch either.
+- To undo it, a new migration drops the function and both tables. Nothing refers to them.
 
 Tonight's vote (MOV-714, `20261229010000_mov_714_tonights_vote.sql` and `20261229020000_mov_714_vote_places_unchanged.sql`):
 
