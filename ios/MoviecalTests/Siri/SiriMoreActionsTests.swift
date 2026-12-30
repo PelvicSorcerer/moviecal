@@ -250,7 +250,7 @@ final class SiriMoreActionsTests: XCTestCase {
         )
         XCTAssertEqual(showtimes.answers[603], answer)
         XCTAssertEqual(
-            requests.sorted(), ["GET movies/19995", "GET movies/603", "GET movies/search", "GET showtimes"],
+            requests.sorted(), ["GET home-zip", "GET movies/19995", "GET movies/603", "GET movies/search", "GET showtimes"],
             "Details are read once"
         )
     }
@@ -359,10 +359,33 @@ final class SiriMoreActionsTests: XCTestCase {
 
     func testWithoutAZipCodeItSaysToSetOne() async {
         savedZip.clear()
+        await assertThrows(.serverTrouble) { try await self.showtimes.requireReady(near: nil) }
+        replies["GET home-zip"] = (200, #"{"zip":null}"#)
+        await assertThrows(.noZipCode) { try await self.showtimes.requireReady(near: nil) }
+        XCTAssertEqual(Set(requests), ["GET home-zip"])
+    }
 
-        XCTAssertThrowsError(try showtimes.requireReady()) { XCTAssertEqual($0 as? SiriError, .noZipCode) }
-        await assertThrows(.noZipCode) { _ = try await self.showtimes.movies(titled: "Dune", year: nil) }
-        XCTAssertTrue(requests.isEmpty)
+    func testShowtimesStartFromTheHomeZipCodeOrTheOneSaid() async throws {
+        replies["GET home-zip"] = (200, #"{"zip":"72712"}"#)
+        stubDetails([(1, "2026-12-18")])
+        stubShowtimes()
+        let movie = MovieEntity(
+            MovieSearchResult(tmdbId: 1, title: "M", releaseDate: "2026-12-18", posterPath: nil, overview: nil)
+        )
+        let home = try await showtimes.showtimes(for: movie, on: nil)
+        XCTAssertEqual(home.zip, "72712")
+        requests = []
+        for said in ["38103", "38 103", "38,103"] {
+            try await showtimes.requireReady(near: said)
+            let elsewhere = try await showtimes.showtimes(for: movie, on: nil, near: said)
+            XCTAssertEqual(elsewhere.zip, "38103")
+        }
+        XCTAssertFalse(requests.contains("GET home-zip"))
+        XCTAssertEqual(savedZip.home, "72712")
+        XCTAssertEqual(savedZip.value, "38017")
+        for said in ["Memphis", "381", ""] {
+            await assertThrows(.badZipCode) { try await self.showtimes.requireReady(near: said) }
+        }
     }
 
     private func answer(_ sources: [ShowtimesSource]) -> SiriShowtimes {

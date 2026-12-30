@@ -70,9 +70,10 @@ extension SavedZipCode {
 }
 
 extension Error {
-    /// What to say when a ZIP code couldn't be saved or removed: the server's own
-    /// words for one it doesn't know.
+    /// What to say when a ZIP code or a location was refused or couldn't be sent.
+    /// The server's own words for a ZIP code it doesn't know, or a place with none.
     func zipCodeText(or text: String) -> String {
+        if let problem = self as? CurrentLocation.Problem { return problem.message }
         if case APIClientError.unexpectedStatus(422, let message?) = self as any Error { return message }
         return needsSignIn ? "Your session expired. Sign in again to continue." : text
     }

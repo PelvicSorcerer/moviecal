@@ -1,13 +1,13 @@
 import AppIntents
 import SwiftUI
 
-/// Says when a movie plays near the ZIP code saved in the app, for set phrases
+/// Says when a movie plays near the home ZIP code, or another one, for set phrases
 /// and Shortcuts. It needs an unlocked device because the theaters give away
 /// roughly where the person lives.
 struct FindShowtimesIntent: AppIntent {
     static let title: LocalizedStringResource = "Find Showtimes"
     static let description = IntentDescription(
-        "Finds when a movie plays in theaters near the ZIP code saved in MovieCal."
+        "Finds when a movie plays in theaters near your home ZIP code in MovieCal, or another ZIP code."
     )
     static let openAppWhenRun = false
     static let authenticationPolicy: IntentAuthenticationPolicy = .requiresLocalDeviceAuthentication
@@ -27,15 +27,20 @@ struct FindShowtimesIntent: AppIntent {
     @Parameter(title: "Day", description: "The day to look up. Leave empty for the first day it plays.", kind: .date)
     var day: Date?
 
+    @Parameter(title: "ZIP Code", description: "Where to look. Leave empty for your home ZIP code.")
+    var zip: String?
+
     static var parameterSummary: some ParameterSummary {
         When(\.$movie, .hasAnyValue) {
             Summary("Find showtimes for \(\.$movie)") {
                 \.$day
+                \.$zip
             }
         } otherwise: {
             Summary("Find showtimes for \(\.$movie)") {
                 \.$movieTitle
                 \.$day
+                \.$zip
             }
         }
     }
@@ -44,9 +49,9 @@ struct FindShowtimesIntent: AppIntent {
 
     @MainActor
     func perform() async throws -> some IntentResult & ProvidesDialog & ShowsSnippetView {
-        try showtimes.requireReady()
+        try await showtimes.requireReady(near: zip)
         let movie = if let movie { movie } else { try await askForMovie() }
-        let answer = try await showtimes.showtimes(for: movie, on: day)
+        let answer = try await showtimes.showtimes(for: movie, on: day, near: zip)
         return .result(
             dialog: "\(answer.spoken)",
             view: ShowtimesCard(showtimes: answer).background(Color(.systemBackground))
@@ -90,8 +95,8 @@ struct FindShowtimesByTitleIntent {
     static let title: LocalizedStringResource = "Find Showtimes by Title"
     static let description = IntentDescription(
         """
-        Finds when a movie plays in theaters near the person, using the ZIP code saved in \
-        MovieCal. It covers movies in theaters now or soon, not ones that are only streaming. \
+        Finds when a movie plays in theaters near the person's home ZIP code \
+        saved in MovieCal, or near another ZIP code they say. It covers movies in theaters now or soon, not ones that are only streaming. \
         If no movie clearly fits the title, it looks nothing up and shows the movies it could be. \
         Then wait for the person to choose. Never choose for them. If they answer in words, run \
         this again with that movie's exact title and year.
@@ -121,10 +126,20 @@ struct FindShowtimesByTitleIntent {
     )
     var day: Date?
 
+    @Parameter(
+        title: "ZIP Code",
+        description: """
+        The five-digit US ZIP code to look near, such as 38103. Leave empty unless the person says a ZIP code. \
+        Never guess one from a city.
+        """
+    )
+    var zip: String?
+
     static var parameterSummary: some ParameterSummary {
         Summary("Find showtimes for \(\.$movieTitle)") {
             \.$year
             \.$day
+            \.$zip
         }
     }
 
@@ -132,18 +147,19 @@ struct FindShowtimesByTitleIntent {
 
     @MainActor
     func perform() async throws -> some ProvidesDialog & ShowsSnippetIntent {
+        try await showtimes.requireReady(near: zip)
         switch try await showtimes.movies(titled: movieTitle, year: year) {
         case .clear(let match):
-            let answer = try await showtimes.showtimes(for: MovieEntity(match), on: day)
+            let answer = try await showtimes.showtimes(for: MovieEntity(match), on: day, near: zip)
             return .result(
                 dialog: "\(answer.spoken)",
-                snippetIntent: ShowShowtimesIntent(movieIDs: [match.tmdbId], areChoices: false, day: day)
+                snippetIntent: ShowShowtimesIntent(movieIDs: [match.tmdbId], areChoices: false, day: day, zip: zip)
             )
         case .unclear(let matches):
             let choices = await showtimes.choices(from: matches)
             return .result(
                 dialog: "\(AddMovieByTitleIntent.question(for: choices, toDo: "see its showtimes"))",
-                snippetIntent: ShowShowtimesIntent(movieIDs: choices.map(\.id), areChoices: true, day: day)
+                snippetIntent: ShowShowtimesIntent(movieIDs: choices.map(\.id), areChoices: true, day: day, zip: zip)
             )
         }
     }
@@ -159,16 +175,18 @@ struct ShowShowtimesIntent: SnippetIntent {
     @Parameter(title: "Movie IDs") var movieIDs: [Int]
     @Parameter(title: "Are Choices") var areChoices: Bool
     @Parameter(title: "Day", kind: .date) var day: Date?
+    @Parameter(title: "ZIP Code") var zip: String?
 
     @Dependency private var watchlist: SiriWatchlistService
     @Dependency private var showtimes: SiriShowtimesService
 
     init() {}
 
-    init(movieIDs: [Int], areChoices: Bool, day: Date?) {
+    init(movieIDs: [Int], areChoices: Bool, day: Date?, zip: String?) {
         self.movieIDs = movieIDs
         self.areChoices = areChoices
         self.day = day
+        self.zip = zip
     }
 
     @MainActor
@@ -189,7 +207,7 @@ struct ShowShowtimesIntent: SnippetIntent {
                 symbol: "chevron.right",
                 hint: "Shows its showtimes",
                 doneLabel: "Shown",
-                tap: { FindChosenShowtimesIntent(movieID: $0, day: day) }
+                tap: { FindChosenShowtimesIntent(movieID: $0, day: day, zip: zip) }
             )
         } else {
             ForEach(movies) { MovieCard($0) }
@@ -206,19 +224,21 @@ struct FindChosenShowtimesIntent: AppIntent {
 
     @Parameter(title: "Movie ID") var movieID: Int
     @Parameter(title: "Day", kind: .date) var day: Date?
+    @Parameter(title: "ZIP Code") var zip: String?
 
     @Dependency private var showtimes: SiriShowtimesService
 
     init() {}
 
-    init(movieID: Int, day: Date?) {
+    init(movieID: Int, day: Date?, zip: String?) {
         self.movieID = movieID
         self.day = day
+        self.zip = zip
     }
 
     @MainActor
     func perform() async throws -> some IntentResult {
-        await showtimes.choose(tmdbId: movieID, on: day)
+        await showtimes.choose(tmdbId: movieID, on: day, near: zip)
         return .result()
     }
 }

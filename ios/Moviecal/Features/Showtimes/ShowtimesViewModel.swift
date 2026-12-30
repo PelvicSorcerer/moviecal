@@ -1,3 +1,4 @@
+import CoreLocation
 import Foundation
 import Observation
 
@@ -34,6 +35,7 @@ final class ShowtimesViewModel {
         didSet { zipError = nil }
     }
     private(set) var homeZip: String?
+    private(set) var isLocating = false
     private(set) var isSavingHome = false
     private(set) var homeError: String?
     /// Whether the server said there is no home ZIP code, so that offering to save
@@ -44,20 +46,25 @@ final class ShowtimesViewModel {
     @ObservationIgnored private var answers: [String: ShowtimesResponse] = [:]
     private let apiClient: APIClient
     private let savedZip: SavedZipCode
+    private let locate: @MainActor () async throws -> CLLocationCoordinate2D
     @ObservationIgnored private var hasBegun = false
+    /// Goes up when a location being read is no longer wanted.
+    @ObservationIgnored private var locationRound = 0
 
     init(
         movie: Movie,
         apiClient: APIClient,
         savedZip: SavedZipCode = SavedZipCode(),
         today: String = WatchlistArrangement.day(),
-        state: LoadState = .loading
+        state: LoadState = .loading,
+        locate: @escaping @MainActor () async throws -> CLLocationCoordinate2D = { try await CurrentLocation().read() }
     ) {
         self.state = state
         self.movie = movie
         self.today = today
         self.apiClient = apiClient
         self.savedZip = savedZip
+        self.locate = locate
         date = movie.releaseDate.map { max($0, today) } ?? today
     }
 
@@ -84,7 +91,7 @@ final class ShowtimesViewModel {
         }
         guard !hasBegun else { return }
         hasBegun = true
-        guard search == nil, !isEditingZip else { return }
+        guard search == nil, !isEditingZip, !isLocating else { return }
         guard let zip = homeZip ?? savedZip.value else { return editZip() }
         let first = Search(zip: zip, date: date)
         search = first
@@ -93,6 +100,7 @@ final class ShowtimesViewModel {
 
     /// For a screen that opens again. Another place lasted only while it was open.
     func startOver() {
+        stopLocating()
         hasBegun = false
         isEditingZip = false
         homeError = nil
@@ -102,6 +110,30 @@ final class ShowtimesViewModel {
 
     func goHome() {
         if let homeZip { use(homeZip) }
+    }
+
+    /// Asks iOS for permission the first time. The location is used once, to find a
+    /// ZIP code, and not kept.
+    func useCurrentLocation() async {
+        guard !isLocating else { return }
+        isLocating = true
+        zipError = nil
+        let round = locationRound
+        let signOuts = savedZip.signOuts
+        let found: Result<String, any Error>
+        do {
+            found = .success(try await apiClient.fetchNearestZip(to: locate()))
+        } catch {
+            found = .failure(error)
+        }
+        guard round == locationRound, signOuts == savedZip.signOuts else { return }
+        switch found {
+        case .success(let zip):
+            use(zip)
+        case .failure(let error):
+            editZip()
+            zipError = error.zipCodeText(or: "We couldn’t find a ZIP code for your location. Try again, or enter one.")
+        }
     }
 
     /// Keeps the ZIP code on screen as the home ZIP code.
@@ -120,11 +152,17 @@ final class ShowtimesViewModel {
     }
 
     private func use(_ zip: String) {
+        stopLocating()
         homeError = nil
         isEditingZip = false
         // With a home ZIP code, the next visit starts from that again.
         if homeZip == nil { savedZip.save(zip) }
         start(Search(zip: zip, date: date, attempt: search?.attempt ?? 0))
+    }
+
+    private func stopLocating() {
+        locationRound += 1
+        isLocating = false
     }
 
     // MARK: - What to show
@@ -140,6 +178,7 @@ final class ShowtimesViewModel {
     }
 
     func editZip() {
+        stopLocating()
         zipDraft = search?.zip ?? ""
         isEditingZip = true
     }

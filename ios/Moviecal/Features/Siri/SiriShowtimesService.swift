@@ -1,6 +1,6 @@
 import Foundation
 
-/// One movie's showtimes near the saved ZIP code on one day, as Siri says and
+/// One movie's showtimes near a ZIP code on one day, as Siri says and
 /// shows them.
 struct SiriShowtimes: Equatable {
     let title: String
@@ -83,10 +83,27 @@ final class SiriShowtimesService {
         self.today = today
     }
 
-    /// Returns the home ZIP code or the last one searched, as saved in the app. Without one there's no point in asking which movie.
-    @discardableResult
-    func requireReady() throws -> String {
+    /// Without a ZIP code there's no point in asking which movie. `said` is one the
+    /// person gave, which is used just this once.
+    func requireReady(near said: String?) async throws {
         try watchlist.requireSignedIn()
+        if said != nil || savedZip.start == nil { _ = try await zip(near: said) }
+    }
+
+    /// Otherwise the home ZIP code, or the last one searched in the app.
+    private func zip(near said: String?) async throws -> String {
+        if let said {
+            let digits = said.filter { !$0.isWhitespace && $0 != "," }
+            guard ShowtimesRules.isZipCode(digits) else { throw SiriError.badZipCode }
+            return digits
+        }
+        do {
+            try await savedZip.refreshHome(with: apiClient)
+        } catch where savedZip.start == nil {
+            throw SiriWatchlistService.siriError(for: error)
+        } catch {
+            // The one known from before will do.
+        }
         guard let zip = savedZip.start else { throw SiriError.noZipCode }
         return zip
     }
@@ -107,7 +124,7 @@ final class SiriShowtimesService {
     /// Every search result is checked, because older movies with similar titles can
     /// come before the one in theaters.
     func movies(matching title: String) async throws -> [MovieSearchResult] {
-        try requireReady()
+        try watchlist.requireSignedIn()
         let day = today()
         let found = try await watchlist.movies(matching: title, limit: nil)
         let ids = try await idsWithShowtimes(among: found.map(\.tmdbId), today: day)
@@ -153,14 +170,15 @@ final class SiriShowtimesService {
     }
 
     /// Looks up one day, or the first day the app's own screen would show.
-    func showtimes(for movie: MovieEntity, on date: Date?) async throws -> SiriShowtimes {
-        let zip = try requireReady()
+    func showtimes(for movie: MovieEntity, on date: Date?, near said: String? = nil) async throws -> SiriShowtimes {
+        try watchlist.requireSignedIn()
         let today = today()
         let releaseDay = movie.releaseDate.map { WatchlistArrangement.day($0) }
         let day = date.map { WatchlistArrangement.day($0) } ?? max(releaseDay ?? today, today)
         guard day >= today else { throw SiriError.pastDay }
         // A saved shortcut comes here without a search.
         guard try await hasShowtimes(tmdbId: movie.id, today: today) else { throw SiriError.notInTheaters }
+        let zip = try await zip(near: said)
 
         do {
             let response = try await apiClient.fetchShowtimes(tmdbId: movie.id, zip: zip, date: day)
@@ -178,12 +196,12 @@ final class SiriShowtimesService {
     }
 
     /// Looks up a movie tapped in the list and keeps the outcome for redrawing it.
-    func choose(tmdbId: Int, on date: Date?) async {
+    func choose(tmdbId: Int, on date: Date?, near zip: String? = nil) async {
         do {
             guard let movie = watchlist.movies(ids: [tmdbId]).first else { throw SiriError.noMatch }
             // One movie at a time, so the card that replaces the list is this one's.
             choiceOutcomes = [:]
-            _ = try await showtimes(for: MovieEntity(movie), on: date)
+            _ = try await showtimes(for: MovieEntity(movie), on: date, near: zip)
             choiceOutcomes = [tmdbId: .done]
         } catch {
             choiceOutcomes = [tmdbId: .failed(error as? SiriError ?? .serverTrouble)]
