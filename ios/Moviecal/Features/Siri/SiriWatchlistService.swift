@@ -11,7 +11,7 @@ enum SiriError: Error, Equatable, CustomLocalizedStringResourceConvertible {
     case serverTrouble
     case tooManyLookups
     case notOnLists, notOnThatList, notOnWatchlist, notOnCountedLists, noSuchList, listUnavailable, listReadOnly, listsShareName
-    case noZipCode, notInTheaters, pastDay
+    case noZipCode, badZipCode, notInTheaters, pastDay
     case watchedNotMoved, orderReadOnly, orderOwnerOnly, orderChanged, ownOrderChanged
     case listNameBlank, listNameTooLong, listUnconfirmed
     case noListToVoteOn, nobodyToVoteWith, voteNeedsSharedList
@@ -41,7 +41,8 @@ enum SiriError: Error, Equatable, CustomLocalizedStringResourceConvertible {
         case .orderChanged: "The list's order changed in the meantime, so nothing moved. Ask me again."
         case .ownOrderChanged: "Your order changed in the meantime, so nothing moved. Ask me again."
         case .noZipCode:
-            "MovieCal needs your ZIP code first. In the app, tap Showtimes on a movie that's in theaters and enter it."
+            "MovieCal needs a ZIP code first. Set your home ZIP code in the app's Settings, or give a ZIP code when you ask."
+        case .badZipCode: "That isn't a five-digit ZIP code, so I didn't look up showtimes."
         case .notInTheaters:
             "That movie doesn't seem to be in theaters right now, so I didn't look up showtimes."
         case .pastDay: "MovieCal can only look up showtimes from today on."

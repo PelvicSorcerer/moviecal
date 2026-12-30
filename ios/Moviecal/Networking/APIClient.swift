@@ -1,3 +1,4 @@
+import CoreLocation
 import Foundation
 
 /// Typed client over the `/api/v1` surface documented in
@@ -600,6 +601,18 @@ public final class APIClient {
         try await sendExpectingNoContent(makeRequest(path: "/api/v1/home-zip", method: "DELETE"))
     }
 
+    /// The ZIP code closest to a place, which is sent only to about a kilometer and
+    /// never in the address. Throws like `saveHomeZip` when there is none nearby.
+    func fetchNearestZip(to place: CLLocationCoordinate2D) async throws -> String {
+        var request = try await makeRequest(path: "/api/v1/nearest-zip", method: "POST")
+        func rounded(_ degrees: Double) -> Double { (degrees * 100).rounded() / 100 }
+        request.httpBody = try encoder.encode([
+            "latitude": rounded(place.latitude), "longitude": rounded(place.longitude),
+        ])
+        let body: NearestZipResponseBody = try await send(request, savingReply: false)
+        return body.zip
+    }
+
     // MARK: - List import
 
     /// The server's limit on `line`.
@@ -872,6 +885,10 @@ private struct RemoveWatchlistItemRequestBody: Encodable {
 
 private struct HomeZipResponseBody: Decodable {
     let zip: String?
+}
+
+private struct NearestZipResponseBody: Decodable {
+    let zip: String
 }
 
 private struct WatchlistNameRequestBody: Encodable {

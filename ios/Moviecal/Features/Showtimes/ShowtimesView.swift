@@ -160,7 +160,7 @@ struct ShowtimesPlaceRows: View {
                 .accessibilityIdentifier("showtimes-zip")
         }
         Button("Use Another ZIP") { viewModel.editZip() }
-        HomeZipButton(viewModel: viewModel)
+        ElsewhereButtons(viewModel: viewModel)
         if let zip = viewModel.zipToSaveAsHome {
             Button("Save \(zip) as Home ZIP") {
                 Task {
@@ -175,11 +175,28 @@ struct ShowtimesPlaceRows: View {
     }
 }
 
-/// The way back when the lookup is elsewhere.
-private struct HomeZipButton: View {
+/// The current location, and the home ZIP code when the lookup is elsewhere.
+private struct ElsewhereButtons: View {
     let viewModel: ShowtimesViewModel
 
     var body: some View {
+        Button {
+            Task {
+                await viewModel.useCurrentLocation()
+                if let error = viewModel.zipError { AccessibilityNotification.Announcement(error).post() }
+            }
+        } label: {
+            if viewModel.isLocating {
+                HStack(spacing: 12) {
+                    ProgressView()
+                    Text("Finding Your Location…")
+                }
+            } else {
+                Text("Use My Current Location")
+            }
+        }
+        .disabled(viewModel.isLocating)
+        .accessibilityIdentifier("showtimes-location")
         if let home = viewModel.otherHomeZip {
             Button("Use Home ZIP (\(home))") { viewModel.goHome() }
                 .accessibilityLabel(Text("Use home ZIP code, \(Text.zipCode(home))"))
@@ -209,7 +226,7 @@ struct ShowtimesZipSection: View {
                     AccessibilityNotification.Announcement(error).post()
                 }
             }
-            HomeZipButton(viewModel: viewModel)
+            ElsewhereButtons(viewModel: viewModel)
         } header: {
             Text(viewModel.movie.title)
                 .textCase(nil)

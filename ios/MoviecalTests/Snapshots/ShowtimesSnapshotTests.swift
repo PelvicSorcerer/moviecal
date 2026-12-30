@@ -29,7 +29,8 @@ extension AppShellSnapshotTests {
             ),
             savedZip: savedZip,
             today: "2026-12-26",
-            state: state
+            state: state,
+            locate: { throw CurrentLocation.Problem.refused }
         )
         await viewModel.begin()
         await change(viewModel)
@@ -50,6 +51,12 @@ extension AppShellSnapshotTests {
         assertSnapshot(of: form, named: "Showtimes-ZipForm")
         assertSnapshot(
             of: form.dynamicTypeSize(.accessibility5), named: "Showtimes-ZipForm-LargeText",
+            size: CGSize(width: 390, height: 1500)
+        )
+        let refused = await showtimesSheet(none) { await $0.useCurrentLocation() }
+        assertSnapshot(of: refused, named: "Showtimes-LocationRefused")
+        assertSnapshot(
+            of: refused.dynamicTypeSize(.accessibility5), named: "Showtimes-LocationRefused-LargeText",
             size: CGSize(width: 390, height: 1500)
         )
         let elsewhere = await showtimesSheet(.loading) {

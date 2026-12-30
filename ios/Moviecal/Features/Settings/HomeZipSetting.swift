@@ -18,6 +18,8 @@ final class HomeZipSetting {
     private let apiClient: APIClient
     private let savedZip: SavedZipCode
     @ObservationIgnored private var account: UUID?
+    /// Goes up with each save or remove, so that an older check can't undo one.
+    @ObservationIgnored private var changes = 0
 
     init(apiClient: APIClient, savedZip: SavedZipCode = SavedZipCode()) {
         self.apiClient = apiClient
@@ -38,21 +40,22 @@ final class HomeZipSetting {
         guard !isWorking else { return }
         errorMessage = nil
         let asked = account
+        let before = changes
         do {
             let zip = try await savedZip.refreshHome(with: apiClient)
-            // Something was saved or removed meanwhile.
-            guard asked == account, !isWorking else { return }
+            guard asked == account, before == changes else { return }
             self.zip = zip
             isKnown = true
         } catch {
-            guard asked == account, !isWorking, !Task.isCancelled else { return }
+            guard asked == account, before == changes, !Task.isCancelled else { return }
             zip = savedZip.home
             errorMessage = error.zipCodeText(or: "We couldn’t check your home ZIP code.")
         }
     }
 
-    /// A ZIP code searched on this device, offered until there is a home ZIP code.
-    var offeredZip: String? { zip == nil ? savedZip.value : nil }
+    /// A ZIP code searched on this device, offered once the server said there is no
+    /// home ZIP code, so that saving it can't replace one unseen.
+    var offeredZip: String? { isKnown && zip == nil ? savedZip.value : nil }
 
     func edit() {
         draft = zip ?? offeredZip ?? ""
@@ -81,6 +84,7 @@ final class HomeZipSetting {
     private func change(to zip: String?, orSay text: String, _ work: () async throws -> Void) async -> String? {
         guard !isWorking else { return nil }
         isWorking = true
+        changes += 1
         defer { isWorking = false }
         do {
             try await work()
