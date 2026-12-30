@@ -51,7 +51,10 @@ async function open(shown?: Parameters<typeof show>[1]) {
 
 beforeEach(() => {
   vi.useFakeTimers({ now: new Date(`${TODAY}T14:00:00`), toFake: ['Date'] });
-  replies = { 'GET /api/friends/plans': [{ body: { plans: [] } }] };
+  replies = {
+    'GET /api/friends/plans': [{ body: { plans: [] } }],
+    'GET /api/home-zip': [{ body: { zip: null } }],
+  };
   fetchMock.mockImplementation(async (url: string, options?: RequestInit) => {
     const { pathname, searchParams } = new URL(url, 'https://moviecal.test');
     if (pathname === '/api/showtimes') {
