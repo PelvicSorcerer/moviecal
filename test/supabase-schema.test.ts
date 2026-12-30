@@ -681,6 +681,39 @@ describe('theater checks migration (MOV-685)', () => {
   });
 });
 
+describe('home ZIP migration (MOV-762)', () => {
+  const sql = readFileSync('supabase/migrations/20261230020000_mov_762_home_zips.sql', 'utf8');
+  const tables = ['home_zips', 'area_checks', 'region_theaters'];
+
+  it('only adds three tables', () => {
+    expect(sql).not.toMatch(/^(drop|update|delete|truncate|insert)\b|^create (trigger|function|or replace)/im);
+    expect(sql.match(/(?<=^create table public\.)\w+/gm)).toEqual(tables);
+    expect(sql.match(/(?<=^alter table public\.)\w+(?= enable row level security;$)/gm)).toEqual(tables);
+  });
+
+  it('gives people their own home ZIP only, and the rest to the server alone', () => {
+    for (const table of tables) {
+      expect(sql).toContain(`revoke all on table public.${table} from public, anon, authenticated, service_role;`);
+    }
+    expect(sql.match(/^grant .*;$/gm)).toEqual([
+      'grant select, insert, update, delete on table public.home_zips to authenticated;',
+      'grant select on table public.home_zips to service_role;',
+      'grant select, insert, update, delete on table public.area_checks to service_role;',
+      'grant select, insert, update, delete on table public.region_theaters to service_role;',
+    ]);
+    const policies = sql.match(/^create policy[\s\S]*?;$/gm);
+    expect(policies).toHaveLength(4);
+    for (const policy of policies!) {
+      expect(policy).toContain('on public.home_zips');
+      expect(policy).toMatch(/to authenticated\s+(using|with check) \(user_id = \(select auth\.uid\(\)\)\)/);
+    }
+  });
+
+  it('deletes the home ZIP with its account', () => {
+    expect(sql).toContain('user_id uuid primary key references auth.users (id) on delete cascade');
+  });
+});
+
 describe("tonight's vote migration (MOV-714)", () => {
   const sql = readFileSync('supabase/migrations/20261229010000_mov_714_tonights_vote.sql', 'utf8');
   const list = (pattern: RegExp) => [...(sql.match(pattern)?.[1] ?? '').matchAll(/public\.(\w+)\(/g)]

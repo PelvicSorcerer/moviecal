@@ -101,6 +101,21 @@ theater_checks
 - playing_tmdb_ids INTEGER[] NOT NULL
 - unmatched_titles TEXT[] NOT NULL
 
+home_zips
+- user_id UUID PRIMARY KEY REFERENCES users(id)
+- zip TEXT NOT NULL (five digits)
+
+area_checks
+- area TEXT PRIMARY KEY (the first three digits of a ZIP code)
+- checked_at TIMESTAMP WITH TIME ZONE NOT NULL
+- showings_on DATE NOT NULL (the day whose showings were read)
+- theaters JSONB NULL (an array; null when the area takes too many lookups to check)
+
+region_theaters
+- region TEXT PRIMARY KEY (the first two digits of a ZIP code)
+- read_at TIMESTAMP WITH TIME ZONE NOT NULL
+- theaters JSONB NOT NULL (an array)
+
 friend_plans
 - id UUID PRIMARY KEY (chosen by the caller)
 - circle_id UUID NOT NULL REFERENCES friend_circles(id)
@@ -317,6 +332,15 @@ Which movies are playing (MOV-685, `20261228200000_mov_685_theater_checks.sql`):
 
 - `theater_checks` holds the latest complete answer to which movies have showtimes ahead in US theaters. Only the service role can touch it. See `docs/technical/showtimes.md`.
 - To undo it, a new migration drops the table. Nothing refers to it.
+
+Home ZIP codes and what plays near them (MOV-762, `20261230020000_mov_762_home_zips.sql`):
+
+- A row in `home_zips` is the home ZIP code a person saved. No row means none. Row level security gives a signed-in person their own row and nobody else's, so routes read and change it with the caller's own client. The row goes with the account.
+- The service role can only read `home_zips`, to know which areas to check. Whether a ZIP code exists is for the server to check; the database only wants five digits. A refused row's values can be in a database error, so never log its text.
+- `area_checks` has the latest check of each area. Each theater in `theaters` is `{ latitude, longitude, tmdb_ids, unmatched_titles }`, with what it shows on `showings_on`. An empty array means that nothing plays there that day. Null means that the area takes too many lookups to check, so nothing is known.
+- `region_theaters` has the theaters that exist in each region, as `{ zip, latitude, longitude }` with the theater's own ZIP code.
+- Only the service role can touch those two tables, and they say nothing about who asked. An area or region is one row: replace it with one upsert, so that a reader never sees half of it. The database checks that `theaters` is an array, not what is in it.
+- To undo it, a new migration drops the three tables. That deletes every saved home ZIP. Nothing refers to them.
 
 Tonight's vote (MOV-714, `20261229010000_mov_714_tonights_vote.sql` and `20261229020000_mov_714_vote_places_unchanged.sql`):
 
