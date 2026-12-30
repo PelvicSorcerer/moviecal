@@ -572,7 +572,32 @@ public final class APIClient {
                 URLQueryItem(name: "date", value: date),
             ]
         )
-        return try await send(request)
+        // Not saved, because the address holds the ZIP code.
+        return try await send(request, savingReply: false)
+    }
+
+    // MARK: - Home ZIP code
+
+    /// The ZIP code the caller saved as home, or nil.
+    func fetchHomeZip() async throws -> String? {
+        var request = try await makeRequest(path: "/api/v1/home-zip", method: "GET")
+        // Showtimes wait for it, and can do without.
+        request.timeoutInterval = 10
+        let body: HomeZipResponseBody = try await send(request, savingReply: false)
+        return body.zip
+    }
+
+    /// Only for a ZIP code the person chose to save. Throws `unexpectedStatus` with
+    /// the code 422, and words to show, for one the server doesn't know.
+    func saveHomeZip(_ zip: String) async throws -> String? {
+        var request = try await makeRequest(path: "/api/v1/home-zip", method: "PUT")
+        request.httpBody = try encoder.encode(["zip": zip])
+        let body: HomeZipResponseBody = try await send(request, savingReply: false)
+        return body.zip
+    }
+
+    func removeHomeZip() async throws {
+        try await sendExpectingNoContent(makeRequest(path: "/api/v1/home-zip", method: "DELETE"))
     }
 
     // MARK: - List import
@@ -843,6 +868,10 @@ private struct AddedItemResponseBody: Decodable {
 
 private struct RemoveWatchlistItemRequestBody: Encodable {
     let watchlistItemId: String
+}
+
+private struct HomeZipResponseBody: Decodable {
+    let zip: String?
 }
 
 private struct WatchlistNameRequestBody: Encodable {

@@ -1,8 +1,9 @@
 import Foundation
 import Observation
 
-/// Where and when one movie plays nearby. `search` is nil, and nothing is
-/// requested, until there is a complete ZIP code.
+/// Where and when one movie plays nearby. It starts from the home ZIP code, or the
+/// last one searched. `search` is nil, and no showtimes are requested, until there
+/// is a complete ZIP code.
 @Observable
 @MainActor
 final class ShowtimesViewModel {
@@ -27,16 +28,23 @@ final class ShowtimesViewModel {
     private(set) var search: Search?
     /// `yyyy-MM-dd`
     private(set) var date: String
-    private(set) var isEditingZip: Bool
+    private(set) var isEditingZip = false
     private(set) var zipError: String?
-    var zipDraft: String {
+    var zipDraft = "" {
         didSet { zipError = nil }
     }
+    private(set) var homeZip: String?
+    private(set) var isSavingHome = false
+    private(set) var homeError: String?
+    /// Whether the server said there is no home ZIP code, so that offering to save
+    /// one can't replace one unseen.
+    private var hasNoHome = false
 
     /// The days already looked up here, by ZIP code and date.
     @ObservationIgnored private var answers: [String: ShowtimesResponse] = [:]
     private let apiClient: APIClient
     private let savedZip: SavedZipCode
+    @ObservationIgnored private var hasBegun = false
 
     init(
         movie: Movie,
@@ -50,13 +58,76 @@ final class ShowtimesViewModel {
         self.today = today
         self.apiClient = apiClient
         self.savedZip = savedZip
-        let firstDay = movie.releaseDate.map { max($0, today) } ?? today
-        let zip = savedZip.value
-        date = firstDay
-        zipDraft = zip ?? ""
-        isEditingZip = zip == nil
-        search = zip.map { Search(zip: $0, date: firstDay) }
+        date = movie.releaseDate.map { max($0, today) } ?? today
     }
+
+    // MARK: - Where
+
+    var isAtHome: Bool { homeZip != nil && search?.zip == homeZip }
+
+    /// The one to offer going back to.
+    var otherHomeZip: String? { isAtHome && !isEditingZip ? nil : homeZip }
+
+    /// The one to offer saving as home.
+    var zipToSaveAsHome: String? { hasNoHome ? search?.zip : nil }
+
+    /// Asks the server for the home ZIP code and starts there, unless the person
+    /// chose a place meanwhile.
+    func begin() async {
+        guard !hasBegun else { return }
+        do {
+            homeZip = try await savedZip.refreshHome(with: apiClient)
+            hasNoHome = homeZip == nil
+        } catch {
+            homeZip = savedZip.home
+            hasNoHome = false
+        }
+        guard !hasBegun else { return }
+        hasBegun = true
+        guard search == nil, !isEditingZip else { return }
+        guard let zip = homeZip ?? savedZip.value else { return editZip() }
+        let first = Search(zip: zip, date: date)
+        search = first
+        if let known = answers[key(first)] { state = .loaded(known) }
+    }
+
+    /// For a screen that opens again. Another place lasted only while it was open.
+    func startOver() {
+        hasBegun = false
+        isEditingZip = false
+        homeError = nil
+        search = nil
+        state = .loading
+    }
+
+    func goHome() {
+        if let homeZip { use(homeZip) }
+    }
+
+    /// Keeps the ZIP code on screen as the home ZIP code.
+    func saveAsHome() async {
+        guard let zip = zipToSaveAsHome, !isSavingHome else { return }
+        isSavingHome = true
+        homeError = nil
+        defer { isSavingHome = false }
+        do {
+            try await savedZip.saveHome(zip, with: apiClient)
+            homeZip = zip
+            hasNoHome = false
+        } catch {
+            homeError = error.zipCodeText(or: "We couldn’t save your home ZIP code. Try again.")
+        }
+    }
+
+    private func use(_ zip: String) {
+        homeError = nil
+        isEditingZip = false
+        // With a home ZIP code, the next visit starts from that again.
+        if homeZip == nil { savedZip.save(zip) }
+        start(Search(zip: zip, date: date, attempt: search?.attempt ?? 0))
+    }
+
+    // MARK: - What to show
 
     /// What to tell the person, whether or not theaters are listed too.
     var statusText: String {
@@ -79,9 +150,7 @@ final class ShowtimesViewModel {
             zipError = "Enter a five-digit ZIP code."
             return
         }
-        savedZip.save(zip)
-        isEditingZip = false
-        start(Search(zip: zip, date: date, attempt: search?.attempt ?? 0))
+        use(zip)
     }
 
     func changeDate(_ date: String) {
@@ -101,6 +170,7 @@ final class ShowtimesViewModel {
     /// Runs the current search. The screen starts it whenever `search` changes,
     /// which cancels the one before. Asks nothing when the answer is known.
     func load() async {
+        if search == nil, !isEditingZip { await begin() }
         guard let search, state == .loading else { return }
         let result: LoadState
         do {

@@ -78,6 +78,24 @@ final class PlanDraftTests: XCTestCase {
         XCTAssertEqual(draft.chosen.map(\.startsAt), ["2026-12-27T19:30"])
     }
 
+    func testOpeningItAgainStartsWhereTheHomeZipCodeIsAndAsksForNoDayTwice() async throws {
+        let draft = makeDraft()
+        let showtimes = try XCTUnwrap(draft.showtimes)
+        await showtimes.load()
+        let time = times(draft)[0]
+        draft.toggle(time)
+        showtimes.editZip()
+
+        draft.reopen(people: FakePlanServer.friends)
+        XCTAssertNil(showtimes.search)
+        await showtimes.load()
+        XCTAssertEqual(showtimes.search?.zip, "38017")
+        XCTAssertFalse(showtimes.isEditingZip)
+        XCTAssertNotEqual(showtimes.state, .loading)
+        XCTAssertEqual(draft.chosen, [time])
+        XCTAssertEqual(server.lookups.count, 1)
+    }
+
     func testAFailedDayCanBeAskedForAgain() async throws {
         let showtimes = try XCTUnwrap(makeDraft().showtimes)
         server.isOffline = true

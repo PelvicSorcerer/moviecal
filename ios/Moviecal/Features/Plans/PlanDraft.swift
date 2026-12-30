@@ -168,6 +168,7 @@ final class PlanDraft: Identifiable {
     func reopen(people: [MovieFriend]) {
         errorMessage = nil
         dropPastTimes()
+        showtimes?.startOver()
         update(people)
     }
 
@@ -175,6 +176,7 @@ final class PlanDraft: Identifiable {
     func reopen(addingTo plan: MoviePlan) {
         errorMessage = nil
         dropPastTimes()
+        showtimes?.startOver()
         update(plan)
     }
 

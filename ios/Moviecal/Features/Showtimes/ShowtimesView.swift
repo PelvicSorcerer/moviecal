@@ -18,6 +18,7 @@ struct ShowtimesView: View {
                     }
                 }
         }
+        .task { await viewModel.begin() }
         .task(id: viewModel.search) {
             guard viewModel.search != nil else { return }
             await viewModel.load()
@@ -50,9 +51,7 @@ struct ShowtimesContentView: View {
     private var searchSection: some View {
         Section {
             DatePicker("Date", selection: selectedDay, in: firstDay..., displayedComponents: .date)
-            Button("Change ZIP (\(viewModel.search?.zip ?? ""))") { viewModel.editZip() }
-                .accessibilityLabel("Change ZIP code")
-                .accessibilityValue(Text(viewModel.search?.zip ?? "").speechSpellsOutCharacters())
+            ShowtimesPlaceRows(viewModel: viewModel)
         } header: {
             Text(viewModel.movie.title)
                 .textCase(nil)
@@ -151,6 +150,48 @@ struct ShowtimesCredits: View {
     }
 }
 
+/// Where the showtimes are, and the ways to look somewhere else.
+struct ShowtimesPlaceRows: View {
+    let viewModel: ShowtimesViewModel
+
+    var body: some View {
+        if let zip = viewModel.search?.zip {
+            LabeledContent(viewModel.isAtHome ? "Home ZIP code" : "ZIP code") { Text.zipCode(zip) }
+                .accessibilityIdentifier("showtimes-zip")
+        }
+        Button("Use Another ZIP") { viewModel.editZip() }
+        HomeZipButton(viewModel: viewModel)
+        if let zip = viewModel.zipToSaveAsHome {
+            Button("Save \(zip) as Home ZIP") {
+                Task {
+                    await viewModel.saveAsHome()
+                    AccessibilityNotification.Announcement(viewModel.homeError ?? "Home ZIP code saved").post()
+                }
+            }
+            .disabled(viewModel.isSavingHome)
+            .accessibilityLabel(Text("Save \(Text.zipCode(zip)) as home ZIP code"))
+        }
+        if let error = viewModel.homeError { Text(error).foregroundStyle(.red) }
+    }
+}
+
+/// The way back when the lookup is elsewhere.
+private struct HomeZipButton: View {
+    let viewModel: ShowtimesViewModel
+
+    var body: some View {
+        if let home = viewModel.otherHomeZip {
+            Button("Use Home ZIP (\(home))") { viewModel.goHome() }
+                .accessibilityLabel(Text("Use home ZIP code, \(Text.zipCode(home))"))
+        }
+    }
+}
+
+extension Text {
+    /// VoiceOver reads it digit by digit.
+    static func zipCode(_ zip: String) -> Text { Text(verbatim: zip).speechSpellsOutCharacters() }
+}
+
 struct ShowtimesZipSection: View {
     @Bindable var viewModel: ShowtimesViewModel
     @FocusState private var isFocused: Bool
@@ -168,6 +209,7 @@ struct ShowtimesZipSection: View {
                     AccessibilityNotification.Announcement(error).post()
                 }
             }
+            HomeZipButton(viewModel: viewModel)
         } header: {
             Text(viewModel.movie.title)
                 .textCase(nil)
@@ -176,7 +218,9 @@ struct ShowtimesZipSection: View {
                 Text(error)
                     .foregroundStyle(.red)
             } else {
-                Text("Enter your ZIP code to find theaters. It’s saved on this device until you sign out.")
+                Text(viewModel.homeZip == nil
+                    ? "Enter your ZIP code to find theaters. It’s saved on this device until you sign out."
+                    : "Enter a ZIP code to find theaters there. Your home ZIP code stays the same.")
             }
         }
         .onAppear { isFocused = true }
