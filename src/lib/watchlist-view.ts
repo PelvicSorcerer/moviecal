@@ -81,8 +81,22 @@ function compareText(left: string, right: string): number {
   return left === right ? 0 : left < right ? -1 : 1;
 }
 
-export function hasLeftTheaters({ movie }: Pick<WatchlistItem, 'movie'>): boolean {
-  return movie.theaterStatus === 'left';
+/**
+ * The parts of "soonest first", top to bottom. `elsewhere` is for movies that are out
+ * and playing in the US, but weren't found near this person's home.
+ */
+const SOONEST_GROUPS = ['current', 'elsewhere', 'left'] as const;
+
+export function soonestGroup(
+  { movie }: Pick<WatchlistItem, 'movie'>,
+  today: string,
+): typeof SOONEST_GROUPS[number] {
+  if (movie.theaterStatus === 'left') return 'left';
+
+  // One that isn't out yet can have a "no" too, and stays with what is coming.
+  const isOut = Boolean(movie.releaseDate) && movie.releaseDate! <= today;
+
+  return isOut && movie.nearHome?.status === 'no' ? 'elsewhere' : 'current';
 }
 
 function matchesFilter(
@@ -99,7 +113,8 @@ function matchesFilter(
 
 /**
  * Sorts and filters a list. The orders people make have the movies without a place
- * last. "Soonest first" ends with the movies that have left theaters, most recent first, below the ones with no release date.
+ * last. "Soonest first" ends with the movies not found near home and then the ones that
+ * have left theaters, each most recent first, below the ones with no release date.
  */
 export function selectWatchlistItems<T extends ItemInList>(
   items: readonly T[],
@@ -132,10 +147,11 @@ export function selectWatchlistItems<T extends ItemInList>(
         let latestFirst = view.sort === 'release-latest';
 
         if (view.sort === 'release-soonest') {
-          const leftIsOver = hasLeftTheaters(left);
+          const group = soonestGroup(left, today);
+          const rightGroup = soonestGroup(right, today);
 
-          if (leftIsOver !== hasLeftTheaters(right)) return leftIsOver ? 1 : -1;
-          latestFirst = leftIsOver;
+          if (group !== rightGroup) return SOONEST_GROUPS.indexOf(group) - SOONEST_GROUPS.indexOf(rightGroup);
+          latestFirst = group !== 'current';
         }
 
         if (!leftDate && rightDate) return 1;

@@ -179,7 +179,7 @@ describe('WatchlistDetailClient', () => {
       expect(screen.queryByText('Left theaters')).toBeNull();
     });
 
-    it('leaves showtimes out only for a movie known not to play near home, without moving it', () => {
+    it('leaves showtimes out only for a movie known not to play near home, and puts it under its own heading', () => {
       window.history.replaceState(null, '', '/watchlist/list-1');
       const playing = (title: string, status: 'yes' | 'no' | 'unknown') => buildWatchlistItem({
         id: title,
@@ -201,7 +201,8 @@ describe('WatchlistDetailClient', () => {
       const offered = screen.getAllByRole('button', { name: 'Showtimes' })
         .map((showtimes) => within(showtimes.closest('li')!).getByRole('heading').textContent);
       expect(offered.sort()).toEqual(['Nearby', 'Not known']);
-      expect(screen.getByRole('heading', { name: 'Elsewhere' })).toBeTruthy();
+      expect(within(screen.getByRole('list', { name: 'No showtimes found nearby' })).getAllByRole('heading')
+        .map((heading) => heading.textContent)).toEqual(['Elsewhere']);
       expect(screen.queryByText('Left theaters')).toBeNull();
     });
 

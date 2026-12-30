@@ -31,7 +31,7 @@ On the website (`src/app/watchlist/showtimes-panel.tsx`, `src/app/home-zip-clien
 
 ## Which movies are playing
 
-Each movie is sent with a `theaterStatus` (`readTheaterStatus` in `src/lib/showtimes/theater-status.ts`, MOV-685). The website and the iOS app offer Showtimes, and put movies under "Left theaters", by it alone. On the Friends page and tab, "In theaters now" is for `playing` movies that are out:
+Each movie is sent with a `theaterStatus` (`readTheaterStatus` in `src/lib/showtimes/theater-status.ts`, MOV-685). The website and the iOS app offer Showtimes by it and `nearHome`, below, and put movies under "Left theaters" by it alone. On the Friends page and tab, "In theaters now" is for `playing` movies that are out:
 
 | Status | Meaning | Showtimes | "Left theaters" |
 | --- | --- | --- | --- |
@@ -56,12 +56,14 @@ Each movie that has a `theaterStatus` also has `nearHome` (`readNearHome` in `sr
 - The movie page of a `no` says "No showtimes found near 72712", when that was checked, and that the movie is playing elsewhere in the US. "Check showtimes" opens the usual panel, with another ZIP and the current location in it. When the home ZIP can't be read, the page is as for `unknown`; the app first falls back to the one it last knew.
 - A new home ZIP reloads the list or movie page that is open. It shows the US-wide answer until the area's check is done, and the new one the next time it loads.
 - Siri's Find Showtimes looks up any movie playing in the US, because the person asked for it by name.
-- "Left theaters", sorting, the Friends page, votes and movie plans never look at `nearHome`.
+- "Release date: soonest" on the website (MOV-772) puts a `no` that is out by today, on the person's own clock, under "No showtimes found nearby", most recent first. That is below everything that plays nearby, is coming or has no date, and above "Left theaters". A `no` that isn't out yet, with tickets on sale elsewhere, stays among what is coming.
+- "Start with all, soonest first" saves that same order, except in a shared list's own order. There it leaves `nearHome` out, because everyone on the list sees the result.
+- "Left theaters", the other sorts, the Friends page, votes and movie plans never look at `nearHome`.
 
 | Status | Meaning |
 | --- | --- |
 | `yes` | A theater within 30 miles shows it on the day that was read. |
-| `no` | It is `playing` in the US and was out by the day that was read, every area with a theater within 30 miles has a check no older than eight days, at least half of the theaters within 30 miles have showings stored, and none of them lists it, by TMDb id or by the title of a movie without one. |
+| `no` | It is `playing` in the US, or `unknown` only because a movie with its title is playing and the source doesn't say which one, and was out by the day that was read, every area with a theater within 30 miles has a check no older than eight days, at least half of the theaters within 30 miles have showings stored, and none of them lists it, by TMDb id or by the title of a movie without one. |
 | `unknown` | Anything else: no home ZIP, an old or missing check, an area that is too big, showings missing for most theaters nearby, a movie that isn't out yet. Go by `theaterStatus` then. |
 
 A theater without stored showings may be closed for the season or for good, or its chain's program may be late. One of those can't block a `no`, or a closed drive-in would keep every movie nearby `unknown` for good. When most are missing, late programs are the likely reason, and the answer is `unknown`.

@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 
 import { WatchlistDetailClient } from '../src/app/watchlist/watchlist-detail-client';
+import type { ItemInList } from '../src/lib/watchlist';
 import { buildWatchlistItem, buildWatchlistMovie, buildWatchlistSummary } from './support';
 import { chooseFromMenu, offeredOrders, sortedBy } from './support/menus';
 
@@ -385,6 +386,23 @@ describe('on a shared list', () => {
     expect(requests[1].line).toBe('PUT /api/watchlist/B/place?watchlist_id=list-1');
     press('Done');
     expect(offeredOrders()).toEqual(['✓List order The same for everyone', 'Make my order', 'Change order', 'Help me order']);
+  });
+
+  it.each([
+    ['Everyone on the list', 'order', ['A', 'B']],
+    ['Just me', 'own-order', ['B', 'A']],
+  ])('lets what plays near home into one’s own order, not into the list’s: %s', (answer, path, itemIds) => {
+    const [a, b] = buildShared('AB');
+    const out = (item: ItemInList, releaseDate: string, status: 'yes' | 'no'): ItemInList => ({
+      ...item,
+      movie: { ...item.movie, nearHome: { checkedOn: '2026-12-28', status }, releaseDate, theaterStatus: 'playing' },
+    });
+    render(sharedPage({ initialItems: [out(a, '1988-11-22', 'no'), out(b, '1999-03-31', 'yes')] }));
+    chooseFromMenu('Make an order…');
+    fireEvent.click(screen.getByRole('button', { name: new RegExp(`^${answer}`) }));
+    press('Start with all, soonest first');
+
+    expect(requests[0]).toMatchObject({ body: { itemIds }, line: `POST /api/watchlist/${path}?watchlist_id=list-1` });
   });
 
   it('goes straight to one’s own order for someone who can’t change the list’s', () => {
