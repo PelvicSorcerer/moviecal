@@ -54,3 +54,14 @@ export async function removeHomeZip(
     throw failed('remove', error.code);
   }
 }
+
+/** Everyone's, each once and naming nobody, to know which areas to check. Never log them. */
+export async function listHomeZips(adminClient: ServerSupabaseClient): Promise<string[]> {
+  const { data, error } = await adminClient.from('home_zips').select('zip');
+
+  if (error) {
+    throw failed('read', error.code);
+  }
+
+  return [...new Set(data.map(({ zip }) => zip))];
+}
