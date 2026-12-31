@@ -1,15 +1,18 @@
 import { readLookupsLeft, readStoredAreas, saveLookupsLeft, saveRegionList } from '../supabase/area-checks';
 import type { ServerSupabaseClient } from '../supabase/server';
+import { loadTheaterCheck } from '../supabase/theater-checks';
 import { findAmcProgram, readAmcApiKey, type AmcProgram } from './amc';
 import {
   findAreaPrograms,
   findMoviePrograms,
   findRegionTheaters,
+  findTitleListings,
   isAmcTheater,
   nextWeeklyReset,
   readApiCinemaKey,
   WeeklyLimitError,
   type LocalWindow,
+  type ProgramShowing,
   type TheaterProgram,
 } from './api-cinema';
 import { findWeekStart, isMonthOld, isTooBig } from './check-areas';
@@ -24,6 +27,8 @@ import {
   type TheaterShowtimes,
   type TheaterStatus,
 } from './shared';
+import { isFreshCheck, isTitlePlaying, simplifyTitle } from './theater-status';
+import { isNewMovie, judgeListings, type MovieByTitle, type TitleAnswer, type TitleVerdict } from './title-listings';
 import { findZipCoordinates, milesBetween, type Coordinates } from './zip-codes';
 
 /** Which movies still have a showing to come on one day near a ZIP code. */
@@ -35,15 +40,16 @@ const MAX_AREA_LOOKUPS = 10;
 /** Asking movie by movie stops at either. */
 const MAX_MOVIE_LOOKUPS = 16;
 const ENOUGH_MOVIES = 8;
+/** Of titles without a TMDb id at theaters nearby, where the areas were read. */
+const MAX_TITLE_LOOKUPS = 3;
 /** Time to get there. */
 const HEAD_START_MS = 15 * 60 * 1000;
 const HOUR_MS = 60 * 60 * 1000;
 
-export interface MovieToFind {
+export interface MovieToFind extends MovieByTitle {
   /** As TMDb has it. Without one, AMC's own times can't be used for the movie. */
   imdbId?: string;
   theaterStatus: TheaterStatus;
-  tmdbId: number;
 }
 
 export interface ShowingToCome extends Showing {
@@ -155,7 +161,7 @@ async function readAreas(
   const missing: string[] = [];
 
   for (const area of areas) {
-    const kept = await readKept<TheaterProgram[]>(`area ${area} ${date}`, now);
+    const kept = await readKept<TheaterProgram[]>(`program ${area} ${date}`, now);
 
     if (kept) programs.push(...kept);
     else missing.push(area);
@@ -177,37 +183,45 @@ async function readAreas(
   }
 
   for (const [area, theaters] of read) {
-    await keep(`area ${area} ${date}`, theaters, now);
+    await keep(`program ${area} ${date}`, theaters, now);
     programs.push(...theaters);
   }
 
   return programs;
 }
 
-/** A movie's showings that count, or null without any. */
+const isSoonEnough = (moment: number, now: Date) => moment >= now.getTime() + HEAD_START_MS;
+
+/**
+ * A movie's showings that count, or null without any. `sourceIds` are the source's own
+ * ids for the movie where it has no TMDb id.
+ */
 function findShowingsToCome(
   { home, now }: Pick<Search, 'home' | 'now'>,
   { imdbId, tmdbId }: MovieToFind,
   programs: readonly TheaterProgram[],
   amc: AmcProgram | null,
+  sourceIds: readonly string[] = [],
 ): MovieStillPlaying | null {
   const isInTime = ({ soldOut, startsAtMoment }: ShowingToCome) =>
-    !soldOut && Date.parse(startsAtMoment) >= now.getTime() + HEAD_START_MS;
+    !soldOut && isSoonEnough(Date.parse(startsAtMoment), now);
+  const isOfMovie = ({ tmdbId: shownId, unmatched }: Pick<ProgramShowing, 'tmdbId' | 'unmatched'>) =>
+    shownId === tmdbId || (unmatched?.movieId != null && sourceIds.includes(unmatched.movieId));
   const amcKnowsIt = imdbId !== undefined && amc !== null && amc.imdbIds.has(imdbId);
   const theaters = programs
-    .filter((theater) => isNear(home, theater) && theater.showings.some((showing) => showing.tmdbId === tmdbId))
+    .filter((theater) => isNear(home, theater) && theater.showings.some(isOfMovie))
     .map(({ latitude, longitude, showings, timeZone, ...theater }): TheaterToGoTo => ({
       ...theater,
       distanceMiles: milesBetween(home, { latitude, longitude }),
       source: 'api-cinema',
-      showings: showings.flatMap(({ tmdbId: shownId, ...showing }) => {
-        const moment = shownId === tmdbId ? findMoment(showing.startsAt, timeZone) : null;
+      showings: showings.flatMap(({ tmdbId: shownId, unmatched, ...showing }) => {
+        const moment = isOfMovie({ tmdbId: shownId, unmatched }) ? findMoment(showing.startsAt, timeZone) : null;
 
         return moment === null ? [] : [{ ...showing, startsAtMoment: new Date(moment).toISOString() }];
       }),
     }));
 
-  // Only the source's TMDb id makes a movie count. AMC then only has better times.
+  // Only the source makes a movie count. AMC then only has better times.
   if (theaters.length === 0) return null;
 
   const best = amcKnowsIt ? [
@@ -232,52 +246,172 @@ function findShowingsToCome(
   return open.length > 0 ? { tmdbId, theaters: open } : null;
 }
 
+/** The source's ids of what theaters nearby list with this title and no TMDb id, with a showing to come. */
+function findIdsByTitle(
+  { home, now }: Search,
+  { title }: MovieToFind,
+  programs: readonly TheaterProgram[],
+): (string | null)[] {
+  const wanted = simplifyTitle(title);
+
+  return programs.filter((theater) => isNear(home, theater)).flatMap(({ showings, timeZone }) =>
+    showings.flatMap(({ startsAt, unmatched }) => {
+      if (!unmatched?.titles.includes(wanted)) return [];
+      const moment = findMoment(startsAt, timeZone);
+
+      return moment !== null && isSoonEnough(moment, now) ? [unmatched.movieId] : [];
+    }));
+}
+
+/** Null when that takes a lookup and `maxLookups` leaves none. */
+async function readVerdict(
+  { budget, date, now, start }: Search,
+  movie: MovieToFind,
+  maxLookups: number,
+): Promise<TitleVerdict | null> {
+  const key = `title ${simplifyTitle(movie.title)}`;
+  let answer = await readKept<TitleAnswer>(key, now);
+
+  if (!answer) {
+    if (maxLookups < 1) return null;
+    await start();
+    answer = await findTitleListings(movie.title, budget);
+    await keep(key, answer, now);
+  }
+
+  return judgeListings(movie, date, answer);
+}
+
+/** By the programs of every area nearby. A failure keeps what was found before it. */
+async function findInPrograms(
+  search: Search,
+  programs: readonly TheaterProgram[],
+  amc: AmcProgram | null,
+): Promise<Outcome> {
+  const { budget, date, movies: asked } = search;
+  const lookupsBefore = budget.used;
+  const outcome: Outcome = { movies: [], notChecked: [] };
+
+  for (const movie of asked) {
+    let playing = findShowingsToCome(search, movie, programs, amc);
+    const sourceIds = playing ? [] : findIdsByTitle(search, movie, programs);
+
+    if (sourceIds.length > 0) {
+      let verdict: TitleVerdict | null = null;
+
+      if (!outcome.stoppedBy && outcome.movies.length < ENOUGH_MOVIES && isNewMovie(movie, date)) {
+        try {
+          verdict = await readVerdict(search, movie, MAX_TITLE_LOOKUPS - (budget.used - lookupsBefore));
+        } catch (error) {
+          outcome.stoppedBy = error;
+        }
+      }
+
+      playing = verdict && findShowingsToCome(search, movie, programs, amc, verdict.ids);
+      const known = [...verdict?.ids ?? [], ...verdict?.otherIds ?? []];
+
+      if (!playing && !sourceIds.every((id) => id !== null && known.includes(id))) {
+        outcome.notChecked.push(movie.tmdbId);
+      }
+    }
+
+    if (playing) outcome.movies.push(playing);
+  }
+
+  return outcome;
+}
+
 /** For big metros. A failure keeps what was found before it. `areas` are those with a theater nearby. */
 async function askMovieByMovie(search: Search, areas: string[], amc: AmcProgram | null): Promise<Outcome> {
-  const { budget, date, home, movies: asked, now, start, window, zip } = search;
+  const { adminClient, budget, date, home, movies: asked, now, start, window, zip } = search;
   // The check of the whole US has none of the others playing anywhere.
   const candidates = asked.filter(({ theaterStatus }) => theaterStatus === 'playing' || theaterStatus === 'unknown');
   // A movie is only searched in the ZIP code's own region, so it can still play across the edge.
   const hasTheatersElsewhere = areas.some((area) => !area.startsWith(zip.slice(0, 2)));
   const lookupsBefore = budget.used;
-  const outcome: Outcome = { movies: [], notChecked: [] };
+  const lookupsLeft = () => MAX_MOVIE_LOOKUPS - (budget.used - lookupsBefore);
+  const found = new Map<number, MovieStillPlaying>();
+  /** What is certain not to play. */
+  const ruledOut = new Set<number>();
+  const byTitle: { isPartial: boolean; movie: MovieToFind }[] = [];
 
-  for (const [index, movie] of candidates.entries()) {
-    const stop = (stoppedBy?: unknown): Outcome => ({
-      ...outcome,
-      notChecked: [...outcome.notChecked, ...candidates.slice(index).map(({ tmdbId }) => tmdbId)],
-      stoppedBy,
-    });
+  type Programs = NonNullable<Awaited<ReturnType<typeof findMoviePrograms>>>;
 
-    if (outcome.movies.length === ENOUGH_MOVIES) return stop();
+  /** Null when it takes too many lookups. */
+  async function readMovie(movie: { movieId: string } | { tmdbId: number }): Promise<Programs | null> {
+    const name = 'tmdbId' in movie ? movie.tmdbId : `without id ${movie.movieId}`;
+    const keyFor = (place: string) => `movie ${name} ${place} ${date}`;
+    const kept = await readKept<Programs>(keyFor(zip.slice(0, 2)), now) ?? await readKept<Programs>(keyFor(zip), now);
 
-    try {
-      const keyFor = (place: string) => `movie ${movie.tmdbId} ${place} ${date}`;
-      type Found = NonNullable<Awaited<ReturnType<typeof findMoviePrograms>>>;
-      let found = await readKept<Found>(keyFor(zip.slice(0, 2)), now) ?? await readKept<Found>(keyFor(zip), now);
+    if (kept || lookupsLeft() < 1) return kept;
 
-      if (!found) {
-        const maxLookups = MAX_MOVIE_LOOKUPS - (budget.used - lookupsBefore);
-        if (maxLookups > 0) await start();
-        found = maxLookups > 0
-          ? await findMoviePrograms({ center: home, tmdbId: movie.tmdbId, zip }, window, { budget, maxLookups })
-          : null;
+    await start();
+    const programs = await findMoviePrograms({ center: home, movie, zip }, window, { budget, maxLookups: lookupsLeft() });
+    // One that only looked close by is no answer for the rest of the region.
+    if (programs) await keep(keyFor(programs.isPartial ? zip : zip.slice(0, 2)), programs, now);
 
-        if (!found) return stop();
-        // One that only looked close by is no answer for the rest of the region.
-        await keep(keyFor(found.isPartial ? zip : zip.slice(0, 2)), found, now);
+    return programs;
+  }
+
+  async function askAll(): Promise<void> {
+    for (const movie of candidates) {
+      if (found.size === ENOUGH_MOVIES) return;
+
+      const programs = await readMovie({ tmdbId: movie.tmdbId });
+      if (!programs) return;
+
+      const playing = findShowingsToCome(search, movie, programs.theaters, amc);
+      if (playing) {
+        found.set(movie.tmdbId, playing);
+        continue;
       }
 
-      const playing = findShowingsToCome(search, movie, found.theaters, amc);
-
-      if (playing) outcome.movies.push(playing);
-      else if (found.isPartial || hasTheatersElsewhere) outcome.notChecked.push(movie.tmdbId);
-    } catch (error) {
-      return stop(error);
+      const check = await loadTheaterCheck(adminClient);
+      if (isTitlePlaying(movie, check, now)) byTitle.push({ isPartial: programs.isPartial, movie });
+      else if (check && isFreshCheck(check.checkedAt, now) && !programs.isPartial && !hasTheatersElsewhere) {
+        ruledOut.add(movie.tmdbId);
+      }
     }
   }
 
-  return outcome;
+  /** After the others, because it takes more lookups for each movie. */
+  async function askByTitle(): Promise<void> {
+    for (const { isPartial, movie } of byTitle) {
+      if (found.size === ENOUGH_MOVIES) return;
+      if (!isNewMovie(movie, date)) continue;
+
+      const verdict = await readVerdict(search, movie, lookupsLeft());
+      if (!verdict) return;
+
+      const theaters: TheaterProgram[] = [];
+      let isComplete = !verdict.isUncertain && !isPartial && !hasTheatersElsewhere;
+
+      for (const movieId of verdict.ids) {
+        const programs = await readMovie({ movieId });
+        isComplete &&= programs !== null && !programs.isPartial;
+        theaters.push(...programs?.theaters ?? []);
+      }
+
+      const playing = findShowingsToCome(search, movie, theaters, amc, verdict.ids);
+      if (playing) found.set(movie.tmdbId, playing);
+      else if (isComplete) ruledOut.add(movie.tmdbId);
+    }
+  }
+
+  let stoppedBy: unknown;
+
+  try {
+    await askAll();
+    await askByTitle();
+  } catch (error) {
+    stoppedBy = error;
+  }
+
+  return {
+    movies: candidates.flatMap(({ tmdbId }) => found.get(tmdbId) ?? []),
+    notChecked: candidates.map(({ tmdbId }) => tmdbId).filter((tmdbId) => !found.has(tmdbId) && !ruledOut.has(tmdbId)),
+    stoppedBy,
+  };
 }
 
 async function findAmc({ date, zip }: Search): Promise<AmcProgram | null> {
@@ -303,14 +437,14 @@ async function runSearch(search: Search): Promise<Outcome> {
 
   if (!programs) return askMovieByMovie(search, areas, amc);
 
-  const movies = asked.flatMap((movie) => findShowingsToCome(search, movie, programs, amc) ?? []);
+  const outcome = await findInPrograms(search, programs, amc);
   // A region without any theaters is one the source doesn't have, so it says nothing.
   const isComplete = regions.every(({ theaters }) => theaters.length > 0);
 
-  return {
-    movies,
-    notChecked: isComplete ? [] : asked.map(({ tmdbId }) => tmdbId)
-      .filter((tmdbId) => !movies.some((movie) => movie.tmdbId === tmdbId)),
+  return isComplete ? outcome : {
+    ...outcome,
+    notChecked: asked.map(({ tmdbId }) => tmdbId)
+      .filter((tmdbId) => !outcome.movies.some((movie) => movie.tmdbId === tmdbId)),
   };
 }
 

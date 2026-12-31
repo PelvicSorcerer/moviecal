@@ -2,6 +2,7 @@ import { addDays } from '../showtimes/dates';
 import { isCalendarDate, isZipCode, SHOWTIMES_CREDITS, type ShowtimesSourceId } from '../showtimes/shared';
 import type { MovieStillPlaying } from '../showtimes/tonight';
 import { readImdbId } from '../imdb';
+import { readRuntimeMinutes } from '../tmdb/client';
 import type { WatchlistMovieRow } from '../watchlist';
 import { VoteError } from './errors';
 import { listCandidates, MOVIES_AT_A_TIME, type MoviesToChooseFrom } from './movies';
@@ -82,7 +83,10 @@ export async function chooseMoviesAtTheater(
 
   const answer = await repository.findPlaying(area, candidates.map(({ movie, row }) => ({
     imdbId: readImdbId((row.raw_json as { imdb_id?: unknown } | null)?.imdb_id),
+    releaseDate: row.release_date,
+    runtime: readRuntimeMinutes(row.raw_json) ?? undefined,
     theaterStatus: movie.theaterStatus,
+    title: row.title,
     tmdbId: movie.tmdbId,
   })));
 
