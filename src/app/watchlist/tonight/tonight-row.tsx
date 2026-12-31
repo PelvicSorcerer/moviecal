@@ -32,6 +32,15 @@ export function TonightRow({ accountId, listId }: VoteOnList) {
         </span>
         {' '}
         <span className="block min-h-5 text-sm text-muted">{summary.detail}</span>
+        {summary.next ? (
+          <>
+            {' '}
+            <span className="block text-sm text-muted">{summary.next}</span>{' '}
+            {summary.credits.map(({ name }) => (
+              <span key={name} className="block text-xs text-muted">{`Some showtimes by ${name}`}</span>
+            ))}
+          </>
+        ) : null}
       </span>
       <span aria-hidden="true" className="text-xl text-muted">›</span>
     </Link>

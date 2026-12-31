@@ -257,6 +257,150 @@ it('doesn’t offer crossing out when one movie suits everyone', async () => {
   expect(screen.queryByRole('button', { name: /Cross them out/ })).toBeNull();
 });
 
+/** Goes for a theater, where three movies play in 30, 60 and 90 minutes. */
+async function openForTheater(homeZip: string | null = '72712') {
+  server.homeZip = homeZip;
+  [30, 60, 90].forEach((minutes, index) => server.world.playing.set(601 + index, [minutes]));
+  await open();
+  fireEvent.click(screen.getByLabelText('At a theater'));
+  await pass();
+}
+const buttons = () => screen.getAllByRole('button').map(({ textContent }) => textContent);
+const MINUTE = 60_000;
+
+it('starts at home unless told otherwise, and near the home ZIP for a theater', async () => {
+  await openForTheater();
+  expect(screen.getByText('72712').parentElement!.textContent).toBe('72712 Your home ZIP');
+  expect(screen.getByText('Within 30 miles. Everyone voting sees this ZIP code.')).toBeTruthy();
+  fireEvent.click(screen.getByLabelText('At home'));
+  expect(button('Start')).toHaveProperty('disabled', false);
+  expect(screen.queryByText('Theaters near')).toBeNull();
+  fireEvent.click(screen.getByLabelText('At a theater'));
+
+  await press('Use another ZIP');
+  expect(document.activeElement).toBe(screen.getByLabelText('ZIP code'));
+  expect(button('Start')).toHaveProperty('disabled', true);
+  fireEvent.change(screen.getByLabelText('ZIP code'), { target: { value: '66062' } });
+  expect(button('Start near 66062')).toBeTruthy();
+  await press('Use home ZIP (72712)');
+  expect(document.activeElement).toBe(button('Use another ZIP'));
+
+  server.isHolding = true;
+  await press('Start near 72712');
+  expect(button('Finding what’s playing…').getAttribute('aria-disabled')).toBe('true');
+  expect(screen.getByLabelText('At home').matches(':disabled')).toBe(true);
+  server.isHolding = false;
+  server.release();
+  await pass();
+  expect(heading().textContent).toBe('Movie 1 Movie 1 of 3');
+  expect(screen.getByText('At a theater near 72712')).toBeTruthy();
+  expect(screen.getByText('Tonight 7:30 PM')).toBeTruthy();
+  expect(screen.getByRole('link', { name: /API Cinéma/ })).toBeTruthy();
+  expect(server.changes).toHaveLength(1);
+  expect(server.changes[0]).toMatch(/^POST vote .*"zip":"72712","place":"theater"}$/);
+});
+
+it('asks for a ZIP code without a home ZIP, or uses the current location', async () => {
+  const locate = vi.fn();
+  vi.stubGlobal('navigator', { ...navigator, geolocation: { getCurrentPosition: locate } });
+  await openForTheater(null);
+  expect(screen.getByText('Enter a ZIP code to find theaters.')).toBeTruthy();
+  // Nobody asked to type yet, and arrow keys may be moving through the choices.
+  expect(document.activeElement).toBe(document.body);
+  expect(button('Start')).toHaveProperty('disabled', true);
+
+  await press('Use my current location');
+  await act(async () => locate.mock.calls[0][1]({ code: 1 }));
+  expect(screen.getByRole('alert').textContent).toContain('didn’t share your location');
+  expect(document.activeElement).toBe(screen.getByLabelText('ZIP code'));
+
+  await press('Use my current location');
+  await act(async () => locate.mock.calls[1][0]({ coords: { latitude: 35.1, longitude: -90 } }));
+  await pass();
+  expect(button('Start near 38103')).toBeTruthy();
+  expect(screen.queryByText(/Your home ZIP/)).toBeNull();
+
+  // What is found after the person chose something else no longer counts.
+  await press('Use my current location', 'Use another ZIP');
+  await act(async () => locate.mock.calls[2][0]({ coords: { latitude: 35.1, longitude: -90 } }));
+  await pass();
+  expect(screen.getByLabelText('ZIP code')).toHaveProperty('value', '');
+});
+
+it('says when nothing plays, until the person goes for another ZIP code or for home', async () => {
+  await openForTheater();
+  server.world.playing.clear();
+  const nothing = () => screen.queryByText('Nothing on this list plays tonight near 72712.');
+  await press('Start near 72712');
+  expect(nothing()).toBeTruthy();
+  // The first is beside the message, the other in its usual place.
+  fireEvent.click(screen.getAllByRole('button', { name: 'Use another ZIP' })[0]);
+  expect(nothing()).toBeNull();
+  expect(document.activeElement).toBe(screen.getByLabelText('ZIP code'));
+  await press('Use home ZIP (72712)', 'Start near 72712', 'Watch at home');
+  expect(nothing()).toBeNull();
+  expect(document.activeElement).toBe(screen.getByLabelText('At home'));
+  await press('Start');
+  expect(heading().textContent).toBe('Movie 1 Movie 1 of 3');
+  expect(screen.getByText('At home')).toBeTruthy();
+});
+
+it('shows the next showing and all times, and drops movies by themselves as they start', async () => {
+  await openForTheater();
+  await press('Start near 72712', 'Yes, tonight', 'Yes, tonight', 'Yes, tonight');
+  await benFinishes('yes');
+  await pass(5_000);
+  expect(screen.getByText('At a theater near 72712')).toBeTruthy();
+  expect(screen.getAllByRole('radio')[0].closest('label')!.textContent)
+    .toBe('Movie 1 You both said yes  7:30 PM · Towne Cinema, 4 mi7:30 PM at Towne Cinema, 4 miles away ');
+  const times = button('Time and tickets for Movie 1');
+  expect(times.getAttribute('aria-expanded')).toBe('false');
+  fireEvent.click(times);
+  expect(screen.getByRole('heading', { level: 3, name: 'Towne Cinema' })).toBeTruthy();
+  expect(screen.getByRole('link', { name: /7:30 PM.*Movie 1 at Towne Cinema/ }).getAttribute('href'))
+    .toBe('https://go.api-cinema.com/c/malco');
+  expect(buttons()).toContain('Try more');
+
+  // Between two reads of the vote.
+  server.fail = () => new Response('Oops', { status: 500 });
+  await pass(30 * MINUTE);
+  expect(screen.getAllByRole('radio')).toHaveLength(2);
+  expect(screen.getByText('1 movie left out: its last showing has started.')).toBeTruthy();
+
+  await press(CROSS);
+  await pass(30 * MINUTE);
+  expect(heading().textContent).toBe('Movie 3 is the one left');
+  await pass(30 * MINUTE);
+  expect(heading().textContent).toBe('Nothing left tonight');
+  expect(screen.queryByRole('button', { name: /Cross them out|Watch this one/ })).toBeNull();
+  server.fail = null;
+  await press('Start another vote');
+  expect(heading().textContent).toBe('Who’s watching?');
+});
+
+it('says how many ran out also when nothing suits everyone', async () => {
+  await openForTheater();
+  await press('Start near 72712', 'Yes, tonight', 'Not tonight', 'Not tonight');
+  await benFinishes('yes');
+  await pass(30 * MINUTE);
+  expect(heading().textContent).toBe('Nothing suits everyone');
+  expect(screen.getByText('1 movie left out: its last showing has started.')).toBeTruthy();
+});
+
+it('says on the list when the pick plays next, and who the time is from', async () => {
+  await openForTheater();
+  await press('Start near 72712', 'Yes, tonight', 'Yes, tonight', 'Yes, tonight');
+  await benFinishes('yes');
+  await pass(5_000);
+  await press('Watch this one');
+  cleanup();
+  await open(<TonightRow accountId={`ana-${accounts}`} listId={LIST} />);
+  expect(screen.getByRole('link').textContent)
+    .toBe('Tonight: Movie 1 You picked it Next: 7:30 PM · Towne Cinema, 4 mi Some showtimes by API Cinéma›');
+  await pass(30 * MINUTE);
+  expect(screen.getByRole('link').textContent).not.toContain('Next');
+});
+
 it('leaves out what ran out in a vote for a theater that someone else started', async () => {
   [30, 60, 90].forEach((minutes, index) => server.world.playing.set(601 + index, [minutes]));
   await asBen('POST', 'vote', {
