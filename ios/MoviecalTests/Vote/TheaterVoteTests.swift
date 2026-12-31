@@ -1,3 +1,4 @@
+import SwiftUI
 import XCTest
 @testable import Moviecal
 
@@ -82,6 +83,30 @@ final class TheaterVoteTests: XCTestCase {
             XCTAssertEqual(tonight.isNothingPlaying, code == "nothing_playing")
             XCTAssertEqual(tonight.step, .setUp)
         }
+    }
+
+    /// The page itself, because Siri can ask while it's already open.
+    func testWhatSiriWasAskedForIsChosenOnThePage() async throws {
+        let tonight = await makeVote()
+        let place = TheaterPlaceTests.makePlace(home: "72712")
+        tonight.placeAsked = .home
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
+        window.rootViewController = UIHostingController(rootView: VoteSetUpView(tonight: tonight, place: place))
+        window.isHidden = false
+        defer { window.isHidden = true }
+        func wait(until isDone: () -> Bool) async throws {
+            for _ in 0..<500 where !isDone() { try await Task.sleep(for: .milliseconds(10)) }
+        }
+        try await wait { tonight.placeAsked == nil }
+        XCTAssertNil(tonight.placeAsked, "The page took it")
+        XCTAssertNil(place.zip, "At home, no ZIP code is read")
+
+        tonight.placeAsked = .theater
+        try await wait { place.zip != nil }
+        XCTAssertNil(tonight.placeAsked)
+        XCTAssertEqual(place.zip, "72712", "Only the choice for a theater reads the home ZIP code")
+        XCTAssertEqual(tonight.step, .setUp)
+        XCTAssertEqual(server.changes, [], "Nothing starts")
     }
 
     // MARK: - Running out
