@@ -92,7 +92,9 @@ final class WatchlistArrangementTests: XCTestCase {
 
     func testSoonestFirstPutsReleasedMoviesNotFoundNearHomeAboveTheOnesThatLeft() {
         let list = [
-            item("left", release: "2026-06-01", status: .left, near: .no),
+            item("left", release: "2026-06-01", status: .left),
+            // Over near home, but playing elsewhere in the US.
+            item("left-nearby", release: "2026-05-15", status: .left, near: .no),
             item("scrooged", release: "1988-11-22", status: .playing, near: .no),
             // Its title is playing, but the source doesn't say which movie that is.
             item("labyrinth", release: "1986-06-27", status: .unknown, near: .no),
@@ -110,14 +112,15 @@ final class WatchlistArrangementTests: XCTestCase {
         }
         let near = ["not-known", "no-answer", "nearby"]
         let elsewhere = ["today-elsewhere", "scrooged", "labyrinth"]
+        let left = ["left", "left-nearby"]
 
-        XCTAssertEqual(groups(), [near + ["advance-sales", "undated-no"], elsewhere, ["left"]])
-        XCTAssertEqual(groups(.released), [near, elsewhere, ["left"]])
+        XCTAssertEqual(groups(), [near + ["advance-sales", "undated-no"], elsewhere, left])
+        XCTAssertEqual(groups(.released), [near, elsewhere, left])
         XCTAssertEqual(groups(.upcoming), [["advance-sales"], [], []])
-        XCTAssertEqual(ids(.releaseSoonest, of: list), near + ["advance-sales", "undated-no"] + elsewhere + ["left"])
+        XCTAssertEqual(ids(.releaseSoonest, of: list), near + ["advance-sales", "undated-no"] + elsewhere + left)
         XCTAssertEqual(
             groups(byHome: false),
-            [["labyrinth", "scrooged"] + near + ["today-elsewhere", "advance-sales", "undated-no"], [], ["left"]]
+            [["labyrinth", "scrooged"] + near + ["left-nearby", "today-elsewhere", "advance-sales", "undated-no"], [], ["left"]]
         )
         for sort in WatchlistSort.allCases where sort != .releaseSoonest {
             XCTAssertEqual(WatchlistArrangement(sort: sort).groups(of: list, today: today).elsewhere, [], "\(sort)")

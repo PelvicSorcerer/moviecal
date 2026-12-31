@@ -101,7 +101,7 @@ struct WatchlistArrangement: Equatable {
         let latestFirst = WatchlistArrangement(sort: .releaseLatest)
         var groups = Groups()
         for item in shown {
-            if item.movie.hasLeftTheaters {
+            if item.movie.hasLeftTheaters && (byHome || !item.movie.hasLeftOnlyNearHome) {
                 groups.leftTheaters.append(item)
             } else if byHome && item.movie.isOutButNotNearHome(on: today) {
                 groups.elsewhere.append(item)
@@ -182,4 +182,8 @@ extension Movie {
         guard nearHome?.status == .no, let knownReleaseDate else { return false }
         return knownReleaseDate <= today
     }
+
+    /// It is over near this person's home, but plays elsewhere: the server never
+    /// sends a "no" for one that has left the whole US.
+    fileprivate var hasLeftOnlyNearHome: Bool { hasLeftTheaters && nearHome?.status == .no }
 }
