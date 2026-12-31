@@ -10,17 +10,19 @@ final class TonightsVotes {
     private(set) var account = 0
 
     private let apiClient: APIClient
+    private let now: () -> Date
     @ObservationIgnored private var votes: [WatchlistSummary.ID: TonightsVote] = [:]
 
-    init(apiClient: APIClient) {
+    init(apiClient: APIClient, now: @escaping () -> Date = { .now }) {
         self.apiClient = apiClient
+        self.now = now
     }
 
     /// Nil for My Watchlist, which has no vote.
     func vote(on list: WatchlistSummary) -> TonightsVote? {
         guard list.kind == .shared else { return nil }
         if let vote = votes[list.id] { return vote }
-        let vote = TonightsVote(listId: list.id, apiClient: apiClient)
+        let vote = TonightsVote(listId: list.id, apiClient: apiClient, now: now)
         votes[list.id] = vote
         return vote
     }
@@ -122,7 +124,7 @@ final class TonightsVote {
         if people.contains(where: { $0.isYou && $0.name == nil }) { return .name }
         guard let vote else { return .setUp }
         // Also with a result, which then says that nothing suits everyone.
-        if hasRunOut { return .ranOut }
+        if vote.hasRunOut { return .ranOut }
         if let result = vote.result { return .result(result) }
         return ballot.current == nil ? .waiting : .movie(ballot)
     }
@@ -146,8 +148,6 @@ final class TonightsVote {
             ? "1 movie left out: its last showing has started."
             : "\(count) movies left out: their last showings have started."
     }
-
-    private var hasRunOut: Bool { vote.map { $0.area != .home && $0.movies.isEmpty } ?? false }
 
     /// The next moment that changes what may be shown, or nil at home.
     var nextStart: Date? { movies.flatMap { $0.showings ?? [] }.map(\.startsAtMoment.date).min() }
@@ -298,7 +298,7 @@ final class TonightsVote {
 
     /// The person has answered everything, and the server doesn't know that yet.
     private var needsFinish: Bool {
-        guard let vote, vote.youAreInIt, !vote.hasFinished, !hasRunOut else { return false }
+        guard let vote, vote.youAreInIt, !vote.hasFinished, !vote.hasRunOut else { return false }
         return vote.movies.allSatisfy { $0.yourAnswer != nil }
     }
 

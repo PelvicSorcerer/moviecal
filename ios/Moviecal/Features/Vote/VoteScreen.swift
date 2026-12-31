@@ -513,7 +513,9 @@ private struct VoteResultView: View {
                 )
                 .padding(.top, 60)
             } else {
-                VoteHeading(title: "Best for Tonight", detail: tonight.area == .home ? "Everyone has answered." : tonight.area.text
+                VoteHeading(
+                    title: "Best for Tonight",
+                    detail: tonight.area == .home ? "Everyone has answered." : tonight.area.text
                 )
                 Section {
                     ForEach(result.suitable, id: \.tmdbId) { total in

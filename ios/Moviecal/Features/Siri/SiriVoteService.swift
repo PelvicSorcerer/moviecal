@@ -26,12 +26,17 @@ final class SiriVoteService {
     private let navigator: AppNavigator
     /// Knows a vote where people pass this phone around, which the server doesn't.
     private let votes: TonightsVotes
+    private let now: () -> Date
 
-    init(apiClient: APIClient, watchlist: SiriWatchlistService, navigator: AppNavigator, votes: TonightsVotes) {
+    init(
+        apiClient: APIClient, watchlist: SiriWatchlistService, navigator: AppNavigator, votes: TonightsVotes,
+        now: @escaping () -> Date = { .now }
+    ) {
         self.apiClient = apiClient
         self.watchlist = watchlist
         self.navigator = navigator
         self.votes = votes
+        self.now = now
     }
 
     var isSignedIn: Bool { (try? watchlist.requireSignedIn()) != nil }
@@ -64,13 +69,14 @@ final class SiriVoteService {
         let account = watchlist.account
         let lists = try await sharedLists(listID: listID)
         guard !lists.isEmpty else { throw SiriError.noListToVoteOn }
-        let found = try await read(lists, isNamed: listID != nil) { [apiClient, votes] list in
+        let found = try await read(lists, isNamed: listID != nil) { [apiClient, votes, now] list in
             async let pick = apiClient.fetchPick(on: list.id)
             async let vote = apiClient.fetchVote(on: list.id)
+            let read = (pick: try await pick, vote: try await vote)
             let onePhone = votes.vote(on: list)?.onePhone
             return Self.tonight(
-                on: list, pick: try await pick, vote: try await vote,
-                onePhone: onePhone?.isOver(at: .now) == false ? onePhone : nil
+                on: list, pick: read.pick, vote: read.vote,
+                onePhone: onePhone?.isOver(at: now()) == false ? onePhone : nil, at: now()
             )
         }
         guard watchlist.account == account else { throw SiriError.serverTrouble }
@@ -92,14 +98,25 @@ final class SiriVoteService {
 
     /// Nil when nobody has picked or voted.
     private static func tonight(
-        on list: WatchlistSummary, pick: VotePick?, vote: Vote?, onePhone: OnePhoneVote?
+        on list: WatchlistSummary, pick: VotePick?, vote: Vote?, onePhone: OnePhoneVote?, at now: Date
     ) -> Tonight? {
-        let open = vote.flatMap { $0.result == nil ? $0 : nil }
+        // As on the vote's own screen, a movie is out once its last showing has started.
+        var (vote, onePhone) = (vote, onePhone)
+        vote?.leaveOutStarted(at: now)
+        onePhone?.leaveOutStarted(at: now)
+        let hasRunOut = vote?.hasRunOut ?? (onePhone?.movies.isEmpty == true)
+        let open = vote.flatMap { $0.result == nil && !hasRunOut ? $0 : nil }
         if let pick {
             let again = open.map { " The vote is open again, and \(stillToAnswer($0))" } ?? ""
             return Tonight(
                 spoken: "Tonight’s pick on \(list.spokenName) is \(pick.movie.title).\(again)",
                 line: .init(title: pick.movie.title, detail: "Tonight’s pick · \(list.name)")
+            )
+        }
+        if hasRunOut {
+            return Tonight(
+                spoken: "The last showing of every movie in the vote on \(list.spokenName) has started. "
+                    + "You can start another vote in the app."
             )
         }
         if let open { return Tonight(spoken: "The vote on \(list.spokenName) is open, and \(stillToAnswer(open))") }

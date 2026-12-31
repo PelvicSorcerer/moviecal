@@ -154,8 +154,9 @@ extension AppShellSnapshotTests {
         assertSnapshot(of: screen(tonight), named: "Vote-Theater-Movie")
         large(screen(tonight), height: 1700, named: "Vote-Theater-Movie-LargeText")
 
-        server.times[2] = [0]
         server.finish("sam", ["yes", "fine", "yes", "no"])
+        server.dropOffered(2)
+        server.ranOut = 1
         await tonight.load()
         await give([.yes, .yes, .yes], to: tonight)
         assertSnapshot(of: screen(tonight), named: "Vote-Theater-Result")

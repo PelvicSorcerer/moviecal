@@ -137,6 +137,7 @@ Apple allows an app ten App Shortcuts, and all ten are now in use. A new action 
   - "Pick a movie for tonight" opens the vote's screen through `AppNavigator.openVote(on:)`, which shows "Who's watching?" when none is open. With several shared lists that have someone else on them, `needsDisambiguationError` asks which one. With none, it says so.
   - "What did we pick" gives tonight's pick, else the best match once everyone has finished, else how many people still have to answer. Without a list it covers every shared list with something for tonight, up to three, so nothing is asked. A vote on this phone counts too: `TonightsVotes` knows it, the server doesn't.
   - Someone who wasn't asked to the vote hears that, and no result.
+  - In a vote for a theater (MOV-779), a movie is never the best match once its last showing has started, also on one phone. When every movie has run out, Siri says so.
   - The list is a `WatchlistEntity`. `VoteListOptions` offers only lists that can vote in Shortcuts. My Watchlist gets an answer that says why not.
   - **Not opened to Siri:** starting a vote, because it notifies people. Voting, because answers are private and saying one aloud gives it away. Choosing the movie, trying more and starting over. Siri never says an answer, how many people gave one, who voted or who is still to answer.
 - **Searching** uses Apple's `.system.searchInApp` category, which Siri handles without a tool. It needs iOS 27.0.

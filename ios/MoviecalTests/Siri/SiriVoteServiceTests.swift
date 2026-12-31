@@ -16,6 +16,7 @@ final class SiriVoteServiceTests: XCTestCase {
     /// Everything asked for, as in "GET s1/vote".
     private var requests: [String] = []
     private var isOffline = false
+    private var now = FakeVoteServer.evening
     /// Runs before a request is answered.
     private var onRequest: (String) -> Void = { _ in }
 
@@ -26,14 +27,15 @@ final class SiriVoteServiceTests: XCTestCase {
         authClient.sessionResult = .success(session)
         apiClient = FakeImportServer.makeClient()
         navigator = AppNavigator()
-        votes = TonightsVotes(apiClient: apiClient)
+        votes = TonightsVotes(apiClient: apiClient, now: { [unowned self] in now })
         service = SiriVoteService(
             apiClient: apiClient, watchlist: SiriWatchlistService(apiClient: apiClient, authClient: authClient),
-            navigator: navigator, votes: votes
+            navigator: navigator, votes: votes, now: { [unowned self] in now }
         )
         servers = []
         requests = []
         isOffline = false
+        now = FakeVoteServer.evening
         onRequest = { _ in }
     }
 
@@ -268,6 +270,65 @@ final class SiriVoteServiceTests: XCTestCase {
             "Everyone has voted on the list Movie Night. The best match is Alien, but nobody has picked it yet.",
             [.init(title: "Alien", detail: "Best match · Movie Night")]
         )
+    }
+
+    // MARK: - At a theater
+
+    private static let ranOut = "The last showing of every movie in the vote on the list Movie Night has started. "
+        + "You can start another vote in the app."
+
+    func testAMovieWhoseLastShowingStartedIsNotTheBestMatch() async throws {
+        let vote = share("Movie Night")[0]
+        vote.theaterZip = "72712"
+        vote.open()
+        vote.finish("me", ["fine", "yes"])
+        vote.finish("sam", ["yes", "yes"])
+        func best(_ title: String) async throws {
+            try await assertAnswer(
+                "Everyone has voted on the list Movie Night. The best match is \(title), but nobody has picked it yet.",
+                [.init(title: title, detail: "Best match · Movie Night")]
+            )
+        }
+        try await best("Alien")
+        now += 120 * 60
+        try await best("Heat")
+        now += 45 * 60
+        try await assertAnswer(Self.ranOut)
+    }
+
+    func testAnOpenVoteWithNothingLeftIsNotWaitingForAnyone() async throws {
+        let vote = share("Movie Night")[0]
+        vote.people.append(("jo", "Jo"))
+        vote.theaterZip = "72712"
+        vote.open()
+        now += 165 * 60
+        try await assertAnswer(Self.ranOut)
+
+        // Someone who wasn't asked gets no movies, which says nothing about showings.
+        vote.open(["sam", "jo"])
+        try await assertAnswer(
+            "The vote on the list Movie Night is open, and 2 people still have to answer. You weren’t asked this time."
+        )
+    }
+
+    func testAVoteForATheaterOnThisPhone() async throws {
+        share("Movie Night")
+        let tonight = votes.vote(on: summary("s1", "Movie Night"))!
+        await tonight.load()
+        await tonight.start(with: tonight.people.filter { !$0.isYou }, onOnePhone: true, near: "72712")
+        for _ in 0..<2 {
+            tonight.takePhone()
+            tonight.answer(.fine)
+            tonight.answer(.yes)
+        }
+        // No screen of the vote is open, so nothing there has left the movie out.
+        now += 120 * 60
+        try await assertAnswer(
+            "Everyone has voted on the list Movie Night. The best match is Heat, but nobody has picked it yet.",
+            [.init(title: "Heat", detail: "Best match · Movie Night")]
+        )
+        now += 45 * 60
+        try await assertAnswer(Self.ranOut)
     }
 
     // MARK: - When it can't answer

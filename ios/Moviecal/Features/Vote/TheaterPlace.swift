@@ -43,9 +43,10 @@ final class TheaterPlace {
     }
 
     /// Reads the home ZIP code again, and starts there unless the person chose another.
+    /// One that is known already stays on screen meanwhile.
     func begin() async {
         guard !isEditing, !isLocating, found == home else { return }
-        isLoading = true
+        isLoading = found == nil
         round += 1
         let mine = round
         let signOuts = savedZip.signOuts
