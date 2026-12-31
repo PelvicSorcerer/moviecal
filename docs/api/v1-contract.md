@@ -268,7 +268,17 @@ Bearer-only (MOV-715), for accepted members of a shared list. The database's rul
 
   `movie` is as in the list reads. `runtimeMinutes` is `null` and `genres` is `[]` when unknown. `place` is where the movie is in an order people made for the list: `{ "order": "list" | "everyone", "position": 1 }`, or `null` when the list has no order or nobody placed the movie in it. `position` counts from 1 over the whole list, also movies that aren't offered, so it can skip numbers. Show it when it is there. Every movie in one answer has its place in the same order, and nobody's own order is ever used by itself or sent.
 - A `Pick` is `{ movie, pickedAt, pickedBy }`. `pickedBy` is a membership id, or `null` once that person has left. A later pick replaces it. It is over after 12 hours.
-- **Which movies.** Up to eight at a time: out, not in theaters any more, and watched by none of the people voting. They come in everyone's order when the list has one, which covers everyone on the list and not only those voting, else in the list's own order, else the longest on the list first. In either order, movies nobody placed come last, the longest on the list first. A movie is offered with `theaterStatus` `left`, and with `unknown` when today is outside its `showtimesDates` or it has none.
+- **Which movies.** Up to eight at a time: out, to be watched at home in the US, and watched by none of the people voting. They come in everyone's order when the list has one, which covers everyone on the list and not only those voting, else in the list's own order, else the longest on the list first. In either order, movies nobody placed come last, the longest on the list first. 
+- **At home** (MOV-776). The server asks TMDb about each movie when it chooses them, for a new vote, one phone and more movies alike. So a movie can be offered with any `theaterStatus`, also `playing`:
+
+  | What TMDb says about the US | Offered |
+  | --- | --- |
+  | It can be streamed, rented or watched free, or its first digital, disc or TV release has passed | yes, also while in theaters |
+  | It is only for sale | once it has been out for a year; before that it may be a preorder |
+  | None of these | no |
+  | No answer within about four seconds, or an error | with `theaterStatus` `left`, and with `unknown` when today is outside its `showtimesDates` or it has none |
+
+  Where movies can be watched comes from JustWatch, through TMDb, which requires a visible credit. Show "Where movies can be watched at home comes from JustWatch." in the client; no answer carries it. The website has it in its footer.
 - **One phone.** People pass one phone around, and their answers are never sent. `memberIds` are the others who are watching, at least one; the caller always counts too. For eight more, send the `tmdbId`s shown so far in `offered`. The client ranks the movies: those nobody turned down, then the most yes, then the order offered.
 - Every request is safe to send again.
 
