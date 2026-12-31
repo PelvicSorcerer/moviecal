@@ -156,12 +156,20 @@ async function requireMovies({ area, listId, memberIds, offeredItemIds, offeredT
   return { ...chosen, places };
 }
 
-/** Tonight's vote on a list, or null when none is open. */
+/**
+ * Tonight's vote on a list, or null when none is open. Also null for someone who wasn't
+ * asked once every movie ran out: nothing is being decided, and they can start another.
+ */
 export async function getVote(args: OnList): Promise<VoteView | null> {
+  const { repository } = args;
   const listId = requireListId(args);
-  const vote = await args.repository.readVote(listId);
+  const vote = await repository.readVote(listId);
 
-  return vote && toView(args.repository, listId, vote);
+  if (vote && !vote.youAreInIt && vote.place === 'theater' && !await repository.isUnderWay(listId)) {
+    return null;
+  }
+
+  return vote && toView(repository, listId, vote);
 }
 
 /**
@@ -174,9 +182,10 @@ export async function startVote(
   const { repository } = args;
   const current = await getVote(args);
 
-  // Only a theater vote without movies can have run out, so nothing else asks.
+  // Only a theater vote without movies can have run out, and `getVote` has asked already
+  // for someone who isn't in it.
   if (current && (
-    current.place === 'home' || current.movies.length > 0
+    current.place === 'home' || !current.youAreInIt || current.movies.length > 0
     || await repository.isUnderWay(requireListId(args))
   )) {
     return { started: false, vote: current };

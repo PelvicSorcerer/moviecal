@@ -384,7 +384,7 @@ A `Vote` is what the caller sees of it:
   | `credits` | As for one phone |
 
   - A movie whose last showing has started has run out. It is gone from `movies` and `result`, isn't needed to finish, and can't be picked. The server decides that at each read, so read again, or go by `startsAtMoment`.
-  - Once every movie has run out the vote still reads, with `movies: []`, and starting another one replaces it.
+  - Once every movie has run out the vote still reads, with `movies: []`, for the people asked. For anyone else on the list it reads as `null`, as if none were open. Starting another one replaces it.
   - Someone who wasn't asked gets `place` and none of the rest.
   - "More" looks again near the same ZIP code on the same day, and never brings back a movie that ran out.
 - **Answering.** Send one answer or several. Movies not named keep theirs, and ones not in the vote are skipped. An answer can change until everyone has finished.

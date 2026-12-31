@@ -630,6 +630,16 @@ describe.each<Surface>(['v1', 'web'])('voting together on the %s routes', (curre
       expect(world.searches[2]).toEqual({ date: AREA.date, tmdbIds: [601, 604, 606, 607, 608, 609, 610, 611], zip: ZIP });
     });
 
+    it('is over for someone who wasn’t asked once every movie ran out, and not before', async () => {
+      const { id } = (await startNear()).body.vote;
+      // One movie ran out, and two still play.
+      world.pass(121);
+      expect((await call(CAT, 'vote')).body.vote).toMatchObject({ id, youAreInIt: false });
+      world.pass(60);
+      expect(await call(CAT, 'vote')).toEqual({ body: { vote: null }, status: 200 });
+      expect((await call(BEN, 'vote')).body.vote).toMatchObject({ id, movies: [], youAreInIt: true });
+    });
+
     it('starts over once every movie ran out, also for someone who wasn’t asked', async () => {
       const first = (await startNear()).body.vote.id;
       world.pass(181);
