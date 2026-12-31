@@ -1,8 +1,5 @@
 import { v1VoteRoutes } from '../../../../../../lib/api/vote-routes';
 
-/** A theater vote looks up showtimes, one lookup after the other. */
-export const maxDuration = 300;
-
 /** Tonight's vote, or null. */
 export const GET = v1VoteRoutes.vote;
 

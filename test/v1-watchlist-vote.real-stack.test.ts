@@ -3,7 +3,6 @@
  * through the v1 routes, against a real database. MOV-745: they vote.
  * MOV-719: each step reaches the phones it should. Apple is stubbed.
  * MOV-720: the movies come in the orders people made for the list.
- * MOV-778: a vote for a theater, whose movies run out. The showtimes services are stubbed.
  *
  * Lane: real-stack (npm run lane:real-stack)
  */
@@ -17,9 +16,6 @@ vi.mock('next/server', async (load) => ({ ...await load<object>(), after: push.a
 vi.mock('../src/lib/notifications/apple-push', () => ({
   getProviderToken: () => 'provider-token', sendPushes: push.sendPushes,
 }));
-
-const findStillPlaying = vi.hoisted(() => vi.fn());
-vi.mock('../src/lib/showtimes/tonight', () => ({ findStillPlaying }));
 
 import * as onePhone from '../src/app/api/v1/watchlists/[watchlistId]/one-phone-vote/route';
 import * as me from '../src/app/api/v1/watchlists/[watchlistId]/people/me/route';
@@ -256,99 +252,4 @@ it('goes by the list’s order, and by everyone’s once two people have one', a
   expect(offered(after.movies)).toEqual([5, 6, 4, 0, 2, 3, 7, 8]);
   expect(placesOf(after.movies)).toEqual([...Array(6).fill(null), 'list 3', null]);
   expect((await call(eve, vote.GET)).body.code).toBe('list_not_found');
-}, 60_000);
-
-it('runs a whole vote for a theater, whose movies run out', async () => {
-  const [ana, ben] = accounts;
-  const current = (await call(ana, vote.GET)).body.vote;
-  if (current) await call(ana, end.DELETE, undefined, current.id);
-  const { body: { people: members } } = await call(ana, people.GET);
-  const memberIds = [members.find(({ isYou }: { isYou: boolean }) => !isYou).id];
-  const date = new Date().toISOString().slice(0, 10);
-  const theater = { date, memberIds, place: 'theater', zip: '72712' };
-  /** Seconds until each movie's showings. */
-  let playing: Record<number, number[]> = { 0: [3, 3600], 2: [3], 3: [3600], 10: [3600] };
-  findStillPlaying.mockImplementation(async (_client, { mayStart, movies }) => {
-    if (!await mayStart()) return { lookups: 0, status: 'too-many-lookups' };
-
-    return {
-      lookups: 1,
-      movies: movies.flatMap(({ tmdbId }: { tmdbId: number }) => {
-        const starts = playing[tmdbId - firstTmdbId];
-
-        return starts ? [{ theaters: [{
-          city: 'Rogers', distanceMiles: 4.2, id: 'malco', name: '  Towne   Cinema ', source: 'api-cinema',
-          showings: starts.map((seconds) => ({
-            bookingUrl: 'https://tickets.example/1', format: null, id: String(seconds), soldOut: false,
-            startsAt: `${date}T19:30`, startsAtMoment: new Date(Date.now() + seconds * 1000).toISOString(),
-          })),
-        }], tmdbId }] : [];
-      }),
-      notChecked: [],
-      status: 'found',
-    };
-  });
-  const indexes = (movies: Array<{ movie: { tmdbId: number } }>) => offered(movies).sort((a, b) => a - b);
-
-  // At the same moment for home and for a theater: one vote, whichever it is.
-  const [one, other] = await Promise.all([
-    call(ana, vote.POST, theater), call(ana, vote.POST, { memberIds }),
-  ]);
-  expect([one.status, other.status].sort()).toEqual([200, 201]);
-  expect(one.body.vote.id).toBe(other.body.vote.id);
-  await call(ana, end.DELETE, undefined, one.body.vote.id);
-
-  const started = await call(ana, vote.POST, theater);
-  expect(started.status).toBe(201);
-  // The last isn't out yet, and already plays.
-  expect(indexes(started.body.vote.movies)).toEqual([0, 2, 3, 10]);
-  expect(started.body.vote).toMatchObject({
-    credits: [{ name: 'API Cinéma' }], date, place: 'theater', ranOut: 0, zip: '72712',
-  });
-  const voteId = started.body.vote.id;
-  const soon = started.body.vote.movies.find(({ movie }: { movie: { tmdbId: number } }) => movie.tmdbId === tmdbIds[0]);
-  expect(soon.showings).toHaveLength(2);
-  expect(soon.showings[0]).toEqual({
-    bookingUrl: 'https://tickets.example/1', city: 'Rogers', distanceMiles: 4.2, format: null, source: 'api-cinema',
-    startsAt: `${date}T19:30`, startsAtMoment: expect.stringMatching(/Z$/), theaterName: 'Towne Cinema',
-  });
-
-  await new Promise((resolve) => { setTimeout(resolve, 3500); });
-  const { body: { vote: later } } = await call(ben, vote.GET);
-  expect(indexes(later.movies)).toEqual([0, 3, 10]);
-  expect(later.ranOut).toBe(1);
-  expect((await call(ben, pick.PUT, { tmdbId: tmdbIds[2] })).body.code).toBe('movie_ran_out');
-  for (const person of [ana, ben]) {
-    await call(person, answers.PUT, sameAnswer([0, 2, 3, 10], 'yes'), voteId);
-    await call(person, finish.PUT, undefined, voteId);
-  }
-  const { body: { vote: done } } = await call(ana, vote.GET);
-  expect(done.result.movies.map(({ tmdbId }: { tmdbId: number }) => tmdbId - firstTmdbId).sort()).toEqual([0, 10, 3]);
-
-  // More near the same place, without the one that ran out.
-  playing = { 2: [3600], 4: [2] };
-  const added = await call(ben, more.POST, undefined, voteId);
-  expect(added.body.added).toBe(true);
-  expect(indexes(added.body.vote.movies)).toEqual([0, 3, 4, 10]);
-  expect(findStillPlaying.mock.lastCall![1]).toMatchObject({ date, zip: '72712' });
-  await call(ana, end.DELETE, undefined, voteId);
-
-  // One in which everything ran out gives way.
-  playing = { 4: [2] };
-  const short = (await call(ana, vote.POST, theater)).body.vote.id;
-  await new Promise((resolve) => { setTimeout(resolve, 2500); });
-  expect((await call(ana, vote.GET)).body.vote).toMatchObject({ id: short, movies: [], ranOut: 1 });
-  const next = await call(ana, vote.POST, { memberIds });
-  expect(next).toMatchObject({ body: { started: true, vote: { place: 'home' } }, status: 201 });
-  expect(next.body.vote.id).not.toBe(short);
-  await call(ana, end.DELETE, undefined, next.body.vote.id);
-
-  playing = {};
-  const codes = [];
-  for (let search = 0; search < 4; search += 1) codes.push((await call(ana, vote.POST, theater)).body.code);
-  expect(codes[0]).toBe('nothing_playing');
-  expect(codes[3]).toBe('too_many_lookups');
-  // Ben has their own limit.
-  const anaId = members.find(({ isYou }: { isYou: boolean }) => isYou).id;
-  expect((await call(ben, vote.POST, { ...theater, memberIds: [anaId] })).body.code).toBe('nothing_playing');
 }, 60_000);

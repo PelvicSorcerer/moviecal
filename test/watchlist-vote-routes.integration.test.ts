@@ -2,7 +2,7 @@
 import { NextRequest } from 'next/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { LIST, createVotesWorld, daysAgo, votableMovie } from './support/mocks/votes-world';
+import { LIST, createVotesWorld, votableMovie } from './support/mocks/votes-world';
 
 const mocks = vi.hoisted(() => ({
   after: vi.fn(),
@@ -202,6 +202,28 @@ describe.each<Surface>(['v1', 'web'])('voting together on the %s routes', (curre
       body: { started: false, vote: { id: first.body.vote.id, movies: [], result: null, youAreInIt: false } },
       status: 200,
     });
+  });
+
+  it('reads a vote for a theater, and keeps where from someone who wasn’t asked', async () => {
+    const showing = {
+      bookingUrl: null, city: 'Rogers', distanceMiles: 4.2, format: null, source: 'api-cinema',
+      startsAt: '2026-12-30T19:30', startsAtMoment: new Date(Date.now() + 60 * 60_000).toISOString(),
+      theaterName: 'Towne Cinema',
+    };
+    await world.repositoryFor(ANA).start(LIST, [world.idOf(BEN)], [1, 2], {
+      date: '2026-12-30', showings: new Map([[1, [showing]], [2, [{ ...showing, startsAtMoment: new Date(0).toISOString() }]]]),
+      zip: '72712',
+    });
+    const { body: { vote: seen } } = await call(BEN, 'vote');
+    expect(seen).toMatchObject({
+      credits: [{ name: 'API Cinéma', url: 'https://api-cinema.com' }], date: '2026-12-30', place: 'theater',
+      ranOut: 1, zip: '72712',
+    });
+    expect(ids(seen.movies)).toEqual([1]);
+    expect(seen.movies[0].showings).toEqual([showing]);
+    const other = await call(CAT, 'vote');
+    expect(other.body.vote).toMatchObject({ movies: [], place: 'theater', youAreInIt: false });
+    expect(JSON.stringify(other.body)).not.toMatch(/72712|Towne|zip|showings|ranOut|credits|date/);
   });
 
   it('refuses a vote with nobody else, a stranger, or no name', async () => {
@@ -485,178 +507,6 @@ describe.each<Surface>(['v1', 'web'])('voting together on the %s routes', (curre
     expect(await call(ANA, 'pick')).toEqual(picked);
     await start();
     expect((await call(ANA, 'pick')).body.pick).toBeNull();
-  });
-
-  describe('for a theater', () => {
-    const ZIP = '72712';
-    const AREA = { date: daysAgo(0), place: 'theater', zip: ZIP };
-    const startNear = (who = ANA, others = [BEN], area: object = AREA) =>
-      call(who, 'start', { memberIds: others.map(world.idOf), ...area });
-    const onePhone = (extra: object = {}) =>
-      call(ANA, 'onePhone', { memberIds: [world.idOf(BEN)], ...AREA, ...extra });
-
-    beforeEach(() => {
-      for (const id of [2, 3, 5]) world.playing.set(600 + id, [60, 180]);
-    });
-
-    it('offers only what still plays tonight, with its times', async () => {
-      world.watch(BEN, 3);
-      world.orders.list = [5];
-      const { body, status } = await startNear();
-      expect(status).toBe(201);
-      expect(body.vote).toMatchObject({
-        credits: [{ name: 'API Cinéma', url: 'https://api-cinema.com' }],
-        date: AREA.date, place: 'theater', ranOut: 0, zip: ZIP,
-      });
-      expect(ids(body.vote.movies)).toEqual([5, 2]);
-      expect(body.vote.movies[0].showings).toEqual([60, 180].map(() => ({
-        bookingUrl: 'https://go.api-cinema.com/c/malco', city: 'Rogers', distanceMiles: 4.2, format: 'IMAX',
-        source: 'api-cinema', startsAt: `${AREA.date}T19:30`, startsAtMoment: expect.stringMatching(/Z$/),
-        theaterName: 'Towne Cinema',
-      })));
-      // All at once, best first, whatever is known about watching them at home.
-      expect(world.searches).toEqual([
-        { date: AREA.date, tmdbIds: [605, 601, 602, 604, 606, 607, 608, 609, 610, 611], zip: ZIP },
-      ]);
-    });
-
-    it('tells the others that it is for a theater, and nobody where', async () => {
-      await startNear();
-      for (const [send] of mocks.after.mock.calls.splice(0)) await send();
-      const [[news]] = mocks.sendVoteNews.mock.calls;
-      expect(news).toMatchObject({ kind: 'vote-started', place: 'theater' });
-      expect(JSON.stringify(news)).not.toMatch(/72712|Towne|Rogers/);
-    });
-
-    it('keeps the place from someone who wasn’t asked', async () => {
-      await startNear();
-      const seen = await call(CAT, 'vote');
-      expect(seen.body.vote).toMatchObject({ movies: [], place: 'theater', youAreInIt: false });
-      expect(JSON.stringify(seen.body)).not.toMatch(/72712|Towne|zip|showings|ranOut|credits|date/);
-      await call(CAT, 'setName', { name: 'Cat' });
-      const opened = await startNear(CAT, [ANA], { ...AREA, zip: '10001' });
-      expect(opened).toEqual({ body: { ...seen.body, started: false }, status: 200 });
-    });
-
-    it('opens the vote that is going, without a search, for either place', async () => {
-      const home = await start();
-      expect(await startNear()).toEqual({ body: { ...home.body, started: false }, status: 200 });
-      await call(ANA, 'end', undefined, { voteId: home.body.vote.id });
-      const theater = await startNear();
-      expect(await start(BEN, [ANA])).toMatchObject({ body: { started: false, vote: { id: theater.body.vote.id } } });
-      expect(world.searches).toHaveLength(1);
-    });
-
-    it('has one vote when two people start at the same moment', async () => {
-      const [home, theater] = await Promise.all([start(ANA, [BEN]), startNear(ANA, [BEN])]);
-      expect([home.body.started, theater.body.started].filter(Boolean)).toHaveLength(1);
-      expect(home.body.vote.id).toBe(theater.body.vote.id);
-      expect(home.body.vote.place).toBe(theater.body.vote.place);
-    });
-
-    it('refuses a bad place, ZIP code or day before any search', async () => {
-      for (const area of [
-        { place: 'cinema' }, { place: null }, { ...AREA, zip: undefined }, { ...AREA, zip: 72712 }, { ...AREA, zip: '7271' },
-        { ...AREA, date: undefined }, { ...AREA, date: 'today' }, { ...AREA, date: daysAgo(2) }, { ...AREA, date: daysAgo(-2) },
-      ]) {
-        expect(await startNear(ANA, [BEN], area)).toEqual(refused(400, 'invalid_input'));
-        expect(await onePhone({ place: 'theater', ...area, zip: 'zip' in area ? area.zip : '1' }))
-          .toEqual(refused(400, 'invalid_input'));
-      }
-      expect(await startNear(CAT, [ANA])).toEqual(refused(409, 'name_required'));
-      expect(world.searches).toEqual([]);
-    });
-
-    it('says why it can’t start, and starts nothing', async () => {
-      const resetsAt = '2027-01-04T00:00:00.000Z';
-      const answers = [
-        [{ lookups: 3, movies: [], notChecked: [], status: 'found' }, 409, 'nothing_playing'],
-        [{ lookups: 0, status: 'unknown-zip' }, 400, 'unknown_zip'],
-        [{ lookups: 1, status: 'busy' }, 503, 'showtimes_busy'],
-        [{ lookups: 1, status: 'unavailable' }, 503, 'showtimes_unavailable'],
-      ] as const;
-      for (const [answer, status, code] of answers) {
-        world.refuse(answer as never);
-        for (const response of [await startNear(), await onePhone()]) {
-          expect(response).toEqual(refused(status, code));
-          expect(response.body.error).not.toContain(ZIP);
-        }
-      }
-      world.refuse({ lookups: 1, resetsAt, status: 'limit-reached' });
-      expect((await startNear()).body).toEqual({ code: 'showtimes_limit_reached', error: expect.any(String), resetsAt });
-      world.refuse({ lookups: 0, status: 'too-many-lookups' });
-      expect(await startNear()).toEqual({
-        body: { code: 'too_many_lookups', error: expect.any(String), resetsAt: `${daysAgo(-1)}T00:00:00.000Z` },
-        status: 429,
-      });
-      expect((await call(ANA, 'vote')).body.vote).toBeNull();
-      expect(mocks.after).not.toHaveBeenCalled();
-      // Everything has been watched, so there is nothing to look up.
-      world.watch(BEN, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11);
-      expect(await startNear()).toEqual(refused(409, 'no_movies'));
-    });
-
-    it('drops a movie once its last showing has started, before and after the result', async () => {
-      world.playing.set(602, [60]);
-      world.playing.set(603, [120]);
-      const voteId = (await startNear()).body.vote.id;
-      await vote(ANA, voteId, 'yyy');
-      world.pass(61);
-      const waiting = (await call(BEN, 'vote')).body.vote;
-      expect(ids(waiting.movies)).toEqual([3, 5]);
-      expect(waiting.ranOut).toBe(1);
-      // One showing of the last movie has started too, and the other is still ahead.
-      expect(waiting.movies[1].showings).toHaveLength(1);
-
-      const done = await vote(BEN, voteId, 'yf');
-      expect(done.body.vote.result.movies.map(({ tmdbId }: { tmdbId: number }) => tmdbId)).toEqual([603, 605]);
-      world.pass(60);
-      const later = (await call(ANA, 'vote')).body.vote;
-      expect(later).toMatchObject({ ranOut: 2, result: { movies: [{ tmdbId: 605 }], nothingSuitsEveryone: false } });
-    });
-
-    it('looks again near the same ZIP code for more, and never offers one that ran out', async () => {
-      world.playing.set(602, [60]);
-      const { id: voteId } = (await startNear()).body.vote;
-      for (const who of [ANA, BEN]) await vote(who, voteId, 'nnn');
-      world.pass(61);
-      // A later showing turned up, which doesn't bring it back.
-      world.playing.set(602, [60]);
-      expect(await call(ANA, 'more', undefined, { voteId })).toEqual(refused(409, 'nothing_playing'));
-      world.playing.set(607, [90]);
-      const more = await call(ANA, 'more', undefined, { voteId });
-      expect(more.body).toMatchObject({ added: true, vote: { place: 'theater', zip: ZIP } });
-      expect(ids(more.body.vote.movies)).toEqual([3, 5, 7]);
-      expect(world.searches[2]).toEqual({ date: AREA.date, tmdbIds: [601, 604, 606, 607, 608, 609, 610, 611], zip: ZIP });
-    });
-
-    it('starts over once every movie ran out, also for someone who wasn’t asked', async () => {
-      const first = (await startNear()).body.vote.id;
-      world.pass(181);
-      expect((await call(ANA, 'vote')).body.vote).toMatchObject({ id: first, movies: [], ranOut: 3 });
-      await call(CAT, 'setName', { name: 'Cat' });
-      const second = await start(CAT, [BEN]);
-      expect(second).toMatchObject({ body: { started: true, vote: { place: 'home' } }, status: 201 });
-      expect(second.body.vote.id).not.toBe(first);
-    });
-
-    it('offers a movie that plays before its release, and eight at most', async () => {
-      world = createVotesWorld(Array.from({ length: 11 }, (_, index) => votableMovie(index + 1, daysAgo(-1))));
-      world.join(ANA, 'Ana');
-      world.join(BEN, 'Ben');
-      for (let id = 1; id <= 11; id += 1) world.playing.set(600 + id, [60]);
-      expect(ids((await startNear()).body.vote.movies)).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
-    });
-
-    it('gives one phone the same, and saves nothing', async () => {
-      const { body, status } = await onePhone({ offered: [603] });
-      expect(status).toBe(200);
-      expect(Object.keys(body).sort()).toEqual(['credits', 'movies']);
-      expect(ids(body.movies)).toEqual([2, 5]);
-      expect(body.movies[0].showings).toHaveLength(2);
-      expect((await call(ANA, 'vote')).body.vote).toBeNull();
-      expect(mocks.after).not.toHaveBeenCalled();
-    });
   });
 });
 

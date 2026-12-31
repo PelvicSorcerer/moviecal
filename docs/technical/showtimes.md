@@ -89,7 +89,7 @@ The home ZIP is read with the person's own client. The calendar feed and the nig
 
 ## Which movies still play tonight
 
-`findStillPlaying` in `src/lib/showtimes/tonight.ts` (MOV-777) takes a ZIP code, a day and movies, best first. It gives those that still have a showing to come that day, with theaters and times. It is for picking a movie to go out for, so it never goes by `theaterStatus` or `nearHome`, which can be days old. Tonight's vote for a theater uses it (MOV-778, `src/lib/watchlist-vote/theater.ts`).
+`findStillPlaying` in `src/lib/showtimes/tonight.ts` (MOV-777) takes a ZIP code, a day and movies, best first. It gives those that still have a showing to come that day, with theaters and times. It is for picking a movie to go out for, so it never goes by `theaterStatus` or `nearHome`, which can be days old. Tonight's vote for a theater will use it (MOV-778).
 
 - **A showing counts** when the source lists it with the movie's TMDb id, at a theater within 30 miles by the theater's own place, and it starts in 15 minutes or later. A title never counts, because another movie can have it. Removed showings, and theaters without a place or a time zone, are left out. Each showing has the local time and the exact moment.
 - **The day** is a calendar day on each theater's clock, so a showing at 12:30 AM belongs to the next one.
@@ -102,7 +102,6 @@ The home ZIP is read with the person's own client. The calendar feed and the nig
 - **Lookups.** It may use those kept for people, except the last 10 of the week, and it stores how many are left. The showtimes screen doesn't store its own, so the stored number can be too high. One lookup then corrects it, and is the most that can come out of the last 10.
 - The log has the number of lookups, never the ZIP code, area, movies or person.
 - **A daily limit per person.** `mayStart` is asked once, right before the first lookup, and not when kept answers are enough or the week has none left. A no gives `too-many-lookups`, unless kept answers found something. A vote allows five such searches a day (UTC), counted by `claim_vote_theater_lookup()`. A search that then fails still counts.
-- **In a vote**, the showings are stored with it: up to 100 a movie, the nearest theaters first. Opening, answering and finishing never search. Starting one, asking for more movies and a vote on one phone do. The ZIP code goes from the request to the database and nowhere else: no log, address or notification has it.
 
 ## Which movies may have showtimes
 

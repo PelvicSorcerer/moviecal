@@ -35,10 +35,10 @@ export function createVotesServer(count = 3) {
         'GET pick': async () => ({ pick: await getPick(args) }),
         'GET vote': async () => ({ vote: await getVote(args) }),
         'POST more': () => addMoreMovies(args),
-        'POST one-phone-vote': () => chooseForOnePhone(
-          { ...args, ...fields, memberIds: fields.memberIds, offered: fields.offered },
-        ),
-        'POST vote': () => startVote({ ...args, ...fields, memberIds: fields.memberIds }),
+        'POST one-phone-vote': async () => ({
+          movies: await chooseForOnePhone({ ...args, memberIds: fields.memberIds, offered: fields.offered }),
+        }),
+        'POST vote': () => startVote({ ...args, memberIds: fields.memberIds }),
         'PUT answers': async () => ({ vote: await saveAnswers({ ...args, answers: fields.answers }) }),
         'PUT finish': async () => ({ vote: (await finishVote(args)).vote }),
         'PUT people': async () => ({ people: await setOwnName({ ...args, name: fields.name }) }),

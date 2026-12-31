@@ -75,36 +75,25 @@ async function keepThoseAtHome<T extends Pick<ListedMovie, 'movie'>>(
   return kept.slice(0, MOVIES_AT_A_TIME);
 }
 
-/** What decides which of a list's movies a vote can offer, wherever people are watching. */
-export interface MoviesToChooseFrom {
+/**
+ * The next movies to vote on, best first: out, to be watched at home, watched by none
+ * of the people voting, and not offered before. Empty when none are left.
+ */
+export async function chooseMovies({ items, lookUpAtHome, offeredTmdbIds, places, watchedMovieIds }: {
   items: WatchlistRow[];
-  /** Offered before, also when they ran out since. */
-  offeredItemIds?: ReadonlySet<string>;
+  lookUpAtHome: LookUpAtHome;
   offeredTmdbIds: ReadonlySet<number>;
   places: MoviePlaces;
   /** Movies that anyone voting has watched. */
   watchedMovieIds: ReadonlySet<number>;
-}
-
-/** The movies not offered before that none of the people voting has watched, best first. */
-export function listCandidates(
-  { items, offeredItemIds, offeredTmdbIds, places, watchedMovieIds }: MoviesToChooseFrom,
-): Array<ListedMovie & { row: WatchlistMovieRow }> {
-  return items
+}): Promise<WatchlistMovieRow[]> {
+  const today = new Date().toISOString().slice(0, 10);
+  const candidates = items
     .flatMap(({ added_at: addedAt, id, movie: row }) =>
       (row ? [{ addedAt, id, movie: mapWatchlistMovieRow(row), row }] : []))
-    .filter(({ id, movie }) => !watchedMovieIds.has(movie.id)
-      && !offeredTmdbIds.has(movie.tmdbId) && !offeredItemIds?.has(id))
+    .filter(({ movie }) => movie.releaseDate !== null && movie.releaseDate <= today
+      && !watchedMovieIds.has(movie.id) && !offeredTmdbIds.has(movie.tmdbId))
     .sort((left, right) => compareForVote(places, left, right));
-}
-
-/** The next movies for a vote at home, best first: out, and to be watched there. Empty when none are left. */
-export async function chooseMovies(
-  { lookUpAtHome, ...from }: MoviesToChooseFrom & { lookUpAtHome: LookUpAtHome },
-): Promise<WatchlistMovieRow[]> {
-  const today = new Date().toISOString().slice(0, 10);
-  const candidates = listCandidates(from)
-    .filter(({ movie }) => movie.releaseDate !== null && movie.releaseDate <= today);
 
   return (await keepThoseAtHome(candidates, lookUpAtHome, today)).map(({ row }) => row);
 }
