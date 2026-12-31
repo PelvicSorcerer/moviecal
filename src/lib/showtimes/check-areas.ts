@@ -33,7 +33,7 @@ const HOUR_MS = 60 * 60 * 1000;
 /** How long a region's theaters are good for, and how long an area that is too big is left alone. */
 const MONTH_MS = 30 * 24 * HOUR_MS;
 
-const isMonthOld = (moment: string, now: Date) => now.getTime() - Date.parse(moment) >= MONTH_MS;
+export const isMonthOld = (moment: string, now: Date) => now.getTime() - Date.parse(moment) >= MONTH_MS;
 
 /**
  * The next Tuesday or Saturday: Mondays read Tuesday, Thursdays read Saturday. Today
@@ -50,7 +50,7 @@ export function findDayToRead(now: Date): string {
 }
 
 /** Whether the area is known to take too many lookups. That is asked again after a month. */
-const isTooBig = (check: AreaCheck | undefined, now: Date) =>
+export const isTooBig = (check: AreaCheck | undefined, now: Date) =>
   check?.theaters === null && !isMonthOld(check.checkedAt, now);
 
 function isDue(check: AreaCheck | undefined, now: Date): boolean {
@@ -65,7 +65,7 @@ function isMissing(check: AreaCheck | undefined, now: Date): boolean {
 }
 
 /** The week's lookups start over then. */
-function findWeekStart(now: Date): Date {
+export function findWeekStart(now: Date): Date {
   return new Date(Date.UTC(
     now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() - ((now.getUTCDay() + 6) % 7),
   ));

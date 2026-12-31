@@ -30,7 +30,7 @@ export interface RegionList {
 /** A theater can be nearer than the middle of its own ZIP code. */
 const ZIP_MARGIN_MILES = 10;
 
-const isNear = (home: Coordinates, place: Coordinates) =>
+export const isNear = (home: Coordinates, place: Coordinates) =>
   milesBetween(home, place) <= SHOWTIMES_RADIUS_MILES;
 
 /** The regions that can have a theater near a home ZIP code. */
@@ -56,9 +56,13 @@ export function findRegionsNear(home: Coordinates): string[] {
 export function findAreasNear(home: Coordinates, regions: readonly RegionList[]): string[] | null {
   const lists = findRegionsNear(home).map((region) => regions.find((list) => list.region === region));
 
-  if (!lists.every((list) => list !== undefined && list.theaters.length > 0)) return null;
+  return lists.every((list) => list !== undefined && list.theaters.length > 0)
+    ? listAreasNear(home, regions) : null;
+}
 
-  return [...new Set(lists.flatMap((list) => list!.theaters)
+/** The same by these regions alone, so areas of a region that isn't among them are missing. */
+export function listAreasNear(home: Coordinates, regions: readonly RegionList[]): string[] {
+  return [...new Set(regions.flatMap(({ theaters }) => theaters)
     .filter((theater) => isNear(home, theater))
     .map(({ zip }) => zip.slice(0, 3)))].sort();
 }
