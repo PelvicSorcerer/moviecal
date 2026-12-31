@@ -28,8 +28,8 @@ function notifyLater(news: VoteNews | null): void {
 }
 
 /** `userClient` must be signed in as the person the request comes from. */
-export const openVotes = (userClient: ServerSupabaseClient): VoteRepository =>
-  createSupabaseVoteRepository({ adminClient: createServerSupabaseServiceRoleClient(), userClient });
+export const openVotes = (userClient: ServerSupabaseClient, userId: string): VoteRepository =>
+  createSupabaseVoteRepository({ adminClient: createServerSupabaseServiceRoleClient(), userClient, userId });
 
 export async function answerVotes(
   open: () => VoteRepository,
@@ -101,5 +101,5 @@ export function createVoteRoutes<R extends Request>(
 export const v1VoteRoutes = createVoteRoutes(async (request: Request, operation) => {
   const identity = await resolveBearerIdentity(request);
 
-  return identity ? answerVotes(() => openVotes(identity.userClient), operation) : apiError('Unauthorized.', 401);
+  return identity ? answerVotes(() => openVotes(identity.userClient, identity.user.id), operation) : apiError('Unauthorized.', 401);
 });

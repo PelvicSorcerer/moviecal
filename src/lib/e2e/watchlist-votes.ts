@@ -1,7 +1,8 @@
 import { createAccessTokenCookieOptions, type CookieValueReader } from '../auth/cookies';
 import { addDays } from '../showtimes/dates';
+import type { TonightAnswer } from '../showtimes/tonight';
 import type { WatchlistItem, WatchlistMovieRow } from '../watchlist';
-import type { VoteAnswer, VoteRepository } from '../watchlist-vote';
+import type { TheaterArea, VoteAnswer, VoteRepository, VoteShowing } from '../watchlist-vote';
 import { VoteError, listNotFound, voteOver } from '../watchlist-vote/errors';
 import {
   E2E_COOKIE_MAX_AGE_SECONDS,
@@ -20,9 +21,38 @@ export interface E2EVotesState {
     id: string;
     movieIds: number[];
     people: Array<{ answers: Record<number, VoteAnswer>; finished: boolean; id: string }>;
+    /** Movies whose last showing has started. A test says so: no clock decides it here. */
+    ranOutMovieIds?: number[];
     startedAt: string;
+    /** Left out of a vote for home. */
+    theater?: TheaterArea;
   } | null;
 }
+
+/** ZIP codes that a test can start a theater vote with to be refused. Near any other, every movie plays. */
+export const E2E_THEATER_REFUSALS: Record<string, TonightAnswer> = {
+  '00000': { lookups: 0, status: 'unknown-zip' },
+  '00001': { lookups: 1, movies: [], notChecked: [], status: 'found' },
+  '00002': { lookups: 1, resetsAt: '2027-01-04T00:00:00.000Z', status: 'limit-reached' },
+  '00003': { lookups: 1, status: 'unavailable' },
+  '00004': { lookups: 0, status: 'too-many-lookups' },
+  '00005': { lookups: 1, status: 'busy' },
+};
+
+/** What each movie has near any ZIP code: 7:00 PM and 9:45 PM in Chicago. */
+const showingsOn = (date: string): VoteShowing[] => [
+  { moment: `${addDays(date, 1)}T01:00:00.000Z`, time: '19:00' },
+  { moment: `${addDays(date, 1)}T03:45:00.000Z`, time: '21:45' },
+].map(({ moment, time }) => ({
+  bookingUrl: 'https://go.api-cinema.com/c/test',
+  city: 'Test Town',
+  distanceMiles: 4.1,
+  format: null,
+  source: 'api-cinema',
+  startsAt: `${date}T${time}`,
+  startsAtMoment: moment,
+  theaterName: 'Malco Test Cinema Grill',
+}));
 
 function readState(reader: CookieValueReader): E2EVotesState | null {
   const value = isE2ETestModeEnabled() ? reader.get(E2E_VOTES_COOKIE)?.value : undefined;
@@ -63,6 +93,8 @@ export function createE2EVotes(reader: CookieValueReader, userId: string): {
 
     return { person, vote };
   };
+  const isLeft = (vote: NonNullable<E2EVotesState['vote']>, movieId: number) =>
+    !vote.ranOutMovieIds?.includes(movieId);
   const haveAllFinished = (vote: NonNullable<E2EVotesState['vote']>) =>
     vote.people.every(({ finished }) => finished);
 
@@ -81,20 +113,50 @@ export function createE2EVotes(reader: CookieValueReader, userId: string): {
       inVote(voteId);
       own().state.vote = null;
     },
+    async findPlaying({ date, zip }, movies) {
+      return E2E_THEATER_REFUSALS[zip] ?? {
+        lookups: 0,
+        movies: movies.map(({ tmdbId }) => ({
+          theaters: [{
+            city: 'Test Town',
+            distanceMiles: 4.1,
+            id: 'api-cinema-1',
+            name: 'Malco Test Cinema Grill',
+            showings: showingsOn(date).map(({ bookingUrl, startsAt, startsAtMoment }) => (
+              { bookingUrl, format: null, id: startsAt, soldOut: false, startsAt, startsAtMoment }
+            )),
+            source: 'api-cinema' as const,
+          }],
+          tmdbId,
+        })),
+        notChecked: [],
+        status: 'found',
+      };
+    },
     async finish(voteId) {
       const { person, vote } = inVote(voteId);
 
-      if (vote.movieIds.some((id) => !person.answers[id])) {
+      if (vote.movieIds.some((id) => isLeft(vote, id) && !person.answers[id])) {
         throw new VoteError('answers_missing', 'Answer every movie first.');
       }
 
       person.finished = true;
+    },
+    async isUnderWay(listId) {
+      const { vote } = own(listId).state;
+
+      return !!vote && vote.movieIds.some((id) => isLeft(vote, id));
     },
     async listItems() {
       return items.map((item) => ({ added_at: item.addedAt, id: item.id, movie: toRow(item) }));
     },
     async listMovies(movieIds) {
       return items.map(toRow).filter(({ id }) => movieIds.includes(id));
+    },
+    async listOfferedItemIds(voteId) {
+      const { vote } = inVote(voteId);
+
+      return new Set(items.filter(({ movie }) => vote.movieIds.includes(movie.id)).map(({ id }) => id));
     },
     async listPeople(listId) {
       return own(listId).state.people
@@ -131,8 +193,9 @@ export function createE2EVotes(reader: CookieValueReader, userId: string): {
       return {
         everyoneFinished,
         id: vote.id,
-        movies: mine ? vote.movieIds.map((movieId) => ({
+        movies: mine ? vote.movieIds.filter((id) => isLeft(vote, id)).map((movieId) => ({
           movieId,
+          ...(vote.theater && { showings: showingsOn(vote.theater.date) }),
           totals: everyoneFinished
             ? { fine: count(movieId, 'fine'), no: count(movieId, 'no'), yes: count(movieId, 'yes') } : null,
           yourAnswer: mine.answers[movieId] ?? null,
@@ -140,7 +203,10 @@ export function createE2EVotes(reader: CookieValueReader, userId: string): {
         people: vote.people.map(({ finished, id }) => ({
           finished, id, isYou: id === me.id, name: people.find((person) => person.id === id)?.name ?? null,
         })),
+        place: vote.theater ? 'theater' : 'home',
         startedAt: vote.startedAt,
+        theater: mine && vote.theater
+          ? { ...vote.theater, ranOut: vote.ranOutMovieIds?.length ?? 0 } : null,
         youAreInIt: mine !== undefined,
       };
     },
@@ -156,12 +222,17 @@ export function createE2EVotes(reader: CookieValueReader, userId: string): {
     },
     async setPick(listId, movieId) {
       const { me, state: current } = own(listId);
+
+      if (current.vote && !isLeft(current.vote, movieId)) {
+        throw new VoteError('movie_ran_out', 'That movie’s last showing has started. Pick another one.');
+      }
+
       current.pick = { movieId, pickedAt: new Date().toISOString(), pickedBy: me.id };
     },
-    async start(listId, memberIds, movieIds) {
+    async start(listId, memberIds, movieIds, theater) {
       const { me, state: current } = own(listId);
 
-      if (current.vote) return false;
+      if (current.vote && await repository.isUnderWay(listId)) return false;
 
       current.pick = null;
       current.vote = {
@@ -169,6 +240,7 @@ export function createE2EVotes(reader: CookieValueReader, userId: string): {
         movieIds,
         people: [me.id, ...memberIds].map((id) => ({ answers: {}, finished: false, id })),
         startedAt: new Date().toISOString(),
+        ...(theater && { theater: { date: theater.date, zip: theater.zip } }),
       };
 
       return true;

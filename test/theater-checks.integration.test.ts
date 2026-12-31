@@ -110,7 +110,7 @@ describe('whether listed movies play near the home of the person asking', () => 
     const clients = { adminClient: admin.client, userClient: isServer ? admin.client : person.client };
     const items = await createSupabaseWatchlistRepository(clients).listItemsForWatchlist('list');
     const movies = await createSupabaseFriendsRepository(clients).listMovies([row.movie!.id]);
-    const votes = await createSupabaseVoteRepository(clients).listMovies([row.movie!.id]);
+    const votes = await createSupabaseVoteRepository({ ...clients, userId: 'account' }).listMovies([row.movie!.id]);
     const plans = isServer ? [] : await createSupabaseFriendPlansRepository(clients).listPlans();
 
     return {

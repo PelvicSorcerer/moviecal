@@ -177,6 +177,7 @@ describe.each<Surface>(['v1', 'web'])('voting together on the %s routes', (curre
         { finished: false, id: world.idOf(ANA), isYou: true, name: 'Ana' },
         { finished: false, id: world.idOf(BEN), isYou: false, name: 'Ben' },
       ],
+      place: 'home',
       result: null,
       startedAt: '2026-12-29T01:00:00.000Z',
       youAreInIt: true,
@@ -201,6 +202,28 @@ describe.each<Surface>(['v1', 'web'])('voting together on the %s routes', (curre
       body: { started: false, vote: { id: first.body.vote.id, movies: [], result: null, youAreInIt: false } },
       status: 200,
     });
+  });
+
+  it('reads a vote for a theater, and keeps where from someone who wasn’t asked', async () => {
+    const showing = {
+      bookingUrl: null, city: 'Rogers', distanceMiles: 4.2, format: null, source: 'api-cinema',
+      startsAt: '2026-12-30T19:30', startsAtMoment: new Date(Date.now() + 60 * 60_000).toISOString(),
+      theaterName: 'Towne Cinema',
+    };
+    await world.repositoryFor(ANA).start(LIST, [world.idOf(BEN)], [1, 2], {
+      date: '2026-12-30', showings: new Map([[1, [showing]], [2, [{ ...showing, startsAtMoment: new Date(0).toISOString() }]]]),
+      zip: '72712',
+    });
+    const { body: { vote: seen } } = await call(BEN, 'vote');
+    expect(seen).toMatchObject({
+      credits: [{ name: 'API Cinéma', url: 'https://api-cinema.com' }], date: '2026-12-30', place: 'theater',
+      ranOut: 1, zip: '72712',
+    });
+    expect(ids(seen.movies)).toEqual([1]);
+    expect(seen.movies[0].showings).toEqual([showing]);
+    const other = await call(CAT, 'vote');
+    expect(other.body.vote).toMatchObject({ movies: [], place: 'theater', youAreInIt: false });
+    expect(JSON.stringify(other.body)).not.toMatch(/72712|Towne|zip|showings|ranOut|credits|date/);
   });
 
   it('refuses a vote with nobody else, a stranger, or no name', async () => {
@@ -316,7 +339,7 @@ describe.each<Surface>(['v1', 'web'])('voting together on the %s routes', (curre
     // No answer, movie or result is even passed on.
     for (const sent of news) {
       expect(Object.keys(sent).sort())
-        .toEqual(['actorId', 'actorName', 'kind', 'recipientIds', 'startedAt', 'voteId']);
+        .toEqual(['actorId', 'actorName', 'kind', 'place', 'recipientIds', 'startedAt', 'voteId']);
     }
 
     return news.map(({ actorName, kind, recipientIds }) => [actorName, kind, recipientIds]);

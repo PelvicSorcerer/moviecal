@@ -3,6 +3,7 @@ import { readId } from '../friends/read-id';
 import { mapWatchlistMovieRow, toUtcIsoString } from '../watchlist';
 import { VoteError, listNotFound, tryAgain, voteOver } from './errors';
 import { chooseMovies, rankMovies, toOfferedMovie } from './movies';
+import { creditsFor } from './theater';
 import type {
   ListPerson, MoviePlace, OfferedMovie, PickView, StoredVote, VoteAnswer, VoteRepository, VoteView,
 } from './types';
@@ -47,10 +48,10 @@ async function toView(
     vote.movies.length > 0 ? repository.listPlaces(listId) : new Map<number, MoviePlace>(),
   ]);
   const rows = new Map(found.map((row) => [row.id, row]));
-  const movies = vote.movies.flatMap(({ movieId, totals, yourAnswer }) => {
+  const movies = vote.movies.flatMap(({ movieId, showings, totals, yourAnswer }) => {
     const row = rows.get(movieId);
 
-    return row ? [{ offered: toOfferedMovie(row, places), totals, yourAnswer }] : [];
+    return row ? [{ offered: toOfferedMovie(row, places, showings), totals, yourAnswer }] : [];
   });
 
   return {
@@ -58,12 +59,16 @@ async function toView(
     id: vote.id,
     movies: movies.map(({ offered, yourAnswer }) => ({ ...offered, yourAnswer })),
     people: vote.people,
+    place: vote.place,
     result: vote.youAreInIt && vote.everyoneFinished
       ? rankMovies(movies.flatMap(({ offered, totals }) =>
         (totals ? [{ tmdbId: offered.movie.tmdbId, ...totals }] : [])))
       : null,
     startedAt: toUtcIsoString(vote.startedAt),
     youAreInIt: vote.youAreInIt,
+    ...(vote.theater && {
+      ...vote.theater, credits: creditsFor(movies.flatMap(({ offered }) => offered.showings ?? [])),
+    }),
   };
 }
 

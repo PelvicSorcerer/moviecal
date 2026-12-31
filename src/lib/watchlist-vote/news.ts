@@ -1,5 +1,5 @@
 import { shorten } from '../shorten';
-import type { VoteView } from './types';
+import type { VotePlace, VoteView } from './types';
 
 export type VoteNewsKind = 'vote-started' | 'vote-more' | 'vote-finished';
 
@@ -13,6 +13,8 @@ export interface VoteNews {
   /** The name they chose for the list. */
   actorName: string | null;
   kind: VoteNewsKind;
+  /** Never the ZIP code or a theater. */
+  place: VotePlace;
   /** Memberships of everyone else in the vote. */
   recipientIds: string[];
   startedAt: string;
@@ -25,17 +27,18 @@ export function voteNews(kind: VoteNewsKind, vote: VoteView): VoteNews | null {
   const recipientIds = vote.people.filter(({ isYou }) => !isYou).map(({ id }) => id);
 
   return me && recipientIds.length > 0 ? {
-    actorId: me.id, actorName: me.name, kind, recipientIds, startedAt: vote.startedAt, voteId: vote.id,
+    actorId: me.id, actorName: me.name, kind, place: vote.place, recipientIds, startedAt: vote.startedAt,
+    voteId: vote.id,
   } : null;
 }
 
 /**
  * The words on the phone. A lock screen can be read by others, and Apple handles the
- * text, so never an answer, a movie or a result. Asking for more movies names nobody:
+ * text, so never an answer, a movie, a result, a ZIP code or a theater. Asking for more movies names nobody:
  * it could hint at who turned the last ones down.
  */
 export function voteNewsText(
-  { actorName, kind }: Pick<VoteNews, 'actorName' | 'kind'>,
+  { actorName, kind, place }: Pick<VoteNews, 'actorName' | 'kind' | 'place'>,
   listName: string,
 ): { body: string; title: string } {
   const list = `“${shorten(listName)}”`;
@@ -44,7 +47,8 @@ export function voteNewsText(
     case 'vote-started':
       return {
         body: `Vote on movies from ${list}.`,
-        title: `${actorName ?? 'Someone'} wants to pick a movie for tonight`,
+        title: `${actorName ?? 'Someone'} wants to pick a movie ${
+          place === 'theater' ? 'to see at a theater tonight' : 'for tonight'}`,
       };
     case 'vote-more':
       return { body: `The vote on ${list} goes on.`, title: 'More movies to vote on' };

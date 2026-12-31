@@ -2,7 +2,7 @@ import { addDays } from '../showtimes/dates';
 import { mayHaveShowtimes } from '../showtimes/theater-status';
 import { readGenres, readRuntimeMinutes, type HomeViewing } from '../tmdb/client';
 import { mapWatchlistMovieRow, type WatchlistMovieRow, type WatchlistRow } from '../watchlist';
-import type { LookUpAtHome, MoviePlaces, OfferedMovie } from './types';
+import type { LookUpAtHome, MoviePlaces, OfferedMovie, VoteShowing } from './types';
 
 export { rankMovies } from './ballot';
 
@@ -98,9 +98,12 @@ export async function chooseMovies({ items, lookUpAtHome, offeredTmdbIds, places
   return (await keepThoseAtHome(candidates, lookUpAtHome, today)).map(({ row }) => row);
 }
 
-export const toOfferedMovie = (row: WatchlistMovieRow, places: MoviePlaces): OfferedMovie => ({
+export const toOfferedMovie = (
+  row: WatchlistMovieRow, places: MoviePlaces, showings?: VoteShowing[],
+): OfferedMovie => ({
   genres: readGenres(row.raw_json),
   movie: mapWatchlistMovieRow(row),
   place: places.get(row.id) ?? null,
   runtimeMinutes: readRuntimeMinutes(row.raw_json),
+  ...(showings && { showings }),
 });
