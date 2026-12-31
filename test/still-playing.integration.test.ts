@@ -394,6 +394,12 @@ describe('findStillPlaying', () => {
       expect(await ask({ movies: movies(2, 1) })).toMatchObject({ status: 'unavailable' });
     });
 
+    it('isn’t certain when there are theaters across the region’s edge', async () => {
+      regions.set('64', list('64', '64831'));
+      expect(await ask({ movies: movies(5) })).toEqual({ lookups: 3, status: 'unavailable' });
+      expect(await ask({ movies: movies(5, 1) })).toMatchObject({ movies: [{ tmdbId: 1 }], notChecked: [5], status: 'found' });
+    });
+
     it('is certain when every movie was asked about', async () => {
       expect(await ask({ movies: movies(5) })).toEqual({ lookups: 2, movies: [], notChecked: [], status: 'found' });
     });
@@ -436,8 +442,9 @@ describe('findStillPlaying', () => {
       ] });
     });
 
-    it('leaves out sold out, canceled and same-named ones', async () => {
-      amcShows = [amcShow(7, '20:40', { isSoldOut: true }), amcShow(7, '21:00', { isCanceled: true }), amcShow(8, '21:20')];
+    it('leaves out sold out, canceled, same-named and next-day ones', async () => {
+      amcShows = [amcShow(7, '20:40', { isSoldOut: true }), amcShow(7, '21:00', { isCanceled: true }), amcShow(8, '21:20'),
+        amcShow(7, '23:00', { showDateTimeLocal: '2026-12-31T00:30:00' })];
       showings[727] = [show(1, '20:00', { cinema: cinema({ id: 'amc', name: 'AMC Fiesta' }) })];
       expect(await ask({ movies: withImdb })).toMatchObject({ movies: [], status: 'found' });
     });

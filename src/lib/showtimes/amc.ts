@@ -293,7 +293,7 @@ export async function findAmcProgram(query: Pick<ShowtimesQuery, 'date' | 'zip'>
         const showing = readShowing(showtime);
         const start = readStart(showtime);
 
-        return imdbId && showing && start !== null
+        return imdbId && showing?.startsAt.startsWith(query.date) && start !== null
           ? [{ ...showing, imdbId, startsAtMoment: new Date(start).toISOString() }] : [];
       }),
     })),

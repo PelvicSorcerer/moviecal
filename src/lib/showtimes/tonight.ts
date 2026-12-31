@@ -218,11 +218,13 @@ function findShowingsToCome(
   return open.length > 0 ? { tmdbId, theaters: open } : null;
 }
 
-/** For big metros. A failure keeps what was found before it. */
-async function askMovieByMovie(search: Search, amc: AmcProgram | null): Promise<Outcome> {
+/** For big metros. A failure keeps what was found before it. `areas` are those with a theater nearby. */
+async function askMovieByMovie(search: Search, areas: string[], amc: AmcProgram | null): Promise<Outcome> {
   const { budget, date, home, movies: asked, now, window, zip } = search;
   // The check of the whole US has none of the others playing anywhere.
   const candidates = asked.filter(({ theaterStatus }) => theaterStatus === 'playing' || theaterStatus === 'unknown');
+  // A movie is only searched in the ZIP code's own region, so it can still play across the edge.
+  const hasTheatersElsewhere = areas.some((area) => !area.startsWith(zip.slice(0, 2)));
   const lookupsBefore = budget.used;
   const outcome: Outcome = { movies: [], notChecked: [] };
 
@@ -254,7 +256,7 @@ async function askMovieByMovie(search: Search, amc: AmcProgram | null): Promise<
       const playing = findShowingsToCome(search, movie, found.theaters, amc);
 
       if (playing) outcome.movies.push(playing);
-      else if (found.isPartial) outcome.notChecked.push(movie.tmdbId);
+      else if (found.isPartial || hasTheatersElsewhere) outcome.notChecked.push(movie.tmdbId);
     } catch (error) {
       return stop(error);
     }
@@ -284,7 +286,7 @@ async function runSearch(search: Search): Promise<Outcome> {
   const programs = isKnownTooBig ? null : await readAreas(search, areas);
   const amc = await findAmc(search);
 
-  if (!programs) return askMovieByMovie(search, amc);
+  if (!programs) return askMovieByMovie(search, areas, amc);
 
   const movies = asked.flatMap((movie) => findShowingsToCome(search, movie, programs, amc) ?? []);
   // A region without any theaters is one the source doesn't have, so it says nothing.
