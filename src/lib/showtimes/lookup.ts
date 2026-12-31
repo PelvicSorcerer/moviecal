@@ -2,8 +2,11 @@ import { isE2ETestModeEnabled } from '../e2e/fixtures';
 import { findE2EShowtimes } from '../e2e/showtimes';
 import { readImdbId } from '../imdb';
 import { getMovieDetails, TMDbRequestError } from '../tmdb/client';
+import { createServerSupabaseServiceRoleClient } from '../supabase/server';
+import { readTheaterCheck } from '../supabase/theater-checks';
 import { isCalendarDate, isZipCode, type ShowtimesResponse } from './shared';
 import { areShowtimesConfigured, findShowtimes } from './sources';
+import { isTitlePlaying } from './theater-status';
 
 /** What the website's route and the app's route both do. Neither logs the ZIP code. */
 
@@ -42,6 +45,17 @@ export function readShowtimesRequest(params: URLSearchParams): ShowtimesRequest 
   return { tmdbId, zip, date };
 }
 
+/** By the stored check, so it costs no lookup. A search still works when it can't be read. */
+async function readTitleLacksId(title: string): Promise<boolean> {
+  try {
+    return isTitlePlaying({ title }, await readTheaterCheck(createServerSupabaseServiceRoleClient()));
+  } catch {
+    console.error('[showtimes] Could not read which titles have no TMDb id.');
+
+    return false;
+  }
+}
+
 export async function lookUpShowtimes(
   { date, tmdbId, zip }: ShowtimesRequest,
 ): Promise<ShowtimesResponse | ShowtimesFailure> {
@@ -55,15 +69,18 @@ export async function lookUpShowtimes(
 
   try {
     const detail = await getMovieDetails(tmdbId);
+    const { imdb_id: imdbId, runtime } = detail.rawJson as { imdb_id?: unknown; runtime?: unknown };
 
     return await findShowtimes({
       movie: {
-        imdbId: readImdbId((detail.rawJson as { imdb_id?: unknown }).imdb_id),
+        imdbId: readImdbId(imdbId),
         releaseDate: detail.releaseDate,
+        runtime: typeof runtime === 'number' && runtime > 0 ? runtime : undefined,
         title: detail.title,
         tmdbId,
       },
       date,
+      titleLacksId: await readTitleLacksId(detail.title),
       zip,
     });
   } catch (error) {

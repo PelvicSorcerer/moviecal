@@ -212,6 +212,12 @@ function describeSearch(search: Search, zip: string, theaterCount: number): stri
     return 'Showtimes aren’t available right now. Try again in a few minutes.';
   }
 
+  if (sources.some(({ isUncertain }) => isUncertain)) {
+    return `We couldn’t check every theater near ${zip}, so this movie may still be playing nearby. `
+      + `Check the theater’s own website.${sources.some(({ nearestFarther }) => nearestFarther)
+        ? ' This is the nearest theater we found with this movie.' : ''}`;
+  }
+
   if (sources.some(({ nearestFarther }) => nearestFarther)) {
     return `No showtimes found within ${SHOWTIMES_RADIUS_MILES} miles of ${zip} on this day. `
       + 'This is the nearest theater we found with this movie.';

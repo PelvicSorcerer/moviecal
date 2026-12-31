@@ -1,7 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { NextRequest } from 'next/server';
 
-const mocks = vi.hoisted(() => ({ authenticateApiRequest: vi.fn(), getMovieDetails: vi.fn() }));
+const mocks = vi.hoisted(() => ({
+  authenticateApiRequest: vi.fn(), getMovieDetails: vi.fn(), readTheaterCheck: vi.fn(),
+}));
+
+vi.mock('../src/lib/supabase/server', () => ({ createServerSupabaseServiceRoleClient: () => ({}) }));
+vi.mock('../src/lib/supabase/theater-checks', () => ({ readTheaterCheck: mocks.readTheaterCheck }));
 
 vi.mock('../src/lib/auth/session', () => ({
   authenticateApiRequest: mocks.authenticateApiRequest,
@@ -47,6 +52,7 @@ describe('GET /api/showtimes with API Cinéma', () => {
     vi.stubGlobal('fetch', fetchMock);
     vi.spyOn(console, 'error').mockImplementation(() => {});
     mocks.authenticateApiRequest.mockResolvedValue({ applyAuthCookies: vi.fn() });
+    mocks.readTheaterCheck.mockResolvedValue(null);
     mocks.getMovieDetails.mockResolvedValue({ title: 'A Movie', releaseDate: '2026-12-18', rawJson: {} });
   });
 
@@ -216,5 +222,72 @@ describe('GET /api/showtimes with API Cinéma', () => {
 
     expect(await results()).toEqual([{ source: 'api-cinema', ...expected, theaters: [] }]);
     expect(JSON.stringify(vi.mocked(console.error).mock.calls)).not.toContain(KEY);
+  });
+
+  describe('a theater that lists the movie without a TMDb id', () => {
+    const matched = { id: 'm1', title: 'A Movie', rawTitle: 'A Movie', tmdbId: 1003596 };
+    const raw = { id: 'm2', title: 'A MOVIE', rawTitle: 'A MOVIE', tmdbId: null, durationMin: 105 };
+    const tupelo = { ...paradiso, id: 'tupelo', name: 'Malco Tupelo', lat: 34.2278, lng: -88.7235 };
+
+    function stub(movies: unknown[] | Response, byId: unknown[] = []) {
+      fetchMock.mockImplementation(async (url) => {
+        if (url.pathname === '/v1/movies') return movies instanceof Response ? movies : page(movies);
+
+        return url.searchParams.has('movie_id')
+          ? page([showtime('raw', '19:15', { cinema: collierville, movie: { id: url.searchParams.get('movie_id') } })])
+          : page(byId);
+      });
+    }
+
+    beforeEach(() => {
+      mocks.readTheaterCheck.mockResolvedValue({
+        checkedAt: '2026-12-24T06:00:00.000Z', playingTmdbIds: new Set([1003596]), unmatchedTitles: new Set(['amovie']),
+      });
+      mocks.getMovieDetails.mockResolvedValue({
+        title: 'A Movie', releaseDate: '2026-12-18', rawJson: { runtime: 105 },
+      });
+    });
+
+    it('is found by title, beside the theaters found by id', async () => {
+      stub([matched, raw, { ...raw, id: 'm3', title: 'A Movie Too', rawTitle: null }], [showtime('p', '18:00')]);
+
+      const [{ isUncertain, theaters }] = await results();
+      expect(theaters.map(({ name }: { name: string }) => name)).toEqual(['Malco Paradiso', 'Malco Collierville']);
+      expect(isUncertain).toBeUndefined();
+      expect(fetchMock).toHaveBeenCalledTimes(3);
+      expect(Object.fromEntries(fetchMock.mock.calls[2][0].searchParams)).toEqual({
+        country: 'US', date: '2026-12-26', limit: '50', movie_id: 'm2', offset: '0', zip_code: '38',
+      });
+    });
+
+    it.each([
+      ['another movie with the title is playing', [matched, raw, { ...matched, id: 'm4', tmdbId: 13597 }], '2026-12-18'],
+      ['the movie isn’t playing under its own id', [raw], '2026-12-18'],
+      ['the movie is an old one', [matched, raw], '1986-06-27'],
+    ])('is not taken for this movie when %s', async (_, movies, releaseDate) => {
+      mocks.getMovieDetails.mockResolvedValue({ title: 'A Movie', releaseDate, rawJson: {} });
+      stub(movies, [showtime('t', '19:00', { cinema: tupelo })]);
+
+      expect((await results())[0]).toMatchObject({
+        status: 'ok', theaters: [], isUncertain: true, nearestFarther: { name: 'Malco Tupelo' },
+      });
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+    });
+
+    it.each([{ durationMin: 150 }, { year: 1986 }])('is another movie with %o', async (extra) => {
+      stub([matched, { ...raw, ...extra }]);
+
+      const [result] = await results();
+      expect(result).toMatchObject({ status: 'ok', theaters: [] });
+      expect(result.isUncertain).toBeUndefined();
+    });
+
+    it('is never passed off as no showtimes when the search by title fails', async () => {
+      stub(new Response('{}', { status: 500 }));
+      expect(await results()).toEqual([{ source: 'api-cinema', status: 'unavailable', theaters: [] }]);
+
+      stub(new Response('{}', { status: 500 }), [showtime('p', '18:00')]);
+      expect((await results())[0]).toMatchObject({ status: 'ok', theaters: [{ name: 'Malco Paradiso' }] });
+    });
   });
 });

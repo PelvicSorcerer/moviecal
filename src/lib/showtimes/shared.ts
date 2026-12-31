@@ -52,6 +52,11 @@ export interface ShowtimesSourceResult {
   resetsAt?: string;
   /** There were too many showings nearby to list them all. */
   isPartial?: boolean;
+  /**
+   * No nearby theater was found, but the search didn't reach all of them, or some list a
+   * movie that may be this one. Never say then that there are no showtimes.
+   */
+  isUncertain?: boolean;
   /** Only nearby theaters that show the movie that day. */
   theaters: TheaterShowtimes[];
   /**
@@ -69,10 +74,19 @@ export interface ShowtimesResponse {
 }
 
 export interface ShowtimesQuery {
-  movie: { imdbId?: string; releaseDate: string | null; title: string; tmdbId: number };
+  movie: {
+    imdbId?: string;
+    releaseDate: string | null;
+    /** In minutes, when known. */
+    runtime?: number;
+    title: string;
+    tmdbId: number;
+  };
   /** YYYY-MM-DD */
   date: string;
   zip: string;
+  /** API Cinéma's latest US check has a movie with this title playing without a TMDb id. */
+  titleLacksId?: boolean;
 }
 
 /** The first and last day a movie may have showtimes, both YYYY-MM-DD. */
