@@ -4,13 +4,14 @@
 //                                         the key, the notes and the groups
 //   node scripts/testflight.mjs publish   once Apple has processed the upload:
 //                                         notes, groups, beta review
+//   node scripts/testflight.mjs key-file <path>   write the key for Xcode
 //
 // `check` only reads. `publish` can be run again after a failure: it skips
 // whatever is already done. The logs are public, so neither prints the key, a
 // token, or the names of the testing groups.
 
-import { sign } from "node:crypto";
-import { appendFileSync } from "node:fs";
+import { createPrivateKey, sign } from "node:crypto";
+import { appendFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
@@ -21,6 +22,19 @@ const LOCALE = "en-US";
 
 const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
 const base64url = (value) => Buffer.from(value).toString("base64url");
+
+/** The key as Apple's .p8 file, from that file's text or from the text in base64. */
+export function toPem(secret) {
+  const body = secret.replace(/-----[^-]+-----/g, "").replace(/\s+/g, "");
+  const bytes = Buffer.from(body, "base64");
+  if (bytes.subarray(0, 5).toString() === "-----") return toPem(bytes.toString());
+  try {
+    return createPrivateKey({ key: bytes, format: "der", type: "pkcs8" }).export({ format: "pem", type: "pkcs8" });
+  } catch {
+    // Node's own message is not useful here, and no part of the key may be shown.
+    throw new Error("ASC_PRIVATE_KEY is not a private key from App Store Connect.");
+  }
+}
 
 export function makeToken({ keyId, issuerId, privateKey }, nowMs = Date.now()) {
   const iat = Math.floor(nowMs / 1000);
@@ -145,7 +159,7 @@ export async function check(api, { notes, audience }) {
     ...builds.map((build) => build.attributes.version),
     ...uploads.map((upload) => upload.attributes.cfBundleVersion),
   ]);
-  return { appId, buildNumber, internal: groups.internal.length, outside: groups.outside.length };
+  return { buildNumber, internal: groups.internal.length, outside: groups.outside.length };
 }
 
 async function waitFor(read, { wait, minutes, what }) {
@@ -244,22 +258,31 @@ function credentialsFrom(env) {
   if (missing.length > 0) {
     throw new Error(`The testflight environment is missing ${missing.join(", ")}. See docs/operators/testflight.md.`);
   }
-  return { keyId: env.ASC_KEY_ID.trim(), issuerId: env.ASC_ISSUER_ID.trim(), privateKey: env.ASC_PRIVATE_KEY.trim() };
+  return { keyId: env.ASC_KEY_ID.trim(), issuerId: env.ASC_ISSUER_ID.trim(), privateKey: toPem(env.ASC_PRIVATE_KEY) };
 }
 
 async function main() {
   const env = process.env;
   const command = process.argv[2];
   const input = { notes: env.NOTES, audience: env.AUDIENCE, buildNumber: env.BUILD_NUMBER };
-  const api = createClient(credentialsFrom(env));
+  const credentials = credentialsFrom(env);
+  if (command === "key-file" && process.argv[3]) {
+    // GitHub hides the secret as it was saved, so have it hide this form too.
+    for (const line of credentials.privateKey.split("\n").filter((text) => text && !text.startsWith("-"))) {
+      console.log(`::add-mask::${line}`);
+    }
+    writeFileSync(process.argv[3], credentials.privateKey, { mode: 0o600, flag: "wx" });
+    return;
+  }
+  const api = createClient(credentials);
   if (command === "check") {
     const result = await check(api, input);
     console.log(`Next build: ${result.buildNumber}. Groups: ${result.internal} internal, ${result.outside} outside.`);
-    appendFileSync(env.GITHUB_OUTPUT, `build_number=${result.buildNumber}\napp_id=${result.appId}\n`);
+    appendFileSync(env.GITHUB_OUTPUT, `build_number=${result.buildNumber}\n`);
   } else if (command === "publish") {
     await publish(api, input);
   } else {
-    throw new Error("Usage: node scripts/testflight.mjs check|publish");
+    throw new Error("Usage: node scripts/testflight.mjs check|publish|key-file <path>");
   }
 }
 
