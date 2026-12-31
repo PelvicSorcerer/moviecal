@@ -1,0 +1,195 @@
+name: testflight
+
+# MOV-296: builds one chosen master commit on a GitHub-hosted Mac, signs it, and
+# only when `upload` is ticked sends it to TestFlight, saves What to Test, adds
+# the testing groups and submits it for beta review. Started by hand only. Every
+# upload needs the repository owner's OK first. See docs/operators/testflight.md.
+
+on:
+  workflow_dispatch:
+    inputs:
+      commit:
+        description: "Commit on master to build"
+        required: true
+        type: string
+      notes:
+        description: 'What to Test (plain text; \n starts a new line)'
+        required: true
+        type: string
+      audience:
+        description: "Who gets the build"
+        type: choice
+        options:
+          - everyone
+          - internal
+        default: everyone
+      upload:
+        description: "Upload it. Unticked, the run only checks that it could"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+# Two runs at once would pick the same build number.
+concurrency:
+  group: testflight
+  cancel-in-progress: false
+
+jobs:
+  check:
+    name: Check the request
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # Only master can use this environment, and only its jobs can read the key.
+    environment: testflight
+    outputs:
+      commit: ${{ steps.commit.outputs.commit }}
+      build_number: ${{ steps.apple.outputs.build_number }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: commit
+        name: Check that the commit is on master
+        env:
+          COMMIT: ${{ inputs.commit }}
+        run: |
+          if [[ ! "$COMMIT" =~ ^[0-9a-f]{7,40}$ ]] \
+            || ! sha="$(git rev-parse --verify --quiet "$COMMIT^{commit}")" \
+            || ! git merge-base --is-ancestor "$sha" "$GITHUB_SHA"; then
+            echo "::error title=Not a master commit::Give the hash of a commit that is on master."
+            exit 1
+          fi
+          echo "commit=$sha" >> "$GITHUB_OUTPUT"
+      - id: apple
+        name: Check the key, notes and groups, and pick the build number
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_PRIVATE_KEY: ${{ secrets.ASC_PRIVATE_KEY }}
+          NOTES: ${{ inputs.notes }}
+          AUDIENCE: ${{ inputs.audience }}
+        run: node scripts/testflight.mjs check
+
+  # Compiling runs code from the app's packages, so this job never has the key.
+  build:
+    name: Build the app
+    needs: check
+    runs-on: xcode-27
+    timeout-minutes: 30
+    env:
+      # Keep in step with ios-core-verify.yml. See
+      # docs/operators/ios-manual-testing.md §Xcode version.
+      DEVELOPER_DIR: /Applications/Xcode_27.3.app/Contents/Developer
+      ARCHIVE: ${{ github.workspace }}/Moviecal.xcarchive
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.check.outputs.commit }}
+          persist-credentials: false
+      # Signing here would make a new development certificate on every run, until
+      # Apple's limit is reached. The export in the next job signs instead.
+      - name: Archive without signing
+        env:
+          BUILD_NUMBER: ${{ needs.check.outputs.build_number }}
+        run: |
+          xcodebuild -version
+          xcodebuild archive \
+            -project ios/Moviecal.xcodeproj \
+            -scheme Moviecal \
+            -destination 'generic/platform=iOS' \
+            -archivePath "$ARCHIVE" \
+            -derivedDataPath "$RUNNER_TEMP/derived-data" \
+            CURRENT_PROJECT_VERSION="$BUILD_NUMBER" \
+            CODE_SIGNING_ALLOWED=NO
+      # The export reads the app's entitlements (push, Sign in with Apple, links)
+      # from its signature, and an unsigned app has none. An ad-hoc signature
+      # needs no certificate and carries them.
+      - name: Attach the entitlements
+        run: |
+          codesign --force --sign - \
+            --entitlements ios/Moviecal/Moviecal.entitlements \
+            "$ARCHIVE/Products/Applications/Moviecal.app"
+          tar -czf "$RUNNER_TEMP/archive.tar.gz" Moviecal.xcarchive
+      - uses: actions/upload-artifact@v4
+        with:
+          name: unsigned-archive
+          path: ${{ runner.temp }}/archive.tar.gz
+          if-no-files-found: error
+          retention-days: 3
+
+  sign:
+    name: Sign and upload
+    needs: [check, build]
+    runs-on: xcode-27
+    timeout-minutes: 45
+    environment: testflight
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.3.app/Contents/Developer
+      ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+      ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+      BUILD_NUMBER: ${{ needs.check.outputs.build_number }}
+    steps:
+      # This workflow's own commit, not the one being built.
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: unsigned-archive
+          path: ${{ runner.temp }}
+      - name: Write the key to a file for Apple's tools
+        env:
+          ASC_PRIVATE_KEY: ${{ secrets.ASC_PRIVATE_KEY }}
+        run: |
+          node scripts/testflight.mjs key-file "$RUNNER_TEMP/key.p8"
+          echo "KEY_PATH=$RUNNER_TEMP/key.p8" >> "$GITHUB_ENV"
+      - name: Sign the app for the App Store
+        run: |
+          tar -xzf "$RUNNER_TEMP/archive.tar.gz" -C "$RUNNER_TEMP"
+          xcodebuild -exportArchive \
+            -archivePath "$RUNNER_TEMP/Moviecal.xcarchive" \
+            -exportPath "$RUNNER_TEMP/export" \
+            -exportOptionsPlist scripts/testflight-export-options.plist \
+            -allowProvisioningUpdates \
+            -authenticationKeyPath "$KEY_PATH" \
+            -authenticationKeyID "$ASC_KEY_ID" \
+            -authenticationKeyIssuerID "$ASC_ISSUER_ID"
+          mv "$RUNNER_TEMP"/export/*.ipa "$RUNNER_TEMP/Moviecal.ipa"
+      - name: Check the signed app
+        run: bash scripts/testflight-check-ipa.sh "$RUNNER_TEMP/Moviecal.ipa" "$BUILD_NUMBER"
+      - name: Ask Apple to validate it, without uploading
+        run: |
+          xcrun altool --validate-app "$RUNNER_TEMP/Moviecal.ipa" \
+            --api-key "$ASC_KEY_ID" --api-issuer "$ASC_ISSUER_ID" --p8-file-path "$KEY_PATH"
+      - name: Upload to TestFlight
+        if: ${{ inputs.upload }}
+        run: |
+          xcrun altool --upload-package "$RUNNER_TEMP/Moviecal.ipa" \
+            --api-key "$ASC_KEY_ID" --api-issuer "$ASC_ISSUER_ID" --p8-file-path "$KEY_PATH"
+      - name: Remove the key
+        if: always()
+        run: rm -f "$RUNNER_TEMP/key.p8"
+
+  publish:
+    name: Notes, groups and beta review
+    needs: [check, sign]
+    if: ${{ inputs.upload }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    environment: testflight
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Hand the build out
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_PRIVATE_KEY: ${{ secrets.ASC_PRIVATE_KEY }}
+          NOTES: ${{ inputs.notes }}
+          AUDIENCE: ${{ inputs.audience }}
+          BUILD_NUMBER: ${{ needs.check.outputs.build_number }}
+        run: node scripts/testflight.mjs publish
