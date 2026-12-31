@@ -1,4 +1,5 @@
 import type { WatchlistVoteAnswer } from '../../../src/lib/supabase/database';
+import type { HomeViewing } from '../../../src/lib/tmdb/client';
 import type { WatchlistMovieRow } from '../../../src/lib/watchlist';
 import { VoteError, listNotFound, voteOver } from '../../../src/lib/watchlist-vote/errors';
 import type { VoteRepository } from '../../../src/lib/watchlist-vote';
@@ -19,6 +20,8 @@ export function createVotesWorld(movies: WatchlistMovieRow[]) {
   let vote: { id: string; movieIds: number[]; people: Person[] } | null = null;
   let pick: { movieId: number; pickedAt: string; pickedBy: string } | null = null;
   let count = 0;
+  /** What TMDb says by TMDb id. Without an answer, it can't be asked. */
+  const atHome = new Map<number, HomeViewing>();
   const orders: { everyone: number[] | null; list: number[] } = { everyone: null, list: [] };
 
   function repositoryFor(userId: string): VoteRepository {
@@ -74,6 +77,11 @@ export function createVotesWorld(movies: WatchlistMovieRow[]) {
           .flatMap((member) => watched.get(member.userId) ?? [])
           .filter((id) => movieIds.includes(id)));
       },
+      async lookUpAtHome(tmdbId) {
+        const viewing = atHome.get(tmdbId);
+        if (!viewing) throw new Error('TMDb is down.');
+        return viewing;
+      },
       async readPick(listId) { own(listId); return pick; },
       async readVote(listId) {
         const me = own(listId);
@@ -126,6 +134,7 @@ export function createVotesWorld(movies: WatchlistMovieRow[]) {
   }
 
   return {
+    atHome,
     idOf: (userId: string) => members.find((member) => member.userId === userId)!.id,
     join(userId: string, name: string | null) {
       members.push({ id: `30000000-0000-4000-8000-00000000000${members.length + 1}`, name, userId });

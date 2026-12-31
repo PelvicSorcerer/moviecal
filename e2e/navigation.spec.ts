@@ -52,6 +52,9 @@ for (const width of [375, 1280]) {
             'This product uses the TMDb API but is not endorsed or certified by TMDb.',
             { exact: true },
           )).toBeVisible();
+          await expect(footer.getByText(
+            'Where movies can be watched at home comes from JustWatch.', { exact: true },
+          )).toBeVisible();
           // The only footer link is the privacy policy; page links live in the header.
           await expect(footer.getByRole('link')).toHaveText(['Privacy policy']);
           expect(await page.evaluate(() => (

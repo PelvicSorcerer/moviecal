@@ -48,6 +48,10 @@ function readUsReleaseDays(details: unknown, types: number[]): string[] {
     }).sort();
 }
 
+/** The first day of a US release for watching at home, in TMDb movie details. */
+export const readFirstHomeRelease = (details: unknown): string | null =>
+  readUsReleaseDays(details, HOME)[0] ?? null;
+
 /**
  * The first and last day a movie may have showtimes, from its release date and the
  * US releases in its TMDb details. Null when it never will.
