@@ -21,6 +21,7 @@ final class ListOrderViewModelTests: XCTestCase {
         var roughly = false
         /// Whether it plays near this person's home.
         var near = "unknown"
+        var status = "unknown"
     }
 
     /// Oldest addition first.
@@ -107,7 +108,7 @@ final class ListOrderViewModelTests: XCTestCase {
             return #"{"id":"\#(movie.id)","addedAt":"2026-06-1\#(index)T05:00:00.000Z","watchedAt":\#(movie.watched ? #""2026-06-20T00:00:00.000Z""# : "null")"#
                 + (knowsOrders ? #","listPlace":\#(json(movie.position))"# : "")
                 + (canChangeOwn == nil ? "" : #","ownPlace":\#(json(movie.ownPosition)),"everyonesPlace":\#(movie.everyones.map(String.init) ?? "null")"#)
-                + #","movie":{"id":1,"tmdbId":603,"title":"\#(movie.id)","releaseDate":\#(movie.release),"posterPath":null,"overview":null,"nearHome":{"status":"\#(movie.near)","checkedOn":null}}}"#
+                + #","movie":{"id":1,"tmdbId":603,"title":"\#(movie.id)","releaseDate":\#(movie.release),"posterPath":null,"overview":null,"theaterStatus":"\#(movie.status)","nearHome":{"status":"\#(movie.near)","checkedOn":null}}}"#
         }.joined(separator: ",")
         let isArranged = movies.contains { $0.position != nil }
         let choice = onlyOwnerCanChange.map { #","onlyOwnerCanChange":\#($0)"# } ?? ""
@@ -349,9 +350,9 @@ final class ListOrderViewModelTests: XCTestCase {
     func testStartWithAllGoesByHomeExceptInTheOrderOfASharedList() async {
         canChangeOwn = true
         let cases: [(kind: String, order: ListOrderKind, request: String)] = [
-            ("shared", .list, #"POST /order {"itemIds":["a","b"]}"#),
-            ("shared", .own, #"POST /own-order {"itemIds":["b","a"]}"#),
-            ("personal", .list, #"POST /order {"itemIds":["b","a"]}"#),
+            ("shared", .list, #"POST /order {"itemIds":["a","c","b","d"]}"#),
+            ("shared", .own, #"POST /own-order {"itemIds":["b","a","d","c"]}"#),
+            ("personal", .list, #"POST /order {"itemIds":["b","a","d","c"]}"#),
         ]
         for (kind, order, request) in cases {
             listKind = kind
@@ -359,6 +360,8 @@ final class ListOrderViewModelTests: XCTestCase {
             let viewModel = await opened([
                 Movie(id: "a", release: #""1988-11-22""#, near: "no"),
                 Movie(id: "b", release: #""1999-03-31""#, near: "yes"),
+                Movie(id: "c", release: #""1991-12-11""#, near: "no", status: "left"),
+                Movie(id: "d", release: #""1995-06-30""#, status: "left"),
             ])
             viewModel.startArranging(order)
 
