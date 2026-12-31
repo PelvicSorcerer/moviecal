@@ -18,6 +18,10 @@ export function createVotesServer(count = 3) {
     changes: [] as string[],
     fail: null as (() => Response) | null,
     fetch: async (url: string, { body, method = 'GET' }: RequestInit = {}) => {
+      if (url === '/api/home-zip' || url === '/api/nearest-zip') {
+        return server.fail?.() ?? Response.json({ zip: url === '/api/home-zip' ? server.homeZip : '38103' });
+      }
+
       const [, watchlistId, path] = /^\/api\/watchlist\/shared\/([^/]+)\/(.+)$/.exec(url)!;
       const fields: Body = body ? JSON.parse(String(body)) : {};
       const [, voteId = '', action = ''] = path.split('/');
@@ -50,11 +54,12 @@ export function createVotesServer(count = 3) {
 
         return answer === undefined ? new Response(null, { status: 204 }) : Response.json(answer);
       } catch (error) {
-        const { code, message, status } = error as VoteError;
+        const { code, message, resetsAt, status } = error as VoteError;
 
-        return Response.json({ code, error: message }, { status });
+        return Response.json({ code, error: message, resetsAt }, { status });
       }
     },
+    homeZip: null as string | null,
     isHolding: false,
     release() { waiting.shift()?.(); },
     user: 'ana',

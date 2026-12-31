@@ -4,7 +4,7 @@ import { useState, type FormEvent } from 'react';
 
 import { formatRuntime } from '../../../lib/movie-page';
 import { describeTotals, namesOf, type Ballot } from '../../../lib/watchlist-vote/ballot';
-import { startCrossingOut, type CrossingOut } from '../../../lib/watchlist-vote/crossing-out';
+import { keepCrossingOut, startCrossingOut, type CrossingOut } from '../../../lib/watchlist-vote/crossing-out';
 import type { ListPerson, MoviePlace, VoteAnswer } from '../../../lib/watchlist-vote/types';
 import { NAME_LIMITS, findNameProblem, tidyName } from '../../friends/friends-requests';
 import { MoviePoster, getMoviePosterUrl } from '../../movie-poster';
@@ -206,7 +206,9 @@ type ResultProps = { result: Extract<VoteStep, { kind: 'result' }>['result']; to
 
 /** The result, or people crossing its best movies out, which only this page knows about. */
 function Result({ result, tonight }: ResultProps) {
-  const [crossing, setCrossing] = useState<CrossingOut | null>(null);
+  const [started, setCrossing] = useState<CrossingOut | null>(null);
+  // Movies can leave the vote meanwhile.
+  const crossing = started && keepCrossingOut(started, tonight.movies);
   const ref = useHeadingFocus(crossing ? `${crossing.crossedOut.length} crossed out` : 'result');
 
   return (
@@ -296,13 +298,46 @@ function BestMatches({ onCrossOut, result, tonight }: ResultProps & {
             <span className="sr-only">, taking turns on this device until one movie is left</span>
           </Button>
         ) : null}
+        <MoreButton tonight={tonight} isMain={shownId === undefined} />
+      </Actions>
+    </>
+  );
+}
+
+function MoreButton({ isMain = false, tonight }: { isMain?: boolean; tonight: TonightsVote }) {
+  // Fewer than eight may be left to play tonight.
+  const [label, busy] = tonight.area.place === 'home'
+    ? ['Try 8 more', 'Try 8 more'] : ['Try more', 'Finding what’s playing…'];
+
+  return (
+    <Button
+      variant={isMain ? 'primary' : 'secondary'}
+      aria-disabled={tonight.isBusy || undefined}
+      onClick={once(() => void tonight.addMore())}
+    >
+      {tonight.isAddingMore ? busy : label}
+    </Button>
+  );
+}
+
+/** For a vote for a theater that went on until nothing in it plays any more. */
+function RanOut({ tonight }: { tonight: TonightsVote }) {
+  return (
+    <>
+      <div className="px-4 py-12 text-center sm:px-6">
+        <Heading detail="The last showing of every movie in this vote has started. You can start another vote, also for watching at home.">
+          Nothing left tonight
+        </Heading>
+      </div>
+      <Actions>
         <Button
-          variant={shownId === undefined ? 'primary' : 'secondary'}
+          variant="primary"
           aria-disabled={tonight.isBusy || undefined}
-          onClick={once(() => void tonight.addMore())}
+          onClick={once(() => void tonight.startOver())}
         >
-          Try 8 more
+          Start another vote
         </Button>
+        {tonight.onePhone || tonight.vote?.result ? <MoreButton tonight={tonight} /> : null}
       </Actions>
     </>
   );
@@ -363,6 +398,8 @@ function Step({ step, tonight }: { step: VoteStep; tonight: TonightsVote }) {
       return <VoteOnMovie ballot={step.ballot} tonight={tonight} />;
     case 'waiting':
       return <Waiting tonight={tonight} />;
+    case 'ran-out':
+      return <RanOut tonight={tonight} />;
     case 'result':
       return <Result key={tonight.onePhone ? 'this device' : tonight.vote?.id} result={step.result} tonight={tonight} />;
   }

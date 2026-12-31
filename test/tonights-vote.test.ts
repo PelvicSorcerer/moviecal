@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { TonightsVote } from '../src/app/watchlist/tonight/tonights-vote';
 import { describeTotals, namesOf } from '../src/lib/watchlist-vote/ballot';
+import { describeShowing, describeTimes, toTheaters } from '../src/lib/watchlist-vote/still-playing';
 import { createVotesServer } from './support/mocks/votes-server';
 import { LIST } from './support/mocks/votes-world';
 
@@ -87,7 +88,7 @@ describe('voting on everyone’s own phone', () => {
     expect(screen(cat)).toBe('name');
     await cat.setName('Cat');
     expect(screen(cat)).toBe('set-up');
-    expect(cat.summary).toEqual({ detail: 'Vote on what to watch', isOn: false, title: 'Pick for tonight' });
+    expect(cat.summary).toMatchObject({ detail: 'Vote on what to watch', isOn: false, title: 'Pick for tonight' });
   });
 
   it('shows a result only once everyone has finished, and then the pick', async () => {
@@ -107,7 +108,7 @@ describe('voting on everyone’s own phone', () => {
 
     await ana.choose(602);
     await readAs(ben, 'ben');
-    expect(ana.summary).toEqual({ detail: 'You picked it', isOn: true, title: 'Tonight: Movie 2' });
+    expect(ana.summary).toMatchObject({ detail: 'You picked it', isOn: true, title: 'Tonight: Movie 2' });
     expect(ben.summary?.detail).toBe('Picked by Ana');
   });
 
@@ -337,6 +338,185 @@ describe('passing one phone around', () => {
     await ana.read();
     expect([screen(ana), ana.message]).toEqual(['Movie 1', 'That vote is over, and there’s a new one.']);
   });
+});
+
+describe('at a theater', () => {
+  /** Two hours in which Movie 1 has one showing, Movie 2 two and Movie 3 one, in minutes from now. */
+  const TONIGHT: Array<[number, number[]]> = [[601, [30]], [602, [30, 120]], [603, [60]]];
+
+  beforeEach(() => TONIGHT.forEach(([tmdbId, minutes]) => server.world.playing.set(tmdbId, minutes)));
+
+  /** Time goes by on both sides, and whoever has the vote open looks at the clock. */
+  async function goOn(minutes: number, ...open: TonightsVote[]) {
+    vi.setSystemTime(Date.now() + minutes * 60_000);
+    open.forEach((tonight) => tonight.leaveOutStarted());
+    await settle();
+  }
+
+  async function startNear(zip = '72712', onOnePhone = false) {
+    const ana = await open('ana');
+    await ana.start(others(ana), onOnePhone, zip);
+
+    return ana;
+  }
+
+  it('offers only what plays, near the ZIP code and on the day of whoever starts', async () => {
+    vi.setSystemTime(new Date(2026, 11, 31, 18));
+    server.world.playing.delete(602);
+    const ana = await startNear();
+    expect(server.world.searches).toEqual([{ date: '2026-12-31', tmdbIds: [601, 602, 603], zip: '72712' }]);
+    expect(ana.movies.map(({ movie }) => movie.tmdbId)).toEqual([601, 603]);
+    expect(ana.area).toMatchObject({ date: '2026-12-31', place: 'theater', zip: '72712' });
+    expect(ana.credits.map(({ name }) => name)).toEqual(['API Cinéma']);
+    expect(ana.summary?.title).toBe('Pick for tonight at a theater');
+
+    server.world.join('cat', 'Cat');
+    const cat = await open('cat');
+    expect([screen(cat), cat.area.zip, cat.summary?.title]).toEqual(['not-asked', undefined, 'Pick for tonight at a theater']);
+    server.user = 'ana';
+    await ana.startOver();
+    await ana.start(others(ana).slice(0, 1), false);
+    expect(ana.summary?.title).toBe('Pick for tonight at home');
+    expect(ana.nextStart).toBeNull();
+  });
+
+  it('leaves a movie out once its last showing starts, from voting to the pick', async () => {
+    const ana = await startNear();
+    const ben = await open('ben');
+    server.user = 'ana';
+    await goOn(30, ana);
+    expect(screen(ana)).toBe('Movie 2');
+    expect(ana.movies[0].showings).toHaveLength(1);
+    expect(ana.ranOutText).toBe('1 movie left out: its last showing has started.');
+    await give(ana, 'yy');
+    await goOn(0, ben);
+    await give(ben, 'yn', 'ben');
+    await readAs(ana, 'ana');
+    expect(screen(ana)).toBe('2:200 3:101');
+
+    // The movie someone turned down goes too, and says nothing about the rest.
+    await ana.choose(602);
+    expect(ana.summary?.next).toMatch(/^Next: .* · Towne Cinema, 4 mi$/);
+    await goOn(30, ana);
+    expect(screen(ana)).toBe('2:200');
+    expect(ana.ranOutText).toBe('2 movies left out: their last showings have started.');
+    server.changes = [];
+    await ana.choose(603);
+    expect(ana.message).toBe('That movie’s last showing has started. Choose another one.');
+    expect(server.changes).toEqual([]);
+
+    // With a result and no movies, nothing has been turned down.
+    await goOn(60, ana);
+    expect(ana.vote?.result?.nothingSuitsEveryone).toBe(true);
+    expect(screen(ana)).toBe('ran-out');
+    expect(ana.ranOutText).toBeNull();
+    expect(ana.summary?.next).toBeNull();
+    await ana.read();
+    expect(screen(ana)).toBe('ran-out');
+    await ana.startOver();
+    expect(screen(ana)).toBe('set-up');
+  });
+
+  it('never says that there is a result to see when everything ran out', async () => {
+    const ana = await startNear();
+    const ben = await open('ben');
+    await give(ana, 'yyy');
+    await give(ben, 'yyy', 'ben');
+    await readAs(ana, 'ana');
+    expect(ana.summary?.detail).toBe('Everyone has voted. See the result.');
+    await goOn(120, ana);
+    expect(ana.summary?.detail).toBe('Every movie’s last showing has started');
+  });
+
+  it('finishes when the only movie without an answer runs out', async () => {
+    const ana = await startNear();
+    ana.answer('yes');
+    await settle();
+    await give(ana, 'y');
+    server.changes = [];
+    await goOn(60, ana);
+    expect(server.changes).toEqual(['PUT vote/ID/finish']);
+    expect(screen(ana)).toBe('waiting');
+  });
+
+  it('goes on to the next person on one phone, and never offers again what ran out', async () => {
+    const ana = await startNear('72712', true);
+    expect(ana.area).toMatchObject({ place: 'theater', zip: '72712' });
+    ana.takePhone();
+    await give(ana, 'yy');
+    expect(screen(ana)).toBe('Movie 3');
+    await goOn(60, ana);
+    expect(screen(ana)).toBe('hand over to Ben');
+    ana.takePhone();
+    await give(ana, 'y');
+    expect(screen(ana)).toBe('2:200');
+
+    server.world.playing.set(601, [30]);
+    await ana.addMore();
+    expect(ana.message).toBe('There are no more movies on this list to vote on.');
+    const again = await open('ana');
+    expect([screen(again), again.ranOutText]).toEqual(['2:200', '2 movies left out: their last showings have started.']);
+    await goOn(60, again);
+    expect([screen(again), again.summary?.detail]).toEqual(['ran-out', 'Every movie’s last showing has started']);
+  });
+
+  it('looks near the same ZIP code for more', async () => {
+    server.world.playing.delete(603);
+    const ana = await startNear('72712', true);
+    for (let turn = 0; turn < 2; turn += 1) {
+      ana.takePhone();
+      await give(ana, 'nn');
+    }
+    await ana.addMore();
+    expect(ana.message).toBe('Nothing else on this list plays tonight near 72712.');
+    server.world.playing.set(603, [60]);
+    await ana.addMore();
+    expect(server.world.searches.at(-1)).toMatchObject({ tmdbIds: [603], zip: '72712' });
+    ana.takePhone();
+    expect(screen(ana)).toBe('Movie 3');
+  });
+
+  it.each([
+    [{ lookups: 0, status: 'unknown-zip' }, /^We don’t know ZIP code 72712\./],
+    [{ lookups: 1, movies: [], notChecked: [], status: 'found' }, /^Nothing on this list plays tonight near 72712\.$/],
+    [{ lookups: 0, status: 'too-many-lookups' }, /five times today.* You can search again on \w+day, \w+ \d+, at /],
+    [{ lookups: 1, resetsAt: '2027-01-04T00:00:00.000Z', status: 'limit-reached' }, /used up\. They start again on \w+day, January \d, at /],
+    [{ lookups: 1, status: 'busy' }, /^Too many people/],
+    [{ lookups: 1, status: 'unavailable' }, /^Showtimes can’t be checked right now/],
+  ] as const)('starts nothing and says why for %j', async (answer, text) => {
+    server.world.refuse(answer as never);
+    const ana = await startNear();
+    expect([screen(ana), ana.isSearchRefused]).toEqual(['set-up', true]);
+    expect(ana.message).toMatch(text);
+    ana.forgetMessage();
+    expect([ana.message, ana.isSearchRefused]).toEqual([null, false]);
+  });
+
+  it('says what counts when nobody could vote on anything, by where they are watching', async () => {
+    server.world.watch('ben', 1, 2, 3);
+    const ana = await startNear();
+    expect(ana.message).toBe('There’s nothing here to vote on yet. A movie counts if nobody who’s watching has seen it.');
+    expect(ana.isSearchRefused).toBe(false);
+    await ana.start(others(ana), false);
+    expect(ana.message).toContain('once it can be watched at home');
+  });
+});
+
+it('puts showings in words, and groups them by theater', () => {
+  const at = (time: string, distanceMiles: number | null = 4.2, theaterName = 'Grand', bookingUrl: string | null = null) => ({
+    bookingUrl, city: 'Rogers', distanceMiles, format: null, source: 'api-cinema',
+    startsAt: `2026-12-31T${time}`, startsAtMoment: '2027-01-01T01:00:00.000Z', theaterName,
+  });
+  expect(describeTimes([at('19:10'), at('19:10', 9, 'Plaza'), at('20:30')], '2026-12-31')).toBe('Tonight 7:10 PM, 8:30 PM');
+  expect(describeTimes(['19:10', '20:30', '21:45', '22:00'].map((time) => at(time)))).toBe('Tonight 7:10 PM, 8:30 PM, 9:45 PM and later');
+  expect(describeShowing(at('19:10'))).toBe('7:10 PM · Grand, 4 mi');
+  expect(describeShowing(at('19:10', 0.4), undefined, true)).toBe('7:10 PM at Grand, less than 1 mile away');
+  expect(describeShowing(at('19:10', null))).toBe('7:10 PM · Grand');
+  const theaters = toTheaters([
+    at('19:10', 9, 'Plaza', 'javascript:alert(1)'), at('19:10'), at('19:10'), at('20:30', 4.2, 'Grand', 'https://example.com'),
+  ]);
+  expect(theaters.map(({ name, showings }) => [name, showings.map(({ bookingUrl }) => bookingUrl)]))
+    .toEqual([['Grand', [null, 'https://example.com']], ['Plaza', [null]]]);
 });
 
 it('puts names and totals in words', () => {

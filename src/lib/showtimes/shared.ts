@@ -111,6 +111,18 @@ export function isCalendarDate(value: string): boolean {
     && date.toISOString().startsWith(value);
 }
 
+export const SHOWTIMES_BUSY = 'Too many people are looking up showtimes right now. Wait a few minutes, then try again.';
+
+/** Such as "on Sunday, January 3, at 6:00 PM", on the visitor's own clock. */
+export function describeReset(resetsAt: string): string {
+  const moment = new Date(resetsAt);
+  const day = moment.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' });
+  const time = moment.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })
+    .replace(/\s/g, ' ');
+
+  return `on ${day}, at ${time}`;
+}
+
 /** "7:05 PM", with the date added for a showing after midnight. */
 export function formatShowingTime(startsAt: string, date: string): string {
   // The time is already local to the theater, so UTC here only keeps it as it is.
