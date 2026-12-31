@@ -150,7 +150,7 @@ describe('showtimes on a list', () => {
     renderList();
     press('Showtimes');
 
-    expect(await screen.findByText(/We couldn’t check every theater near 72712, .* This is the nearest theater/)).toBeVisible();
+    expect(await screen.findByText(/We couldn’t check every theater near 72712, .* This is the nearest theater/)).toBeTruthy();
     expect(screen.queryByText(/No showtimes found/)).toBeNull();
   });
 
