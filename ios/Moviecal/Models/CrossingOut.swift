@@ -13,11 +13,11 @@ struct CrossingOut: Equatable {
     let people: [VotePerson]
     /// The best matches, best first: one more than there are people, so that
     /// everyone crosses out one, or as many as there are.
-    let entries: [Entry]
+    private(set) var entries: [Entry]
     /// In the order they were crossed out.
     private(set) var crossedOut: [Entry.ID] = []
     /// Who starts, as an index into `people`.
-    private let first: Int
+    private var first: Int
 
     /// Nil when there is nothing to choose between. Going last is an advantage, so
     /// who starts is random. Tests can say who.
@@ -44,6 +44,14 @@ struct CrossingOut: Equatable {
     mutating func crossOut(_ id: Entry.ID) {
         guard last == nil, left.contains(where: { $0.id == id }) else { return }
         crossedOut.append(id)
+    }
+
+    /// Leaves out movies that are no longer in the vote. It stays the same person's turn.
+    mutating func keep(only movies: [OfferedMovie]) {
+        entries.removeAll { entry in !movies.contains { $0.id == entry.id } }
+        let before = crossedOut.count
+        crossedOut.removeAll { id in !entries.contains { $0.id == id } }
+        first += before - crossedOut.count
     }
 
     /// Brings the last one back, and it is that person's turn again.

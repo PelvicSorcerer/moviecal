@@ -356,6 +356,7 @@ struct WatchlistDetailScreen: View {
         .task(id: scenePhase) {
             if scenePhase == .active { await tonight?.load() }
         }
+        .leavesOutStartedMovies(of: tonight)
         .onChange(of: viewModel.state) { _, newState in
             // The screen stays, to say why the list is gone.
             if newState == .unavailable {

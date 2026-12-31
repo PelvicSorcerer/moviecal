@@ -19,6 +19,8 @@ struct VoteCrossingOutView: View {
                 .accessibilityIdentifier("vote.cross-out-heading")
             Section {
                 ForEach(crossing.entries) { row($0) }
+            } footer: {
+                if let text = tonight.ranOutText { Text(text) }
             }
         } actions: {
             if let last = crossing.last {

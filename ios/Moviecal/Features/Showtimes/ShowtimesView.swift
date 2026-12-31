@@ -244,7 +244,7 @@ struct ShowtimesZipSection: View {
     }
 }
 
-private struct TheaterShowtimesView: View {
+struct TheaterShowtimesView: View {
     let theater: TheaterShowtimes
     let date: String
     let movieTitle: String

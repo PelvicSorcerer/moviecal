@@ -9,22 +9,42 @@ struct VoteOpening: Hashable {
 struct TonightBanner: Equatable {
     var pick: Movie?
     let detail: String
+    /// Of the vote that is on.
+    var area: VoteArea?
+    /// Who the time in `detail` is from.
+    var credits: [String] = []
 
     /// Nothing is picked and no vote is open, so one can be started.
     static let offer = TonightBanner(detail: "Vote on what to watch")
     var isOffer: Bool { self == .offer }
 
-    var title: String { pick.map { "Tonight: \($0.title)" } ?? "Pick for Tonight" }
+    var title: String {
+        if let pick { return "Tonight: \(pick.title)" }
+        return switch area {
+        case nil: "Pick for Tonight"
+        case .home: "Pick for Tonight at Home"
+        case .theater: "Pick for Tonight at a Theater"
+        }
+    }
 }
 
 extension TonightsVote {
     /// Nil until it's known that someone else is on the list to vote with.
     var banner: TonightBanner? {
         guard people.count > 1, step != .gone else { return nil }
-        return TonightBanner(pick: pick?.movie, detail: bannerDetail)
+        let next = nextShowingOfPick
+        return TonightBanner(
+            pick: pick?.movie, detail: bannerDetail + (next.map { "\nNext: \($0.text(on: area.day))" } ?? ""),
+            area: pick != nil || (onePhone == nil && vote == nil) ? nil : area, credits: next == nil ? [] : credits.map(\.name)
+        )
+    }
+
+    private var nextShowingOfPick: VoteShowing? {
+        movies.first { $0.id == pick?.movie.tmdbId }?.showings?.first
     }
 
     private var bannerDetail: String {
+        if step == .ranOut { return pickedText ?? "Every movie’s last showing has started" }
         if let onePhone {
             return onePhone.isFinished ? pickedText ?? Self.finishedText : "You’re voting on this phone"
         }
@@ -58,6 +78,9 @@ struct TonightRow: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(verbatim: banner.title).font(.headline)
                     Text(verbatim: banner.detail).font(.subheadline).foregroundStyle(.secondary)
+                    ForEach(banner.credits, id: \.self) {
+                        Text("Some showtimes by \($0)").font(.caption).foregroundStyle(.secondary)
+                    }
                 }
             } icon: {
                 Image(systemName: "popcorn").foregroundStyle(.tint)

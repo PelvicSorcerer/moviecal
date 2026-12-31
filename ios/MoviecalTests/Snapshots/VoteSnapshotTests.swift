@@ -111,6 +111,65 @@ extension AppShellSnapshotTests {
         large(screen(), height: 2600, named: "Vote-CrossOut-Last-LargeText")
     }
 
+    /// At 7 PM, for a vote near 72712.
+    private func makeTheater() -> (FakeVoteServer, TonightsVote) {
+        let server = makeServer()
+        server.theaterZip = "72712"
+        server.open()
+        return (server, server.makeVote(now: { FakeVoteServer.evening }))
+    }
+
+    func testVoteTheaterSetUpSnapshots() async {
+        let server = makeServer()
+        let tonight = server.makeVote()
+        await tonight.load()
+        let place = TheaterPlaceTests.makePlace(home: "72712")
+        await place.begin()
+        server.start()
+        func setUp(_ place: TheaterPlace) -> some View {
+            NavigationStack {
+                VoteSetUpView(tonight: tonight, isAtTheater: true, place: place)
+                    .navigationTitle("Pick for Tonight")
+                    .navigationBarTitleDisplayMode(.inline)
+            }
+        }
+        let tall = CGSize(width: 390, height: 1100)
+        assertSnapshot(of: setUp(place), named: "Vote-Theater-SetUp", size: tall)
+        large(setUp(place), height: 2700, named: "Vote-Theater-SetUp-LargeText")
+
+        server.failures = [1: (409, "nothing_playing")]
+        await tonight.start(with: tonight.people.filter { !$0.isYou }, onOnePhone: false, near: "72712")
+        assertSnapshot(of: setUp(place), named: "Vote-Theater-NothingPlaying", size: tall)
+
+        tonight.forgetMessage()
+        let none = TheaterPlaceTests.makePlace(home: nil)
+        await none.begin()
+        server.start()
+        assertSnapshot(of: setUp(none), named: "Vote-Theater-NoHomeZip", size: tall)
+    }
+
+    func testVoteTheaterSnapshots() async throws {
+        let (server, tonight) = makeTheater()
+        await tonight.load()
+        assertSnapshot(of: screen(tonight), named: "Vote-Theater-Movie")
+        large(screen(tonight), height: 1700, named: "Vote-Theater-Movie-LargeText")
+
+        server.times[2] = [0]
+        server.finish("sam", ["yes", "fine", "yes", "no"])
+        await tonight.load()
+        await give([.yes, .yes, .yes], to: tonight)
+        assertSnapshot(of: screen(tonight), named: "Vote-Theater-Result")
+        large(screen(tonight), height: 2700, named: "Vote-Theater-Result-LargeText")
+        assertSnapshot(
+            of: VoteTimesView(tonight: tonight, movie: VoteTimes(id: 0, title: "The Night Train")),
+            named: "Vote-Theater-Times"
+        )
+
+        server.times = [:]
+        await tonight.load()
+        assertSnapshot(of: screen(tonight), named: "Vote-Theater-RanOut")
+    }
+
     func testVoteNothingSuitsSnapshot() async {
         let server = makeServer()
         server.open()
