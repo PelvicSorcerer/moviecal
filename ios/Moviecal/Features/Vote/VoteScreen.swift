@@ -297,6 +297,12 @@ struct VoteSetUpView: View {
                 .disabled(watching.isEmpty || (isAtTheater && zip == nil))
                 .accessibilityIdentifier("vote.start")
             }
+            .onChange(of: tonight.placeAsked, initial: true) { _, asked in
+                guard let asked else { return }
+                tonight.placeAsked = nil
+                if tonight.isNothingPlaying { tonight.forgetMessage() }
+                isAtTheater = asked == .theater
+            }
             // Read again each time, because it can change on the website.
             .task(id: isAtTheater) {
                 if isAtTheater { await place.begin() }
