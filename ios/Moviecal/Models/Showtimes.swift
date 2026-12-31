@@ -37,6 +37,9 @@ struct ShowtimesSource: Decodable, Equatable {
     let credit: Credit?
     let status: Status
     var isPartial: Bool?
+    /// It found no nearby theater, but the movie may still be playing at one. Never
+    /// say then that there are no showtimes.
+    var isUncertain: Bool?
     let theaters: [TheaterShowtimes]
     /// With no nearby theater, the closest one the source knew of.
     var nearestFarther: TheaterShowtimes?
@@ -176,6 +179,11 @@ extension ShowtimesResponse {
         }
         if sources.allSatisfy(\.hasNoAnswer) {
             return "Showtimes aren’t available right now. Try again in a few minutes."
+        }
+        if sources.contains(where: { $0.isUncertain == true }) {
+            return "We couldn’t check every theater near \(zip), so this movie may still be playing nearby. "
+                + "Check the theater’s own website."
+                + (fartherSource == nil ? "" : " This is the nearest theater we found with this movie.")
         }
         if fartherSource != nil {
             return "No showtimes found within \(radiusMiles.formatted()) miles of \(zip) on this day. "

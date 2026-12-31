@@ -430,6 +430,18 @@ final class SiriMoreActionsTests: XCTestCase {
         XCTAssertEqual(answer([Fixtures.source()]).spoken, "No showtimes found near 38017 on this day.")
     }
 
+    func testSaysSoWhenTheSearchCantTell() {
+        typealias Fixtures = ShowtimesFixtures
+        let uncertain = "We couldn’t check every theater near 38017, so this movie may still be playing nearby. "
+            + "Check the theater’s own website."
+        XCTAssertEqual(answer([Fixtures.source(isUncertain: true)]).spoken, uncertain)
+        let away = Fixtures.theater("Away", miles: 60, showings: [Fixtures.showing("1", "2026-12-27T19:00")])
+        XCTAssertEqual(
+            answer([Fixtures.source(farther: away, isUncertain: true)]).spoken,
+            uncertain + " This is the nearest theater we found with this movie. It’s Away, 60.0 miles away, at 7:00 PM."
+        )
+    }
+
     func testLimitsAreSaidInTheAppsWords() async {
         typealias Fixtures = ShowtimesFixtures
         XCTAssertEqual(answer([Fixtures.source("AMC", .busy)]).spoken, ShowtimesResponse.busyText)

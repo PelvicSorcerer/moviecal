@@ -44,11 +44,12 @@ enum ShowtimesFixtures {
         farther: TheaterShowtimes? = nil,
         credit: ShowtimesSource.Credit? = nil,
         isPartial: Bool? = nil,
+        isUncertain: Bool? = nil,
         resetsAt: String? = nil
     ) -> ShowtimesSource {
         ShowtimesSource(
-            name: name, credit: credit, status: status, isPartial: isPartial, theaters: theaters, nearestFarther: farther,
-            resetsAt: resetsAt
+            name: name, credit: credit, status: status, isPartial: isPartial, isUncertain: isUncertain,
+            theaters: theaters, nearestFarther: farther, resetsAt: resetsAt
         )
     }
 
