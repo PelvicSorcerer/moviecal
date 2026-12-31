@@ -120,6 +120,9 @@ The question about a new account, and creating or connecting one, are the same c
 ### Names and votes on a shared list
 
 - A person's answers in tonight's vote (MOV-714) are private from everyone else on the list, its owner and the server: no API role can read `watchlist_vote_people.answers`. Never log answers or pass on anything finer than the totals from `read_watchlist_vote()`.
+- The ZIP code and showings of a vote for a theater (MOV-775) are only for the people asked to it, because the ZIP code can be someone's home. Others on the list see that it is for a theater, and the service role can't read more than that either. Never log them.
+- Showings can be sent by anyone on the list, so escape the theater, city and format, and use a link only as an `https` address.
+- `vote_theater_lookups` counts the theater lookups a person caused in a day, without a ZIP code. Only the service role can touch it and `claim_vote_theater_lookup`.
 - People on a list see each other's membership id and chosen name, never an account id or email. The rules are in `docs/technical/data-model.md`.
 - `/api/v1/watchlists/{id}/people`, `/one-phone-vote` and `/pick` (MOV-715), and the website's routes of the same name under `/api/watchlist/shared/[watchlistId]`, are one set of handlers (`src/lib/api/vote-routes.ts`). The first take the person from the bearer token only, and the others from the session cookies only.
   - `/vote` and what is under it (MOV-745) are more of the same handlers.

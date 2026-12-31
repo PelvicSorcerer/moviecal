@@ -768,6 +768,46 @@ describe("tonight's vote migration (MOV-714)", () => {
   });
 });
 
+describe('home or theater vote migration (MOV-775)', () => {
+  const sql = readFileSync('supabase/migrations/20261231010000_mov_775_home_or_theater_vote.sql', 'utf8');
+  const names = (text = '') => [...text.matchAll(/public\.(\w+)\(/g)].map(([, name]) => name);
+  const created = names(sql.match(/^create function public\.\w+\(/gm)!.join());
+
+  it('changes no row, and leaves one function for each name', () => {
+    expect(sql).not.toMatch(/^(update|delete|truncate|insert)\b|create trigger/im);
+    const dropped = ['start_watchlist_vote', 'add_watchlist_vote_movies'];
+    expect(names(sql.match(/^drop .*$/gm)!.join())).toEqual(dropped);
+    expect(created).toEqual(expect.arrayContaining(dropped));
+    expect(new Set(created).size).toBe(created.length);
+  });
+
+  it('opens no table to clients, and the ZIP code not even to the server', () => {
+    expect(sql).not.toMatch(/^create policy|on table .*\s+to (anon|authenticated)/m);
+    expect(sql).toContain('revoke select on table public.watchlist_votes from service_role;');
+    expect(sql).toMatch(/grant select \(id, watchlist_id, item_ids, started_at, place\)\s+on table public\.watchlist_votes to service_role;/);
+  });
+
+  it('starts every new function from no grants', () => {
+    const revoked = [...sql.matchAll(/^revoke all on function([\s\S]*?)from public, anon, authenticated, service_role;/gm)];
+    expect(revoked.flatMap(([, text]) => names(text)).sort()).toEqual([...created].sort());
+    expect(names(sql.match(/^grant execute on function([\s\S]*?)to authenticated;/m)![1]))
+      .toEqual(['start_watchlist_vote', 'add_watchlist_vote_movies']);
+    const bodies = sql.match(/^create (or replace )?function/gm)!;
+    expect(sql.match(/^set search_path = ''$/gm)).toHaveLength(bodies.length);
+  });
+});
+
+describe('home or theater vote gaps migration (MOV-775)', () => {
+  const sql = readFileSync('supabase/migrations/20261231020000_mov_775_vote_gaps.sql', 'utf8');
+
+  it('only replaces functions, and closes the one it adds', () => {
+    expect(sql).not.toMatch(/^(drop|update|delete|truncate|insert|alter|grant)\b|create (table|trigger|policy)/im);
+    expect(sql.match(/(?<=^create function public\.)\w+/gm)).toEqual(['is_watchlist_vote_under_way']);
+    expect(sql).toMatch(/^revoke all on function public\.is_watchlist_vote_under_way\(uuid\)\nfrom public, anon, authenticated, service_role;$/m);
+    expect(sql.match(/^set search_path = ''$/gm)).toHaveLength(sql.match(/^create (or replace )?function/gm)!.length);
+  });
+});
+
 describe('custom list order migration (MOV-706)', () => {
   const sql = readFileSync('supabase/migrations/20261229030000_mov_706_custom_list_order.sql', 'utf8');
   const names = (pattern: RegExp) => [...(sql.match(pattern)?.[1] ?? '').matchAll(/public\.(\w+)\(/g)]

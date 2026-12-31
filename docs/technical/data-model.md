@@ -121,6 +121,11 @@ home_zip_checks
 - started_on DATE NOT NULL (UTC)
 - checks INTEGER NOT NULL (more than 0)
 
+vote_theater_lookups
+- user_id UUID PRIMARY KEY REFERENCES users(id)
+- looked_up_on DATE NOT NULL (UTC)
+- lookups INTEGER NOT NULL (more than 0)
+
 showtimes_lookups
 - id BOOLEAN PRIMARY KEY DEFAULT true CHECK (id) (so one row at most)
 - read_at TIMESTAMP WITH TIME ZONE NOT NULL
@@ -167,6 +172,10 @@ watchlist_votes
 - watchlist_id UUID NOT NULL UNIQUE REFERENCES watchlists(id)
 - item_ids UUID[] NOT NULL (the `watchlist_items` offered, in order)
 - started_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT clock_timestamp()
+- place TEXT NOT NULL DEFAULT 'home' (`home` or `theater`)
+- zip TEXT NULL (private; five digits; this and the next two only with `theater`, and required then)
+- day DATE NULL (the starter's calendar day)
+- showings JSONB NULL (private: item id to that movie's showings)
 
 watchlist_vote_people
 - vote_id UUID NOT NULL REFERENCES watchlist_votes(id)
@@ -381,7 +390,28 @@ Tonight's vote (MOV-714, `20261229010000_mov_714_tonights_vote.sql` and `2026122
 - A place counts only while the membership is accepted and still for the same account and list, because a list's owner can update memberships. While someone in a vote has a place that doesn't count, the vote is over, so changing one for a moment opens no totals.
 - Refusals: `42501` not allowed, also for a list or vote that doesn't exist; `22023` bad input, or a person or movie not on the list; `MC007` the vote is over; `MC008` everyone has finished, so answers are closed; `MC009` not everyone has, so no movies can be added; `MC010` a movie has no answer yet; `55P03` someone is leaving at this moment, so try again.
 - Each function waits only for its first lock, the list or the vote, and takes rows of people with `NOWAIT`, for the reason given under movie plans.
-- To undo it, a new migration drops the four tables and the functions the migration names in its last section. Nothing else refers to them.
+- To undo it, a new migration drops the four tables and the functions the migration names in its last section. Nothing else refers to them but MOV-775, below, whose helpers go too.
+
+Votes for a theater (MOV-775, `20261231010000_mov_775_home_or_theater_vote.sql` and `20261231020000_mov_775_vote_gaps.sql`):
+
+- A vote is for `home` or for a `theater`. Every vote from before is for home, and so is one started without saying. A vote for home reads and works as described above.
+- Two functions take more, all optional, so calls without it still work:
+
+  | Function | Also takes |
+  | --- | --- |
+  | `start_watchlist_vote` | `vote_place` (`home` or `theater`), and for a theater `near_zip` (five digits), `vote_day` (the starter's day, at most one from today in UTC) and `movie_showings` |
+  | `add_watchlist_vote_movies` | `movie_showings`, needed in a theater vote |
+
+- `movie_showings` is `{"<movie id>": [showing, ...]}`, at most 1,000 a movie. A showing is a `WatchlistVoteShowing` in `database.ts`. `starts_at` is the moment and needs an offset; `starts_at_local` is what the theater's clock shows, and nothing is decided by it. Unknown fields are refused. Showings of movies not asked for are skipped.
+- **Every movie needs a showing ahead**, or the whole call is refused with `22023`. So are a ZIP code, a day or showings with a vote for home.
+- **Running out.** Once a movie's last showing has started, by the database's clock, it counts like one taken off the list: not returned, not in the totals, not needed to finish, and an answer for it is skipped. `offered_watchlist_vote_movies()` alone decides that. Any new function about a vote's movies must go by it.
+- `read_watchlist_vote()` adds to a theater vote: `place`, `zip`, `day`, `ran_out` (how many movies ran out and are still on the list) and each movie's `showings` that are still ahead, soonest first. Someone on the list who wasn't asked gets only `place`. A vote for home has none of these keys.
+- `set_watchlist_pick()` refuses a movie that ran out in the list's open vote with `MC013`, for everyone on the list.
+- When every movie ran out, the vote can still be read, finished, extended and ended. Starting a vote then replaces it, also by someone who wasn't asked.
+- **The ZIP code can be someone's home.** Only `read_watchlist_vote()` returns it, to the people asked. The service role can read the other columns, by name, so `select *` is refused. No refusal repeats it. It goes when the vote is ended or replaced or the list is deleted. Like all of a vote, it stays stored, unread, after the 12 hours until one of those happens.
+- Anyone on the list can call these functions with showings of their own, as they can with any movie on the list. The database bounds the words and wants `https` links; escape both wherever they are shown.
+- `vote_theater_lookups` counts the lookups each person caused, on the latest day (UTC) they did, never where. `claim_vote_theater_lookup(person, limit)` works like `claim_home_zip_check()`. Only the service role can touch either, and the row goes with the account.
+- To undo it, first put back server code that doesn't use it. Then a new migration deletes the votes that are for a theater, gives `save_watchlist_vote_answers()`, `finish_watchlist_vote()`, `read_watchlist_vote()` and `set_watchlist_pick()` their bodies from MOV-714, drops the two changed functions and creates them again as in MOV-714 with their grants, drops the five private helpers, the four columns, `claim_vote_theater_lookup()` and `vote_theater_lookups`, and grants `select` on `watchlist_votes` to the service role. Other votes stay.
 
 List order (MOV-706, `20261229030000_mov_706_custom_list_order.sql`):
 
