@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { findDayToRead } from '../src/lib/showtimes/check-areas';
 import { LookupBudget, TooFewLookupsError } from '../src/lib/showtimes/lookup-budget';
-import { readNearHome, readTheaterStanding } from '../src/lib/showtimes/near-home';
+import { hasLeftNearHome, readNearHome, readTheaterStanding } from '../src/lib/showtimes/near-home';
 import {
   findAreasNear,
   findNearbyTheaters,
@@ -131,6 +131,27 @@ describe('whether a movie plays near home', () => {
     expect(standing(now, 'other', ['other'])).toEqual({ nearHome: UNKNOWN, theaterStatus: 'unknown' });
     // Too old to say that the title is still playing.
     expect(standing('2026-01-01T06:00:00.000Z', 'other').nearHome).toEqual(UNKNOWN);
+  });
+});
+
+describe('whether a movie is over near home while it plays elsewhere', () => {
+  const today = '2026-12-31';
+  const movieWith = (status: 'no' | 'unknown' | 'yes', releaseDate: string | null, until?: string) => ({
+    nearHome: { checkedOn: null, status }, releaseDate,
+    ...(until ? { showtimesDates: { from: '2026-01-01', until } } : {}),
+  });
+
+  it.each([
+    ['is past the days it may have showtimes', movieWith('no', '1991-12-11', '1992-03-10'), null, true],
+    ['has no such days', movieWith('no', '2026-12-04'), null, true],
+    ['came out at home today', movieWith('no', '2026-11-04', '2027-02-02'), today, true],
+    ['comes out at home tomorrow', movieWith('no', '2026-11-04', '2027-02-02'), '2027-01-01', false],
+    ['may still come, on its last such day', movieWith('no', '2026-10-02', today), null, false],
+    ['is not out yet', movieWith('no', '2027-01-01'), null, false],
+    ['plays nearby', movieWith('yes', '1991-12-11', '1992-03-10'), null, false],
+    ['may play nearby for all we know', movieWith('unknown', '1991-12-11', '1992-03-10'), null, false],
+  ])('for one that %s', (_case, asked, firstHomeRelease, expected) => {
+    expect(hasLeftNearHome(asked, firstHomeRelease, today)).toBe(expected);
   });
 });
 

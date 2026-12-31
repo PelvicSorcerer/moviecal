@@ -405,6 +405,20 @@ describe('on a shared list', () => {
     expect(requests[0]).toMatchObject({ body: { itemIds }, line: `POST /api/watchlist/${path}?watchlist_id=list-1` });
   });
 
+  it('doesn’t let what has left only near home into the list’s order', () => {
+    const [a, b] = buildShared('AB');
+    const old = (item: ItemInList, releaseDate: string, status: 'no' | 'unknown'): ItemInList => ({
+      ...item,
+      movie: { ...item.movie, nearHome: { checkedOn: null, status }, releaseDate, theaterStatus: 'left' },
+    });
+    render(sharedPage({ initialItems: [old(a, '1988-11-22', 'unknown'), old(b, '1991-12-11', 'no')] }));
+    chooseFromMenu('Make an order…');
+    fireEvent.click(screen.getByRole('button', { name: /^Everyone on the list/ }));
+    press('Start with all, soonest first');
+
+    expect(requests[0]).toMatchObject({ body: { itemIds: ['B', 'A'] } });
+  });
+
   it('goes straight to one’s own order for someone who can’t change the list’s', () => {
     render(sharedPage({ canChangeOrder: false, initialItems: buildShared('AB', 'BA') }));
     expect(offeredOrders()).toEqual(['✓List order The same for everyone', 'Make my order', 'Help me order']);

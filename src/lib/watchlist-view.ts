@@ -83,7 +83,8 @@ function compareText(left: string, right: string): number {
 
 /**
  * The parts of "soonest first", top to bottom. `elsewhere` is for movies that are out
- * and playing in the US, but weren't found near this person's home.
+ * and playing in the US, but weren't found near this person's home and may still come.
+ * The server sends the ones that are over there as `left`.
  */
 const SOONEST_GROUPS = ['current', 'elsewhere', 'left'] as const;
 

@@ -1,6 +1,6 @@
 import { readImdbId } from '../imdb';
-import { readShowtimesDates } from '../showtimes/dates';
-import { readTheaterStanding } from '../showtimes/near-home';
+import { readFirstHomeRelease, readShowtimesDates } from '../showtimes/dates';
+import { hasLeftNearHome, readTheaterStanding } from '../showtimes/near-home';
 import type { NormalizedMovieDetail } from '../tmdb/client';
 
 import {
@@ -96,11 +96,17 @@ export function mapWatchlistRow(row: WatchlistRow): WatchlistItem {
   return { id: row.id, addedAt: row.added_at, movie: mapWatchlistMovieRow(row.movie) };
 }
 
+/** On a list, a movie that is over near the person's home has left theaters. */
 function mapListedWatchlistRow(
   row: WatchlistRow,
+  today: string,
 ): Omit<ListedWatchlistItem, 'everyonesPlace' | 'ownPlace'> {
+  const item = mapWatchlistRow(row);
+  const hasLeft = hasLeftNearHome(item.movie, readFirstHomeRelease(row.movie?.raw_json), today);
+
   return {
-    ...mapWatchlistRow(row),
+    ...item,
+    movie: hasLeft ? { ...item.movie, theaterStatus: 'left' } : item.movie,
     listPlace: typeof row.position === 'number' && row.placed_at
       ? { placedAt: row.placed_at, position: row.position, roughly: row.placed_roughly ?? false }
       : null,
@@ -171,8 +177,9 @@ export async function getWatchlistDetail(args: {
   const everyonesPlaces = new Map(
     everyones?.itemIds.map((itemId, index) => [itemId, index + 1] as const),
   );
+  const today = new Date().toISOString().slice(0, 10);
   const items = rows.map((row) => ({
-    ...mapListedWatchlistRow(row),
+    ...mapListedWatchlistRow(row, today),
     everyonesPlace: everyonesPlaces.get(row.id) ?? null,
     ownPlace: ownPlaces[row.id] ?? null,
   }));
