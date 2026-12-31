@@ -55,6 +55,8 @@ struct OfferedMovie: Decodable, Equatable, Identifiable {
     let place: Place?
     /// The caller's own. Always nil in a vote on one phone.
     var yourAnswer: VoteAnswer?
+    /// Still to come, soonest first. Only in a vote for a theater.
+    var showings: [VoteShowing]?
 
     var id: Int { movie.tmdbId }
 }
@@ -80,6 +82,11 @@ struct VoteResult: Decodable, Equatable {
     let movies: [Total]
 
     var suitable: [Total] { movies.filter { $0.no == 0 } }
+
+    func only(_ offered: [OfferedMovie]) -> VoteResult {
+        let left = movies.filter { total in offered.contains { $0.id == total.tmdbId } }
+        return VoteResult(nothingSuitsEveryone: left.allSatisfy { $0.no > 0 }, movies: left)
+    }
 }
 
 /// Tonight's vote as one person may see it.
@@ -91,6 +98,22 @@ struct Vote: Decodable, Equatable, Identifiable {
     var movies: [OfferedMovie]
     /// Nil until everyone has finished.
     var result: VoteResult?
+    /// `home` or `theater`. The rest is only for the people asked to one for a theater.
+    var place: String?
+    var zip: String?
+    var date: String?
+    var ranOut: Int?
+    var credits: [ShowtimesSource.Credit]?
+
+    var area: VoteArea { place == "theater" ? .theater(zip: zip, day: date) : .home }
+
+    mutating func leaveOutStarted(at now: Date) {
+        guard area != .home else { return }
+        let gone = movies.leaveOutStarted(at: now)
+        guard gone > 0 else { return }
+        ranOut = (ranOut ?? 0) + gone
+        result = result?.only(movies)
+    }
 
     var hasFinished: Bool { people.contains { $0.isYou && $0.hasFinished } }
     var unfinished: [VotePerson] { people.filter { !$0.hasFinished } }
@@ -116,6 +139,7 @@ enum VoteRefusal: String, Error {
     case voteOver = "vote_over"
     case answersClosed = "answers_closed"
     case answersMissing = "answers_missing"
+    case movieRanOut = "movie_ran_out"
 }
 
 /// One person going through the movies.
@@ -143,21 +167,32 @@ struct VoteBallot: Equatable {
 struct OnePhoneVote: Equatable {
     let people: [VotePerson]
     let startedAt: Date
+    let area: VoteArea
     private(set) var movies: [OfferedMovie]
+    /// Every movie shown so far, also those that ran out.
+    private(set) var offered: [OfferedMovie.ID]
+    private(set) var ranOut = 0
+    private(set) var credits: [ShowtimesSource.Credit]
     private var answers: [[Int: VoteAnswer]]
     private var turn = 0
     private var showing: Int?
     /// The next person has yet to say that they have the phone.
     private(set) var isHandingOver = true
 
-    init(people: [VotePerson], movies: [OfferedMovie], startedAt: Date = .now) {
+    init(
+        people: [VotePerson], movies: [OfferedMovie], startedAt: Date = .now,
+        area: VoteArea = .home, credits: [ShowtimesSource.Credit] = []
+    ) {
         self.people = people
         self.startedAt = startedAt
+        self.area = area
         self.movies = movies
+        self.credits = credits
+        offered = movies.map(\.id)
         answers = people.map { _ in [:] }
     }
 
-    var isFinished: Bool { person == nil }
+    var isFinished: Bool { person == nil || movies.isEmpty }
 
     /// Like any vote, it's only for tonight.
     func isOver(at now: Date) -> Bool { now.timeIntervalSince(startedAt) >= 12 * 60 * 60 }
@@ -177,15 +212,28 @@ struct OnePhoneVote: Equatable {
         guard person != nil, !isHandingOver, let movie = ballot.current else { return }
         answers[turn][movie.id] = answer
         showing = nil
-        if ballot.current == nil {
+        endTurnIfDone()
+    }
+
+    private mutating func endTurnIfDone() {
+        while person != nil, ballot.current == nil, !movies.isEmpty {
             turn += 1
             isHandingOver = person != nil
         }
     }
 
+    mutating func leaveOutStarted(at now: Date) {
+        guard area != .home else { return }
+        let gone = movies.leaveOutStarted(at: now)
+        ranOut += gone
+        if gone > 0 { endTurnIfDone() }
+    }
+
     /// Everyone goes through these too. Earlier answers stay.
-    mutating func add(_ more: [OfferedMovie]) {
+    mutating func add(_ more: [OfferedMovie], credits new: [ShowtimesSource.Credit] = []) {
         movies += more
+        offered += more.map(\.id)
+        credits += new.filter { !credits.contains($0) }
         turn = 0
         isHandingOver = true
     }

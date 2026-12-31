@@ -57,6 +57,8 @@ final class TonightsVote {
         case movie(VoteBallot)
         case waiting
         case result(VoteResult)
+        /// Every movie of a vote for a theater had its last showing start.
+        case ranOut
     }
 
     private enum LoadState { case loading, loaded, failed, gone }
@@ -67,6 +69,8 @@ final class TonightsVote {
     private(set) var onePhone: OnePhoneVote?
     /// Something the person should know, until they do the next thing.
     private(set) var message: String?
+    /// The message is about a theater near which nothing on the list plays.
+    private(set) var isNothingPlaying = false
     /// Something other than an answer is being sent.
     private(set) var isBusy = false
     /// The last try to save answers failed. It is tried again until it works.
@@ -88,7 +92,8 @@ final class TonightsVote {
     @ObservationIgnored private var isStopped = false
 
     private let listId: String
-    private let apiClient: APIClient
+    /// Also for finding the ZIP code of a vote for a theater.
+    let apiClient: APIClient
     private let retryDelay: Duration
     private let now: () -> Date
 
@@ -103,6 +108,7 @@ final class TonightsVote {
 
     var step: Step {
         if let onePhone {
+            if onePhone.movies.isEmpty { return .ranOut }
             guard let person = onePhone.person else { return .result(onePhone.result) }
             return onePhone.isHandingOver ? .handOver(person) : .movie(onePhone.ballot)
         }
@@ -115,6 +121,8 @@ final class TonightsVote {
         if let vote, !vote.youAreInIt { return .notAsked }
         if people.contains(where: { $0.isYou && $0.name == nil }) { return .name }
         guard let vote else { return .setUp }
+        // Also with a result, which then says that nothing suits everyone.
+        if hasRunOut { return .ranOut }
         if let result = vote.result { return .result(result) }
         return ballot.current == nil ? .waiting : .movie(ballot)
     }
@@ -125,11 +133,30 @@ final class TonightsVote {
     /// Everyone in the vote on screen.
     var voters: [VotePerson] { onePhone?.people ?? vote?.people ?? [] }
 
+    var area: VoteArea { onePhone?.area ?? vote?.area ?? .home }
+
+    /// What the sources of the showings ask for.
+    var credits: [ShowtimesSource.Credit] { onePhone?.credits ?? vote?.credits ?? [] }
+
+    /// "1 movie left out: its last showing has started."
+    var ranOutText: String? {
+        let count = onePhone?.ranOut ?? vote?.ranOut ?? 0
+        guard count > 0 else { return nil }
+        return count == 1
+            ? "1 movie left out: its last showing has started."
+            : "\(count) movies left out: their last showings have started."
+    }
+
+    private var hasRunOut: Bool { vote.map { $0.area != .home && $0.movies.isEmpty } ?? false }
+
+    /// The next moment that changes what may be shown, or nil at home.
+    var nextStart: Date? { movies.flatMap { $0.showings ?? [] }.map(\.startsAtMoment.date).min() }
+
     /// Whether others can change what is on screen.
     var isFollowing: Bool {
         guard onePhone == nil else { return false }
         switch step {
-        case .waiting, .result, .notAsked: return true
+        case .waiting, .result, .notAsked, .ranOut: return true
         default: return false
         }
     }
@@ -158,6 +185,26 @@ final class TonightsVote {
         message = isAnother ? Self.replacedText : nil
     }
 
+    /// Waits for the next showing to start, and leaves it out. A screen of the vote
+    /// runs this again for each `nextStart`.
+    func waitForNextStart() async {
+        guard let next = nextStart else { return }
+        while nextStart == next {
+            let wait = max(0.1, next.timeIntervalSince(now()))
+            guard (try? await Task.sleep(for: .seconds(wait))) != nil else { return }
+            leaveOutStarted()
+        }
+    }
+
+    /// Takes movies out of the vote once their last showing has started.
+    func leaveOutStarted() {
+        let before = movies.count
+        onePhone?.leaveOutStarted(at: now())
+        vote?.leaveOutStarted(at: now())
+        // The only one still to answer may be among them.
+        if movies.count < before, needsFinish { save() }
+    }
+
     func load() async {
         await read()
         // The app may have been closed before all of it was sent.
@@ -166,13 +213,14 @@ final class TonightsVote {
 
     /// Reads the vote again every few seconds, until canceled.
     func follow(every interval: Duration = .seconds(5)) async {
-        while (try? await Task.sleep(for: interval)) != nil { await read() }
+        while (try? await Task.sleep(for: interval)) != nil { await load() }
     }
 
     /// A failed read keeps what is on screen.
     private func read() async {
         latest += 1
         let start = latest
+        leaveOutStarted()
         if onePhone?.isOver(at: now()) == true {
             onePhone = nil
             message = Self.overText
@@ -219,6 +267,7 @@ final class TonightsVote {
             showing = nil
         }
         vote = new
+        vote?.leaveOutStarted(at: now())
     }
 
     // MARK: - Answering
@@ -249,7 +298,7 @@ final class TonightsVote {
 
     /// The person has answered everything, and the server doesn't know that yet.
     private var needsFinish: Bool {
-        guard let vote, vote.youAreInIt, !vote.hasFinished else { return false }
+        guard let vote, vote.youAreInIt, !vote.hasFinished, !hasRunOut else { return false }
         return vote.movies.allSatisfy { $0.yourAnswer != nil }
     }
 
@@ -320,17 +369,19 @@ final class TonightsVote {
         await change { people = try await apiClient.setVoteName(name, on: listId) }
     }
 
-    /// `others` are who else is watching.
-    func start(with others: [VotePerson], onOnePhone: Bool) async {
-        await change {
+    /// `others` are who else is watching. `zip` is for a theater, and nil for home.
+    func start(with others: [VotePerson], onOnePhone: Bool, near zip: String? = nil) async {
+        let area = zip.map { VoteArea.theater(zip: $0, day: WatchlistArrangement.day(now())) } ?? .home
+        await change(near: area) {
             let ids = others.map(\.id)
             if onOnePhone {
-                let movies = try await apiClient.fetchMoviesForOnePhone(with: ids, offered: [], on: listId)
+                let found = try await apiClient.fetchMoviesForOnePhone(with: ids, for: area, offered: [], on: listId)
                 onePhone = OnePhoneVote(
-                    people: people.filter(\.isYou) + others, movies: movies, startedAt: now()
+                    people: people.filter(\.isYou) + others, movies: found.movies, startedAt: now(),
+                    area: area, credits: found.credits
                 )
             } else {
-                let reply = try await apiClient.startVote(with: ids, on: listId)
+                let reply = try await apiClient.startVote(with: ids, for: area, on: listId)
                 show(reply.vote)
                 if reply.started { pick = nil } else { message = "A vote was already open. This is it." }
             }
@@ -338,12 +389,13 @@ final class TonightsVote {
     }
 
     func addMore() async {
-        await change {
+        await change(near: area, isMore: true) {
             if let current = onePhone {
-                let movies = try await apiClient.fetchMoviesForOnePhone(
-                    with: current.people.filter { !$0.isYou }.map(\.id), offered: current.movies.map(\.id), on: listId
+                let found = try await apiClient.fetchMoviesForOnePhone(
+                    with: current.people.filter { !$0.isYou }.map(\.id), for: current.area,
+                    offered: current.offered, on: listId
                 )
-                onePhone?.add(movies)
+                onePhone?.add(found.movies, credits: found.credits)
             } else if let vote {
                 // Someone else may have asked first, which leaves the same vote to go on with.
                 show(try await apiClient.addMoreMovies(to: vote.id, on: listId))
@@ -353,7 +405,11 @@ final class TonightsVote {
     }
 
     func choose(_ tmdbId: Int) async {
-        await change { pick = try await apiClient.setPick(tmdbId, on: listId) }
+        leaveOutStarted()
+        await change {
+            guard area == .home || movies.contains(where: { $0.id == tmdbId }) else { throw VoteRefusal.movieRanOut }
+            pick = try await apiClient.setPick(tmdbId, on: listId)
+        }
     }
 
     /// Ends the vote for everyone in it, or the one on this phone.
@@ -370,24 +426,37 @@ final class TonightsVote {
         }
     }
 
-    private func change(_ work: () async throws -> Void) async {
+    /// The person is about to do something about it.
+    func forgetMessage() {
+        message = nil
+        isNothingPlaying = false
+    }
+
+    private func change(near area: VoteArea = .home, isMore: Bool = false, _ work: () async throws -> Void) async {
         guard !isBusy, !isStopped else { return }
         isBusy = true
         defer { isBusy = false }
-        message = nil
+        forgetMessage()
         latest += 1
         do {
             try await work()
             latest += 1
+        } catch let refusal as TheaterSearchRefusal {
+            latest += 1
+            message = refusal.text(near: area.zip ?? "", isMore: isMore)
+            isNothingPlaying = refusal.reason == .nothingPlaying && !isMore
         } catch {
             latest += 1
             let refusal = error as? VoteRefusal
             if let refusal, refusal != .tryAgain, refusal != .noMovies { await read() }
             message = switch refusal {
-            case .noMovies: movies.isEmpty
-                ? "There’s nothing here to vote on yet. A movie counts once it has left theaters, "
+            case .noMovies: isMore
+                ? "There are no more movies on this list to vote on."
+                : area == .home
+                ? "There’s nothing here to vote on yet. A movie counts once it can be watched at home, "
                     + "if nobody who’s watching has seen it."
-                : "There are no more movies on this list to vote on."
+                : "There’s nothing here to vote on yet. A movie counts if nobody who’s watching has seen it."
+            case .movieRanOut: "That movie’s last showing has started. Choose another one."
             case .memberNotFound: "Someone has left this list. Check who’s watching, then try again."
             case .movieNotFound: "That movie isn’t on the list any more."
             case .voteOver, .notInVote: "That vote is over."

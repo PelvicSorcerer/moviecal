@@ -157,14 +157,7 @@ extension ShowtimesResponse {
 
     /// "on Sunday, January 3, at 6:00 PM", on the phone's own clock.
     private var resetText: String? {
-        guard let text = sources.first(where: { $0.status == .limitReached })?.resetsAt,
-              let moment = (try? Date(text, strategy: Date.ISO8601FormatStyle(includingFractionalSeconds: true)))
-                ?? (try? Date(text, strategy: .iso8601))
-        else { return nil }
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.dateFormat = "'on' EEEE, MMMM d, 'at' h:mm a"
-        return formatter.string(from: moment)
+        ShowtimesRules.resetText(sources.first { $0.status == .limitReached }?.resetsAt)
     }
 
     func summary(zip: String) -> String {
@@ -300,6 +293,21 @@ extension TheaterRun {
 enum ShowtimesRules {
     static func isZipCode(_ value: String) -> Bool {
         value.wholeMatch(of: /[0-9]{5}/) != nil
+    }
+
+    /// A moment as the server sends it, in UTC.
+    static func moment(_ text: String) -> Date? {
+        (try? Date(text, strategy: Date.ISO8601FormatStyle(includingFractionalSeconds: true)))
+            ?? (try? Date(text, strategy: .iso8601))
+    }
+
+    /// "on Sunday, January 3, at 6:00 PM", on the phone's own clock.
+    static func resetText(_ resetsAt: String?) -> String? {
+        guard let moment = resetsAt.flatMap(moment) else { return nil }
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "'on' EEEE, MMMM d, 'at' h:mm a"
+        return formatter.string(from: moment)
     }
 }
 
