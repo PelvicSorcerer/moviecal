@@ -4,8 +4,10 @@ import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'rea
 
 import { RateLimitedError, readRequestError } from '../../lib/api/rate-limit';
 import {
+  describeReset,
   formatShowingTime,
   isZipCode,
+  SHOWTIMES_BUSY,
   SHOWTIMES_CREDITS,
   SHOWTIMES_RADIUS_MILES,
   SHOWTIMES_SOURCE_NAMES,
@@ -113,7 +115,7 @@ function ZipForm({ backTo, hint, initialZip, isLocating, onBack, onLocate, onSub
   );
 }
 
-function Theater({ date, heading: Heading, movieTitle, renderShowing, theater }: {
+export function Theater({ date, heading: Heading, movieTitle, renderShowing, theater }: {
   date: string;
   heading: 'h3' | 'h4';
   movieTitle: string;
@@ -154,20 +156,24 @@ function Theater({ date, heading: Heading, movieTitle, renderShowing, theater }:
   );
 }
 
-const BUSY = 'Too many people are looking up showtimes right now. Wait a few minutes, then try again.';
+export const TIMES_CAN_CHANGE = 'Times can change. Check with the theater before you go.';
 
-/** Such as "on Sunday, January 3, at 6:00 PM", on the visitor's own clock. */
-function describeReset(sources: ShowtimesSourceResult[]): string {
+/** What the sources of the showings on screen ask for. */
+export function ShowtimesCredits({ credits }: { credits: Array<{ name: string; url: string }> }) {
+  return credits.map(({ name, url }) => (
+    <p key={name}>
+      Some showtimes by{' '}
+      <TextLink href={url} prefetch={false} target="_blank" rel="noopener noreferrer">
+        {name}<span className="sr-only"> (opens in a new tab)</span>
+      </TextLink>
+    </p>
+  ));
+}
+
+function describeSearchesReset(sources: ShowtimesSourceResult[]): string {
   const resetsAt = sources.find(({ status }) => status === 'limit-reached')?.resetsAt;
 
-  if (!resetsAt) return 'on Monday';
-
-  const moment = new Date(resetsAt);
-  const day = moment.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' });
-  const time = moment.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })
-    .replace(/\s/g, ' ');
-
-  return `on ${day}, at ${time}`;
+  return resetsAt ? describeReset(resetsAt) : 'on Monday';
 }
 
 /**
@@ -184,14 +190,14 @@ const hasNoAnswer = ({ status }: ShowtimesSourceResult) =>
 
 function describeSearch(search: Search, zip: string, theaterCount: number): string {
   if (search.status === 'loading') return 'Looking for showtimes…';
-  if (search.status === 'failed') return search.isLimited ? BUSY : 'We couldn’t get showtimes. Try again.';
+  if (search.status === 'failed') return search.isLimited ? SHOWTIMES_BUSY : 'We couldn’t get showtimes. Try again.';
   if (theaterCount > 0) return `Showtimes at ${theaterCount} ${theaterCount === 1 ? 'theater' : 'theaters'}.`;
 
   const { sources } = search.response;
 
   if (isOnlyLimited(sources)) {
     return 'All of this week’s showtimes searches are used up. '
-      + `They start again ${describeReset(sources)}. Until then, check the theater’s own website.`;
+      + `They start again ${describeSearchesReset(sources)}. Until then, check the theater’s own website.`;
   }
 
   // One that is busy could still know a ZIP code that another doesn't.
@@ -199,7 +205,7 @@ function describeSearch(search: Search, zip: string, theaterCount: number): stri
     sources.some(({ status }) => status === 'busy')
     && sources.every((source) => hasNoAnswer(source) || source.status === 'unknown-area')
   ) {
-    return BUSY;
+    return SHOWTIMES_BUSY;
   }
 
   if (sources.every(hasNoAnswer)) {
@@ -512,26 +518,19 @@ export function ShowtimesPanel({
           {sources.some(({ isPartial }) => isPartial)
             ? <p>There are too many showings nearby to list them all, so some theaters are missing.</p>
             : null}
-          <p>Times can change. Check with the theater before you go.</p>
-          {credits.map(({ name, url }) => (
-            <p key={name}>
-              Some showtimes by{' '}
-              <TextLink href={url} prefetch={false} target="_blank" rel="noopener noreferrer">
-                {name}<span className="sr-only"> (opens in a new tab)</span>
-              </TextLink>
-            </p>
-          ))}
+          <p>{TIMES_CAN_CHANGE}</p>
+          <ShowtimesCredits credits={credits} />
         </>
       ) : null}
 
       {showsMissing ? (
-        <p>{missing.join(' and ')} times aren’t available right now.{isBusy ? ` ${BUSY}` : ''}</p>
+        <p>{missing.join(' and ')} times aren’t available right now.{isBusy ? ` ${SHOWTIMES_BUSY}` : ''}</p>
       ) : null}
 
       {sources.some(({ status }) => status === 'limit-reached') && !isOnlyLimited(sources) ? (
         <p>
           This week’s searches for theaters other than AMC are used up. They start again{' '}
-          {describeReset(sources)}.
+          {describeSearchesReset(sources)}.
         </p>
       ) : null}
 

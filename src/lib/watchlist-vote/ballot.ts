@@ -1,4 +1,5 @@
-import type { ListPerson, OfferedMovie, RankedMovie, VoteAnswer } from './types';
+import { keepPlaying, type OnePhoneTheater } from './still-playing';
+import type { ListPerson, OfferedMovie, RankedMovie, ShowtimesCredit, VoteAnswer, VoteView } from './types';
 
 /** By TMDb id. */
 export type Answers = Readonly<Record<number, VoteAnswer>>;
@@ -41,6 +42,23 @@ export function rankMovies(
   };
 }
 
+const idsOf = (movies: OfferedMovie[]) => movies.map(({ movie }) => movie.tmdbId);
+
+/** The vote as the server would tell it now. A vote at home stays as it is. */
+export function keepVotePlaying(vote: VoteView, now: number): VoteView {
+  const movies = vote.place === 'theater' ? keepPlaying(vote.movies, now) : vote.movies;
+
+  if (movies === vote.movies) return vote;
+
+  return {
+    ...vote,
+    movies,
+    ranOut: (vote.ranOut ?? 0) + vote.movies.length - movies.length,
+    result: vote.result && rankMovies(vote.result.movies
+      .filter(({ tmdbId }) => movies.some(({ movie }) => movie.tmdbId === tmdbId))),
+  };
+}
+
 /** A vote where people pass one phone around. Its answers never leave the browser. */
 export interface OnePhoneVote {
   /** One for each person. */
@@ -50,6 +68,8 @@ export interface OnePhoneVote {
   movies: OfferedMovie[];
   people: ListPerson[];
   startedAt: number;
+  /** Left out of a vote at home. */
+  theater?: OnePhoneTheater;
   /** Whose turn it is. As many as there are people once everyone has answered. */
   turn: number;
   wentBackTo: number | null;
@@ -57,18 +77,34 @@ export interface OnePhoneVote {
 
 export const startOnePhone = (
   people: ListPerson[], movies: OfferedMovie[], startedAt: number,
+  theater?: Pick<OnePhoneTheater, 'credits' | 'date' | 'zip'>,
 ): OnePhoneVote => ({
   answers: people.map(() => ({})), isHandingOver: true, movies, people, startedAt, turn: 0, wentBackTo: null,
+  ...(theater && { theater: { ...theater, offered: idsOf(movies), ranOut: 0 } }),
 });
 
 /** Like any vote, it's only for tonight. */
 export const isOnePhoneOver = ({ startedAt }: OnePhoneVote, now: number) =>
   now - startedAt >= 12 * 60 * 60 * 1000;
 
-export const isOnePhoneFinished = ({ people, turn }: OnePhoneVote) => turn >= people.length;
+/** Also once none of its movies plays any more. */
+export const isOnePhoneFinished = ({ movies, people, turn }: OnePhoneVote) =>
+  turn >= people.length || movies.length === 0;
 
 export const onePhoneBallot = ({ answers, movies, turn, wentBackTo }: OnePhoneVote) =>
   openBallot(movies, answers[turn] ?? {}, wentBackTo);
+
+/** Hands over to the next person with something to answer, if this one has nothing left. */
+function endTurnIfDone(vote: OnePhoneVote): OnePhoneVote {
+  let next = vote;
+
+  while (!isOnePhoneFinished(next) && onePhoneBallot(next).index >= next.movies.length) {
+    const turn = next.turn + 1;
+    next = { ...next, isHandingOver: turn < next.people.length, turn };
+  }
+
+  return next;
+}
 
 export function answerOnOnePhone(vote: OnePhoneVote, answer: VoteAnswer): OnePhoneVote {
   const { index, movies } = onePhoneBallot(vote);
@@ -78,18 +114,35 @@ export function answerOnOnePhone(vote: OnePhoneVote, answer: VoteAnswer): OnePho
 
   const answers = vote.answers.map((given, turn) =>
     (turn === vote.turn ? { ...given, [offered.movie.tmdbId]: answer } : given));
-  const next = { ...vote, answers, wentBackTo: null };
 
-  if (onePhoneBallot(next).index < movies.length) return next;
+  return endTurnIfDone({ ...vote, answers, wentBackTo: null });
+}
 
-  const turn = vote.turn + 1;
+/** The same vote if nothing has started. One at home stays as it is. */
+export function keepOnePhonePlaying(vote: OnePhoneVote, now: number): OnePhoneVote {
+  const { theater } = vote;
+  const movies = theater ? keepPlaying(vote.movies, now) : vote.movies;
 
-  return { ...next, isHandingOver: turn < vote.people.length, turn };
+  if (!theater || movies === vote.movies) return vote;
+
+  const ranOut = theater.ranOut + vote.movies.length - movies.length;
+
+  return endTurnIfDone({ ...vote, movies, theater: { ...theater, ranOut } });
 }
 
 /** Everyone goes through these too. Earlier answers stay. */
-export const addToOnePhone = (vote: OnePhoneVote, more: OfferedMovie[]): OnePhoneVote => ({
+export const addToOnePhone = (
+  vote: OnePhoneVote, more: OfferedMovie[], credits: ShowtimesCredit[] = [],
+): OnePhoneVote => ({
   ...vote, isHandingOver: true, movies: [...vote.movies, ...more], turn: 0,
+  ...(vote.theater && {
+    theater: {
+      ...vote.theater,
+      credits: [...vote.theater.credits, ...credits.filter(({ name }) =>
+        !vote.theater!.credits.some((known) => known.name === name))],
+      offered: [...vote.theater.offered, ...idsOf(more)],
+    },
+  }),
 });
 
 export const onePhoneResult = ({ answers, movies }: OnePhoneVote) =>
