@@ -1,16 +1,19 @@
 'use client';
 
-import { useState, type FormEvent } from 'react';
+import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 
 import { formatRuntime } from '../../../lib/movie-page';
 import { describeTotals, namesOf, type Ballot } from '../../../lib/watchlist-vote/ballot';
-import { startCrossingOut, type CrossingOut } from '../../../lib/watchlist-vote/crossing-out';
-import type { ListPerson, MoviePlace, VoteAnswer } from '../../../lib/watchlist-vote/types';
+import { keepCrossingOut, startCrossingOut, type CrossingOut } from '../../../lib/watchlist-vote/crossing-out';
+import { describeArea, describeShowing, describeTimes, toTheaters } from '../../../lib/watchlist-vote/still-playing';
+import type { ListPerson, MoviePlace, OfferedMovie, VoteAnswer } from '../../../lib/watchlist-vote/types';
 import { NAME_LIMITS, findNameProblem, tidyName } from '../../friends/friends-requests';
 import { MoviePoster, getMoviePosterUrl } from '../../movie-poster';
 import { Alert, Badge, Button, Card, EmptyState, PageHeader, TextField } from '../../ui';
 import { once, toOrdinal } from '../help-me-order';
+import { ShowtimesCredits, Theater, TIMES_CAN_CHANGE } from '../showtimes-panel';
 import { CrossOut } from './cross-out';
+import { TheaterPlaceFields, useTheaterPlace } from './theater-place';
 import type { TonightsVote, VoteStep } from './tonights-vote';
 import { useFollowing, useTonightsVote } from './use-tonights-vote';
 import { Actions, Heading, useHeadingFocus } from './vote-parts';
@@ -55,10 +58,20 @@ function NameForm({ tonight }: { tonight: TonightsVote }) {
 }
 
 function SetUp({ tonight }: { tonight: TonightsVote }) {
+  const [isAtTheater, setIsAtTheater] = useState(false);
+  const place = useTheaterPlace(isAtTheater, () => tonight.forgetMessage());
+  const homeRef = useRef<HTMLInputElement>(null);
   const [absentIds, setAbsentIds] = useState<string[]>([]);
   const [isOnOnePhone, setIsOnOnePhone] = useState(false);
   const others = tonight.people.filter(({ isYou }) => !isYou);
   const watching = others.filter(({ id }) => !absentIds.includes(id));
+
+  const isSearching = tonight.isBusy && isAtTheater;
+
+  function choosePlace(atTheater: boolean) {
+    setIsAtTheater(atTheater);
+    tonight.forgetMessage();
+  }
 
   if (others.length === 0) {
     return (
@@ -72,7 +85,14 @@ function SetUp({ tonight }: { tonight: TonightsVote }) {
 
   return (
     <>
-      <div className="flex flex-col gap-6 p-4 sm:p-6">
+      {/* A search can take a while, and what it was started with holds for the whole vote. */}
+      <fieldset disabled={isSearching} className="flex min-w-0 flex-col gap-6 p-4 sm:p-6">
+        {tonight.isSearchRefused && isAtTheater ? (
+          <div className="flex flex-wrap gap-2">
+            <Button onClick={place.edit}>Use another ZIP</Button>
+            <Button onClick={() => { choosePlace(false); homeRef.current?.focus(); }}>Watch at home</Button>
+          </div>
+        ) : null}
         <fieldset>
           <legend><h2 className="text-lg font-semibold text-ink">Who’s watching?</h2></legend>
           {tonight.people.filter(({ isYou }) => isYou).map(({ id, name }) => (
@@ -96,6 +116,23 @@ function SetUp({ tonight }: { tonight: TonightsVote }) {
           </p>
         </fieldset>
         <fieldset>
+          <legend className="text-lg font-semibold text-ink">Where are you watching?</legend>
+          {([[false, 'At home'], [true, 'At a theater']] as const).map(([value, label]) => (
+            <label key={label} className={CHOICE}>
+              <input
+                ref={value ? undefined : homeRef}
+                type="radio"
+                name="where"
+                className="size-5 shrink-0 accent-accent"
+                checked={isAtTheater === value}
+                onChange={() => choosePlace(value)}
+              />
+              <span className="font-medium text-ink">{label}</span>
+            </label>
+          ))}
+        </fieldset>
+        {isAtTheater ? <TheaterPlaceFields place={place} /> : null}
+        <fieldset>
           <legend className="text-lg font-semibold text-ink">How do you want to vote?</legend>
           {([[false, 'On our own phones'], [true, 'Pass one phone around']] as const).map(([value, label]) => (
             <label key={label} className={CHOICE}>
@@ -114,15 +151,16 @@ function SetUp({ tonight }: { tonight: TonightsVote }) {
               : 'Each of you votes in MovieCal, in the app or here. You all see the result once everyone has finished.'}
           </p>
         </fieldset>
-      </div>
+      </fieldset>
       <Actions>
         <Button
           variant="primary"
-          disabled={watching.length === 0}
+          disabled={watching.length === 0 || (isAtTheater && place.zip === null)}
           aria-disabled={tonight.isBusy || undefined}
-          onClick={() => void tonight.start(watching, isOnOnePhone)}
+          onClick={() => void tonight.start(watching, isOnOnePhone, isAtTheater ? place.zip : null)}
         >
-          {tonight.isBusy ? 'Starting…' : 'Start'}
+          {isSearching ? 'Finding what’s playing…' : tonight.isBusy ? 'Starting…'
+            : isAtTheater && place.zip ? `Start near ${place.zip}` : 'Start'}
         </Button>
       </Actions>
     </>
@@ -130,7 +168,7 @@ function SetUp({ tonight }: { tonight: TonightsVote }) {
 }
 
 function VoteOnMovie({ ballot: { answers, index, movies }, tonight }: { ballot: Ballot; tonight: TonightsVote }) {
-  const { genres, movie, runtimeMinutes } = movies[index];
+  const { genres, movie, runtimeMinutes, showings } = movies[index];
   const poster = getMoviePosterUrl(movie.posterPath, 'medium');
   const count = `${index + 1} of ${movies.length}`;
   const posterClass = 'aspect-2/3 h-[min(34vh,22rem)] min-h-36 rounded-md border border-line bg-subtle object-cover';
@@ -138,7 +176,10 @@ function VoteOnMovie({ ballot: { answers, index, movies }, tonight }: { ballot: 
   return (
     <>
       <div className="flex flex-col items-center gap-2 p-4 text-center sm:p-6">
-        <p aria-hidden="true" className="text-sm text-muted">{count}</p>
+        <p className="text-sm text-muted">
+          <span aria-hidden="true">{`${count} · `}</span>
+          {describeArea(tonight.area)}
+        </p>
         {poster ? <img src={poster} alt="" className={posterClass} /> : (
           <span aria-hidden="true" className={`${posterClass} flex items-center justify-center text-sm text-muted`}>
             No poster
@@ -151,6 +192,8 @@ function VoteOnMovie({ ballot: { answers, index, movies }, tonight }: { ballot: 
         <p className="text-sm text-muted empty:hidden">
           {[runtimeMinutes ? formatRuntime(runtimeMinutes) : null, genres[0]].filter(Boolean).join(' · ')}
         </p>
+        {showings ? <p className="text-sm text-muted">{describeTimes(showings, tonight.area.date)}</p> : null}
+        <div className="text-xs text-muted empty:hidden"><ShowtimesCredits credits={tonight.credits} /></div>
       </div>
       <Actions>
         {ANSWERS.map(([answer, label]) => {
@@ -206,7 +249,9 @@ type ResultProps = { result: Extract<VoteStep, { kind: 'result' }>['result']; to
 
 /** The result, or people crossing its best movies out, which only this page knows about. */
 function Result({ result, tonight }: ResultProps) {
-  const [crossing, setCrossing] = useState<CrossingOut | null>(null);
+  const [started, setCrossing] = useState<CrossingOut | null>(null);
+  // Movies can leave the vote meanwhile.
+  const crossing = started && keepCrossingOut(started, tonight.movies);
   const ref = useHeadingFocus(crossing ? `${crossing.crossedOut.length} crossed out` : 'result');
 
   return (
@@ -214,6 +259,44 @@ function Result({ result, tonight }: ResultProps) {
       {crossing
         ? <CrossOut crossing={crossing} tonight={tonight} onChange={setCrossing} onClose={() => setCrossing(null)} />
         : <BestMatches result={result} tonight={tonight} onCrossOut={setCrossing} />}
+    </div>
+  );
+}
+
+/** All of a movie's showings that the vote knows of. Opening them looks nothing up. */
+function AllTimes({ offered, tonight }: { offered: OfferedMovie; tonight: TonightsVote }) {
+  const [isOpen, setIsOpen] = useState(false);
+  const id = useId();
+  const { movie: { title }, showings = [] } = offered;
+
+  return (
+    <div className="flex flex-col items-start gap-3 pl-9 text-sm">
+      <Button
+        variant="quiet"
+        // Under the movie's words, next to its poster.
+        className="ml-13.5 sm:ml-16"
+        aria-controls={id}
+        aria-expanded={isOpen}
+        onClick={() => setIsOpen(!isOpen)}
+      >
+        <span>
+          {showings.length === 1 ? 'Time and tickets' : `All ${showings.length} times`}{' '}
+          <span className="sr-only">{`for ${title}`}</span>
+        </span>
+      </Button>
+      <div id={id} hidden={!isOpen} className="pb-2 text-muted">
+        <ul className="flex flex-col gap-5">
+          {toTheaters(showings).map((theater) => (
+            <Theater
+              key={theater.id}
+              date={tonight.area.date ?? ''}
+              heading="h3"
+              movieTitle={title}
+              theater={theater}
+            />
+          ))}
+        </ul>
+      </div>
     </div>
   );
 }
@@ -239,31 +322,47 @@ function BestMatches({ onCrossOut, result, tonight }: ResultProps & {
           </Heading>
         ) : (
           <>
-            <Heading detail="Everyone has answered.">Best for tonight</Heading>
+            <Heading detail={tonight.area.place === 'home' ? 'Everyone has answered.' : describeArea(tonight.area)}>
+              Best for tonight
+            </Heading>
             <fieldset className="divide-y divide-line border-y border-line">
               <legend className="sr-only">Movies that suit everyone, best first</legend>
               {suitable.map((total) => {
                 const offered = tonight.movies.find(({ movie }) => movie.tmdbId === total.tmdbId);
 
+                const next = offered?.showings?.[0];
+
                 return offered ? (
-                  <label key={total.tmdbId} className="flex cursor-pointer items-center gap-4 py-3 text-sm">
-                    <input
-                      type="radio"
-                      name="tonight"
-                      className="size-5 shrink-0 accent-accent"
-                      checked={total.tmdbId === shownId}
-                      onChange={() => setChosenId(total.tmdbId)}
-                    />
-                    <span aria-hidden="true">
-                      <MoviePoster posterPath={offered.movie.posterPath} title={offered.movie.title} />
-                    </span>
-                    <span className="flex min-w-0 flex-col items-start gap-1 [overflow-wrap:anywhere]">
-                      <span className="text-base font-semibold text-ink">{offered.movie.title}</span>{' '}
-                      <span className="text-muted">{describeTotals(total)}</span>{' '}
-                      {offered.place ? <span className="text-muted">{describePlace(offered.place)}</span> : null}{' '}
-                      {total.tmdbId === pickedId ? <Badge tone="accent">Tonight’s pick</Badge> : null}
-                    </span>
-                  </label>
+                  <div key={total.tmdbId}>
+                    <label className="flex cursor-pointer items-center gap-4 py-3 text-sm">
+                      <input
+                        type="radio"
+                        name="tonight"
+                        className="size-5 shrink-0 accent-accent"
+                        checked={total.tmdbId === shownId}
+                        onChange={() => setChosenId(total.tmdbId)}
+                      />
+                      <span aria-hidden="true">
+                        <MoviePoster posterPath={offered.movie.posterPath} title={offered.movie.title} />
+                      </span>
+                      <span className="flex min-w-0 flex-col items-start gap-1 [overflow-wrap:anywhere]">
+                        <span className="text-base font-semibold text-ink">{offered.movie.title}</span>{' '}
+                        <span className="text-muted">{describeTotals(total)}</span>{' '}
+                        {offered.place ? <span className="text-muted">{describePlace(offered.place)}</span> : null}{' '}
+                        {next ? (
+                          <>
+                            <span className="text-muted">
+                              <span aria-hidden="true">{describeShowing(next, tonight.area.date)}</span>
+                              <span className="sr-only">{describeShowing(next, tonight.area.date, true)}</span>
+                            </span>
+                            {' '}
+                          </>
+                        ) : null}
+                        {total.tmdbId === pickedId ? <Badge tone="accent">Tonight’s pick</Badge> : null}
+                      </span>
+                    </label>
+                    {next ? <AllTimes offered={offered} tonight={tonight} /> : null}
+                  </div>
                 ) : null;
               })}
             </fieldset>
@@ -271,6 +370,12 @@ function BestMatches({ onCrossOut, result, tonight }: ResultProps & {
               <p className="text-sm text-muted">
                 {`${others} other ${others === 1 ? 'movie' : 'movies'} didn’t suit everyone.`}
               </p>
+            ) : null}
+            {tonight.area.place === 'theater' ? (
+              <div className="flex flex-col gap-1 text-sm text-muted">
+                <p>{TIMES_CAN_CHANGE}</p>
+                <ShowtimesCredits credits={tonight.credits} />
+              </div>
             ) : null}
           </>
         )}
@@ -296,13 +401,46 @@ function BestMatches({ onCrossOut, result, tonight }: ResultProps & {
             <span className="sr-only">, taking turns on this device until one movie is left</span>
           </Button>
         ) : null}
+        <MoreButton tonight={tonight} isMain={shownId === undefined} />
+      </Actions>
+    </>
+  );
+}
+
+function MoreButton({ isMain = false, tonight }: { isMain?: boolean; tonight: TonightsVote }) {
+  // Fewer than eight may be left to play tonight.
+  const [label, busy] = tonight.area.place === 'home'
+    ? ['Try 8 more', 'Try 8 more'] : ['Try more', 'Finding what’s playing…'];
+
+  return (
+    <Button
+      variant={isMain ? 'primary' : 'secondary'}
+      aria-disabled={tonight.isBusy || undefined}
+      onClick={once(() => void tonight.addMore())}
+    >
+      {tonight.isAddingMore ? busy : label}
+    </Button>
+  );
+}
+
+/** For a vote for a theater that went on until nothing in it plays any more. */
+function RanOut({ tonight }: { tonight: TonightsVote }) {
+  return (
+    <>
+      <div className="px-4 py-12 text-center sm:px-6">
+        <Heading detail="The last showing of every movie in this vote has started. You can start another vote, also for watching at home.">
+          Nothing left tonight
+        </Heading>
+      </div>
+      <Actions>
         <Button
-          variant={shownId === undefined ? 'primary' : 'secondary'}
+          variant="primary"
           aria-disabled={tonight.isBusy || undefined}
-          onClick={once(() => void tonight.addMore())}
+          onClick={once(() => void tonight.startOver())}
         >
-          Try 8 more
+          Start another vote
         </Button>
+        {tonight.onePhone || tonight.vote?.result ? <MoreButton tonight={tonight} /> : null}
       </Actions>
     </>
   );
@@ -363,6 +501,8 @@ function Step({ step, tonight }: { step: VoteStep; tonight: TonightsVote }) {
       return <VoteOnMovie ballot={step.ballot} tonight={tonight} />;
     case 'waiting':
       return <Waiting tonight={tonight} />;
+    case 'ran-out':
+      return <RanOut tonight={tonight} />;
     case 'result':
       return <Result key={tonight.onePhone ? 'this device' : tonight.vote?.id} result={step.result} tonight={tonight} />;
   }
@@ -384,13 +524,19 @@ function keyOf(step: VoteStep): string {
 export function VotePageClient({ accountId, listId }: { accountId: string; listId: string }) {
   const tonight = useTonightsVote(accountId, listId);
   const [endingId, setEndingId] = useState<string | null>(null);
-  const { canStartOver, notice, step } = tonight;
+  const { canStartOver, notice, ranOutText, step } = tonight;
   const key = keyOf(step);
   const stepRef = useHeadingFocus(key);
   // The question is about one vote, so it goes when another vote takes its place.
   const voteId = tonight.onePhone ? 'this device' : tonight.vote?.id ?? null;
   const isStartingOver = voteId !== null && endingId === voteId;
   useFollowing(tonight);
+  const noticeRef = useRef<HTMLDivElement>(null);
+
+  // The button that failed can be a long way down.
+  useEffect(() => {
+    if (notice) noticeRef.current?.scrollIntoView?.({ block: 'nearest' });
+  }, [notice]);
 
   return (
     <div className="mx-auto flex w-full max-w-2xl flex-col gap-6">
@@ -422,8 +568,9 @@ export function VotePageClient({ accountId, listId }: { accountId: string; listI
             : 'This ends the vote for everyone in it and deletes the answers.'}
         </Alert>
       ) : null}
-      <div aria-live="polite" className="empty:-mb-6">
+      <div ref={noticeRef} aria-live="polite" className="flex scroll-mt-4 flex-col gap-4 empty:-mb-6">
         {notice ? <Alert role={undefined}>{notice}</Alert> : null}
+        {ranOutText ? <p className="text-sm text-muted">{ranOutText}</p> : null}
       </div>
       <div ref={stepRef} className="scroll-mt-4">
         <Card flush><Step key={key} step={step} tonight={tonight} /></Card>

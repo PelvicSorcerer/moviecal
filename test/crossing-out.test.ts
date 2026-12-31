@@ -2,7 +2,7 @@
 import { expect, it } from 'vitest';
 
 import {
-  crossOut, isCrossedOut, lastIn, leftIn, personIn, startCrossingOut, undoCrossingOut, type CrossingOut,
+  crossOut, isCrossedOut, keepCrossingOut, lastIn, leftIn, personIn, startCrossingOut, undoCrossingOut, type CrossingOut,
 } from '../src/lib/watchlist-vote/crossing-out';
 
 const NAMES = ['Ana', 'Sam', 'Jo', 'Kim'];
@@ -84,4 +84,15 @@ it('crosses out only a movie that is left, and never the last one', () => {
   expect(crossing.crossedOut).toEqual([8, 7]);
   expect(lastIn(crossing)?.total.tmdbId).toBe(6);
   expect(isCrossedOut(crossing, 6)).toBe(false);
+});
+
+it('leaves out movies that left the vote without skipping anyone’s turn', () => {
+  const crossing = crossOut(start(3, 4, 0)!, 4);
+  const offered = crossing.entries.map((entry) => entry.offered);
+  const keep = (...ids: number[]) => keepCrossingOut(crossing, offered.filter(({ movie }) => ids.includes(movie.tmdbId)));
+  expect(personIn(crossing).id).toBe('Sam');
+  expect([personIn(keep(4, 3, 2)!).id, idsLeft(keep(4, 3, 2)!)]).toEqual(['Sam', [3, 2]]);
+  expect([personIn(keep(3, 2)!).id, keep(3, 2)!.crossedOut]).toEqual(['Sam', []]);
+  expect(lastIn(keep(4, 1)!)?.total.tmdbId).toBe(1);
+  expect(keep(4)).toBeNull();
 });

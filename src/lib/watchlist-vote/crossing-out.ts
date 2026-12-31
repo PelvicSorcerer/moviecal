@@ -59,6 +59,23 @@ export function lastIn(crossing: CrossingOut): CrossingOutEntry | null {
 export const personIn = ({ crossedOut, first, people }: CrossingOut): ListPerson =>
   people[(first + crossedOut.length) % people.length];
 
+/**
+ * Leaves out movies that are no longer in the vote, and it stays the same person's turn.
+ * Null once none is left.
+ */
+export function keepCrossingOut(crossing: CrossingOut, movies: OfferedMovie[]): CrossingOut | null {
+  const isIn = (tmdbId: number) => movies.some(({ movie }) => movie.tmdbId === tmdbId);
+  const crossedOut = crossing.crossedOut.filter(isIn);
+  const next = {
+    ...crossing,
+    crossedOut,
+    entries: crossing.entries.filter(({ total }) => isIn(total.tmdbId)),
+    first: crossing.first + crossing.crossedOut.length - crossedOut.length,
+  };
+
+  return leftIn(next).length > 0 ? next : null;
+}
+
 export function crossOut(crossing: CrossingOut, tmdbId: number): CrossingOut {
   const left = leftIn(crossing);
 

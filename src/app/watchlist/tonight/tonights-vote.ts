@@ -1,24 +1,27 @@
+import { toLocalDate } from '../../../lib/local-date';
+import { describeReset, SHOWTIMES_BUSY } from '../../../lib/showtimes/shared';
 import {
-  addToOnePhone, answerOnOnePhone, isOnePhoneFinished, isOnePhoneOver, namesOf, onePhoneBallot,
-  onePhoneResult, openBallot, previousIn, startOnePhone,
+  addToOnePhone, answerOnOnePhone, isOnePhoneFinished, isOnePhoneOver, keepOnePhonePlaying, keepVotePlaying,
+  namesOf, onePhoneBallot, onePhoneResult, openBallot, previousIn, startOnePhone,
   type Answers, type Ballot, type OnePhoneVote,
 } from '../../../lib/watchlist-vote/ballot';
 import type { VoteErrorCode } from '../../../lib/watchlist-vote/errors';
+import { describeShowing, findNextStart, type VoteArea } from '../../../lib/watchlist-vote/still-playing';
 import type {
-  ListPerson, OfferedMovie, PickView, VoteAnswer, VoteView,
+  ListPerson, OfferedMovie, PickView, ShowtimesCredit, VoteAnswer, VoteView,
 } from '../../../lib/watchlist-vote/types';
 
 type Result = NonNullable<VoteView['result']>;
 
 export type VoteStep =
-  | { kind: 'loading' | 'failed' | 'gone' | 'name' | 'set-up' | 'not-asked' | 'waiting' }
+  | { kind: 'loading' | 'failed' | 'gone' | 'name' | 'set-up' | 'not-asked' | 'waiting' | 'ran-out' }
   | { kind: 'hand-over'; person: ListPerson }
   | { ballot: Ballot; kind: 'movie' }
   | { kind: 'result'; result: Result };
 
 /** An answer that isn't a yes. No `code` when none came, or for something unexpected. */
 class Refusal extends Error {
-  constructor(readonly status: number, readonly code?: VoteErrorCode) {
+  constructor(readonly status: number, readonly code?: VoteErrorCode, readonly resetsAt?: string) {
     super(code);
   }
 
@@ -31,6 +34,11 @@ class Refusal extends Error {
 const OVER = 'That vote is over.';
 const REPLACED = 'That vote is over, and there’s a new one.';
 const SIGNED_OUT = 'Your session expired. Sign in again to continue.';
+/** Theaters couldn't be searched, or nothing plays there. Nothing was started or added. */
+const SEARCH_REFUSALS: readonly unknown[] = [
+  'unknown_zip', 'nothing_playing', 'too_many_lookups', 'showtimes_limit_reached', 'showtimes_busy',
+  'showtimes_unavailable',
+] satisfies VoteErrorCode[];
 const EVERYONE_VOTED = 'Everyone has voted. See the result.';
 const RETRY_MS = 3000;
 
@@ -51,10 +59,13 @@ export class TonightsVote {
   message: string | null = null;
   /** Something other than an answer is being sent. */
   isBusy = false;
+  isAddingMore = false;
   /** The last try to save answers failed. It is tried again until it works. */
   cantSave = false;
 
   private loadState: 'loading' | 'loaded' | 'failed' | 'gone' = 'loading';
+  /** The message, when it is why theaters near a ZIP code gave no movies. */
+  private searchRefusal: string | null = null;
   /** Answers the server doesn't have yet. */
   private unsaved: Answers = {};
   private wentBackTo: number | null = null;
@@ -84,6 +95,7 @@ export class TonightsVote {
     const { onePhone, vote } = this;
 
     if (onePhone) {
+      if (this.hasRunOut) return { kind: 'ran-out' };
       if (isOnePhoneFinished(onePhone)) return { kind: 'result', result: onePhoneResult(onePhone) };
 
       return onePhone.isHandingOver
@@ -95,6 +107,8 @@ export class TonightsVote {
     if (vote && !vote.youAreInIt) return { kind: 'not-asked' };
     if (this.people.some(({ isYou, name }) => isYou && name === null)) return { kind: 'name' };
     if (!vote) return { kind: 'set-up' };
+    // Also with a result, which then says that nothing suits everyone.
+    if (this.hasRunOut) return { kind: 'ran-out' };
     if (vote.result) return { kind: 'result', result: vote.result };
 
     const { ballot } = this;
@@ -112,6 +126,40 @@ export class TonightsVote {
     return (this.onePhone ?? this.vote)?.people ?? [];
   }
 
+  get area(): VoteArea {
+    const { onePhone, vote } = this;
+
+    return onePhone ? { ...onePhone.theater, place: onePhone.theater ? 'theater' : 'home' }
+      : vote ?? { place: 'home' };
+  }
+
+  /** Whoever the showings on screen must be credited to. */
+  get credits(): ShowtimesCredit[] {
+    return (this.onePhone ? this.onePhone.theater : this.vote)?.credits ?? [];
+  }
+
+  /** Every movie of a vote for a theater had its last showing start. */
+  get hasRunOut() {
+    const isAsked = this.onePhone !== null || this.vote?.youAreInIt === true;
+
+    return isAsked && this.area.place === 'theater' && this.movies.length === 0;
+  }
+
+  /** How many movies are missing from the vote on screen, and why. */
+  get ranOutText(): string | null {
+    const count = (this.onePhone ? this.onePhone.theater : this.vote)?.ranOut ?? 0;
+
+    if (count === 0 || this.hasRunOut) return null;
+
+    return count === 1 ? '1 movie left out: its last showing has started.'
+      : `${count} movies left out: their last showings have started.`;
+  }
+
+  /** When something on screen is no longer true. Null at home. */
+  get nextStart(): number | null {
+    return findNextStart(this.movies);
+  }
+
   get canStartOver() {
     return this.onePhone !== null || this.vote?.youAreInIt === true;
   }
@@ -121,14 +169,31 @@ export class TonightsVote {
       ? 'We couldn’t save your last answer. Keep this page open, and we’ll keep trying.' : this.message;
   }
 
+  /** Whether what the person should know is why theaters near a ZIP code gave no movies. */
+  get isSearchRefused() {
+    return this.message !== null && this.message === this.searchRefusal;
+  }
+
   /** What the list's page says about tonight. Null once nobody else is on the list. */
-  get summary(): { detail: string; isOn: boolean; title: string } | null {
+  get summary(): {
+    /** For the time in `next`. */
+    credits: ShowtimesCredit[]; detail: string; isOn: boolean;
+    /** The next showing of the pick, for a theater. */
+    next: string | null; title: string;
+  } | null {
     if (this.loadState === 'gone' || (this.loadState === 'loaded' && this.people.length < 2)) return null;
 
+    const { area, pick } = this;
+    const hasVote = this.vote !== null || this.onePhone !== null;
+    const showing = this.movies.find(({ movie }) => movie.tmdbId === pick?.movie.tmdbId)?.showings?.[0];
+
     return {
+      credits: showing ? this.credits : [],
       detail: this.loadState === 'loading' ? '' : this.detail,
-      isOn: this.pick !== null || this.vote !== null || this.onePhone !== null,
-      title: this.pick ? `Tonight: ${this.pick.movie.title}` : 'Pick for tonight',
+      isOn: pick !== null || hasVote,
+      next: showing ? `Next: ${describeShowing(showing, area.date)}` : null,
+      title: pick ? `Tonight: ${pick.movie.title}` : !hasVote ? 'Pick for tonight'
+        : area.place === 'home' ? 'Pick for tonight at home' : 'Pick for tonight at a theater',
     };
   }
 
@@ -138,6 +203,7 @@ export class TonightsVote {
     const picked = pick && (!picker ? 'Tonight’s pick'
       : picker.isYou ? 'You picked it' : `Picked by ${namesOf([picker])}`);
 
+    if (this.hasRunOut) return picked ?? 'Every movie’s last showing has started';
     if (onePhone) return isOnePhoneFinished(onePhone) ? picked ?? EVERYONE_VOTED : 'You’re voting on this device';
     if (!vote || (vote.result && picked)) return picked ?? 'Vote on what to watch';
     if (!vote.youAreInIt) return `${namesOf(vote.people)} are voting`;
@@ -166,8 +232,12 @@ export class TonightsVote {
 
   /** The person has answered everything, and the server doesn't know that yet. */
   private get needsFinish() {
-    return this.vote?.youAreInIt === true && !this.hasFinished
-      && this.vote.movies.every(({ yourAnswer }) => yourAnswer !== null);
+    const { vote } = this;
+
+    if (!vote?.youAreInIt || this.hasFinished) return false;
+
+    return (vote.place === 'home' || vote.movies.length > 0)
+      && vote.movies.every(({ yourAnswer }) => yourAnswer !== null);
   }
 
   private async ask<T>(method: string, path: string, body?: object): Promise<T> {
@@ -187,7 +257,7 @@ export class TonightsVote {
       throw new Refusal(0);
     }
 
-    if (!response.ok) throw new Refusal(response.status, payload?.code);
+    if (!response.ok) throw new Refusal(response.status, payload?.code, payload?.resetsAt);
 
     return payload as T;
   }
@@ -199,10 +269,26 @@ export class TonightsVote {
     if (this.needsFinish || hasAny(this.unsaved)) void this.save();
   }
 
+  /** Takes movies out of the vote once their last showing has started. */
+  leaveOutStarted() {
+    const { onePhone, vote } = this;
+    const nextOnePhone = onePhone && keepOnePhonePlaying(onePhone, Date.now());
+    const nextVote = vote && keepVotePlaying(vote, Date.now());
+
+    if (nextOnePhone === onePhone && nextVote === vote) return;
+
+    if (nextOnePhone !== onePhone) this.keepOnePhone(nextOnePhone);
+    this.vote = nextVote;
+    this.changed();
+    // The only one still to answer may have been among them.
+    if (this.needsFinish) void this.save();
+  }
+
   /** Reads the vote again. A failed read keeps what is on screen. */
   async read() {
     this.latest += 1;
     const start = this.latest;
+    this.leaveOutStarted();
 
     if (this.onePhone && isOnePhoneOver(this.onePhone, Date.now())) {
       this.keepOnePhone(null);
@@ -256,7 +342,7 @@ export class TonightsVote {
       this.wentBackTo = null;
     }
 
-    this.vote = next;
+    this.vote = next && keepVotePlaying(next, Date.now());
   }
 
   /** Kept for this tab only, because phones reload pages that were out of sight. */
@@ -397,27 +483,33 @@ export class TonightsVote {
     });
   }
 
-  /** `others` are who else is watching. */
-  start(others: ListPerson[], onOnePhone: boolean) {
+  /** `others` are who else is watching. `zip` is for a theater, and null for home. */
+  start(others: ListPerson[], onOnePhone: boolean, zip: string | null = null) {
     const memberIds = others.map(({ id }) => id);
+    const theater = zip === null ? undefined : { date: toLocalDate(new Date()), zip };
 
     return this.change(async () => {
       if (onOnePhone) {
         const people = [...this.people.filter(({ isYou }) => isYou), ...others];
-        this.keepOnePhone(startOnePhone(people, await this.askForOnePhone(memberIds, []), Date.now()));
+        const { credits = [], movies } = await this.askForOnePhone(memberIds, [], theater);
+        this.keepOnePhone(startOnePhone(people, movies, Date.now(), theater && { ...theater, credits }));
 
         return;
       }
 
-      const { started, vote } = await this.ask<{ started: boolean; vote: VoteView }>('POST', '/vote', { memberIds });
+      const { started, vote } = await this.ask<{ started: boolean; vote: VoteView }>(
+        'POST', '/vote', { memberIds, ...(theater && { ...theater, place: 'theater' }) },
+      );
       this.show(vote);
       if (started) this.pick = null;
       else this.message = 'A vote was already open. This is it.';
-    });
+    }, zip ?? undefined);
   }
 
-  private async askForOnePhone(memberIds: string[], offered: number[]) {
-    return (await this.ask<{ movies: OfferedMovie[] }>('POST', '/one-phone-vote', { memberIds, offered })).movies;
+  private askForOnePhone(memberIds: string[], offered: number[], theater?: { date: string; zip: string }) {
+    return this.ask<{ credits?: ShowtimesCredit[]; movies: OfferedMovie[] }>('POST', '/one-phone-vote', {
+      memberIds, offered, ...(theater && { date: theater.date, place: 'theater', zip: theater.zip }),
+    });
   }
 
   addMore() {
@@ -425,20 +517,29 @@ export class TonightsVote {
 
     return this.change(async () => {
       if (onePhone) {
-        this.keepOnePhone(addToOnePhone(onePhone, await this.askForOnePhone(
+        const { theater } = onePhone;
+        const { credits, movies } = await this.askForOnePhone(
           onePhone.people.filter(({ isYou }) => !isYou).map(({ id }) => id),
-          onePhone.movies.map(({ movie }) => movie.tmdbId),
-        )));
+          theater?.offered ?? onePhone.movies.map(({ movie }) => movie.tmdbId),
+          theater,
+        );
+        // Some may have run out while the theaters were searched.
+        this.keepOnePhone(addToOnePhone(this.onePhone ?? onePhone, movies, credits));
       } else if (vote) {
         // Someone else may have asked first, which leaves the same vote to go on with.
         this.show((await this.ask<{ vote: VoteView }>('POST', `/vote/${vote.id}/more`)).vote);
         this.wentBackTo = null;
       }
-    });
+    }, this.area.zip, true);
   }
 
   choose(tmdbId: number) {
+    this.leaveOutStarted();
+
     return this.change(async () => {
+      if (this.area.place === 'theater' && !this.movies.some(({ movie }) => movie.tmdbId === tmdbId)) {
+        throw new Refusal(409, 'movie_ran_out');
+      }
       this.pick = (await this.ask<{ pick: PickView | null }>('PUT', '/pick', { tmdbId })).pick;
     });
   }
@@ -463,33 +564,57 @@ export class TonightsVote {
     });
   }
 
-  private async change(work: () => Promise<void>) {
+  /** The person is doing something about it. */
+  forgetMessage() {
+    this.message = null;
+    this.changed();
+  }
+
+  /** `zip` is for searching theaters, and `isMore` for adding to a vote. */
+  private async change(work: () => Promise<void>, zip?: string, isMore = false) {
     if (this.isBusy) return;
 
     this.isBusy = true;
-    this.message = null;
+    this.isAddingMore = isMore;
     this.latest += 1;
-    this.changed();
+    this.forgetMessage();
 
     try {
       await work();
       this.latest += 1;
     } catch (error) {
-      const { code, isFinal, status } = error as Refusal;
+      const refusal = error as Refusal;
       this.latest += 1;
-      if (isFinal && code !== 'no_movies') await this.read();
-      this.message = status === 401 ? SIGNED_OUT : this.explain(code);
+      const isSearch = SEARCH_REFUSALS.includes(refusal.code);
+      if (refusal.isFinal && refusal.code !== 'no_movies' && !isSearch) await this.read();
+      this.message = refusal.status === 401 ? SIGNED_OUT : this.explain(refusal, isMore, zip);
+      this.searchRefusal = isSearch ? this.message : null;
     }
 
     this.isBusy = false;
+    this.isAddingMore = false;
     this.changed();
   }
 
-  private explain(code?: VoteErrorCode): string {
+  private explain({ code, resetsAt }: Refusal, isMore: boolean, zip?: string): string {
     switch (code) {
       case 'no_movies':
-        return this.movies.length > 0 ? 'There are no more movies on this list to vote on.'
-          : 'There’s nothing here to vote on yet. A movie counts once it has left theaters, if nobody who’s watching has seen it.';
+        return isMore ? 'There are no more movies on this list to vote on.'
+          : `There’s nothing here to vote on yet. A movie counts ${zip ? '' : 'once it can be watched at home, '}if nobody who’s watching has seen it.`;
+      case 'unknown_zip':
+        return `We don’t know ZIP code ${zip}. Check it, or try another one nearby.`;
+      case 'nothing_playing':
+        return `Nothing ${isMore ? 'else ' : ''}on this list plays tonight near ${zip}.`;
+      case 'too_many_lookups':
+        return `You’ve searched theaters five times today, which is the most for one day. You can search again ${resetsAt ? describeReset(resetsAt) : 'tomorrow'}.`;
+      case 'showtimes_limit_reached':
+        return `This week’s showtimes searches are used up. They start again ${resetsAt ? describeReset(resetsAt) : 'on Monday'}.`;
+      case 'showtimes_busy':
+        return SHOWTIMES_BUSY;
+      case 'showtimes_unavailable':
+        return 'Showtimes can’t be checked right now. Try again later.';
+      case 'movie_ran_out':
+        return 'That movie’s last showing has started. Choose another one.';
       case 'member_not_found':
         return 'Someone has left this list. Check who’s watching, then try again.';
       case 'movie_not_found':

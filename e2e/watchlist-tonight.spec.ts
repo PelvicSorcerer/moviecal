@@ -2,6 +2,7 @@ import type { BrowserContext, Page } from '@playwright/test';
 
 import {
   E2E_COLLABORATOR_USER,
+  E2E_HOME_ZIP_COOKIE,
   E2E_USER,
   E2E_USER_COOKIE,
   E2E_VOTES_COOKIE,
@@ -214,6 +215,113 @@ for (const viewport of [{ width: 1280, height: 900 }, { width: 375, height: 667 
     await expect(page.getByRole('radio', { name: /^Bravo/ })).toBeChecked();
     await expect(page.getByRole('button', { name: 'Tonight’s pick' })).toBeVisible();
     expect(sent).toEqual(['one-phone-vote', 'pick']);
+  });
+}
+
+for (const viewport of [{ width: 1280, height: 900 }, { width: 375, height: 667 }]) {
+  test(`two people vote for a theater, and movies run out, at ${viewport.width} wide`, async ({
+    baseURL, context, page, seedAuthenticatedSession,
+  }) => {
+    await page.setViewportSize(viewport);
+    await seedAuthenticatedSession(session);
+    await seed(context, baseURL!, state(['Ana', 'Ben']));
+    await context.addCookies([{ name: E2E_HOME_ZIP_COOKIE, url: baseURL!, value: '72712' }]);
+    const addresses: string[] = [];
+    page.on('request', (request) => addresses.push(request.url()));
+    /** Goes on with the same vote as someone else, or as time goes by. */
+    const change = async (edit: (votes: E2EVotesState) => void) => {
+      const cookie = (await context.cookies()).find(({ name }) => name === E2E_VOTES_COOKIE)!;
+      const votes = JSON.parse(decodeURIComponent(cookie.value)) as E2EVotesState;
+      edit(votes);
+      await context.addCookies([{ ...cookie, value: encodeURIComponent(JSON.stringify(votes)) }]);
+    };
+
+    await page.goto(`${LIST_PATH}/tonight`);
+    await expect(page.getByRole('radio', { name: 'At home' })).toBeChecked();
+    // By keyboard.
+    await page.getByRole('radio', { name: 'At home' }).focus();
+    await page.keyboard.press('ArrowDown');
+    await expect(page.getByRole('button', { name: 'Start near 72712' })).toBeEnabled();
+    await expect(page.getByText('72712 Your home ZIP')).toBeVisible();
+    expect(await fitsTheScreen(page)).toBe(true);
+
+    // Nothing plays near this one.
+    await press(page, 'Use another ZIP');
+    await page.getByLabel('ZIP code').fill('00001');
+    await press(page, 'Start near 00001');
+    await expect(page.getByText('Nothing on this list plays tonight near 00001.')).toBeInViewport();
+    await page.getByRole('button', { name: 'Use another ZIP' }).click();
+    await expect(page.getByLabel('ZIP code')).toBeFocused();
+    await expect(page.getByText(/^Nothing on this list/)).toHaveCount(0);
+    await page.getByLabel('ZIP code').fill('72712');
+    await press(page, 'Start near 72712');
+
+    await expect(page.getByText('At a theater near 72712')).toBeVisible();
+    await expect(page.getByText('Tonight 7:00 PM, 9:45 PM')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Not tonight' })).toBeInViewport({ ratio: 1 });
+    expect(await fitsTheScreen(page)).toBe(true);
+    await answer(page, ['Yes, tonight', 'Yes, tonight']);
+    await pressAndSave(page, 'I’d be fine with it', 'finish');
+    await expect(heading(page, 'Waiting for Ben')).toBeVisible();
+
+    await change(({ vote }) => {
+      vote!.people[1] = { answers: { 1: 'yes', 2: 'yes', 3: 'yes' }, finished: true, id: BEN };
+      vote!.ranOutMovieIds = [1];
+    });
+    await page.reload();
+    await expect(heading(page, 'Best for tonight')).toBeVisible();
+    await expect(page.getByRole('radio')).toHaveCount(2);
+    await expect(page.getByText('1 movie left out: its last showing has started.')).toBeVisible();
+    await expect(page.getByRole('radio', { name: 'Bravo You both said yes 7:00 PM at Malco Test Cinema Grill, 4 miles away' }))
+      .toBeChecked();
+    await page.getByRole('button', { name: 'All 2 times for Bravo' }).click();
+    await expect(page.getByRole('heading', { name: 'Malco Test Cinema Grill' })).toBeVisible();
+    await expect(page.getByRole('link', { name: /9:45 PM/ })).toHaveAttribute('href', 'https://go.api-cinema.com/c/test');
+    expect(await fitsTheScreen(page)).toBe(true);
+
+    await change(({ vote }) => { vote!.ranOutMovieIds = [1, 2, 3]; });
+    await page.reload();
+    await expect(heading(page, 'Nothing left tonight')).toBeVisible();
+    await page.getByRole('link', { name: 'Back to the list' }).click();
+    await expect(page.getByRole('link', { name: /Pick for tonight at a theater Every movie’s last showing has started/ }))
+      .toBeVisible();
+    expect(addresses.filter((address) => address.includes('72712'))).toEqual([]);
+  });
+
+  test(`two people pass one phone around for a theater until nothing plays at ${viewport.width} wide`, async ({
+    baseURL, context, page, seedAuthenticatedSession,
+  }) => {
+    await page.setViewportSize(viewport);
+    await page.clock.install();
+    await seedAuthenticatedSession(session);
+    await seed(context, baseURL!, state(['Ana', 'Ben']));
+    const sent: string[] = [];
+    page.on('request', (request) => {
+      if (request.method() !== 'GET') sent.push(new URL(request.url()).pathname.split('/').at(-1)!);
+    });
+
+    await page.goto(`${LIST_PATH}/tonight`);
+    await page.getByRole('radio', { name: 'Pass one phone around' }).check();
+    await page.getByRole('radio', { name: 'At a theater' }).check();
+    await expect(page.getByText('Enter a ZIP code to find theaters.')).toBeVisible();
+    await expect(page.getByRole('button', { exact: true, name: 'Start' })).toBeDisabled();
+    await page.getByRole('button', { name: 'Use my current location' }).click();
+    await expect(page.getByRole('main').getByRole('alert')).toContainText('didn’t share your location');
+    await expect(page.getByLabel('ZIP code')).toBeFocused();
+    await page.getByLabel('ZIP code').fill('72712');
+    await press(page, 'Start near 72712');
+    for (const name of ['Ana', 'Ben']) {
+      await press(page, `I’m ${name}`);
+      await answer(page, ['Yes, tonight', 'Yes, tonight', 'Yes, tonight']);
+    }
+    await expect(page.getByRole('radio')).toHaveCount(3);
+    await page.getByRole('button', { name: /^Cross them out/ }).click();
+    await expect(heading(page, /cross one out/)).toBeVisible();
+    // The last showings start, with nothing asked of the server.
+    await page.clock.fastForward('48:00:00');
+    await expect(heading(page, 'Nothing left tonight')).toBeVisible();
+    await expect(page.getByRole('button', { name: /^Cross/ })).toHaveCount(0);
+    expect(sent).toEqual(['one-phone-vote']);
   });
 }
 
