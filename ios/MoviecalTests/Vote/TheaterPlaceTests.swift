@@ -46,6 +46,22 @@ final class TheaterPlaceTests: XCTestCase {
         XCTAssertEqual(place.zip, "72712")
     }
 
+    func testAZipThatIsKnownStaysOnScreenWhileItIsReadAgain() async {
+        let place = Self.makePlace(home: "72712")
+        await place.begin()
+        var isDone = false
+        let again = Task {
+            await place.begin()
+            isDone = true
+        }
+        while !isDone {
+            XCTAssertFalse(place.isLoading)
+            XCTAssertEqual(place.zip, "72712")
+            await Task.yield()
+        }
+        await again.value
+    }
+
     func testWithoutAHomeZipOneHasToBeTyped() async {
         for isOffline in [false, true] {
             let place = Self.makePlace(home: nil, isOffline: isOffline)

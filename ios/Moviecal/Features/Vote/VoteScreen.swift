@@ -37,6 +37,7 @@ struct VoteScreen: View {
             }
             .onAppear { tonight.appeared() }
             .onDisappear { tonight.disappeared() }
+            .leavesOutStartedMovies(of: tonight)
             .task(id: Visit(isActive: scenePhase == .active, arrivals: navigator?.arrivals)) {
                 if scenePhase == .active { await tonight.load() }
             }
@@ -79,16 +80,15 @@ struct VoteContentView: View {
             case .waiting: VoteWaitingView(tonight: tonight)
             // Another vote's result starts again, without what was crossed out in the last.
             case .result(let result): VoteResultView(tonight: tonight, result: result).id(tonight.vote?.id)
-            case .ranOut:
-                ContentUnavailableView(
-                    "Nothing Left Tonight", systemImage: "popcorn",
-                    description: Text("The last showing of every movie in this vote has started. Start over to vote again.")
-                )
+            case .ranOut: VoteRanOutView(tonight: tonight)
             }
         }
         .disabled(tonight.isBusy)
         .onChange(of: notice) { _, notice in
             if let notice { AccessibilityNotification.Announcement(notice).post() }
+        }
+        .onChange(of: tonight.ranOutText) { _, text in
+            if let text { AccessibilityNotification.Announcement(text).post() }
         }
     }
 
@@ -111,19 +111,26 @@ struct VotePage<Content: View, Actions: View>: View {
     @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
-        List {
-            if let notice = tonight.notice {
-                Section {
-                    Label(notice, systemImage: "exclamationmark.circle")
-                        .accessibilityIdentifier("vote.notice")
+        ScrollViewReader { scroll in
+            List {
+                if let notice = tonight.notice {
+                    Section {
+                        Label(notice, systemImage: "exclamationmark.circle")
+                            .accessibilityIdentifier("vote.notice")
+                            .id("notice")
+                    }
+                }
+                content
+                if typeSize.isAccessibilitySize {
+                    Section { buttons }
+                        .listRowBackground(Color.clear)
+                        .listRowSeparator(.hidden)
+                        .listRowInsets(EdgeInsets(top: 6, leading: 0, bottom: 6, trailing: 0))
                 }
             }
-            content
-            if typeSize.isAccessibilitySize {
-                Section { buttons }
-                    .listRowBackground(Color.clear)
-                    .listRowSeparator(.hidden)
-                    .listRowInsets(EdgeInsets(top: 6, leading: 0, bottom: 6, trailing: 0))
+            // The button that failed can be a long way down.
+            .onChange(of: tonight.notice) { _, notice in
+                if notice != nil { withAnimation { scroll.scrollTo("notice", anchor: .top) } }
             }
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
@@ -147,12 +154,14 @@ struct VoteButton: View {
     let title: String
     var isMain = false
     var isOn = false
+    var isWorking = false
     let action: () -> Void
 
     var body: some View {
         let button = Button(action: action) {
             HStack {
                 if isOn { Image(systemName: "checkmark").accessibilityHidden(true) }
+                if isWorking { ProgressView().accessibilityHidden(true) }
                 Text(title)
             }
             .frame(maxWidth: .infinity)
@@ -208,11 +217,20 @@ private struct VoteNameView: View {
     }
 }
 
-private struct VoteSetUpView: View {
+struct VoteSetUpView: View {
     let tonight: TonightsVote
 
     @State private var absent: Set<VotePerson.ID> = []
     @State private var isOnOnePhone = false
+    @State private var isAtTheater: Bool
+    @State private var place: TheaterPlace
+
+    /// The last two are for tests.
+    init(tonight: TonightsVote, isAtTheater: Bool = false, place: TheaterPlace? = nil) {
+        self.tonight = tonight
+        _isAtTheater = State(initialValue: isAtTheater)
+        _place = State(initialValue: place ?? TheaterPlace(apiClient: tonight.apiClient))
+    }
 
     private var others: [VotePerson] { tonight.people.filter { !$0.isYou } }
     private var watching: [VotePerson] { others.filter { !absent.contains($0.id) } }
@@ -225,6 +243,18 @@ private struct VoteSetUpView: View {
             )
         } else {
             VotePage(tonight: tonight) {
+                if tonight.isNothingPlaying, tonight.message != nil, isAtTheater {
+                    Section {
+                        Button("Use Another ZIP") {
+                            tonight.forgetMessage()
+                            place.edit()
+                        }
+                        Button("Watch at Home") {
+                            tonight.forgetMessage()
+                            isAtTheater = false
+                        }
+                    }
+                }
                 Section {
                     ForEach(tonight.people.filter(\.isYou)) { Text("\($0.name ?? "You") (You)") }
                     ForEach(others) { person in
@@ -236,6 +266,15 @@ private struct VoteSetUpView: View {
                 } footer: {
                     if watching.isEmpty { Text("Choose at least one other person.") }
                 }
+                Section("Where are you watching?") {
+                    Picker("Where you’re watching", selection: $isAtTheater) {
+                        Text("At home").tag(false)
+                        Text("At a theater").tag(true)
+                    }
+                    .pickerStyle(.inline)
+                    .labelsHidden()
+                }
+                if isAtTheater { TheaterPlaceSection(place: place) }
                 Section {
                     Picker("How to vote", selection: $isOnOnePhone) {
                         Text("On our own phones").tag(false)
@@ -251,13 +290,24 @@ private struct VoteSetUpView: View {
                         : "Each of you votes in MovieCal. You all see the result once everyone has finished.")
                 }
             } actions: {
-                VoteButton(title: "Start", isMain: true) {
-                    Task { await tonight.start(with: watching, onOnePhone: isOnOnePhone) }
+                let zip = isAtTheater ? place.zip : nil
+                VoteButton(title: startTitle, isMain: true, isWorking: tonight.isBusy && isAtTheater) {
+                    Task { await tonight.start(with: watching, onOnePhone: isOnOnePhone, near: zip) }
                 }
-                .disabled(watching.isEmpty)
+                .disabled(watching.isEmpty || (isAtTheater && zip == nil))
                 .accessibilityIdentifier("vote.start")
             }
+            // Read again each time, because it can change on the website.
+            .task(id: isAtTheater) {
+                if isAtTheater { await place.begin() }
+            }
         }
+    }
+
+    private var startTitle: String {
+        guard isAtTheater else { return "Start" }
+        if tonight.isBusy { return "Finding What’s Playing…" }
+        return place.zip.map { "Start near \($0)" } ?? "Start"
     }
 
     private func isWatching(_ person: VotePerson) -> Binding<Bool> {
@@ -305,7 +355,7 @@ private struct VoteMovieView: View {
             let offered = ballot.movies[index]
             VotePage(tonight: tonight) {
                 VStack(spacing: 8) {
-                    Text("\(index + 1) of \(ballot.movies.count)")
+                    Text(verbatim: "\(index + 1) of \(ballot.movies.count) · \(tonight.area.text)")
                         .foregroundStyle(.secondary)
                     AsyncImage(url: offered.movie.largePosterURL) { phase in
                         if let image = phase.image {
@@ -331,11 +381,15 @@ private struct VoteMovieView: View {
                             .foregroundStyle(.secondary)
                             .accessibilityLabel(facts(offered, .wide))
                     }
+                    if let times = offered.timesText(on: tonight.area.day) {
+                        Text(verbatim: times).foregroundStyle(.secondary)
+                    }
                 }
                 .multilineTextAlignment(.center)
                 .frame(maxWidth: .infinity)
                 .listRowBackground(Color.clear)
                 .listRowInsets(EdgeInsets())
+                VoteCredits(tonight: tonight)
             } actions: {
                 ForEach(VoteAnswer.allCases, id: \.self) { answer in
                     VoteButton(title: answer.label, isMain: answer == .yes, isOn: ballot.answers[offered.id] == answer) {
@@ -420,6 +474,9 @@ private struct VoteResultView: View {
     @State private var tapped: Int?
     /// Only while people cross movies out here.
     @State private var crossing: CrossingOut?
+    @State private var timesShown: VoteTimes?
+
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     private var pickedId: Int? { tonight.pick?.movie.tmdbId }
 
@@ -429,15 +486,22 @@ private struct VoteResultView: View {
     }
 
     var body: some View {
-        if let crossing {
-            VoteCrossingOutView(tonight: tonight, crossing: crossing) { self.crossing = $0 } onClose: {
-                self.crossing = nil
-                // The result shows the pick, if there is one now.
-                tapped = nil
+        Group {
+            if let crossing {
+                VoteCrossingOutView(tonight: tonight, crossing: crossing) { self.crossing = $0 } onClose: {
+                    self.crossing = nil
+                    // The result shows the pick, if there is one now.
+                    tapped = nil
+                }
+            } else {
+                page
             }
-        } else {
-            page
         }
+        .onChange(of: tonight.movies.map(\.id)) {
+            crossing?.keep(only: tonight.movies)
+            if crossing?.left.isEmpty == true { crossing = nil }
+        }
+        .sheet(item: $timesShown) { VoteTimesView(tonight: tonight, movie: $0) }
     }
 
     private var page: some View {
@@ -449,17 +513,27 @@ private struct VoteResultView: View {
                 )
                 .padding(.top, 60)
             } else {
-                VoteHeading(title: "Best for Tonight", detail: "Everyone has answered.")
+                VoteHeading(
+                    title: "Best for Tonight",
+                    detail: tonight.area == .home ? "Everyone has answered." : tonight.area.text
+                )
                 Section {
                     ForEach(result.suitable, id: \.tmdbId) { total in
-                        if let offered = tonight.movies.first(where: { $0.id == total.tmdbId }) { row(offered, total) }
+                        if let offered = tonight.movies.first(where: { $0.id == total.tmdbId }) {
+                            row(offered, total)
+                            if let showings = offered.showings { timesButton(offered, count: showings.count) }
+                        }
                     }
                 } footer: {
                     let others = result.movies.count - result.suitable.count
-                    if others > 0 {
-                        Text("\(others) other \(others == 1 ? "movie" : "movies") didn’t suit everyone.")
+                    VStack(alignment: .leading, spacing: 4) {
+                        if others > 0 {
+                            Text("\(others) other \(others == 1 ? "movie" : "movies") didn’t suit everyone.")
+                        }
+                        if let text = tonight.ranOutText { Text(text) }
                     }
                 }
+                VoteCredits(tonight: tonight)
             }
             VoteNotificationsOffer(tonight: tonight)
         } actions: {
@@ -477,9 +551,20 @@ private struct VoteResultView: View {
                     .accessibilityHint("Take turns on this phone until one movie is left")
                     .accessibilityIdentifier("vote.cross-out")
             }
-            VoteButton(title: "Try 8 More", isMain: chosen == nil) { Task { await tonight.addMore() } }
-                .accessibilityIdentifier("vote.more")
+            VoteMoreButton(tonight: tonight, isMain: chosen == nil)
         }
+    }
+
+    /// A row of its own, so that it can be tapped apart from choosing the movie.
+    private func timesButton(_ offered: OfferedMovie, count: Int) -> some View {
+        Button(count == 1 ? "Time and Tickets" : "All \(count) Times") {
+            timesShown = VoteTimes(id: offered.id, title: offered.movie.title)
+        }
+        .font(.subheadline.weight(.semibold))
+        .accessibilityHint(offered.movie.title)
+        .accessibilityIdentifier("vote.times-\(offered.id)")
+        // Under the movie's words, next to its poster.
+        .padding(.leading, typeSize.isAccessibilitySize ? 0 : 74)
     }
 
     private func row(_ offered: OfferedMovie, _ total: VoteResult.Total) -> some View {
@@ -488,6 +573,12 @@ private struct VoteResultView: View {
             MovieRow(movie: offered.movie, date: Text(verbatim: total.text)) {
                 if let place = offered.place {
                     Text(verbatim: place.text).font(.subheadline).foregroundStyle(.secondary)
+                }
+                if let next = offered.showings?.first {
+                    Text(verbatim: next.text(on: tonight.area.day))
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                        .accessibilityLabel(next.text(on: tonight.area.day, inWords: true))
                 }
                 if total.tmdbId == pickedId {
                     // Not a label, which a list would indent and start its line at.
@@ -509,5 +600,6 @@ private struct VoteResultView: View {
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(isChosen ? [.isButton, .isSelected] : .isButton)
         .accessibilityIdentifier("vote.result-\(total.tmdbId)")
+        .listRowSeparator(offered.showings == nil ? .automatic : .hidden, edges: .bottom)
     }
 }

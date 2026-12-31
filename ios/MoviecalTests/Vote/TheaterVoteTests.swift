@@ -134,10 +134,13 @@ final class TheaterVoteTests: XCTestCase {
         guard case .result(let before) = tonight.step else { return XCTFail("No result") }
         XCTAssertEqual(before.suitable.map(\.tmdbId), [2, 0])
         await tonight.choose(2)
+        XCTAssertEqual(tonight.banner?.detail, "You picked it\nNext: 7:30 PM · Grand Cinema, 4 mi")
+        XCTAssertEqual(tonight.banner?.credits, ["API Cinéma"])
 
         pass(minutes: 30, in: tonight)
         guard case .result(let after) = tonight.step else { return XCTFail("No result") }
         XCTAssertEqual(after.suitable.map(\.tmdbId), [0])
+        XCTAssertEqual(tonight.banner?.detail, "You picked it")
 
         let sent = server.changes
         await tonight.choose(2)
@@ -154,6 +157,7 @@ final class TheaterVoteTests: XCTestCase {
         XCTAssertEqual(tonight.vote?.result?.nothingSuitsEveryone, true)
         XCTAssertEqual(tonight.step, .ranOut)
         XCTAssertTrue(tonight.isFollowing)
+        XCTAssertEqual(tonight.banner?.detail, "Every movie’s last showing has started")
     }
 
     func testCrossingOutGoesOnWithoutIt() async throws {
@@ -204,8 +208,10 @@ final class TheaterVoteTests: XCTestCase {
 
     // MARK: - Words
 
-    func testSomeoneNotAskedKnowsOnlyThatItIsAtATheater() async {
+    func testWhatTheListSaysAndWhatSomeoneNotAskedSees() async {
         let tonight = await opened()
+        XCTAssertEqual(tonight.banner?.title, "Pick for Tonight at a Theater")
+
         server.people.append(("jo", "Jo"))
         server.open(["sam", "jo"])
         await tonight.load()
@@ -216,7 +222,7 @@ final class TheaterVoteTests: XCTestCase {
         server.theaterZip = nil
         server.open()
         await tonight.load()
-        XCTAssertEqual(tonight.area, .home)
+        XCTAssertEqual(tonight.banner?.title, "Pick for Tonight at Home")
     }
 
     func testTimesAreGroupedByTheaterNearestFirst() async throws {

@@ -115,6 +115,9 @@ struct Vote: Decodable, Equatable, Identifiable {
         result = result?.only(movies)
     }
 
+    /// Every movie had its last showing start. Someone who wasn't asked can't tell.
+    var hasRunOut: Bool { youAreInIt && area != .home && movies.isEmpty }
+
     var hasFinished: Bool { people.contains { $0.isYou && $0.hasFinished } }
     var unfinished: [VotePerson] { people.filter { !$0.hasFinished } }
 }
