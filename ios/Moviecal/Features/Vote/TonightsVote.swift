@@ -78,6 +78,9 @@ final class TonightsVote {
     /// The last try to save answers failed. It is tried again until it works.
     private(set) var cantSave = false
 
+    /// Where Siri was asked to pick a movie for. The page that sets a vote up takes it and clears it.
+    var placeAsked: PlaceToWatch?
+
     /// How many screens show it. A page that replaces another can appear first.
     @ObservationIgnored private var screens = 0
     var isOnScreen: Bool { screens > 0 }
@@ -268,6 +271,8 @@ final class TonightsVote {
         }
         vote = new
         vote?.leaveOutStarted(at: now())
+        // Someone was faster. It isn't for the vote after that one.
+        if let vote, !vote.hasRunOut { placeAsked = nil }
     }
 
     // MARK: - Answering
