@@ -400,3 +400,21 @@ it('says on the list when the pick plays next, and who the time is from', async 
   await pass(30 * MINUTE);
   expect(screen.getByRole('link').textContent).not.toContain('Next');
 });
+
+it('leaves out what ran out in a vote for a theater that someone else started', async () => {
+  [30, 60, 90].forEach((minutes, index) => server.world.playing.set(601 + index, [minutes]));
+  await asBen('POST', 'vote', {
+    date: new Date().toISOString().slice(0, 10), memberIds: [server.world.idOf('ana')], place: 'theater', zip: '72712',
+  });
+  await benFinishes('yes');
+  await open();
+  await press('Yes, tonight', 'Yes, tonight', 'Yes, tonight');
+  expect(screen.getAllByRole('radio')).toHaveLength(3);
+  await press(CROSS);
+  await pass(60 * 60_000);
+  expect(heading().textContent).toBe('Movie 3 is the one left');
+  await pass(30 * 60_000);
+  expect(heading().textContent).toBe('Nothing left tonight');
+  await press('Start another vote');
+  expect(heading().textContent).toBe('Who’s watching?');
+});
