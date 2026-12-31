@@ -143,6 +143,17 @@ describe('showtimes on a list', () => {
     expect(screen.getByRole('link', { name: /API Cinéma/ })).toBeTruthy();
   });
 
+  it('never says there are no showtimes when the search can’t tell', async () => {
+    window.localStorage.setItem('moviecal:showtimes-zip', '72712');
+    const [farther] = findE2EShowtimes({ date: TODAY, zip: '72712' }).sources;
+    respond({ sources: [{ ...farther, isUncertain: true }] });
+    renderList();
+    press('Showtimes');
+
+    expect(await screen.findByText(/We couldn’t check every theater near 72712, .* This is the nearest theater/)).toBeTruthy();
+    expect(screen.queryByText(/No showtimes found/)).toBeNull();
+  });
+
   it('leaves the farther theater out when another source has one nearby', async () => {
     window.localStorage.setItem('moviecal:showtimes-zip', '66062');
     respond({ sources: [found.sources[0], ...findE2EShowtimes({ date: TODAY, zip: '72712' }).sources] });

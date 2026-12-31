@@ -24,6 +24,7 @@ vi.mock('../src/lib/supabase/server', () => ({
   createServerSupabaseClient: vi.fn(),
   createServerSupabaseServiceRoleClient: vi.fn(),
 }));
+vi.mock('../src/lib/supabase/theater-checks', () => ({ readTheaterCheck: async () => null }));
 vi.mock('../src/lib/supabase/friends', () => ({
   createSupabaseFriendsRepository: mocks.createSupabaseFriendsRepository,
 }));
@@ -277,6 +278,7 @@ describe('v1 movie plan routes', () => {
     // The same question as the picker's, so its cached answer is used, and asked once.
     expect(mocks.findAmcShowtimes.mock.calls).toEqual([[{
       ...search, movie: { imdbId: undefined, releaseDate: '2027-01-01', title: 'The Matrix', tmdbId: 603 },
+      titleLacksId: false,
     }]]);
   });
 

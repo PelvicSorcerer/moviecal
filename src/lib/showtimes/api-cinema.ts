@@ -34,6 +34,12 @@ const CINEMAS_PAGE_SIZE = 200;
 const MAX_CINEMAS_PAGES = 6;
 /** An area that takes more is not checked. */
 const MAX_CHECK_PAGES = 10;
+/** A movie can have a row for each way theaters write its title. */
+const MAX_ROWS_WITHOUT_ID = 3;
+/** How long before or after its release a title is taken to be the new movie's. */
+const NEW_MOVIE_DAYS = 90;
+/** Theaters often round, or count in some of the trailers. */
+const RUNTIME_MARGIN_MINUTES = 15;
 /** Theaters are read again every one to three days, so asking more often gains nothing. */
 const CACHE_SECONDS = 12 * 60 * 60;
 
@@ -408,7 +414,7 @@ function countShowings({ data, total }: CinemaPage): number {
 async function requestShowings(
   { date, movie, zip }: ShowtimesQuery,
   center: Coordinates,
-): Promise<{ showtimes: JsonRecord[]; isPartial: boolean }> {
+): Promise<{ area: Record<string, string>; showtimes: JsonRecord[]; isPartial: boolean }> {
   const query = { date, tmdb_id: String(movie.tmdbId) };
   let params: Record<string, string> = { ...query, zip_code: zip.slice(0, 2) };
   let maxPages = MAX_AREA_PAGES;
@@ -431,7 +437,62 @@ async function requestShowings(
     Array.from({ length: Math.max(pageCount - 1, 0) }, (_, index) => requestPage(params, index + 1)),
   );
 
-  return { showtimes: [first, ...rest].flatMap(({ data }) => data), isPartial: isTooWide };
+  const area = { ...params };
+  delete area.tmdb_id;
+
+  return { area, showtimes: [first, ...rest].flatMap(({ data }) => data), isPartial: isTooWide };
+}
+
+/**
+ * The source's own ids for this movie where it has no TMDb id yet. `isUncertain` means
+ * that another movie could have the title, so nothing is taken from it. A title counts
+ * only for a new movie that also plays under its TMDb id, with no other movie of that
+ * title playing, and when the year and length the theater gives don't speak against it.
+ */
+async function findRowsWithoutId(
+  { date, movie }: ShowtimesQuery,
+): Promise<{ ids: string[]; isUncertain: boolean }> {
+  const { data, total } = await request('/v1/movies', {
+    limit: String(MOVIES_PAGE_SIZE), offset: '0', playing: 'true', q: movie.title,
+  }, { next: { revalidate: CACHE_SECONDS } });
+  const title = simplifyTitle(movie.title);
+  const sameTitle = data.filter((row) => readUnmatchedTitles(row).includes(title));
+  const identified = sameTitle.filter(({ tmdbId }) => Number.isSafeInteger(tmdbId));
+  const releaseYear = Number(movie.releaseDate?.slice(0, 4));
+  const candidates = sameTitle.filter(({ durationMin, tmdbId, year }) =>
+    !Number.isSafeInteger(tmdbId)
+    && !(typeof year === 'number' && releaseYear && Math.abs(year - releaseYear) > 1)
+    && !(typeof durationMin === 'number' && durationMin > 0 && movie.runtime
+      && Math.abs(durationMin - movie.runtime) > RUNTIME_MARGIN_MINUTES));
+  const daysFromRelease = Math.abs(Date.parse(date) - Date.parse(movie.releaseDate ?? '')) / 86_400_000;
+  const ids = candidates.flatMap(({ id }) => asText(id) ?? []);
+  const isListComplete = data.length >= (total ?? data.length);
+
+  if (ids.length === 0) return { ids, isUncertain: !isListComplete };
+
+  const isThisMovie = isListComplete
+    && ids.length <= MAX_ROWS_WITHOUT_ID
+    && daysFromRelease <= NEW_MOVIE_DAYS
+    && identified.length > 0
+    && identified.every(({ tmdbId }) => tmdbId === movie.tmdbId);
+
+  return isThisMovie ? { ids, isUncertain: false } : { ids: [], isUncertain: true };
+}
+
+/** The movie's showings at theaters that list it without a TMDb id, in the area already searched. */
+async function requestShowingsWithoutId(
+  query: ShowtimesQuery,
+  area: Record<string, string>,
+): Promise<{ showtimes: JsonRecord[]; isUncertain: boolean }> {
+  const { ids, isUncertain } = await findRowsWithoutId(query);
+  const pages = await Promise.all(ids.map((id) => requestPage({ ...area, movie_id: id }, 0)));
+
+  return {
+    // Should the source ever answer with other movies too, they must not count.
+    showtimes: pages.flatMap(({ data }) => data)
+      .filter(({ movie, movieId }) => ids.includes(String(asRecord(movie).id ?? movieId))),
+    isUncertain: isUncertain || pages.some((page) => countShowings(page) > page.data.length),
+  };
 }
 
 /** Whether AMC's own times are for this theater. */
@@ -533,14 +594,30 @@ export async function findApiCinemaShowtimes(
   if (!center) return { status: 'unknown-area', theaters: [] };
 
   try {
-    const { isPartial, showtimes } = await requestShowings(query, center);
-    const found = groupByTheater(showtimes, center);
-    const theaters = found.filter((theater) => (theater.distanceMiles ?? 0) <= SHOWTIMES_RADIUS_MILES);
+    const { area, isPartial, showtimes } = await requestShowings(query, center);
+    const isNearby = (theater: TheaterShowtimes) => (theater.distanceMiles ?? 0) <= SHOWTIMES_RADIUS_MILES;
+    let found = groupByTheater(showtimes, center);
+    let isUncertain = isPartial;
+
+    if (query.titleLacksId) {
+      try {
+        const more = await requestShowingsWithoutId(query, area);
+        found = groupByTheater([...showtimes, ...more.showtimes], center);
+        isUncertain ||= more.isUncertain;
+      } catch (error) {
+        // With nothing nearby so far, there is no answer. Otherwise a few theaters are missing.
+        if (!found.some(isNearby)) throw error;
+        console.error('[showtimes] Could not look for a movie by title:', error instanceof Error ? error.message : 'unknown error');
+      }
+    }
+
+    const theaters = found.filter(isNearby);
 
     return {
       status: 'ok',
       isPartial,
       theaters,
+      ...(theaters.length === 0 && isUncertain ? { isUncertain } : {}),
       // A partial search only looked close by, so it cannot say what is nearest farther out.
       ...(theaters.length === 0 && !isPartial && found.length > 0 ? { nearestFarther: found[0] } : {}),
     };
