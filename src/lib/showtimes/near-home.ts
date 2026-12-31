@@ -1,4 +1,4 @@
-import type { NearHome, TheaterStatus } from './shared';
+import type { NearHome, ShowtimesDates, TheaterStatus } from './shared';
 import { isTitlePlaying, readTheaterStatus, simplifyTitle, type TheaterCheck } from './theater-status';
 
 /** Without the ZIP codes of `nearby-theaters.ts`, because the browser can load this file. */
@@ -40,6 +40,25 @@ export function readNearHome(
   return wouldHaveBeenFound
     ? { checkedOn: nearby.complete!.checkedOn, status: 'no' }
     : { checkedOn: null, status: 'unknown' };
+}
+
+/**
+ * Whether a movie that isn't found near home is over there, although it plays elsewhere:
+ * it is out at home, or past the days it may have showtimes. A newer one may still come.
+ */
+export function hasLeftNearHome(
+  { nearHome, releaseDate, showtimesDates }: {
+    nearHome?: NearHome;
+    releaseDate: string | null;
+    showtimesDates?: ShowtimesDates;
+  },
+  firstHomeRelease: string | null,
+  today: string,
+): boolean {
+  if (nearHome?.status !== 'no' || !releaseDate || releaseDate > today) return false;
+
+  return !showtimesDates || today > showtimesDates.until
+    || (firstHomeRelease !== null && firstHomeRelease <= today);
 }
 
 /** Where a movie stands with theaters in the US, and near the person's home. */

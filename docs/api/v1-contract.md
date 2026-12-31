@@ -939,7 +939,7 @@ Every movie with a `theaterStatus` also has `nearHome` (MOV-769): whether it pla
 - `{ "status": "yes" | "no" | "unknown", "checkedOn": "2026-12-31" }`. `checkedOn` is the day of the check, in UTC, and `null` while the status is `unknown`.
 - `no` is only sent for a movie that is `playing` in the US, or `unknown` because a movie with its title is playing there and the source doesn't say which one. It can come before the release date, when tickets are on sale elsewhere. Say that no showtimes were found nearby, not that there are none: one day is read, about twice a week.
 - For `unknown`, a value the app does not know, or an answer without the field, go by `theaterStatus` alone. It is `unknown` without a home ZIP code, until an area check has covered it (usually within a minute of saving one; otherwise after a 06:00 UTC run, or later when few lookups are left), while most theaters nearby have no showings stored, and always in the biggest metros.
-- `theaterStatus` stays US-wide. The rules are in `docs/technical/showtimes.md`.
+- `theaterStatus` stays US-wide, with one exception (MOV-786): in `GET /api/v1/watchlists/{id}`, a movie with a `no` that is out, and is past its first US home release or its `showtimesDates`, is `left`. Its `nearHome` stays `no`, which tells it from one that has left the whole US. The rules are in `docs/technical/showtimes.md`.
 - It is worked out for the caller alone. Two people on one shared list can get different answers for the same movie.
 
 ### `POST /api/v1/nearest-zip`

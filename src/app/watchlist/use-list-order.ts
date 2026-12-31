@@ -211,7 +211,16 @@ export function useListOrder({
       // would show the others which they are.
       // What plays near this person's home stays out of an order that others see too.
       const items = isShared && order === 'list'
-        ? shownItems.map((item) => ({ ...item, movie: { ...item.movie, nearHome: undefined } }))
+        ? shownItems.map(({ movie, ...item }) => ({
+          ...item,
+          movie: {
+            ...movie,
+            nearHome: undefined,
+            // With a "no", it has left only near this home, and plays elsewhere.
+            theaterStatus: movie.theaterStatus === 'left' && movie.nearHome?.status === 'no'
+              ? 'playing' as const : movie.theaterStatus,
+          },
+        }))
         : shownItems;
       const itemIds = selectWatchlistItems(
         items, { filter: 'all', sort: 'release-soonest' }, today,

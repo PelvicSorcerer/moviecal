@@ -4,6 +4,7 @@ import {
   MAX_ITEMS_PLACED_AT_ONCE,
   findOpeningOrder,
   getWatchlistDetail,
+  mapWatchlistMovieRow,
   placeItemInListOrder,
   placeItemsLastInListOrder,
   sortByEveryonesOrder,
@@ -166,4 +167,29 @@ describe('what the order functions accept', () => {
     await expect(place(MAX_ITEMS_PLACED_AT_ONCE + 1)).rejects.toBeInstanceOf(WatchlistInputError);
     expect(placeLast).not.toHaveBeenCalled();
   });
+});
+
+it('says that an old movie found only far from home has left theaters, on a list alone', async () => {
+  const row = buildWatchlistRow(603);
+  const day = new Date().toISOString();
+  const facts = (playing: number[]) => ({
+    nearby_theaters: {
+      complete: { checkedOn: day.slice(0, 10), showingsOn: day.slice(0, 10) },
+      playing: new Map(playing.map((tmdbId) => [tmdbId, day.slice(0, 10)])),
+      unmatchedTitles: new Set<string>(),
+    },
+    theater_check: { checkedAt: day, playingTmdbIds: new Set([603]), unmatchedTitles: new Set<string>() },
+  });
+  const far = { ...row, movie: { ...row.movie!, ...facts([]) } };
+  const near = { ...row, movie: { ...row.movie!, ...facts([603]) } };
+  const detail = await getWatchlistDetail({
+    actorUserId: TEST_USER_IDS.OWNER,
+    repository: createWatchlistRepository({ listItemsForWatchlist: async () => [far, near] }),
+    watchlistId: TEST_WATCHLIST_IDS.SHARED,
+  });
+
+  expect(detail.items.map(({ movie }) => [movie.theaterStatus, movie.nearHome?.status]))
+    .toEqual([['left', 'no'], ['playing', 'yes']]);
+  // Friends, votes and plans read movies this way.
+  expect(mapWatchlistMovieRow(far.movie).theaterStatus).toBe('playing');
 });
