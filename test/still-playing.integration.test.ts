@@ -31,6 +31,9 @@ const north = (miles: number) => ({ lat: HOME.latitude + miles / 69.1, lng: HOME
 
 let regions: Map<string, Row>;
 let areaChecks: Row[];
+let usCheck: Row | null;
+/** Every movie playing in the US that a search by title can find. */
+let listings: Row[];
 let lookupsRow: Row | null;
 let left: number;
 /** Showings by the ZIP digits asked for, or `near`. A number stands for that many of movie 1. */
@@ -51,11 +54,22 @@ const list = (region: string, ...zips: string[]) => ({
   read_at: '2026-12-20T00:00:00.000Z', region,
   theaters: zips.length > 0 ? zips.map((zip) => ({ ...HOME, zip })) : [{ latitude: 0, longitude: 0, zip: `${region}999` }],
 });
-const movies = (...ids: number[]): MovieToFind[] => ids.map((tmdbId) => ({ theaterStatus: 'playing', tmdbId }));
+const movie = (tmdbId: number, extra: Partial<MovieToFind> = {}): MovieToFind => ({
+  releaseDate: '2026-12-18', runtime: 105, theaterStatus: 'playing', title: `Movie ${tmdbId}`, tmdbId, ...extra,
+});
+const movies = (...ids: number[]): MovieToFind[] => ids.map((tmdbId) => movie(tmdbId));
+/** What `/v1/movies` gives for a title. */
+const listing = (id: string, tmdbId: number | null, title: string, extra: Row = {}) => ({
+  id, rawTitle: title.toUpperCase(), title, tmdbId, ...extra,
+});
+/** A showing the source has no TMDb id for. */
+const withoutId = (movieId: string, title: string, time: string, extra: Row = {}) =>
+  show(null, time, { movie: { id: movieId, title, tmdbId: null }, ...extra });
 
 const client = {
   from: (table: string) => ({
     select: () => ({
+      maybeSingle: async () => ({ data: usCheck, error: null }),
       gte: (_column: string, from: string) => ({
         maybeSingle: async () => ({ data: lookupsRow && (lookupsRow.read_at as string) >= from ? lookupsRow : null, error: null }),
       }),
@@ -85,7 +99,8 @@ function answer(url: URL): Response {
   const offset = Number(params.get('offset'));
   const found = url.pathname === '/v1/cinemas'
     ? [{ ...cinema(), lat: 0, postalCode: `${zip}999` }]
-    : showings[tmdbId ? `${zip}/${tmdbId}` : zip] ?? [];
+    : url.pathname === '/v1/movies' ? listings
+    : showings[params.has('movie_id') ? `${zip}/${params.get('movie_id')}` : tmdbId ? `${zip}/${tmdbId}` : zip] ?? [];
   const rows = typeof found === 'number'
     ? Array.from({ length: found }, () => show(tmdbId ? Number(tmdbId) : 1, '20:00')) : found;
 
@@ -99,7 +114,7 @@ function answer(url: URL): Response {
 async function ask(question: Partial<TonightQuestion> = {}) {
   fetchMock.mockClear();
   const now = question.now ?? NOW;
-  const result = await findStillPlaying(client as never, { date: DATE, movies: movies(1, 2), now, zip: '72712', ...question });
+  const result = await findStillPlaying({ ...client } as never, { date: DATE, movies: movies(1, 2), now, zip: '72712', ...question });
 
   for (const { theaters } of result.status === 'found' ? result.movies : []) {
     expect(theaters.length).toBeGreaterThan(0);
@@ -118,7 +133,7 @@ async function ask(question: Partial<TonightQuestion> = {}) {
 const asked = () => fetchMock.mock.calls.map(([url]) => {
   const params = url.searchParams;
 
-  return [url.pathname.slice(4), params.get('zip_code') ?? 'near', params.get('tmdb_id')].filter(Boolean).join(' ');
+  return [url.pathname.slice(4), params.has('q') ? null : params.get('zip_code') ?? 'near', params.get('q') ?? params.get('movie_id') ?? params.get('tmdb_id')].filter(Boolean).join(' ');
 });
 const foundIds = (result: Awaited<ReturnType<typeof ask>>) =>
   (result.status === 'found' ? result.movies.map(({ tmdbId }) => tmdbId) : result.status);
@@ -136,6 +151,8 @@ describe('findStillPlaying', () => {
     cache.clear();
     regions = new Map([list('64'), list('65'), list('72', '72756'), list('74')].map((row) => [row.region, row]));
     areaChecks = [];
+    usCheck = { checked_at: '2026-12-28T06:00:00.000Z', playing_tmdb_ids: [], unmatched_titles: [] };
+    listings = [];
     lookupsRow = { left_this_week: 60, read_at: '2026-12-30T12:00:00.000Z' };
     left = 60;
     showings = { 727: [show(1, '19:00'), show(2, '20:30')] };
@@ -191,12 +208,12 @@ describe('findStillPlaying', () => {
       expect(times(await ask())).toEqual(['18:15', '19:20', '17:20']);
     });
 
-    it('never goes by a title, and leaves out removed showings and theaters it can’t place', async () => {
+    it('leaves out other titles, removed showings and theaters it can’t place', async () => {
       showings[727] = [
         show(null, '20:00'),
         show(1, '20:00', { removedAt: '2026-12-30T10:00:00Z' }),
         show(1, '20:10', { cinema: cinema({ timezone: null }) }),
-        show(1, '20:20', { cinema: cinema({ timezone: 'Nowhere/Else' }) }),
+        show(1, '20:20', { cinema: cinema({ id: 'nowhere', timezone: 'Nowhere/Else' }) }),
         show(1, '20:30', { cinema: cinema({ lat: null }) }),
       ];
       expect(await ask()).toEqual({ lookups: 1, movies: [], notChecked: [], status: 'found' });
@@ -227,6 +244,93 @@ describe('findStillPlaying', () => {
       await ask();
       // 6 PM here, less an hour and the 17 minutes the sun is behind.
       expect(fetchMock.mock.calls[0][0].searchParams.get('from')).toBe(`${DATE}T16:43`);
+    });
+  });
+
+  describe('a movie that theaters list without a TMDb id', () => {
+    const own = listing('m1', 1, 'Movie 1');
+    const raw = listing('m2', null, 'Movie 1', { durationMin: 110 });
+
+    beforeEach(() => {
+      showings[727] = [withoutId('m2', 'MOVIE 1', '19:00'), withoutId('m2', 'Movie 1', '21:00'), show(2, '20:30')];
+      listings = [own, raw, listing('m9', null, 'Movie 1 Again')];
+    });
+
+    it('is found by one lookup of its title, with its times, and kept', async () => {
+      const result = await ask({ movies: movies(1, 2, 3) });
+      expect(foundIds(result)).toEqual([1, 2]);
+      expect(result).toMatchObject({ lookups: 2, notChecked: [], status: 'found' });
+      expect(times(result)).toEqual(['19:00', '21:00', '20:30']);
+      expect(JSON.stringify(result)).not.toContain('unmatched');
+      expect(asked()).toEqual(['showtimes 727', 'movies Movie 1']);
+
+      expect(await ask()).toMatchObject({ lookups: 0, movies: [{ tmdbId: 1 }, { tmdbId: 2 }] });
+    });
+
+    it('costs no lookup when it is found by id too, or has nothing to come nearby', async () => {
+      showings[727] = [
+        withoutId('m2', 'Movie 1', '19:00'), show(1, '20:00'),
+        withoutId('m3', 'Movie 2', '18:05'), withoutId('m3', 'Movie 2', '20:00', { cinema: cinema({ id: 'far', ...north(31) }) }),
+      ];
+      expect(await ask()).toMatchObject({ lookups: 1, movies: [{ tmdbId: 1 }], notChecked: [] });
+    });
+
+    it.each([
+      ['another movie with the title is playing', () => [own, raw, listing('m4', 77, 'Movie 1')]],
+      ['the movie isn’t playing under its own id', () => [raw]],
+      ['only its length is wrong', () => [own, { ...raw, durationMin: 150 }]],
+      ['the search has no such listing', () => [own]],
+      ['the search has other listings than the theater', () => [own, { ...raw, id: 'm5' }]],
+      ['it says nothing about itself, next to another movie', () =>
+        [own, { ...raw, durationMin: null }, { ...raw, id: 'm5', year: 1986 }]],
+    ])('is never offered, nor ruled out, when %s', async (_name, found) => {
+      listings = found();
+      expect(await ask()).toMatchObject({ movies: [{ tmdbId: 2 }], notChecked: [1], status: 'found' });
+      expect(await ask({ movies: movies(1) })).toEqual({ lookups: 0, status: 'unavailable' });
+    });
+
+    it('is another movie when the year is wrong, and that is certain', async () => {
+      listings = [own, { ...raw, year: 1986 }];
+      expect(await ask({ movies: movies(1) })).toEqual({ lookups: 2, movies: [], notChecked: [], status: 'found' });
+    });
+
+    it('isn’t looked up for an old movie, which its title can’t tell', async () => {
+      expect(await ask({ movies: [movie(1, { releaseDate: '1986-06-27' }), movie(2)] }))
+        .toMatchObject({ lookups: 1, movies: [{ tmdbId: 2 }], notChecked: [1] });
+    });
+
+    it('is not checked when the lookup fails, which keeps the others and nothing else', async () => {
+      const failing = (url: URL) => (url.pathname === '/v1/movies' ? new Response('', { status: 500 }) : undefined);
+      intercept = failing;
+      expect(await ask()).toMatchObject({ lookups: 2, movies: [{ tmdbId: 2 }], notChecked: [1] });
+      expect(await ask({ movies: movies(1) })).toEqual({ lookups: 1, status: 'unavailable' });
+      intercept = () => undefined;
+      expect(foundIds(await ask({ movies: movies(1) }))).toEqual([1]);
+    });
+
+    it('stays within the daily limit and the week’s last 10', async () => {
+      const mayStart = vi.fn(async () => true);
+      expect(await ask({ mayStart })).toMatchObject({ lookups: 2 });
+      expect(mayStart).toHaveBeenCalledTimes(1);
+
+      cache.forEach((_answer, key) => { if (key.includes('title')) cache.delete(key); });
+      expect(await ask({ mayStart: async () => false })).toMatchObject({ lookups: 0, movies: [{ tmdbId: 2 }], notChecked: [1] });
+      expect(await ask({ mayStart: async () => false, movies: movies(1) })).toEqual({ lookups: 0, status: 'too-many-lookups' });
+      lookupsRow = { left_this_week: 10, read_at: '2026-12-30T12:00:00.000Z' };
+      expect(await ask({ movies: movies(1) })).toMatchObject({ lookups: 0, status: 'limit-reached' });
+    });
+
+    it('is one of at most three titles looked up at a time', async () => {
+      const ids = [1, 2, 3, 4, 5];
+      showings[727] = ids.map((id) => withoutId(`raw${id}`, `Movie ${id}`, '20:00'));
+      listings = ids.flatMap((id) => [listing(`own${id}`, id, `Movie ${id}`), listing(`raw${id}`, null, `Movie ${id}`)]);
+      expect(await ask({ movies: movies(...ids) })).toMatchObject({
+        lookups: 4, movies: [{ tmdbId: 1 }, { tmdbId: 2 }, { tmdbId: 3 }], notChecked: [4, 5],
+      });
+      // The next question goes on from there.
+      const next = await ask({ movies: movies(...ids) });
+      expect(next).toMatchObject({ lookups: 2, notChecked: [] });
+      expect(foundIds(next)).toEqual(ids);
     });
   });
 
@@ -399,7 +503,7 @@ describe('findStillPlaying', () => {
 
     it('only asks for movies that can be playing', async () => {
       await ask({ movies: [
-        { theaterStatus: 'left', tmdbId: 1 }, { theaterStatus: 'upcoming', tmdbId: 3 }, { theaterStatus: 'unknown', tmdbId: 2 },
+        movie(1, { theaterStatus: 'left' }), movie(3, { theaterStatus: 'upcoming' }), movie(2, { theaterStatus: 'unknown' }),
       ] });
       expect(asked()).toEqual(['showtimes 727', 'showtimes 72 2']);
     });
@@ -438,6 +542,45 @@ describe('findStillPlaying', () => {
       expect(await ask({ movies: movies(5, 1) })).toMatchObject({ movies: [{ tmdbId: 1 }], notChecked: [5], status: 'found' });
     });
 
+    describe('with a title that the US check has without an id', () => {
+      beforeEach(() => {
+        usCheck = { checked_at: '2026-12-28T06:00:00.000Z', playing_tmdb_ids: [5], unmatched_titles: ['movie5'] };
+        listings = [listing('own5', 5, 'Movie 5'), listing('raw5', null, 'Movie 5')];
+        showings['72/raw5'] = [withoutId('raw5', 'Movie 5', '20:00')];
+      });
+
+      it('looks the title up after the others, and then the showings', async () => {
+        const result = await ask({ movies: movies(5, 1) });
+        expect(foundIds(result)).toEqual([5, 1]);
+        expect(asked()).toEqual(['showtimes 727', 'showtimes 72 5', 'showtimes 72 1', 'movies Movie 5', 'showtimes 72 raw5']);
+        expect(await ask({ movies: movies(5, 1) })).toMatchObject({ lookups: 0, movies: [{ tmdbId: 5 }, { tmdbId: 1 }] });
+      });
+
+      it('is certain that it doesn’t play once its showings were read', async () => {
+        showings['72/raw5'] = [];
+        expect(await ask({ movies: movies(5) })).toEqual({ lookups: 4, movies: [], notChecked: [], status: 'found' });
+      });
+
+      it('can’t tell when the title can be another movie’s, or its lookup fails', async () => {
+        listings.push(listing('m4', 77, 'Movie 5'));
+        expect(await ask({ movies: movies(5, 1) })).toMatchObject({ lookups: 4, movies: [{ tmdbId: 1 }], notChecked: [5] });
+        cache.clear();
+        intercept = (url) => (url.pathname === '/v1/movies' ? new Response('', { status: 500 }) : undefined);
+        expect(await ask({ movies: movies(5, 1) })).toMatchObject({ movies: [{ tmdbId: 1 }], notChecked: [5] });
+      });
+
+      it('stays within the 16 lookups', async () => {
+        const ids = Array.from({ length: 16 }, (_, index) => index + 5);
+        expect(await ask({ movies: movies(...ids) })).toEqual({ lookups: 17, status: 'unavailable' });
+        expect(asked()).not.toContain('movies Movie 5');
+      });
+    });
+
+    it.each([null, '2026-12-20T06:00:00.000Z'])('isn’t certain when the US check is from %s', async (checkedAt) => {
+      usCheck = checkedAt === null ? null : { checked_at: checkedAt, playing_tmdb_ids: [], unmatched_titles: [] };
+      expect(await ask({ movies: movies(5, 1) })).toMatchObject({ movies: [{ tmdbId: 1 }], notChecked: [5] });
+    });
+
     it('is certain when every movie was asked about', async () => {
       expect(await ask({ movies: movies(5) })).toEqual({ lookups: 2, movies: [], notChecked: [], status: 'found' });
     });
@@ -450,7 +593,7 @@ describe('findStillPlaying', () => {
     });
     let amcShows: Row[];
     const listed = (rows: Row[]) => Response.json({ count: rows.length, _embedded: { rows } });
-    const withImdb: MovieToFind[] = [{ imdbId: 'tt0000001', theaterStatus: 'playing', tmdbId: 1 }, { imdbId: 'tt0000002', theaterStatus: 'playing', tmdbId: 2 }];
+    const withImdb: MovieToFind[] = [movie(1, { imdbId: 'tt0000001' }), movie(2, { imdbId: 'tt0000002' })];
 
     beforeEach(() => {
       vi.stubEnv('AMC_API_KEY', 'amc-key-for-tests');

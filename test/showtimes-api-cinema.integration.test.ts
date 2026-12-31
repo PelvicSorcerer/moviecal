@@ -274,8 +274,19 @@ describe('GET /api/showtimes with API Cinéma', () => {
       expect(fetchMock).toHaveBeenCalledTimes(2);
     });
 
-    it.each([{ durationMin: 150 }, { year: 1986 }])('is another movie with %o', async (extra) => {
-      stub([matched, { ...raw, ...extra }]);
+    it.each([
+      ['the search has no such listing', [matched]],
+      ['only its length is wrong', [matched, { ...raw, durationMin: 150 }]],
+      ['it says nothing about itself, next to another movie',
+        [matched, { ...raw, durationMin: null }, { ...raw, id: 'm5', year: 1986 }]],
+    ])('is uncertain when %s', async (_, movies) => {
+      stub(movies);
+      expect((await results())[0]).toMatchObject({ isUncertain: true, status: 'ok', theaters: [] });
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+    });
+
+    it('is another movie with another year', async () => {
+      stub([matched, { ...raw, year: 1986 }]);
 
       const [result] = await results();
       expect(result).toMatchObject({ status: 'ok', theaters: [] });
