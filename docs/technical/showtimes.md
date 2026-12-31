@@ -58,7 +58,7 @@ Each movie that has a `theaterStatus` also has `nearHome` (`readNearHome` in `sr
 - Siri's Find Showtimes looks up any movie playing in the US, because the person asked for it by name.
 - "Release date: soonest" (MOV-772, and MOV-773 in the app) puts a `no` that is out by today, on the person's own clock, under "No showtimes found nearby", most recent first. That is below everything that plays nearby, is coming or has no date, and above "Left theaters". A `no` that isn't out yet, with tickets on sale elsewhere, stays among what is coming.
 - A `no` whose run is over goes under "Left theaters" instead (MOV-786), because a theater too far away to go to doesn't matter. A list's answer (`getWatchlistDetail`) then has `theaterStatus` `left` beside the `no` (`hasLeftNearHome`), so the app needs no rule of its own. It is over once its first US home release has come, or today is past its `showtimesDates`. A newer one may still come near, so it stays under "No showtimes found nearby". The movie page and everything else keep the US-wide status.
-- "Start with all, soonest first" saves that same order, except in a shared list's own order. There the website leaves `nearHome` out, and counts a `left` with a `no` as `playing`, because everyone on the list sees the result. The app leaves out only `nearHome`.
+- "Start with all, soonest first" saves that same order, except in a shared list's own order. There `nearHome` is left out, and a `left` with a `no` counts as `playing`, because everyone on the list sees the result (MOV-787 in the app).
 - The other sorts, the Friends page, votes and movie plans never look at `nearHome`.
 
 | Status | Meaning |
