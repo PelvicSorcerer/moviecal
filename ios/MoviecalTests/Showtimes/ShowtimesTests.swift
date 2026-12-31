@@ -109,6 +109,27 @@ final class ShowtimesTests: XCTestCase {
         )
     }
 
+    func testNeverSaysThereAreNoShowtimesWhenTheSearchCantTell() throws {
+        let uncertain = "We couldn’t check every theater near 38103, so this movie may still be playing nearby. "
+            + "Check the theater’s own website."
+        let farther = Make.theater("Farther", miles: 60)
+        XCTAssertEqual(Make.response(Make.source(isUncertain: true)).summary(zip: "38103"), uncertain)
+        XCTAssertEqual(
+            Make.response(Make.source("AMC", .busy), Make.source(isUncertain: true)).summary(zip: "38103"), uncertain
+        )
+        XCTAssertEqual(
+            Make.response(Make.source(farther: farther, isUncertain: true)).summary(zip: "38103"),
+            uncertain + " This is the nearest theater we found with this movie."
+        )
+        let near = Make.source("AMC", theaters: [Make.theater("Near", miles: 2)])
+        XCTAssertEqual(
+            Make.response(near, Make.source(isUncertain: true)).summary(zip: "38103"), "Showtimes at 1 theater."
+        )
+
+        let json = #"{ "name": "Other theater", "status": "ok", "theaters": [], "isUncertain": true }"#
+        XCTAssertEqual(try JSONDecoder().decode(ShowtimesSource.self, from: Data(json.utf8)).isUncertain, true)
+    }
+
     func testSaysWhyThereAreNoTheaters() {
         func summary(_ statuses: ShowtimesSource.Status...) -> String {
             ShowtimesResponse(radiusMiles: 30, sources: statuses.map { Make.source("Source", $0) }).summary(zip: "38017")
