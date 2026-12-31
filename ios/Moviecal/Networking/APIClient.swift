@@ -477,9 +477,17 @@ public final class APIClient {
         return body.vote
     }
 
-    /// Starts a vote, or returns the one that was open already.
-    func startVote(with memberIds: [String], on listId: String) async throws -> (started: Bool, vote: Vote) {
-        let body: StartedVoteResponseBody = try await sendForVote("POST", listId, "vote", ["memberIds": memberIds])
+    /// Looking up a whole evening at every theater nearby can take a minute.
+    private static let theaterSearchTimeout: TimeInterval = 90
+
+    /// Starts a vote, or returns the one that was open already, wherever that is for.
+    func startVote(
+        with memberIds: [String], for area: VoteArea = .home, on listId: String
+    ) async throws -> (started: Bool, vote: Vote) {
+        let body: StartedVoteResponseBody = try await sendForVote(
+            "POST", listId, "vote", NewVoteRequestBody(memberIds: memberIds, area: area),
+            timeout: Self.theaterSearchTimeout
+        )
         return (body.started, body.vote)
     }
 
@@ -497,7 +505,9 @@ public final class APIClient {
 
     /// Offers more movies once everyone has finished, and otherwise changes nothing.
     func addMoreMovies(to voteId: Vote.ID, on listId: String) async throws -> Vote? {
-        let body: VoteResponseBody = try await sendForVote("POST", listId, "vote/\(voteId)/more")
+        let body: VoteResponseBody = try await sendForVote(
+            "POST", listId, "vote/\(voteId)/more", timeout: Self.theaterSearchTimeout
+        )
         return body.vote
     }
 
@@ -510,12 +520,13 @@ public final class APIClient {
 
     /// The next movies for people who pass one phone around. `offered` has the ones shown so far.
     func fetchMoviesForOnePhone(
-        with memberIds: [String], offered: [Int], on listId: String
-    ) async throws -> [OfferedMovie] {
+        with memberIds: [String], for area: VoteArea = .home, offered: [Int], on listId: String
+    ) async throws -> (movies: [OfferedMovie], credits: [ShowtimesSource.Credit]) {
         let body: OnePhoneVoteResponseBody = try await sendForVote(
-            "POST", listId, "one-phone-vote", OnePhoneVoteRequestBody(memberIds: memberIds, offered: offered)
+            "POST", listId, "one-phone-vote", NewVoteRequestBody(memberIds: memberIds, offered: offered, area: area),
+            timeout: Self.theaterSearchTimeout
         )
-        return body.movies
+        return (body.movies, body.credits ?? [])
     }
 
     /// What people on the list are watching tonight.
@@ -530,10 +541,12 @@ public final class APIClient {
     }
 
     private func sendForVote<Reply: Decodable>(
-        _ method: String, _ listId: String, _ part: String, _ body: (some Encodable)? = String?.none
+        _ method: String, _ listId: String, _ part: String, _ body: (some Encodable)? = String?.none,
+        timeout: TimeInterval? = nil
     ) async throws -> Reply {
         var request = try await makeRequest(path: "/api/v1/watchlists/\(listId)/\(part)", method: method)
         if let body { request.httpBody = try encoder.encode(body) }
+        if let timeout { request.timeoutInterval = timeout }
         return try await send(request, savingReply: false)
     }
 
@@ -825,8 +838,12 @@ public final class APIClient {
             if let refusal = body?.code.flatMap(CircleRefusal.init) { throw refusal }
             if response.url?.path.contains("/friends/plans") == true,
                let refusal = body?.code.flatMap(PlanRefusal.init) { throw refusal }
-            if let path = response.url?.path, Self.isAboutVote(path),
-               let refusal = body?.code.flatMap(VoteRefusal.init) { throw refusal }
+            if let path = response.url?.path, Self.isAboutVote(path) {
+                if let refusal = body?.code.flatMap(VoteRefusal.init) { throw refusal }
+                if let reason = body?.code.flatMap(TheaterSearchRefusal.Reason.init) {
+                    throw TheaterSearchRefusal(reason: reason, resetsAt: body?.resetsAt)
+                }
+            }
             if httpResponse.statusCode == 403, body?.code == "only_owner_can_change" {
                 throw APIClientError.onlyOwnerCanChangeOrder
             }
@@ -958,13 +975,24 @@ private struct StartedVoteResponseBody: Decodable {
     let vote: Vote
 }
 
-private struct OnePhoneVoteRequestBody: Encodable {
+private struct NewVoteRequestBody: Encodable {
     let memberIds: [String]
-    let offered: [Int]
+    /// Only for one phone.
+    var offered: [Int]?
+    private var place = "home"
+    private var zip: String?
+    private var date: String?
+
+    init(memberIds: [String], offered: [Int]? = nil, area: VoteArea) {
+        self.memberIds = memberIds
+        self.offered = offered
+        if case .theater(let zip, let day) = area { (place, self.zip, date) = ("theater", zip, day) }
+    }
 }
 
 private struct OnePhoneVoteResponseBody: Decodable {
     let movies: [OfferedMovie]
+    let credits: [ShowtimesSource.Credit]?
 }
 
 private struct PickResponseBody: Decodable {

@@ -79,6 +79,11 @@ struct VoteContentView: View {
             case .waiting: VoteWaitingView(tonight: tonight)
             // Another vote's result starts again, without what was crossed out in the last.
             case .result(let result): VoteResultView(tonight: tonight, result: result).id(tonight.vote?.id)
+            case .ranOut:
+                ContentUnavailableView(
+                    "Nothing Left Tonight", systemImage: "popcorn",
+                    description: Text("The last showing of every movie in this vote has started. Start over to vote again.")
+                )
             }
         }
         .disabled(tonight.isBusy)

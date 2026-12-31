@@ -10,6 +10,17 @@ final class FakeVoteServer {
     var batch = 2
     var place = "null"
     var isGone = false
+    /// Minutes after `evening` that each movie of a vote for a theater starts. It never
+    /// takes one out by itself, as when the phone notices first.
+    var times: [Int: [Int]] = [0: [10, 90, 165], 1: [60, 120], 2: [30], 3: [150]]
+    /// 7 PM at the theater.
+    static let evening = Date(timeIntervalSince1970: 1_798_743_600)
+    var ranOut = 0
+    var resetsAt: String?
+    /// The ZIP code of the open vote, when it is for a theater.
+    var theaterZip: String?
+    /// What came with the last request to start, or for one phone.
+    private(set) var asked: [String: Any] = [:]
     /// Well-formed, for what comes from a notification. Requests about "s1" work too.
     let listId = "22222222-2222-4222-8222-222222222222"
     /// Answers the change with this number, counted from 1, with a status and a code. Status 0 is no connection.
@@ -59,6 +70,8 @@ final class FakeVoteServer {
 
     func end() { voteId = nil }
 
+    func dropOffered(_ id: Int) { offered.removeAll { $0 == id } }
+
     // MARK: - Answering requests
 
     private var isResultOpen: Bool { finished.isSuperset(of: voters) }
@@ -70,7 +83,7 @@ final class FakeVoteServer {
             (HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: nil)!, Data(body.utf8))
         }
         func refuse(_ status: Int, _ code: String) -> (HTTPURLResponse, Data) {
-            respond(status, #"{"error":"No.","code":"\#(code)"}"#)
+            respond(status, #"{"error":"No.","code":"\#(code)","resetsAt":\#(resetsAt.map { "\"\($0)\"" } ?? "null")}"#)
         }
         let path = request.url!.path
             .replacingOccurrences(of: listId, with: "s1").replacingOccurrences(of: "/api/v1/watchlists/s1/", with: "")
@@ -79,6 +92,7 @@ final class FakeVoteServer {
         if request.httpMethod != "GET" {
             let sent = (body["answers"] as? [String: String])?.sorted { $0.key < $1.key }.map { "\($0)=\($1)" }.joined(separator: ",")
             changes.append([request.httpMethod!, path, sent].compactMap { $0 }.joined(separator: " "))
+            if body["memberIds"] != nil { asked = body }
             before[changes.count]?()
             if let failure = failures[changes.count] {
                 if failure.status == 0 { throw URLError(.notConnectedToInternet) }
@@ -103,13 +117,17 @@ final class FakeVoteServer {
         case ("GET", "vote"): return respond(200, #"{"vote":\#(voteBody)}"#)
         case ("POST", "vote"):
             let isOpen = voteId != nil
-            if !isOpen { open(["me"] + (body["memberIds"] as! [String])) }
+            if !isOpen {
+                open(["me"] + (body["memberIds"] as! [String]))
+                theaterZip = body["zip"] as? String
+            }
             return respond(isOpen ? 200 : 201, #"{"started":\#(!isOpen),"vote":\#(voteBody)}"#)
         case ("POST", "one-phone-vote"):
             let seen = body["offered"] as! [Int]
             let next = titles.indices.filter { !seen.contains($0) }.prefix(batch)
             if next.isEmpty { return refuse(409, "no_movies") }
-            return respond(200, #"{"movies":[\#(next.map { movieBody($0) }.joined(separator: ","))]}"#)
+            theaterZip = body["zip"] as? String
+            return respond(200, #"{"credits":\#(credits),"movies":[\#(next.map { movieBody($0) }.joined(separator: ","))]}"#)
         default: break
         }
 
@@ -143,7 +161,22 @@ final class FakeVoteServer {
     }
 
     private func movieBody(_ id: Int, extra: String = "") -> String {
-        #"{"movie":\#(film(id)),"runtimeMinutes":124,"genres":["Thriller","Crime"],"place":\#(place)\#(extra)}"#
+        #"{"movie":\#(film(id)),"runtimeMinutes":124,"genres":["Thriller","Crime"],"place":\#(place)\#(showings(id))\#(extra)}"#
+    }
+
+    private var credits: String { theaterZip == nil ? "null" : #"[{"name":"API Cinéma","url":"https://api-cinema.com"}]"# }
+
+    private func showings(_ id: Int) -> String {
+        guard theaterZip != nil else { return "" }
+        let all = (times[id] ?? []).enumerated().map { index, minutes in
+            let moment = Self.evening.addingTimeInterval(Double(minutes) * 60).ISO8601Format()
+            let theater = index == 1 ? #""Plaza 12","city":"Rogers","distanceMiles":9.2"#
+                : #""Grand Cinema","city":"Bentonville","distanceMiles":4.1"#
+            // The theater's clock is the moment's own digits, to keep the tests the same everywhere.
+            return #"{"startsAt":"\#(moment.prefix(16))","startsAtMoment":"\#(moment)","theaterName":\#(theater),"#
+                + #""format":null,"bookingUrl":"https://example.com/\#(id)","source":"api-cinema"}"#
+        }
+        return #","showings":[\#(all.joined(separator: ","))]"#
     }
 
     private var pickBody: String {
@@ -166,6 +199,10 @@ final class FakeVoteServer {
             ? #"{"nothingSuitsEveryone":\#(totals.allSatisfy { $0.no > 0 }),"movies":[\#(ranked.map(\.body).joined(separator: ","))]}"#
             : "null"
         return #"{"id":"\#(voteId)","startedAt":"2026-12-29T01:00:00.000Z","youAreInIt":\#(isIn),"everyoneFinished":\#(isResultOpen),"#
+            + (theaterZip.map { zip in
+                #""place":"theater","# + (isIn
+                    ? #""zip":"\#(zip)","date":"2026-12-31","ranOut":\#(ranOut),"credits":\#(credits),"# : "")
+            } ?? "")
             + #""people":[\#(peopleBody(voters, inVote: true))],"movies":[\#(movies.joined(separator: ","))],"result":\#(result)}"#
     }
 }
