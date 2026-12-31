@@ -2,7 +2,8 @@ import type { WatchlistVoteAnswer } from '../../../src/lib/supabase/database';
 import type { HomeViewing } from '../../../src/lib/tmdb/client';
 import type { WatchlistMovieRow } from '../../../src/lib/watchlist';
 import { VoteError, listNotFound, voteOver } from '../../../src/lib/watchlist-vote/errors';
-import type { VoteRepository } from '../../../src/lib/watchlist-vote';
+import type { TonightAnswer } from '../../../src/lib/showtimes/tonight';
+import type { TheaterArea, VoteRepository, VoteShowings } from '../../../src/lib/watchlist-vote';
 
 export const LIST = '10000000-0000-4000-8000-00000000000a';
 const VOTE = '20000000-0000-4000-8000-00000000000';
@@ -17,11 +18,20 @@ export function createVotesWorld(movies: WatchlistMovieRow[]) {
   const members: Array<{ id: string; name: string | null; userId: string }> = [];
   const watched = new Map<string, number[]>();
   let onList = movies.map(({ id }) => id);
-  let vote: { id: string; movieIds: number[]; people: Person[] } | null = null;
+  let vote: {
+    id: string; movieIds: number[]; people: Person[]; theater?: TheaterArea & { showings: VoteShowings };
+  } | null = null;
   let pick: { movieId: number; pickedAt: string; pickedBy: string } | null = null;
   let count = 0;
   /** What TMDb says by TMDb id. Without an answer, it can't be asked. */
   const atHome = new Map<number, HomeViewing>();
+  /** What still plays tonight, by TMDb id: how many minutes from now each showing starts. */
+  const playing = new Map<number, number[]>();
+  /** Each search for what plays: the ZIP code, the day and the movies. */
+  const searches: Array<{ date: string; tmdbIds: number[]; zip: string }> = [];
+  let refusal: TonightAnswer | null = null;
+  let minutesPassed = 0;
+  const now = () => Date.now() + minutesPassed * 60_000;
   const orders: { everyone: number[] | null; list: number[] } = { everyone: null, list: [] };
 
   function repositoryFor(userId: string): VoteRepository {
@@ -35,24 +45,57 @@ export function createVotesWorld(movies: WatchlistMovieRow[]) {
       if (!vote || vote.id !== voteId || !person) throw voteOver();
       return { person, vote };
     };
+    const showingsOf = (movieId: number) => (vote?.theater?.showings.get(movieId) ?? [])
+      .filter(({ startsAtMoment }) => Date.parse(startsAtMoment) > now());
+    const isLeft = (movieId: number) => !vote?.theater || showingsOf(movieId).length > 0;
+    const isUnderWay = () => {
+      const listed = vote?.movieIds.filter((id) => onList.includes(id)) ?? [];
+      return vote !== null && (listed.length === 0 || listed.some(isLeft));
+    };
     const everyoneFinished = () => vote!.people.every(({ finished }) => finished);
 
     return {
-      async addMovies(voteId, movieIds) {
+      async addMovies(voteId, movieIds, showings) {
         const { vote: current } = inVote(voteId);
         if (!everyoneFinished()) return false;
-        current.movieIds.push(...movieIds);
+        // As the database does, which says nothing when all of them were in it.
+        const added = movieIds.filter((id) => !current.movieIds.includes(id));
+        if (added.length === 0) return true;
+        current.movieIds.push(...added);
+        if (current.theater) {
+          current.theater.showings = new Map([...current.theater.showings, ...showings!]);
+        }
         for (const person of current.people) person.finished = false;
         return true;
       },
       async end(voteId) { inVote(voteId); vote = null; },
+      async findPlaying({ date, zip }, asked) {
+        searches.push({ date, tmdbIds: asked.map(({ tmdbId }) => tmdbId), zip });
+        return refusal ?? {
+          lookups: 0,
+          movies: asked.flatMap(({ tmdbId }) => (playing.has(tmdbId) ? [{
+            theaters: [{
+              city: 'Rogers', distanceMiles: 4.2, id: 'malco', name: 'Towne Cinema',
+              showings: playing.get(tmdbId)!.map((minutes) => ({
+                bookingUrl: null, format: 'IMAX', id: `${tmdbId}-${minutes}`, soldOut: false,
+                startsAt: `${date}T19:30`, startsAtMoment: new Date(now() + minutes * 60_000).toISOString(),
+              })),
+              source: 'api-cinema' as const, ticketsUrl: 'https://go.api-cinema.com/c/malco',
+            }],
+            tmdbId,
+          }] : [])),
+          notChecked: [],
+          status: 'found',
+        };
+      },
       async finish(voteId) {
         const { person, vote: current } = inVote(voteId);
-        if (current.movieIds.some((id) => onList.includes(id) && !person.answers[id])) {
+        if (current.movieIds.some((id) => onList.includes(id) && isLeft(id) && !person.answers[id])) {
           throw new VoteError('answers_missing', 'Answer every movie first.');
         }
         person.finished = true;
       },
+      async isUnderWay(listId) { own(listId); return isUnderWay(); },
       async listItems() {
         return onList.map((id) => ({
           added_at: `2026-01-${String(id).padStart(2, '0')}T00:00:00Z`,
@@ -61,6 +104,9 @@ export function createVotesWorld(movies: WatchlistMovieRow[]) {
         }));
       },
       async listMovies(movieIds) { return movies.filter(({ id }) => movieIds.includes(id)); },
+      async listOfferedItemIds(voteId) {
+        return new Set(inVote(voteId).vote.movieIds.map((id) => `item-${id}`));
+      },
       async listPeople(listId) {
         own(listId);
         return members.map((member) => ({
@@ -93,8 +139,9 @@ export function createVotesWorld(movies: WatchlistMovieRow[]) {
         return {
           everyoneFinished: everyoneFinished(),
           id: current.id,
-          movies: mine ? current.movieIds.filter((id) => onList.includes(id)).map((movieId) => ({
+          movies: mine ? current.movieIds.filter((id) => onList.includes(id) && isLeft(id)).map((movieId) => ({
             movieId,
+            ...(current.theater && { showings: showingsOf(movieId) }),
             totals: everyoneFinished()
               ? { fine: total(movieId, 'fine'), no: total(movieId, 'no'), yes: total(movieId, 'yes') }
               : null,
@@ -106,7 +153,13 @@ export function createVotesWorld(movies: WatchlistMovieRow[]) {
               finished: person.finished, id: member.id, isYou: member.id === me.id, name: member.name,
             }] : [];
           }),
+          place: current.theater ? 'theater' : 'home',
           startedAt: '2026-12-29T01:00:00+00:00',
+          theater: mine && current.theater ? {
+            date: current.theater.date,
+            ranOut: current.movieIds.filter((id) => onList.includes(id) && !isLeft(id)).length,
+            zip: current.theater.zip,
+          } : null,
           youAreInIt: mine !== undefined,
         };
       },
@@ -119,13 +172,14 @@ export function createVotesWorld(movies: WatchlistMovieRow[]) {
       async setPick(listId, movieId) {
         pick = { movieId, pickedAt: '2026-12-29T02:00:00+00:00', pickedBy: own(listId).id };
       },
-      async start(listId, memberIds, movieIds) {
+      async start(listId, memberIds, movieIds, theater) {
         const me = own(listId);
-        if (vote) return false;
+        if (isUnderWay()) return false;
         pick = null;
         vote = {
           id: `${VOTE}${++count}`,
           movieIds,
+          theater,
           people: [me.id, ...memberIds].map((id) => ({ answers: {}, finished: false, id })),
         };
         return true;
@@ -143,6 +197,12 @@ export function createVotesWorld(movies: WatchlistMovieRow[]) {
       const [gone] = members.splice(members.findIndex((member) => member.userId === userId), 1);
       if (vote) vote.people = vote.people.filter(({ id }) => id !== gone.id);
     },
+    /** Lets time go by for the showings of a theater vote. */
+    pass(minutes: number) { minutesPassed += minutes; },
+    playing,
+    /** What every search for what plays answers from now on. */
+    refuse(answer: TonightAnswer | null) { refusal = answer; },
+    searches,
     /** The list's own order and everyone's, best first. Lists start with neither. */
     orders,
     repositoryFor,

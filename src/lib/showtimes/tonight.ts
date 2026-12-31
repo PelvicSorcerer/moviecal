@@ -73,22 +73,34 @@ export type TonightAnswer = { /** How many lookups this took. */ lookups: number
   }
   /** `resetsAt` is when lookups start again, ISO 8601. */
   | { status: 'limit-reached'; resetsAt: string }
+  /** `mayStart` said no, and the answers already kept weren't enough. */
+  | { status: 'too-many-lookups' }
   | { status: 'busy' | 'unavailable' | 'unknown-zip' }
 );
 
 export interface TonightQuestion {
   /** YYYY-MM-DD. A showing after midnight belongs to the next day. */
   date: string;
+  /** Asked once, before the first lookup, and never when kept answers are enough. Without a yes, nothing is looked up. */
+  mayStart?: () => Promise<boolean>;
   /** Best first. */
   movies: readonly MovieToFind[];
   now?: Date;
   zip: string;
 }
 
-interface Search extends Required<TonightQuestion> {
+class TooManyLookupsError extends Error {
+  constructor() {
+    super('The daily limit is reached.');
+  }
+}
+
+interface Search extends Required<Omit<TonightQuestion, 'mayStart'>> {
   adminClient: ServerSupabaseClient;
   budget: LookupBudget;
   home: Coordinates;
+  /** Call before anything that makes lookups. Refuses when none may be made. */
+  start: () => Promise<void>;
   window: LocalWindow;
 }
 
@@ -114,7 +126,7 @@ function findWindow(date: string, home: Coordinates, now: Date): LocalWindow | n
 
 /** The theaters around, by the stored lists where there are any. */
 async function readRegions(
-  { adminClient, budget, home, now }: Search,
+  { adminClient, budget, home, now, start }: Search,
   stored: RegionList[],
 ): Promise<RegionList[]> {
   const lists: RegionList[] = [];
@@ -123,6 +135,7 @@ async function readRegions(
     let list = stored.find((each) => each.region === region);
 
     if (!list || isMonthOld(list.readAt, now)) {
+      await start();
       list = { readAt: now.toISOString(), region, theaters: await findRegionTheaters(region, budget) };
       await saveRegionList(adminClient, list);
     }
@@ -135,7 +148,7 @@ async function readRegions(
 
 /** Null when the areas take too many lookups. */
 async function readAreas(
-  { budget, date, now, window }: Search,
+  { budget, date, now, start, window }: Search,
   areas: string[],
 ): Promise<TheaterProgram[] | null> {
   const programs: TheaterProgram[] = [];
@@ -154,6 +167,7 @@ async function readAreas(
 
   if (await readKept<boolean>(tooBigKey, now)) return null;
 
+  await start();
   const read = await findAreaPrograms(missing, window, { budget, maxLookups: MAX_AREA_LOOKUPS });
 
   if (!read) {
@@ -220,7 +234,7 @@ function findShowingsToCome(
 
 /** For big metros. A failure keeps what was found before it. `areas` are those with a theater nearby. */
 async function askMovieByMovie(search: Search, areas: string[], amc: AmcProgram | null): Promise<Outcome> {
-  const { budget, date, home, movies: asked, now, window, zip } = search;
+  const { budget, date, home, movies: asked, now, start, window, zip } = search;
   // The check of the whole US has none of the others playing anywhere.
   const candidates = asked.filter(({ theaterStatus }) => theaterStatus === 'playing' || theaterStatus === 'unknown');
   // A movie is only searched in the ZIP code's own region, so it can still play across the edge.
@@ -244,6 +258,7 @@ async function askMovieByMovie(search: Search, areas: string[], amc: AmcProgram 
 
       if (!found) {
         const maxLookups = MAX_MOVIE_LOOKUPS - (budget.used - lookupsBefore);
+        if (maxLookups > 0) await start();
         found = maxLookups > 0
           ? await findMoviePrograms({ center: home, tmdbId: movie.tmdbId, zip }, window, { budget, maxLookups })
           : null;
@@ -306,7 +321,7 @@ async function runSearch(search: Search): Promise<Outcome> {
  */
 export async function findStillPlaying(
   adminClient: ServerSupabaseClient,
-  { date, movies, now = new Date(), zip }: TonightQuestion,
+  { date, mayStart, movies, now = new Date(), zip }: TonightQuestion,
 ): Promise<TonightAnswer> {
   const home = findZipCoordinates(zip);
 
@@ -319,13 +334,21 @@ export async function findStillPlaying(
 
   let budget = new LookupBudget(LOOKUPS_KEPT_FOR_SEARCHES);
   let outcome: Outcome;
+  let hasStarted = false;
+  const start = async () => {
+    if (hasStarted) return;
+    // First, so that a search the week has no room for doesn't count against the person.
+    budget.assertRoomFor(1);
+    if (mayStart && !await mayStart()) throw new TooManyLookupsError();
+    hasStarted = true;
+  };
 
   try {
     budget = new LookupBudget(
       LOOKUPS_KEPT_FOR_SEARCHES,
       await readLookupsLeft(adminClient, findWeekStart(now)),
     );
-    outcome = await runSearch({ adminClient, budget, date, home, movies, now, window, zip });
+    outcome = await runSearch({ adminClient, budget, date, home, movies, now, start, window, zip });
   } catch (error) {
     outcome = { movies: [], notChecked: [], stoppedBy: error };
   }
@@ -351,6 +374,8 @@ export async function findStillPlaying(
   if (stoppedBy instanceof WeeklyLimitError || stoppedBy instanceof TooFewLookupsError) {
     return { lookups, resetsAt: nextWeeklyReset(now), status: 'limit-reached' };
   }
+
+  if (stoppedBy instanceof TooManyLookupsError) return { lookups, status: 'too-many-lookups' };
 
   return { lookups, status: stoppedBy instanceof ShowtimesBusyError ? 'busy' : 'unavailable' };
 }

@@ -21,7 +21,7 @@ function openWebVotes({ accessToken, userId }: Person, reader: CookieValueReader
 } {
   return hasE2EAuthenticatedSession(reader)
     ? createE2EVotes(reader, userId)
-    : { repository: openVotes(createServerSupabaseClient(accessToken)), save() {} };
+    : { repository: openVotes(createServerSupabaseClient(accessToken), userId), save() {} };
 }
 
 /**

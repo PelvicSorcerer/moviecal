@@ -28,8 +28,8 @@ function notifyLater(news: VoteNews | null): void {
 }
 
 /** `userClient` must be signed in as the person the request comes from. */
-export const openVotes = (userClient: ServerSupabaseClient): VoteRepository =>
-  createSupabaseVoteRepository({ adminClient: createServerSupabaseServiceRoleClient(), userClient });
+export const openVotes = (userClient: ServerSupabaseClient, userId: string): VoteRepository =>
+  createSupabaseVoteRepository({ adminClient: createServerSupabaseServiceRoleClient(), userClient, userId });
 
 export async function answerVotes(
   open: () => VoteRepository,
@@ -39,8 +39,10 @@ export async function answerVotes(
     return await operation(open());
   } catch (error) {
     // A name is checked by the rules for friends circles.
-    return error instanceof VoteError || error instanceof FriendsError
-      ? apiError(error.message, error.status, error.code)
+    if (error instanceof FriendsError) return apiError(error.message, error.status, error.code);
+
+    return error instanceof VoteError
+      ? apiError(error.message, error.status, error.code, error.resetsAt)
       : handleDomainError(error);
   }
 }
@@ -62,8 +64,8 @@ export function createVoteRoutes<R extends Request>(
   return {
     answers: route<OnVote>(async ({ body: { answers }, ...args }) =>
       NextResponse.json({ vote: await saveAnswers({ ...args, answers }) })),
-    chooseForOnePhone: route<OnList>(async ({ body: { memberIds, offered }, ...args }) =>
-      NextResponse.json({ movies: await chooseForOnePhone({ ...args, memberIds, offered }) })),
+    chooseForOnePhone: route<OnList>(async ({ body: { date, memberIds, offered, place, zip }, ...args }) =>
+      NextResponse.json(await chooseForOnePhone({ ...args, date, memberIds, offered, place, zip }))),
     end: route<OnVote>(async (args) => {
       await endVote(args);
 
@@ -87,8 +89,8 @@ export function createVoteRoutes<R extends Request>(
       NextResponse.json({ people: await setOwnName({ ...args, name }) })),
     setPick: route<OnList>(async ({ body: { tmdbId }, ...args }) =>
       NextResponse.json({ pick: await setPick({ ...args, tmdbId }) })),
-    start: route<OnList>(async ({ body: { memberIds }, ...args }) => {
-      const answer = await startVote({ ...args, memberIds });
+    start: route<OnList>(async ({ body: { date, memberIds, place, zip }, ...args }) => {
+      const answer = await startVote({ ...args, date, memberIds, place, zip });
       if (answer.started) notifyLater(voteNews('vote-started', answer.vote));
 
       return NextResponse.json(answer, { status: answer.started ? 201 : 200 });
@@ -101,5 +103,5 @@ export function createVoteRoutes<R extends Request>(
 export const v1VoteRoutes = createVoteRoutes(async (request: Request, operation) => {
   const identity = await resolveBearerIdentity(request);
 
-  return identity ? answerVotes(() => openVotes(identity.userClient), operation) : apiError('Unauthorized.', 401);
+  return identity ? answerVotes(() => openVotes(identity.userClient, identity.user.id), operation) : apiError('Unauthorized.', 401);
 });

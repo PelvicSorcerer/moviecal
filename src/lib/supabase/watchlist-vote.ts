@@ -1,10 +1,13 @@
 import type { PostgrestError, PostgrestSingleResponse } from '@supabase/supabase-js';
 
+import { findStillPlaying } from '../showtimes/tonight';
 import { getHomeViewing } from '../tmdb/client';
-import { WatchlistDataError } from '../watchlist';
+import { toUtcIsoString, WatchlistDataError } from '../watchlist';
 import { VoteError, listNotFound, tryAgain, voteOver } from '../watchlist-vote/errors';
-import type { VoteRepository } from '../watchlist-vote/types';
-import { loadTheaterFacts } from './area-checks';
+import { THEATER_LOOKUPS_PER_PERSON_A_DAY } from '../watchlist-vote/theater';
+import type { VoteRepository, VoteShowing, VoteShowings } from '../watchlist-vote/types';
+import { claimVoteTheaterLookup, loadTheaterFacts } from './area-checks';
+import type { WatchlistVoteMovieShowings, WatchlistVoteShowing } from './database';
 import { retryWhenBusy } from './retry-busy';
 import type { ServerSupabaseClient } from './server';
 import { createSupabaseWatchlistRepository } from './watchlist';
@@ -29,6 +32,8 @@ function toVoteError(error: PostgrestError, denied: () => Error): Error {
       return new VoteError('answers_closed', 'Everyone has finished, so answers can’t change.');
     case 'MC010':
       return new VoteError('answers_missing', 'Answer every movie first.');
+    case 'MC013':
+      return new VoteError('movie_ran_out', 'That movie’s last showing has started. Pick another one.');
     default:
       return new WatchlistDataError('Supabase request failed.');
   }
@@ -47,23 +52,49 @@ async function run<T>(
   return data;
 }
 
+const toStoredShowings = (showings: VoteShowings): WatchlistVoteMovieShowings =>
+  Object.fromEntries([...showings].map(([movieId, all]) => [movieId, all.map((showing) => ({
+    booking_url: showing.bookingUrl,
+    city: showing.city,
+    distance_miles: showing.distanceMiles,
+    format: showing.format,
+    source: showing.source,
+    starts_at: showing.startsAtMoment,
+    starts_at_local: showing.startsAt,
+    theater_name: showing.theaterName,
+  }))]));
+
+const fromStoredShowing = (showing: WatchlistVoteShowing): VoteShowing => ({
+  bookingUrl: showing.booking_url,
+  city: showing.city,
+  distanceMiles: showing.distance_miles,
+  format: showing.format,
+  source: showing.source,
+  startsAt: showing.starts_at_local,
+  startsAtMoment: toUtcIsoString(showing.starts_at),
+  theaterName: showing.theater_name,
+});
+
 /**
  * Everything about a vote goes through `userClient`, so the database decides what the
  * person may see. `adminClient` is for the list's movies, the list's own order and who
- * has watched them.
+ * has watched them. `userId` is whoever `userClient` is signed in as.
  */
 export function createSupabaseVoteRepository(clients: {
   adminClient: ServerSupabaseClient;
   userClient: ServerSupabaseClient;
+  userId: string;
 }): VoteRepository {
-  const { adminClient, userClient } = clients;
+  const { adminClient, userClient, userId } = clients;
   /** The vote was read just before, so being refused now means that it is gone. */
   const change = <T>(query: () => PromiseLike<PostgrestSingleResponse<T>>) => run(query, voteOver);
 
   return {
-    async addMovies(voteId, movieIds) {
+    async addMovies(voteId, movieIds, showings) {
       const { error } = await retryWhenBusy(() => userClient.rpc('add_watchlist_vote_movies', {
-        target_movie_ids: movieIds, target_vote_id: voteId,
+        target_movie_ids: movieIds,
+        target_vote_id: voteId,
+        ...(showings && { movie_showings: toStoredShowings(showings) }),
       }));
 
       if (error && error.code !== 'MC009') {
@@ -77,8 +108,28 @@ export function createSupabaseVoteRepository(clients: {
       await change(() => userClient.rpc('end_watchlist_vote', { target_vote_id: voteId }));
     },
 
+    findPlaying: (area, movies) => findStillPlaying(adminClient, {
+      ...area,
+      mayStart: () => claimVoteTheaterLookup(adminClient, userId, THEATER_LOOKUPS_PER_PERSON_A_DAY),
+      movies,
+    }),
+
     async finish(voteId) {
       await change(() => userClient.rpc('finish_watchlist_vote', { target_vote_id: voteId }));
+    },
+
+    async isUnderWay(listId) {
+      // Starts nothing: the database looks for a vote under way first, and then refuses
+      // a theater without a ZIP code.
+      const { error } = await retryWhenBusy(() => userClient.rpc('start_watchlist_vote', {
+        asked_membership_ids: [], target_movie_ids: [], target_watchlist_id: listId, vote_place: 'theater',
+      }));
+
+      if (error && error.code !== '22023') {
+        throw toVoteError(error, listNotFound);
+      }
+
+      return !error;
     },
 
     async listItems(listId) {
@@ -95,6 +146,14 @@ export function createSupabaseVoteRepository(clients: {
       ]);
 
       return rows.map((row) => ({ ...assertWatchlistMovieRow(row), ...theaterFacts }));
+    },
+
+    async listOfferedItemIds(voteId) {
+      // By name: the server may not read a vote's ZIP code or showings.
+      const vote = await run(() =>
+        adminClient.from('watchlist_votes').select('item_ids').eq('id', voteId).maybeSingle());
+
+      return new Set(vote?.item_ids);
     },
 
     async listPeople(listId) {
@@ -157,7 +216,10 @@ export function createSupabaseVoteRepository(clients: {
         everyoneFinished: vote.everyone_finished,
         id: vote.id,
         movies: vote.movies.map((movie) => ({
-          movieId: movie.movie_id, totals: movie.totals, yourAnswer: movie.your_answer,
+          movieId: movie.movie_id,
+          totals: movie.totals,
+          yourAnswer: movie.your_answer,
+          ...(movie.showings && { showings: movie.showings.map(fromStoredShowing) }),
         })),
         people: vote.people.map((person) => ({
           finished: person.finished,
@@ -165,7 +227,10 @@ export function createSupabaseVoteRepository(clients: {
           isYou: person.is_you,
           name: person.display_name,
         })),
+        place: vote.place ?? 'home',
         startedAt: vote.started_at,
+        theater: vote.zip !== undefined && vote.day !== undefined
+          ? { date: vote.day, ranOut: vote.ran_out ?? 0, zip: vote.zip } : null,
         youAreInIt: vote.you_are_in_it,
       };
     },
@@ -188,9 +253,17 @@ export function createSupabaseVoteRepository(clients: {
       }));
     },
 
-    async start(listId, memberIds, movieIds) {
+    async start(listId, memberIds, movieIds, theater) {
       const [vote] = await run(() => userClient.rpc('start_watchlist_vote', {
-        asked_membership_ids: memberIds, target_movie_ids: movieIds, target_watchlist_id: listId,
+        asked_membership_ids: memberIds,
+        target_movie_ids: movieIds,
+        target_watchlist_id: listId,
+        ...(theater && {
+          movie_showings: toStoredShowings(theater.showings),
+          near_zip: theater.zip,
+          vote_day: theater.date,
+          vote_place: 'theater' as const,
+        }),
       }));
 
       return vote?.started ?? false;

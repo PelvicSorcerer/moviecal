@@ -111,6 +111,20 @@ export async function claimHomeZipCheck(
   return data;
 }
 
+/** The same for one more search of theaters for a vote. */
+export async function claimVoteTheaterLookup(
+  adminClient: ServerSupabaseClient,
+  userId: string,
+  dailyLimit: number,
+): Promise<boolean> {
+  const { data, error } = await adminClient
+    .rpc('claim_vote_theater_lookup', { daily_limit: dailyLimit, target_user_id: userId });
+
+  if (error) throw new Error('Could not count a theater search.');
+
+  return data;
+}
+
 async function readNearbyTheaters(
   adminClient: ServerSupabaseClient,
   userClient: ServerSupabaseClient,

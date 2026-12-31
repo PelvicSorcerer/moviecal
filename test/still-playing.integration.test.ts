@@ -312,6 +312,44 @@ describe('findStillPlaying', () => {
     });
   });
 
+  describe('someone’s daily limit', () => {
+    it('is asked once, before the first lookup, and not when kept answers are enough', async () => {
+      const mayStart = vi.fn(async () => { expect(fetchMock).not.toHaveBeenCalled(); return true; });
+      regions.delete('64');
+      showings[727] = 60;
+      expect(await ask({ mayStart })).toMatchObject({ lookups: 3, status: 'found' });
+      expect(await ask({ mayStart, movies: movies(3) })).toMatchObject({ lookups: 0, status: 'found' });
+      expect(mayStart).toHaveBeenCalledTimes(1);
+    });
+
+    it('stops a search without a lookup, unless kept answers are enough', async () => {
+      const mayStart = vi.fn(async () => false);
+      expect(await ask({ mayStart })).toEqual({ lookups: 0, status: 'too-many-lookups' });
+      expect(fetchMock).not.toHaveBeenCalled();
+      await ask();
+      expect(foundIds(await ask({ mayStart }))).toEqual([1, 2]);
+    });
+
+    it('isn’t touched when the week has no lookups for it', async () => {
+      const mayStart = vi.fn(async () => true);
+      lookupsRow = { left_this_week: 10, read_at: '2026-12-30T12:00:00.000Z' };
+      expect(await ask({ mayStart })).toMatchObject({ lookups: 0, status: 'limit-reached' });
+      expect(mayStart).not.toHaveBeenCalled();
+    });
+
+    it('also covers asking movie by movie, and looks nothing up when it can’t be counted', async () => {
+      areaChecks = [{ area: '727', checked_at: '2026-12-29T00:00:00.000Z', showings_on: '2026-12-30', theaters: null }];
+      showings['72/1'] = [show(1, '19:00')];
+      const mayStart = vi.fn(async () => true);
+      expect(await ask({ mayStart })).toMatchObject({ lookups: 2, status: 'found' });
+      expect(mayStart).toHaveBeenCalledTimes(1);
+      cache.clear();
+      expect(await ask({ mayStart: async () => { throw new Error('down'); } }))
+        .toEqual({ lookups: 0, status: 'unavailable' });
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+  });
+
   describe('the week’s last 10 lookups', () => {
     it('are never taken', async () => {
       lookupsRow = { left_this_week: 10, read_at: '2026-12-30T12:00:00.000Z' };

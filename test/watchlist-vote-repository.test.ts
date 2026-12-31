@@ -11,7 +11,7 @@ function repositoryWith(...codes: Array<string | null>) {
 
   return {
     rpc,
-    votes: createSupabaseVoteRepository({ adminClient: {} as never, userClient: { rpc } as never }),
+    votes: createSupabaseVoteRepository({ adminClient: {} as never, userClient: { rpc } as never, userId: 'ana' }),
   };
 }
 
@@ -26,7 +26,7 @@ async function readPlaces(everyones: string[] | null, items: Items) {
   });
   const from = vi.fn(() => query);
   const places = await createSupabaseVoteRepository({
-    adminClient: { from } as never, userClient: { rpc } as never,
+    adminClient: { from } as never, userClient: { rpc } as never, userId: 'ana',
   }).listPlaces('list');
   // Nobody's own order is read, not even the caller's.
   expect(rpc.mock.calls).toEqual([['read_everyones_list_order', { target_watchlist_id: 'list' }]]);
@@ -41,7 +41,7 @@ describe('the vote repository', () => {
 
   it.each([
     ['42501', 'vote_over', 409], ['MC007', 'vote_over', 409], ['MC008', 'answers_closed', 409],
-    ['MC010', 'answers_missing', 409], ['22023', 'try_again', 503],
+    ['MC010', 'answers_missing', 409], ['22023', 'try_again', 503], ['MC013', 'movie_ran_out', 409],
   ])('turns %s for a vote into %s', async (code, expected, status) => {
     await expect(repositoryWith(code).votes.saveAnswers('vote', { 1: 'no' }))
       .rejects.toMatchObject({ code: expected, status });
@@ -79,6 +79,28 @@ describe('the vote repository', () => {
     expect(await readPlaces(['c', 'a'], items)).toEqual({ 1: everyone(2), 3: everyone(1) });
     expect(await readPlaces(null, items)).toEqual({ 1: list(2), 2: list(1) });
     expect(await readPlaces(null, [items[2]])).toEqual({});
+  });
+
+  it('knows without starting anything whether a vote is under way', async () => {
+    const { rpc, votes } = repositoryWith(null);
+    expect(await votes.isUnderWay('list')).toBe(true);
+    // Without a ZIP code, which the database refuses when there is no vote.
+    expect(rpc).toHaveBeenCalledWith('start_watchlist_vote', {
+      asked_membership_ids: [], target_movie_ids: [], target_watchlist_id: 'list', vote_place: 'theater',
+    });
+    expect(await repositoryWith('22023').votes.isUnderWay('list')).toBe(false);
+    await expect(repositoryWith('42501').votes.isUnderWay('list')).rejects.toMatchObject({ code: 'list_not_found' });
+  });
+
+  it('sends a vote for home as before', async () => {
+    const { rpc, votes } = repositoryWith();
+    rpc.mockResolvedValue({ data: [], error: null });
+    await votes.start('list', ['ben'], [1]);
+    await votes.addMovies('vote', [2]);
+    expect(rpc.mock.calls).toEqual([
+      ['start_watchlist_vote', { asked_membership_ids: ['ben'], target_movie_ids: [1], target_watchlist_id: 'list' }],
+      ['add_watchlist_vote_movies', { target_movie_ids: [2], target_vote_id: 'vote' }],
+    ]);
   });
 
   it('hides any other error', async () => {

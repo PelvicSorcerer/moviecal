@@ -9,6 +9,13 @@ export type VoteErrorCode =
   | 'vote_over'
   | 'answers_closed'
   | 'answers_missing'
+  | 'movie_ran_out'
+  | 'nothing_playing'
+  | 'unknown_zip'
+  | 'too_many_lookups'
+  | 'showtimes_limit_reached'
+  | 'showtimes_busy'
+  | 'showtimes_unavailable'
   | 'try_again';
 
 const STATUS: Record<VoteErrorCode, number> = {
@@ -22,6 +29,13 @@ const STATUS: Record<VoteErrorCode, number> = {
   vote_over: 409,
   answers_closed: 409,
   answers_missing: 409,
+  movie_ran_out: 409,
+  nothing_playing: 409,
+  unknown_zip: 400,
+  too_many_lookups: 429,
+  showtimes_limit_reached: 503,
+  showtimes_busy: 503,
+  showtimes_unavailable: 503,
   try_again: 503,
 };
 
@@ -29,7 +43,8 @@ const STATUS: Record<VoteErrorCode, number> = {
 export class VoteError extends Error {
   readonly status: number;
 
-  constructor(readonly code: VoteErrorCode, message: string) {
+  /** `resetsAt` is when trying again can help, ISO 8601, where that is known. */
+  constructor(readonly code: VoteErrorCode, message: string, readonly resetsAt?: string) {
     super(message);
     this.name = 'VoteError';
     this.status = STATUS[code];
