@@ -428,6 +428,17 @@ describe('at a theater', () => {
     expect(ana.summary?.detail).toBe('Every movie’s last showing has started');
   });
 
+  it('lets someone who wasn’t asked start a vote once everything ran out', async () => {
+    const ana = await startNear();
+    server.world.join('cat', 'Cat');
+    const cat = await open('cat');
+    expect([screen(cat), cat.summary?.isOn]).toEqual(['not-asked', true]);
+    await goOn(120, ana);
+    await readAs(cat, 'cat');
+    expect([screen(cat), cat.message]).toEqual(['set-up', null]);
+    expect(cat.summary).toMatchObject({ isOn: false, title: 'Pick for tonight' });
+  });
+
   it('finishes when the only movie without an answer runs out', async () => {
     const ana = await startNear();
     ana.answer('yes');
