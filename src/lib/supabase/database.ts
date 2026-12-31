@@ -29,8 +29,34 @@ export type WatchlistVote = {
     your_answer: WatchlistVoteAnswer | null;
     /** Null until everyone has finished. */
     totals: Record<WatchlistVoteAnswer, number> | null;
+    /** Only in a theater vote. Those still ahead, soonest first, and never empty. */
+    showings?: WatchlistVoteShowing[];
   }[];
+  /** Left out of a vote for home. The rest below is only for the people asked. */
+  place?: 'theater';
+  /** Can be someone's home. Never log it. */
+  zip?: string;
+  /** The starter's calendar day, as YYYY-MM-DD. */
+  day?: string;
+  /** How many of its movies had their last showing start. They are not in `movies`. */
+  ran_out?: number;
 };
+/** Words and links that anyone on the list may have sent: escape them where shown. */
+export type WatchlistVoteShowing = {
+  /** The moment, with an offset. */
+  starts_at: string;
+  /** The theater's own clock, as YYYY-MM-DDTHH:mm. */
+  starts_at_local: string;
+  theater_name: string;
+  city: string | null;
+  distance_miles: number | null;
+  format: string | null;
+  booking_url: string | null;
+  /** The showtimes source, for the credit. */
+  source: string;
+};
+/** What a theater vote is started or extended with: movie id to its showings. */
+export type WatchlistVoteMovieShowings = Record<string, WatchlistVoteShowing[]>;
 export type WatchlistVoteAnswer = 'yes' | 'fine' | 'no';
 
 /** What read_everyones_list_order returns. */
@@ -523,6 +549,20 @@ export interface Database {
         Update: never;
         Relationships: [];
       };
+      vote_theater_lookups: {
+        Row: {
+          looked_up_on: string;
+          lookups: number;
+          user_id: string;
+        };
+        Insert: {
+          looked_up_on: string;
+          lookups: number;
+          user_id: string;
+        };
+        Update: Partial<Database['public']['Tables']['vote_theater_lookups']['Row']>;
+        Relationships: [];
+      };
       watchlist_vote_people: {
         // `answers` is left out on purpose: no API role can read it.
         Row: { finished_at: string | null; membership_id: string; user_id: string; vote_id: string };
@@ -531,7 +571,8 @@ export interface Database {
         Relationships: [];
       };
       watchlist_votes: {
-        Row: { id: string; item_ids: string[]; started_at: string; watchlist_id: string };
+        // `zip`, `day` and `showings` are left out on purpose: no API role can read them.
+        Row: { id: string; item_ids: string[]; place: 'home' | 'theater'; started_at: string; watchlist_id: string };
         Insert: never;
         Update: never;
         Relationships: [];
@@ -574,6 +615,10 @@ export interface Database {
         Returns: boolean;
       };
       claim_home_zip_check: {
+        Args: { daily_limit: number; target_user_id: string };
+        Returns: boolean;
+      };
+      claim_vote_theater_lookup: {
         Args: { daily_limit: number; target_user_id: string };
         Returns: boolean;
       };
@@ -648,7 +693,17 @@ export interface Database {
         Returns: { display_name: string | null; is_you: boolean; membership_id: string }[];
       };
       start_watchlist_vote: {
-        Args: { asked_membership_ids: string[]; target_movie_ids: number[]; target_watchlist_id: string };
+        Args: {
+          asked_membership_ids: string[];
+          /** The three below go with a theater vote, and only with one. */
+          movie_showings?: WatchlistVoteMovieShowings;
+          near_zip?: string;
+          vote_day?: string;
+          target_movie_ids: number[];
+          target_watchlist_id: string;
+          /** For home when left out. */
+          vote_place?: 'home' | 'theater';
+        };
         Returns: { started: boolean; vote_id: string }[];
       };
       read_watchlist_vote: {
@@ -664,7 +719,12 @@ export interface Database {
         Returns: undefined;
       };
       add_watchlist_vote_movies: {
-        Args: { target_movie_ids: number[]; target_vote_id: string };
+        Args: {
+          /** Needed in a theater vote, and refused in one for home. */
+          movie_showings?: WatchlistVoteMovieShowings;
+          target_movie_ids: number[];
+          target_vote_id: string;
+        };
         Returns: undefined;
       };
       end_watchlist_vote: {
