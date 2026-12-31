@@ -11,7 +11,7 @@ export const metadata: Metadata = {
 // Every statement on this page describes what the code and the production setup
 // do today. If you change what is stored, sent to another company or kept in the
 // browser, change this page and the date in the same pull request.
-const LAST_UPDATED = 'December 30, 2026';
+const LAST_UPDATED = 'December 31, 2026';
 const CONTACT_EMAIL = 'privacy@pelvicsorcerer.com';
 const GOOGLE_POLICY_URL = 'https://developers.google.com/terms/api-services-user-data-policy';
 
@@ -302,7 +302,8 @@ export default function PrivacyPage() {
           </li>
           <li>
             <strong>TMDb</strong> (The Movie Database) provides movie information. We send it your search
-            words, the titles you import and which movies you open, without your name or email. Your
+            words, the titles you import, which movies you open and which movies a vote on a shared list
+            could offer, without your name or email or which list it is. Your
             browser loads posters and photos of the cast straight from TMDb, so it sees your IP address.
           </li>
           <li>

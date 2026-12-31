@@ -1,5 +1,6 @@
 import type { PostgrestError, PostgrestSingleResponse } from '@supabase/supabase-js';
 
+import { getHomeViewing } from '../tmdb/client';
 import { WatchlistDataError } from '../watchlist';
 import { VoteError, listNotFound, tryAgain, voteOver } from '../watchlist-vote/errors';
 import type { VoteRepository } from '../watchlist-vote/types';
@@ -136,6 +137,8 @@ export function createSupabaseVoteRepository(clients: {
 
       return new Set(watched.flat().map((row) => row.movie_id));
     },
+
+    lookUpAtHome: (tmdbId) => getHomeViewing(tmdbId),
 
     async readPick(listId) {
       const [pick] = await run(() =>

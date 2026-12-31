@@ -1,4 +1,5 @@
 import type { WatchlistVoteAnswer } from '../supabase/database';
+import type { HomeViewing } from '../tmdb/client';
 import type { WatchlistMovie, WatchlistMovieRow, WatchlistRow } from '../watchlist';
 
 export type VoteAnswer = WatchlistVoteAnswer;
@@ -21,6 +22,9 @@ export interface MoviePlace {
 
 /** By movie id. A movie nobody placed isn't in it. */
 export type MoviePlaces = ReadonlyMap<number, MoviePlace>;
+
+/** Asks about one movie by its TMDb id, and never says who wants to know. May fail or be slow. */
+export type LookUpAtHome = (tmdbId: number) => Promise<HomeViewing>;
 
 /** A movie as a vote offers it. */
 export interface OfferedMovie {
@@ -91,6 +95,7 @@ export interface VoteRepository {
     memberIds: string[],
     movieIds: number[],
   ): Promise<ReadonlySet<number>>;
+  lookUpAtHome: LookUpAtHome;
   readPick(
     listId: string,
   ): Promise<{ movieId: number; pickedAt: string; pickedBy: string | null } | null>;

@@ -87,6 +87,21 @@ A theater without stored showings may be closed for the season or for good, or i
 
 The home ZIP is read with the person's own client. The calendar feed and the nightly refresh have no signed-in person, so they never read one.
 
+## Which movies still play tonight
+
+`findStillPlaying` in `src/lib/showtimes/tonight.ts` (MOV-777) takes a ZIP code, a day and movies, best first. It gives those that still have a showing to come that day, with theaters and times. It is for picking a movie to go out for, so it never goes by `theaterStatus` or `nearHome`, which can be days old. Nothing calls it yet.
+
+- **A showing counts** when the source lists it with the movie's TMDb id, at a theater within 30 miles by the theater's own place, and it starts in 15 minutes or later. A title never counts, because another movie can have it. Removed showings, and theaters without a place or a time zone, are left out. Each showing has the local time and the exact moment.
+- **The day** is a calendar day on each theater's clock, so a showing at 12:30 AM belongs to the next one.
+- **Areas are read, not movies.** It reads the rest of the day for every area (three ZIP digits) with a theater within 30 miles, 50 showings per lookup. It asks from an hour before the time by the sun, which is never later than a clock in the US, because the source doesn't say a theater's time zone beforehand. For 72712 a whole day took 5 lookups and an evening 3 (2026-12-31).
+- The theaters around come from the stored region lists. One that is missing or a month old is read and stored.
+- **When the areas take more than 10 lookups together** (big metros), it asks for each movie instead, in the order given, and only for those that are `playing` or `unknown`. It searches like the showtimes screen: the first two ZIP digits, or 10 km around when there are more than 400 showings. It stops at eight movies found or 16 lookups. A theater within 30 miles in another region (two ZIP digits), such as Manhattan from Jersey City, isn't searched, so a movie not found then is in `notChecked`. An area the home ZIP checks know to be too big isn't tried. With only one or two movies on a list it still reads areas, because that answer serves the next question too.
+- **Kept for 12 hours** in the Next.js data cache, for each area and day, or each movie in a big metro (`kept-answers.ts`). More movies, a second question or a neighbor then cost nothing. What has started since is left out when the answer is used. Failed or partial reads aren't kept.
+- **AMC.** With `AMC_API_KEY`, AMC's own times replace the source's for AMC theaters, for movies AMC gives the same IMDb id as TMDb. That takes the same few AMC requests however many movies there are. It never adds a movie that API Cinéma doesn't list by TMDb id. When AMC fails, or doesn't know the movie's IMDb id, the source's times stay. AMC is asked about its five nearest theaters, as on the showtimes screen, so a movie that only a sixth one shows is missed.
+- **The answer** is `found`, `limit-reached` with `resetsAt`, `busy`, `unavailable` or `unknown-zip`. An empty `found` means that nothing plays for certain. `notChecked` has the movies it can't tell about, such as those after the first eight in a big metro, or not found in one that spans regions. When it found nothing and something is unchecked, the answer is `unavailable` or `limit-reached`.
+- **Lookups.** It may use those kept for people, except the last 10 of the week, and it stores how many are left. The showtimes screen doesn't store its own, so the stored number can be too high. One lookup then corrects it, and is the most that can come out of the last 10.
+- The log has the number of lookups, never the ZIP code, area, movies or person.
+
 ## Which movies may have showtimes
 
 `showtimesDates` is an estimate, used while the status is `unknown` and by versions of the iOS app that don't know the status. The days run from 30 before the release date to 90 after it, cut short by what TMDb says about the movie's US releases (MOV-671):
