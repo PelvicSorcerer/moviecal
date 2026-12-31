@@ -392,7 +392,7 @@ Tonight's vote (MOV-714, `20261229010000_mov_714_tonights_vote.sql` and `2026122
 - Each function waits only for its first lock, the list or the vote, and takes rows of people with `NOWAIT`, for the reason given under movie plans.
 - To undo it, a new migration drops the four tables and the functions the migration names in its last section. Nothing else refers to them but MOV-775, below, whose helpers go too.
 
-Votes for a theater (MOV-775, `20261231010000_mov_775_home_or_theater_vote.sql`):
+Votes for a theater (MOV-775, `20261231010000_mov_775_home_or_theater_vote.sql` and `20261231020000_mov_775_vote_gaps.sql`):
 
 - A vote is for `home` or for a `theater`. Every vote from before is for home, and so is one started without saying. A vote for home reads and works as described above.
 - Two functions take more, all optional, so calls without it still work:
@@ -411,7 +411,7 @@ Votes for a theater (MOV-775, `20261231010000_mov_775_home_or_theater_vote.sql`)
 - **The ZIP code can be someone's home.** Only `read_watchlist_vote()` returns it, to the people asked. The service role can read the other columns, by name, so `select *` is refused. No refusal repeats it. It goes when the vote is ended or replaced or the list is deleted. Like all of a vote, it stays stored, unread, after the 12 hours until one of those happens.
 - Anyone on the list can call these functions with showings of their own, as they can with any movie on the list. The database bounds the words and wants `https` links; escape both wherever they are shown.
 - `vote_theater_lookups` counts the lookups each person caused, on the latest day (UTC) they did, never where. `claim_vote_theater_lookup(person, limit)` works like `claim_home_zip_check()`. Only the service role can touch either, and the row goes with the account.
-- To undo it, first put back server code that doesn't use it. Then a new migration deletes the votes that are for a theater, gives `save_watchlist_vote_answers()`, `finish_watchlist_vote()`, `read_watchlist_vote()` and `set_watchlist_pick()` their bodies from MOV-714, drops the two changed functions and creates them again as in MOV-714 with their grants, drops the four private helpers, the four columns, `claim_vote_theater_lookup()` and `vote_theater_lookups`, and grants `select` on `watchlist_votes` to the service role. Other votes stay.
+- To undo it, first put back server code that doesn't use it. Then a new migration deletes the votes that are for a theater, gives `save_watchlist_vote_answers()`, `finish_watchlist_vote()`, `read_watchlist_vote()` and `set_watchlist_pick()` their bodies from MOV-714, drops the two changed functions and creates them again as in MOV-714 with their grants, drops the five private helpers, the four columns, `claim_vote_theater_lookup()` and `vote_theater_lookups`, and grants `select` on `watchlist_votes` to the service role. Other votes stay.
 
 List order (MOV-706, `20261229030000_mov_706_custom_list_order.sql`):
 

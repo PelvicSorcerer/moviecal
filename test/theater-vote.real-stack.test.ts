@@ -324,6 +324,32 @@ describe('a theater vote — real database', () => {
       expect((await ok(read(ana, list)))!.movies).toHaveLength(3);
     }, 60_000);
 
+    it('keeps the vote when movies are added just before a new one would replace it', async () => {
+      const list = await makeVote(1);
+      // The first look finds every movie run out, and the one under the lock doesn't.
+      // Nothing waits between the two, so a stand-in plays both, and is rolled back.
+      const started = psql(`begin;
+        create or replace function public.is_watchlist_vote_under_way(target_vote_id uuid) returns boolean
+          language plpgsql volatile set search_path = '' as $$ begin
+            if current_setting('mov775.looked', true) = 'yes' then return true; end if;
+            perform set_config('mov775.looked', 'yes', true);
+            return false;
+          end $$;
+        select set_config('request.jwt.claims', '{"sub":"${list.people[0].id}","role":"authenticated"}', true);
+        set local role authenticated;
+        select vote_id || ' ' || started from public.start_watchlist_vote(
+          '${list.id}', '{${list.places[1]}}', '{${list.movies[0]}}');
+        rollback;`);
+      expect(started.split('\n').at(-1)).toBe(`${list.vote} false`);
+      expect((await ok(read(list.people[0], list)))!.id).toBe(list.vote);
+    }, 60_000);
+
+    it('refuses, without the ZIP code, when the movies are taken off the list meanwhile', () => {
+      const { stderr } = spawnSync('psql', PSQL_ARGS, { encoding: 'utf8',
+        input: `select public.watchlist_vote_showings_for_items(array['${randomUUID()}']::uuid[], '{}');` });
+      expect(stderr).toContain('Every movie needs a showing');
+    });
+
     it('keeps a ZIP code only with a theater vote', () => {
       for (const values of ["'home', '72712', null, null", "'theater', null, current_date, '{}'", "'other', null, null, null"]) {
         const { status, stderr } = spawnSync('psql', PSQL_ARGS, { encoding: 'utf8', input: `begin;

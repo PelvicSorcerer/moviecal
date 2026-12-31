@@ -797,6 +797,17 @@ describe('home or theater vote migration (MOV-775)', () => {
   });
 });
 
+describe('home or theater vote gaps migration (MOV-775)', () => {
+  const sql = readFileSync('supabase/migrations/20261231020000_mov_775_vote_gaps.sql', 'utf8');
+
+  it('only replaces functions, and closes the one it adds', () => {
+    expect(sql).not.toMatch(/^(drop|update|delete|truncate|insert|alter|grant)\b|create (table|trigger|policy)/im);
+    expect(sql.match(/(?<=^create function public\.)\w+/gm)).toEqual(['is_watchlist_vote_under_way']);
+    expect(sql).toMatch(/^revoke all on function public\.is_watchlist_vote_under_way\(uuid\)\nfrom public, anon, authenticated, service_role;$/m);
+    expect(sql.match(/^set search_path = ''$/gm)).toHaveLength(sql.match(/^create (or replace )?function/gm)!.length);
+  });
+});
+
 describe('custom list order migration (MOV-706)', () => {
   const sql = readFileSync('supabase/migrations/20261229030000_mov_706_custom_list_order.sql', 'utf8');
   const names = (pattern: RegExp) => [...(sql.match(pattern)?.[1] ?? '').matchAll(/public\.(\w+)\(/g)]

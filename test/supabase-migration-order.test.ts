@@ -84,6 +84,9 @@ describe('Supabase migration ordering', () => {
     // Replaces functions of the vote's migration, and production has all of these.
     expect(migrations.indexOf('20261231010000_mov_775_home_or_theater_vote.sql'))
       .toBeGreaterThan(migrations.indexOf('20261230170000_mov_771_home_zip_checks.sql'));
+    // Replaces functions of the one before it.
+    expect(migrations.indexOf('20261231020000_mov_775_vote_gaps.sql'))
+      .toBeGreaterThan(migrations.indexOf('20261231010000_mov_775_home_or_theater_vote.sql'));
     expect(new Set(timestamps).size).toBe(timestamps.length);
   });
 });
