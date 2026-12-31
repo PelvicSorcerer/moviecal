@@ -247,7 +247,7 @@ Bearer-only (MOV-715), for accepted members of a shared list. The database's rul
 | --- | --- | --- |
 | `GET /people` | | `200` `{ people: Person[] }`: everyone who can be asked to a vote, longest on the list first |
 | `PUT /people/me` | `{ name }` | `200` `{ people }`; sets the caller's own name on this list, 1 to 40 characters |
-| `POST /one-phone-vote` | `{ memberIds, offered? }` | `200` `{ movies: OfferedMovie[] }`; saves nothing |
+| `POST /one-phone-vote` | `{ memberIds, offered?, place?, zip?, date? }` | `200` `{ movies: OfferedMovie[] }`, and `credits` for a theater; saves nothing |
 | `GET /pick` | | `200` `{ pick: Pick \| null }`: tonight's pick |
 | `PUT /pick` | `{ tmdbId }` | `200` `{ pick }`; any movie on the list, by any member |
 
@@ -268,7 +268,7 @@ Bearer-only (MOV-715), for accepted members of a shared list. The database's rul
 
   `movie` is as in the list reads. `runtimeMinutes` is `null` and `genres` is `[]` when unknown. `place` is where the movie is in an order people made for the list: `{ "order": "list" | "everyone", "position": 1 }`, or `null` when the list has no order or nobody placed the movie in it. `position` counts from 1 over the whole list, also movies that aren't offered, so it can skip numbers. Show it when it is there. Every movie in one answer has its place in the same order, and nobody's own order is ever used by itself or sent.
 - A `Pick` is `{ movie, pickedAt, pickedBy }`. `pickedBy` is a membership id, or `null` once that person has left. A later pick replaces it. It is over after 12 hours.
-- **Which movies.** Up to eight at a time: out, to be watched at home in the US, and watched by none of the people voting. They come in everyone's order when the list has one, which covers everyone on the list and not only those voting, else in the list's own order, else the longest on the list first. In either order, movies nobody placed come last, the longest on the list first. 
+- **Which movies.** Up to eight at a time, watched by none of the people voting. For a vote at home they are out and can be watched at home in the US. For one at a theater they still play tonight (below). They come in everyone's order when the list has one, which covers everyone on the list and not only those voting, else in the list's own order, else the longest on the list first. In either order, movies nobody placed come last, the longest on the list first. 
 - **At home** (MOV-776). The server asks TMDb about each movie when it chooses them, for a new vote, one phone and more movies alike. So a movie can be offered with any `theaterStatus`, also `playing`:
 
   | What TMDb says about the US | Offered |
@@ -279,7 +279,23 @@ Bearer-only (MOV-715), for accepted members of a shared list. The database's rul
   | No answer within about four seconds, or an error | with `theaterStatus` `left`, and with `unknown` when today is outside its `showtimesDates` or it has none |
 
   Where movies can be watched comes from JustWatch, through TMDb, which requires a visible credit. Show "Where movies can be watched at home comes from JustWatch." in the client; no answer carries it. The website has it in its footer.
-- **One phone.** People pass one phone around, and their answers are never sent. `memberIds` are the others who are watching, at least one; the caller always counts too. For eight more, send the `tmdbId`s shown so far in `offered`. The client ranks the movies: those nobody turned down, then the most yes, then the order offered.
+- **At a theater** (MOV-778). `place` is `"home"` or `"theater"`, and home when it is left out. For a theater also send `zip`, five digits that the person confirmed, and `date`, their own calendar day as `YYYY-MM-DD`. The server never fills in a ZIP code, such as the one saved as home. For home, both are ignored.
+  - Only movies with a showing still to come that day are offered, also ones that aren't released yet: by TMDb id, at a theater within 30 miles, and starting in 15 minutes or later. The rules are in `docs/technical/showtimes.md`. There can be fewer than eight.
+  - Each `OfferedMovie` then also has `showings`, soonest first and never empty:
+
+    ```json
+    {
+      "startsAt": "2026-12-30T19:30", "startsAtMoment": "2026-12-31T01:30:00.000Z",
+      "theaterName": "Malco Towne Cinema Grill", "city": "Rogers", "distanceMiles": 5.2,
+      "format": "IMAX", "bookingUrl": "https://go.api-cinema.com/c/malco", "source": "api-cinema"
+    }
+    ```
+
+    `startsAt` is the theater's own clock, to show. `startsAtMoment` is the exact moment, to decide by. `city`, `distanceMiles`, `format` and `bookingUrl` can be `null`. At most 100 a movie, of the nearest theaters. In a vote on several phones, anyone on the list can have sent the words and the link, so show the words as plain text.
+  - Show every entry of `credits`, `{ "name", "url" }`, wherever showings are shown.
+  - The search can take a while, because lookups run one after the other: allow a minute. If the request is cut off, sending it again is safe, and for a vote on several phones opens the one that was started.
+  - A search that has to ask the showtimes services counts, and each person has five a day (UTC). Answers the server already keeps don't count.
+- **One phone.** People pass one phone around, and their answers are never sent. `memberIds` are the others who are watching, at least one; the caller always counts too. For eight more, send the `tmdbId`s shown so far in `offered`. The client ranks the movies: those nobody turned down, then the most yes, then the order offered. At a theater, it also leaves out a movie once its last `startsAtMoment` has passed.
 - Every request is safe to send again.
 
 Refusals carry a `code` beside `error`:
@@ -291,7 +307,21 @@ Refusals carry a `code` beside `error`:
 | `404` | `member_not_found` | Someone asked isn't on the list. Read the people again |
 | `404` | `movie_not_found` | The picked movie isn't on the list |
 | `409` | `no_movies` | No movie on the list can be offered, or none is left |
+| `409` | `movie_ran_out` | Picking a movie whose last showing in the open theater vote has started |
 | `503` | `try_again` | Someone or something was leaving the list at that moment; nothing changed |
+
+For a theater, on `POST /one-phone-vote`, `POST /vote` and `POST /vote/{voteId}/more`. None of them starts a vote or adds a movie, and every `error` can be shown as it is:
+
+| Status | `code` | When |
+| --- | --- | --- |
+| `400` | `unknown_zip` | Five digits that aren't a ZIP code we know |
+| `409` | `nothing_playing` | Certain: no movie that could be offered still plays that day near that ZIP code |
+| `429` | `too_many_lookups` | The person has made their five searches today. With `resetsAt` |
+| `503` | `showtimes_limit_reached` | The week's lookups, shared by everyone, are used up. With `resetsAt` |
+| `503` | `showtimes_busy` | Too many searches at once; it answers again within minutes |
+| `503` | `showtimes_unavailable` | Showtimes can't be checked right now |
+
+`resetsAt`, beside `code`, is when trying again can help, as an ISO 8601 moment in UTC. Show it in the person's own time zone.
 
 `401` and `500` are as everywhere, without a `code`.
 
@@ -302,7 +332,7 @@ Bearer-only (MOV-745), for accepted members of a shared list. People each say ye
 | Request | Body | Answer |
 | --- | --- | --- |
 | `GET /vote` | | `200` `{ vote: Vote \| null }`: `null` when none is open |
-| `POST /vote` | `{ memberIds }` | `201` `{ started: true, vote }`, or `200` `{ started: false, vote }` with the vote that was already open, whoever was asked this time |
+| `POST /vote` | `{ memberIds, place?, zip?, date? }` | `201` `{ started: true, vote }`, or `200` `{ started: false, vote }` with the vote that was already open, whoever was asked this time |
 | `PUT /vote/{voteId}/answers` | `{ answers: { "<tmdbId>": "yes" \| "fine" \| "no" } }` | `200` `{ vote }` |
 | `PUT /vote/{voteId}/finish` | | `200` `{ vote }` |
 | `POST /vote/{voteId}/more` | | `200` `{ added, vote }` |
@@ -314,6 +344,7 @@ A `Vote` is what the caller sees of it:
 {
   "id": "11111111-1111-4111-8111-111111111111",
   "startedAt": "2026-12-29T01:00:00.000Z",
+  "place": "home",
   "youAreInIt": true,
   "everyoneFinished": true,
   "people": [{ "id": "membership-id", "name": "Ana", "isYou": true, "finished": true }],
@@ -342,7 +373,20 @@ A `Vote` is what the caller sees of it:
 - `result` is `null` until everyone has finished. Its movies come best first: those nobody turned down, then the most yes, then the order offered. `nothingSuitsEveryone` means someone turned down each of them. No answer ever says who said what.
 - Someone on the list who wasn't asked gets `youAreInIt: false`, `movies: []` and `result: null`.
 - A vote is over, and reads as `null`, 12 hours after it started, when someone in it ends it, or with fewer than two people left. Starting a vote ends the last pick, and ending one leaves it.
-- **Starting.** `memberIds` are the others who are watching, at least one. The caller is always in it.
+- **Starting.** `memberIds` are the others who are watching, at least one. The caller is always in it. `place`, `zip` and `date` are as for one phone. They hold for the whole vote, and are ignored when a vote is already open.
+- **At a theater** (MOV-778). `place` is `"theater"`, each movie has its `showings` that are still ahead, and the vote also has, for the people asked:
+
+  | Field | |
+  | --- | --- |
+  | `zip` | The ZIP code it is near. Everyone asked sees it, so say so before starting |
+  | `date` | The starter's day |
+  | `ranOut` | How many movies had their last showing start |
+  | `credits` | As for one phone |
+
+  - A movie whose last showing has started has run out. It is gone from `movies` and `result`, isn't needed to finish, and can't be picked. The server decides that at each read, so read again, or go by `startsAtMoment`.
+  - Once every movie has run out the vote still reads, with `movies: []`, and starting another one replaces it.
+  - Someone who wasn't asked gets `place` and none of the rest.
+  - "More" looks again near the same ZIP code on the same day, and never brings back a movie that ran out.
 - **Answering.** Send one answer or several. Movies not named keep theirs, and ones not in the vote are skipped. An answer can change until everyone has finished.
 - **More.** Offers the next movies to the same people, once everyone has finished, and opens the vote again for all of them. Earlier answers stay and no movie comes twice. Before that, `added` is `false` and nothing changes, so two people who ask at once get one set.
 - Every request is safe to send again. To follow a vote, read `GET /vote` again while the screen is open.
@@ -706,7 +750,7 @@ The token is as private as a password. Send it only in the body, and don't log i
 | `vote-finished` | The last person finishes, so the result is ready. Again after `vote-more` |
 
 - `voteId` is also the `apns-collapse-id`. Both ids are in lowercase. Read `GET /vote` of the list: it is `null`, or another vote, when this one is over.
-- The text has the list's name and, for `vote-started`, the name of who started. It never says or hints at an answer, a movie or the result, and doesn't say who finished or asked for more.
+- The text has the list's name and, for `vote-started`, the name of who started. For a theater its title is "Ana wants to pick a movie to see at a theater tonight". It never says or hints at an answer, a movie, the result, a ZIP code or a theater, and doesn't say who finished or asked for more.
 - Repeating a request tells nobody again. If two people ask for more, or one person's request to finish or for more is sent twice, at the same instant, a phone can be told twice; the second replaces the first.
 - There is no `planId`. Apps that know only movie plans show the notification, and a tap opens their Friends tab.
 - A vote on one phone, a name, a pick and ending a vote tell nobody.

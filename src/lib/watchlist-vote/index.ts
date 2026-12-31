@@ -1,11 +1,12 @@
 import { normalizeName } from '../friends';
 import { readId } from '../friends/read-id';
-import { mapWatchlistMovieRow, toUtcIsoString } from '../watchlist';
+import { mapWatchlistMovieRow, toUtcIsoString, type WatchlistMovieRow } from '../watchlist';
 import { VoteError, listNotFound, tryAgain, voteOver } from './errors';
 import { chooseMovies, rankMovies, toOfferedMovie } from './movies';
-import { creditsFor } from './theater';
+import { chooseMoviesAtTheater, creditsFor, readTheaterArea } from './theater';
 import type {
-  ListPerson, MoviePlace, OfferedMovie, PickView, StoredVote, VoteAnswer, VoteRepository, VoteView,
+  ListPerson, MoviePlace, MoviePlaces, OfferedMovie, PickView, ShowtimesCredit, StoredVote, TheaterArea, VoteAnswer,
+  VoteRepository, VoteShowings, VoteView,
 } from './types';
 
 export { VoteError } from './errors';
@@ -19,6 +20,13 @@ interface OnList {
 }
 
 type OnVote = OnList & { voteId: string };
+
+/** As sent. Without a `place` it is home, and a theater needs the others. */
+interface Whereabouts {
+  date?: unknown;
+  place?: unknown;
+  zip?: unknown;
+}
 
 const NAME_LENGTH = 40;
 const ANSWERS: readonly unknown[] = ['yes', 'fine', 'no'];
@@ -110,31 +118,42 @@ async function requireVoters(args: OnList & { memberIds: unknown }) {
   return { listId, me, memberIds };
 }
 
-/** The next movies to offer, and the places they were chosen by. Refuses when none are left. */
-async function requireMovies({ listId, memberIds, offeredTmdbIds, repository }: {
+/**
+ * The next movies to offer, with their showings for a theater, and the places they were
+ * chosen by. Refuses when there are none.
+ */
+async function requireMovies({ area, listId, memberIds, offeredItemIds, offeredTmdbIds, repository }: {
+  /** Null for a vote at home. */
+  area: TheaterArea | null;
   listId: string;
   memberIds: string[];
+  offeredItemIds?: ReadonlySet<string>;
   offeredTmdbIds: ReadonlySet<number>;
   repository: VoteRepository;
-}) {
+}): Promise<{
+  movies: WatchlistMovieRow[]; places: MoviePlaces; showings?: VoteShowings;
+}> {
   const [items, places] = await Promise.all([
     repository.listItems(listId), repository.listPlaces(listId),
   ]);
-  const movies = await chooseMovies({
+  const from = {
     items,
-    lookUpAtHome: repository.lookUpAtHome,
+    offeredItemIds,
     offeredTmdbIds,
     places,
     watchedMovieIds: await repository.listWatchedMovieIds(
       listId, memberIds, items.flatMap(({ movie }) => movie?.id ?? []),
     ),
-  });
+  };
+  const chosen = area
+    ? await chooseMoviesAtTheater(from, area, repository)
+    : { movies: await chooseMovies({ ...from, lookUpAtHome: repository.lookUpAtHome }) };
 
-  if (movies.length === 0) {
+  if (chosen.movies.length === 0) {
     throw noMovies();
   }
 
-  return { movies, places };
+  return { ...chosen, places };
 }
 
 /** Tonight's vote on a list, or null when none is open. */
@@ -145,28 +164,37 @@ export async function getVote(args: OnList): Promise<VoteView | null> {
   return vote && toView(args.repository, listId, vote);
 }
 
-/** Starts a vote, or opens the one that is already going, whoever was asked this time. */
+/**
+ * Starts a vote, or opens the one that is already going, whoever was asked and wherever
+ * they are watching this time. One whose movies all ran out isn't going any more.
+ */
 export async function startVote(
-  args: OnList & { memberIds: unknown },
+  args: OnList & Whereabouts & { memberIds: unknown },
 ): Promise<{ started: boolean; vote: VoteView }> {
   const { repository } = args;
   const current = await getVote(args);
 
-  if (current) {
+  // Only a theater vote without movies can have run out, so nothing else asks.
+  if (current && (
+    current.place === 'home' || current.movies.length > 0
+    || await repository.isUnderWay(requireListId(args))
+  )) {
     return { started: false, vote: current };
   }
 
   const { listId, me, memberIds } = await requireVoters(args);
+  const area = readTheaterArea(args);
 
   if (me.name === null) {
     throw nameRequired();
   }
 
-  const { movies } = await requireMovies({
-    listId, memberIds, offeredTmdbIds: new Set(), repository,
+  const { movies, showings } = await requireMovies({
+    area, listId, memberIds, offeredTmdbIds: new Set(), repository,
   });
   const started = await repository.start(
     listId, memberIds.filter((id) => id !== me.id), movies.map(({ id }) => id),
+    area && showings ? { ...area, showings } : undefined,
   );
   const vote = await getVote(args);
 
@@ -182,20 +210,24 @@ export async function startVote(
  * TMDb ids it has shown already.
  */
 export async function chooseForOnePhone(
-  args: OnList & { memberIds: unknown; offered: unknown },
-): Promise<OfferedMovie[]> {
+  args: OnList & Whereabouts & { memberIds: unknown; offered: unknown },
+): Promise<{ /** Only for a theater. */ credits?: ShowtimesCredit[]; movies: OfferedMovie[] }> {
   const { listId, memberIds } = await requireVoters(args);
+  const area = readTheaterArea(args);
   const offered = args.offered ?? [];
 
   if (!Array.isArray(offered) || !offered.every(Number.isInteger)) {
     throw new VoteError('invalid_input', 'The movies offered so far must be a list of TMDb ids.');
   }
 
-  const { movies, places } = await requireMovies({
-    listId, memberIds, offeredTmdbIds: new Set(offered), repository: args.repository,
+  const { movies, places, showings } = await requireMovies({
+    area, listId, memberIds, offeredTmdbIds: new Set(offered), repository: args.repository,
   });
 
-  return movies.map((row) => toOfferedMovie(row, places));
+  return {
+    movies: movies.map((row) => toOfferedMovie(row, places, showings?.get(row.id))),
+    ...(showings && { credits: creditsFor([...showings.values()].flat()) }),
+  };
 }
 
 /** The list's open vote, if it is this one and the caller is in it. */
@@ -277,7 +309,8 @@ export async function finishVote(args: OnVote): Promise<{ openedResult: boolean;
 
 /**
  * Offers more movies once everyone has finished. Before that it changes nothing, so
- * two people who ask at once, or a request sent twice, get one set and not two.
+ * two people who ask at once, or a request sent twice, get one set and not two. A
+ * theater vote looks again near its own ZIP code.
  */
 export async function addMoreMovies(args: OnVote): Promise<{ added: boolean; vote: VoteView }> {
   const { repository } = args;
@@ -286,13 +319,16 @@ export async function addMoreMovies(args: OnVote): Promise<{ added: boolean; vot
 
   if (vote.everyoneFinished) {
     const offered = await repository.listMovies(vote.movies.map(({ movieId }) => movieId));
-    const { movies } = await requireMovies({
+    const { movies, showings } = await requireMovies({
+      area: vote.theater,
       listId: requireListId(args),
       memberIds: vote.people.map(({ id }) => id),
+      // Movies that ran out are not among the vote's movies any more.
+      offeredItemIds: vote.theater ? await repository.listOfferedItemIds(vote.id) : undefined,
       offeredTmdbIds: new Set(offered.map((row) => row.tmdb_id)),
       repository,
     });
-    added = await repository.addMovies(vote.id, movies.map(({ id }) => id));
+    added = await repository.addMovies(vote.id, movies.map(({ id }) => id), showings);
   }
 
   return { added, vote: await requireCurrentView(args) };

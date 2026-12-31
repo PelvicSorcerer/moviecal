@@ -70,7 +70,9 @@ export default function PrivacyPage() {
           </li>
           <li>
             If you are asked to a vote on a shared list: who was asked, the movies offered, your answers and
-            when you finished.
+            when you finished. If it is for a theater: also the ZIP code and day it was started with and
+            the showtimes found near there. We also keep how many times you had theaters looked up for a
+            vote on the latest day, to limit it, but not where.
           </li>
           <li>
             If you save a home ZIP code: that ZIP code, with your account. Only you can see it. Friends
@@ -157,6 +159,13 @@ export default function PrivacyPage() {
             be enough to work out what a person said.
           </li>
           <li>
+            If you start a vote for a theater, everyone asked to it sees the ZIP code you chose, with the
+            theaters and times near it. The others on the list see only that it is for a theater. We never
+            take your home ZIP code for this without you confirming it. The ZIP code is kept with the vote
+            and deleted with it. If people vote by passing one phone around, we use it to look up
+            showtimes and do not save it.
+          </li>
+          <li>
             A vote is over after 12 hours. Ending it deletes it with its answers. Otherwise we keep the last
             vote on a list, shown to nobody, until the next one replaces it or the list is deleted. If you
             leave the list, are removed or delete your account, your answers are deleted.
@@ -235,7 +244,8 @@ export default function PrivacyPage() {
           <li>
             People in a vote on a shared list who turned on notifications are told when it starts, when
             movies are added and when the result is ready. A notification can show the list’s name and
-            the name of whoever started, but never an answer, a movie or the result.
+            the name of whoever started, and say that it is for a theater, but never which one, the ZIP
+            code, an answer, a movie or the result.
           </li>
         </List>
       </Section>
@@ -309,7 +319,10 @@ export default function PrivacyPage() {
           <li>
             <strong>API Cinéma</strong> provides showtimes, and <strong>AMC</strong> may provide them for
             AMC theaters. When you look up showtimes we send the movie, the date and your ZIP code or the
-            area around it, without your name or email. We also ask API Cinéma twice a week or so, and
+            area around it, without your name or email. For a vote for a theater we send API Cinéma the
+            date and the first digits of the ZIP code or a point in the middle of its area, and sometimes
+            the movies that could be offered, and we send AMC the date and the ZIP code. Neither is told
+            who is voting. We also ask API Cinéma twice a week or so, and
             when someone saves a new home ZIP code, what is playing in the areas around people’s home ZIP
             codes, without anyone looking it up. Those
             requests have only the first two or three digits of ZIP codes and the date, and nothing that

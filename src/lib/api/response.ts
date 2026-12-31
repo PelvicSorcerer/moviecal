@@ -11,10 +11,13 @@ import {
 
 /**
  * Constructs a JSON error response with shape `{ error: message }`, and a `code`
- * when a client has to tell this failure from others with the same status.
+ * when a client has to tell this failure from others with the same status. `resetsAt`
+ * is when trying again can help, ISO 8601.
  */
-export function apiError(message: string, status: number, code?: string): NextResponse {
-  return NextResponse.json({ error: message, ...(code ? { code } : {}) }, { status });
+export function apiError(message: string, status: number, code?: string, resetsAt?: string): NextResponse {
+  return NextResponse.json(
+    { error: message, ...(code ? { code } : {}), ...(resetsAt ? { resetsAt } : {}) }, { status },
+  );
 }
 
 /**
