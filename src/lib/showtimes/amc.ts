@@ -6,6 +6,7 @@ import {
   type Showing,
   type ShowtimesQuery,
   type ShowtimesSourceResult,
+  type TheaterShowtimes,
 } from './shared';
 
 /**
@@ -186,10 +187,18 @@ function readFormat(showtime: JsonRecord): string | null {
   return names.length > 0 ? [...new Set(names)].join(', ') : asText(showtime.premiumFormat);
 }
 
-function hasStarted(showtime: JsonRecord, now: number): boolean {
-  const start = asText(showtime.showDateTimeUtc);
+/** In milliseconds, or null when AMC doesn't say. */
+function readStart(showtime: JsonRecord): number | null {
   // Read as UTC even when AMC leaves the Z out.
-  return start !== null && Date.parse(start.replace(/Z?$/, 'Z')) <= now;
+  const start = Date.parse(asText(showtime.showDateTimeUtc)?.replace(/Z?$/, 'Z') ?? '');
+
+  return Number.isNaN(start) ? null : start;
+}
+
+function hasStarted(showtime: JsonRecord, now: number): boolean {
+  const start = readStart(showtime);
+
+  return start !== null && start <= now;
 }
 
 function readShowing(showtime: JsonRecord): Showing | null {
@@ -208,40 +217,85 @@ function readShowing(showtime: JsonRecord): Showing | null {
   };
 }
 
-export async function findAmcShowtimes(
-  { date, movie, zip }: ShowtimesQuery,
-): Promise<Omit<ShowtimesSourceResult, 'source'>> {
+type AmcTheater = Awaited<ReturnType<typeof findTheaters>>[number];
+
+/** What the nearest theaters show on one day, of every movie. Null for a ZIP code AMC doesn't know. */
+async function readDay({ date, zip }: Pick<ShowtimesQuery, 'date' | 'zip'>): Promise<{
+  imdbIds: Map<unknown, string>;
+  theaters: { showtimes: JsonRecord[]; theater: AmcTheater }[];
+} | null> {
   const area = await findArea(zip);
 
-  if (!area) return { status: 'unknown-area', theaters: [] };
+  if (!area) return null;
 
   const [year, month, day] = date.split('-').map(Number);
   const [imdbIds, theaters] = await Promise.all([
     findImdbIds(),
     findTheaters(area).then((found) => Promise.all(found.map(async (theater) => ({
       theater,
-      showtimes: await requestAll(
+      showtimes: (await requestAll(
         'showtimes',
         `/v2/theatres/${theater.id}/showtimes/${month}-${day}-${year}`,
-      ),
+      )).filter(({ isCanceled, isEmbargoed }) => isCanceled !== true && isEmbargoed !== true),
     })))),
   ]);
+
+  return { imdbIds, theaters };
+}
+
+export async function findAmcShowtimes(
+  query: ShowtimesQuery,
+): Promise<Omit<ShowtimesSourceResult, 'source'>> {
+  const day = await readDay(query);
+
+  if (!day) return { status: 'unknown-area', theaters: [] };
+
   const now = Date.now();
 
   return {
     status: 'ok',
-    theaters: theaters.map(({ showtimes, theater }) => ({
+    theaters: day.theaters.map(({ showtimes, theater }) => ({
       ...theater,
       id: `amc-${theater.id}`,
       showings: showtimes
-        .filter((showtime) => (
-          showtime.isCanceled !== true
-          && showtime.isEmbargoed !== true
-          && !hasStarted(showtime, now)
-          && isSameMovie(showtime, movie, imdbIds)
-        ))
+        .filter((showtime) => !hasStarted(showtime, now) && isSameMovie(showtime, query.movie, day.imdbIds))
         .flatMap((showtime) => readShowing(showtime) ?? [])
         .sort((a, b) => a.startsAt.localeCompare(b.startsAt)),
     })).filter(({ showings }) => showings.length > 0),
+  };
+}
+
+export interface AmcProgram {
+  /** Every movie AMC gives an IMDb id for, playing nearby or not. */
+  imdbIds: ReadonlySet<string>;
+  theaters: (Omit<TheaterShowtimes, 'showings'> & {
+    showings: (Showing & { imdbId: string; startsAtMoment: string })[];
+  })[];
+}
+
+/**
+ * What the nearest theaters show on one day, by IMDb id alone: a title can be another
+ * movie's. Null when AMC can't tell. It takes the same few requests however many movies
+ * are asked about.
+ */
+export async function findAmcProgram(query: Pick<ShowtimesQuery, 'date' | 'zip'>): Promise<AmcProgram | null> {
+  const day = await readDay(query);
+
+  if (!day || day.imdbIds.size === 0) return null;
+
+  return {
+    imdbIds: new Set(day.imdbIds.values()),
+    theaters: day.theaters.map(({ showtimes, theater }) => ({
+      ...theater,
+      id: `amc-${theater.id}`,
+      showings: showtimes.flatMap((showtime) => {
+        const imdbId = day.imdbIds.get(showtime.movieId);
+        const showing = readShowing(showtime);
+        const start = readStart(showtime);
+
+        return imdbId && showing && start !== null
+          ? [{ ...showing, imdbId, startsAtMoment: new Date(start).toISOString() }] : [];
+      }),
+    })),
   };
 }

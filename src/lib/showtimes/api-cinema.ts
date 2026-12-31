@@ -52,7 +52,7 @@ type JsonRecord = Record<string, unknown>;
 export class WeeklyLimitError extends Error {}
 
 /** The weekly limit starts over on Monday at 00:00 UTC. */
-function nextWeeklyReset(now = new Date()): string {
+export function nextWeeklyReset(now = new Date()): string {
   const daysLeft = 7 - ((now.getUTCDay() + 6) % 7);
 
   return new Date(
@@ -118,6 +118,60 @@ function requestPage(params: Record<string, string>, page: number): Promise<Cine
   }, { next: { revalidate: CACHE_SECONDS } });
 }
 
+interface StartedList {
+  pageCount: number;
+  /** The rows of every page, or of the first few. The first page is not asked for again. */
+  readPages(count?: number): Promise<JsonRecord[]>;
+}
+
+/** Asks for the first page of a list, which says how long the list is. */
+async function startList(
+  path: string,
+  params: Record<string, string>,
+  { budget, pageSize }: { budget: LookupBudget; pageSize: number },
+): Promise<StartedList> {
+  let size = pageSize;
+
+  async function readPage(page: number) {
+    budget.spend();
+    const answer = await request(path, {
+      ...params,
+      limit: String(size),
+      offset: String(page * size),
+    }, { cache: 'no-store' });
+    budget.update(answer.requestsLeft);
+
+    return answer;
+  }
+
+  const first = await readPage(0);
+  const { total } = first;
+
+  if (total === null) throw new Error('The length of a list is missing.');
+
+  size = Math.min(size, first.limit ?? size);
+  const pageCount = Math.ceil(total / size);
+
+  return {
+    pageCount,
+    async readPages(count = pageCount) {
+      const rows: JsonRecord[] = [];
+      budget.assertRoomFor(Math.max(count - 1, 0));
+
+      for (let page = 0; page < count; page += 1) {
+        const { data, total: totalNow } = page === 0 ? first : await readPage(page);
+
+        // A list that changes between pages can skip a row.
+        if (totalNow !== total) throw new Error('A list changed while it was read.');
+        if (data.length < Math.min(size, total - page * size)) throw new Error('A page of a list is incomplete.');
+        rows.push(...data);
+      }
+
+      return rows;
+    },
+  };
+}
+
 /**
  * Every row of a list, or null when that takes more than `maxPages` requests. It
  * throws rather than give part of the answer, or use what people need.
@@ -125,40 +179,11 @@ function requestPage(params: Record<string, string>, page: number): Promise<Cine
 async function requestAll(
   path: string,
   params: Record<string, string>,
-  { budget, maxPages, pageSize }: { budget: LookupBudget; maxPages: number; pageSize: number },
+  { maxPages, ...options }: { budget: LookupBudget; maxPages: number; pageSize: number },
 ): Promise<JsonRecord[] | null> {
-  const rows: JsonRecord[] = [];
-  let size = pageSize;
-  let pageCount = 1;
-  let firstTotal: number | null = null;
+  const list = await startList(path, params, options);
 
-  for (let page = 0; page < pageCount; page += 1) {
-    budget.spend();
-    const { data, limit, requestsLeft, total } = await request(path, {
-      ...params,
-      limit: String(size),
-      offset: String(page * size),
-    }, { cache: 'no-store' });
-    budget.update(requestsLeft);
-
-    if (total === null) throw new Error('The length of a list is missing.');
-
-    if (page === 0) {
-      firstTotal = total;
-      size = Math.min(size, limit ?? size);
-      pageCount = Math.ceil(total / size);
-
-      if (pageCount > maxPages) return null;
-      budget.assertRoomFor(pageCount - 1);
-    }
-
-    // A list that changes between pages can skip a row.
-    if (total !== firstTotal) throw new Error('A list changed while it was read.');
-    if (data.length < Math.min(size, total - page * size)) throw new Error('A page of a list is incomplete.');
-    rows.push(...data);
-  }
-
-  return rows;
+  return list.pageCount > maxPages ? null : list.readPages();
 }
 
 /** The titles of a movie without a TMDb id, as `simplifyTitle` gives them. */
@@ -263,6 +288,115 @@ export async function findAreaTheaters(
   }));
 }
 
+/** A theater with what it shows of every movie the source has a TMDb id for. */
+export interface TheaterProgram extends Coordinates {
+  city: string | null;
+  id: string;
+  name: string;
+  showings: (Showing & { tmdbId: number })[];
+  ticketsUrl: string | null;
+  /** IANA name. Its showings are on this clock. */
+  timeZone: string;
+}
+
+/** From one minute through another on each theater's own clock, both YYYY-MM-DDTHH:mm. */
+export interface LocalWindow {
+  from: string;
+  to: string;
+}
+
+/** Leaves out theaters without a place or a time zone, and movies without a TMDb id. */
+function readPrograms(rows: JsonRecord[]): TheaterProgram[] {
+  const theaters = new Map<string, TheaterProgram>();
+
+  for (const row of rows) {
+    const cinema = asRecord(row.cinema);
+    const id = asText(cinema.id);
+    const name = asText(cinema.name);
+    const timeZone = asText(cinema.timezone);
+    const { tmdbId } = asRecord(row.movie);
+    const showing = readShowing(row);
+
+    if (!id || !name || !timeZone || !showing || !Number.isSafeInteger(tmdbId)
+      || typeof cinema.lat !== 'number' || typeof cinema.lng !== 'number') continue;
+
+    const theater = theaters.get(id) ?? {
+      city: asText(cinema.city),
+      id: `api-cinema-${id}`,
+      latitude: cinema.lat,
+      longitude: cinema.lng,
+      name,
+      showings: [],
+      ticketsUrl: readLink(cinema.ticketingLink),
+      timeZone,
+    };
+    theater.showings.push({ ...showing, tmdbId: tmdbId as number });
+    theaters.set(id, theater);
+  }
+
+  return [...theaters.values()];
+}
+
+/**
+ * Every showing in some areas, the first three digits of ZIP codes, by area. Null when
+ * they take more than `maxLookups` together, which only the first page of each tells.
+ */
+export async function findAreaPrograms(
+  areas: readonly string[],
+  window: LocalWindow,
+  { budget, maxLookups }: { budget: LookupBudget; maxLookups: number },
+): Promise<Map<string, TheaterProgram[]> | null> {
+  const lists: { area: string; list: StartedList }[] = [];
+  let lookups = 0;
+
+  for (const [index, area] of areas.entries()) {
+    const list = await startList('/v1/showtimes', { ...window, zip_code: area }, { budget, pageSize: PAGE_SIZE });
+    lists.push({ area, list });
+    lookups += Math.max(list.pageCount, 1);
+
+    // Each area still to come takes at least one.
+    if (lookups + areas.length - index - 1 > maxLookups) return null;
+  }
+
+  budget.assertRoomFor(lookups - areas.length);
+  const programs = new Map<string, TheaterProgram[]>();
+
+  for (const { area, list } of lists) programs.set(area, readPrograms(await list.readPages()));
+
+  return programs;
+}
+
+/**
+ * One movie's showings, searched like `requestShowings` does. `isPartial` means that it
+ * only looked close by. Null when `maxLookups` is too few for it.
+ */
+export async function findMoviePrograms(
+  { center, tmdbId, zip }: { center: Coordinates; tmdbId: number; zip: string },
+  window: LocalWindow,
+  { budget, maxLookups }: { budget: LookupBudget; maxLookups: number },
+): Promise<{ isPartial: boolean; theaters: TheaterProgram[] } | null> {
+  const query = { ...window, tmdb_id: String(tmdbId) };
+  const options = { budget, pageSize: PAGE_SIZE };
+  // Should the source ever answer with other movies too, they must not count.
+  const read = (rows: JsonRecord[]) => readPrograms(rows.filter(({ movie }) => asRecord(movie).tmdbId === tmdbId));
+  const region = await startList('/v1/showtimes', { ...query, zip_code: zip.slice(0, 2) }, options);
+
+  if (region.pageCount <= Math.min(MAX_AREA_PAGES, maxLookups)) {
+    return { isPartial: false, theaters: read(await region.readPages()) };
+  }
+
+  if (region.pageCount <= MAX_AREA_PAGES || maxLookups < 2) return null;
+
+  const near = await startList('/v1/showtimes', {
+    ...query, near: `${center.latitude},${center.longitude}`, radius_km: String(MAX_NEAR_KM),
+  }, options);
+
+  return {
+    isPartial: true,
+    theaters: read(await near.readPages(Math.min(near.pageCount, MAX_NEAR_PAGES, maxLookups - 1))),
+  };
+}
+
 function countShowings({ data, total }: CinemaPage): number {
   return total ?? data.length;
 }
@@ -298,6 +432,11 @@ async function requestShowings(
   );
 
   return { showtimes: [first, ...rest].flatMap(({ data }) => data), isPartial: isTooWide };
+}
+
+/** Whether AMC's own times are for this theater. */
+export function isAmcTheater(name: string): boolean {
+  return /^AMC\b/i.test(name);
 }
 
 function distanceMiles(from: Coordinates, cinema: JsonRecord): number | null {
@@ -363,7 +502,7 @@ function groupByTheater(showtimes: JsonRecord[], center: Coordinates): TheaterSh
       !id || !name || !showing
       || distance === null
       // AMC is only asked about nearby theaters, so farther ones stay.
-      || (leaveOutAmc && distance <= SHOWTIMES_RADIUS_MILES && /^AMC\b/i.test(name))
+      || (leaveOutAmc && distance <= SHOWTIMES_RADIUS_MILES && isAmcTheater(name))
       || showing.startsAt <= localNow(asText(cinema.timezone))
     ) continue;
 
