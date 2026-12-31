@@ -225,6 +225,25 @@ describe.each<Surface>(['v1', 'web'])('voting together on the %s routes', (curre
     expect((await start(ANA, [CAT])).status).toBe(201);
   });
 
+  it('offers what TMDb says can be watched at home, however the vote goes', async () => {
+    // The first three are in theaters only, and the rest can be streamed, in theaters or not.
+    for (let id = 1; id <= 11; id += 1) {
+      world.atHome.set(600 + id, { firstHomeRelease: null, isSold: false, isWatchable: id > 3 });
+    }
+    const memberIds = [world.idOf(BEN)];
+    expect(ids((await call(ANA, 'onePhone', { memberIds })).body.movies)).toEqual([4, 5, 6, 7, 8, 9, 10, 11]);
+    expect(await call(ANA, 'onePhone', { memberIds, offered: [604, 605, 606, 607, 608, 609, 610, 611] }))
+      .toEqual(refused(409, 'no_movies'));
+
+    const { id: voteId, movies } = (await start()).body.vote;
+    expect(ids(movies)).toEqual([4, 5, 6, 7, 8, 9, 10, 11]);
+    for (const who of [ANA, BEN]) await vote(who, voteId, 'nnnnnnnn');
+    expect(await call(ANA, 'more', undefined, { voteId })).toEqual(refused(409, 'no_movies'));
+    world.atHome.set(602, { firstHomeRelease: '2026-01-01', isSold: true, isWatchable: false });
+    const more = await call(ANA, 'more', undefined, { voteId });
+    expect(ids(more.body.vote.movies)).toEqual([4, 5, 6, 7, 8, 9, 10, 11, 2]);
+  });
+
   it('shows no result before everyone has finished, then totals without names', async () => {
     const voteId = (await start(ANA, [BEN])).body.vote.id;
     const waiting = await vote(ANA, voteId, 'nyyyffyn');

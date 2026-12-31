@@ -1,7 +1,8 @@
+import { addDays } from '../showtimes/dates';
 import { mayHaveShowtimes } from '../showtimes/theater-status';
-import { readGenres, readRuntimeMinutes } from '../tmdb/client';
+import { readGenres, readRuntimeMinutes, type HomeViewing } from '../tmdb/client';
 import { mapWatchlistMovieRow, type WatchlistMovieRow, type WatchlistRow } from '../watchlist';
-import type { MoviePlaces, OfferedMovie } from './types';
+import type { LookUpAtHome, MoviePlaces, OfferedMovie } from './types';
 
 export { rankMovies } from './ballot';
 
@@ -14,13 +15,23 @@ interface ListedMovie {
   movie: ReturnType<typeof mapWatchlistMovieRow>;
 }
 
+/** How long a vote waits for all of its lookups together. */
+export const LOOKUPS_TAKE_AT_MOST_MS = 4_000;
+/** Preorders are for movies that came out lately. */
+const PREORDER_DAYS = 365;
+
 /**
- * Whether a movie is out and has no showtimes ahead. While no check can tell, its
- * dates decide, as they do for the Showtimes button.
+ * Whether a movie that is out can be watched at home in the US, also while theaters
+ * show it. Unless TMDb could be asked, it can when it has no showtimes ahead.
  */
-function canBeWatchedAtHome(movie: ListedMovie['movie'], today: string): boolean {
-  return movie.releaseDate !== null && movie.releaseDate <= today
-    && !mayHaveShowtimes(movie, today);
+function canBeWatchedAtHome(
+  movie: ListedMovie['movie'], releaseDate: string, viewing: HomeViewing | null, today: string,
+): boolean {
+  if (!viewing) return !mayHaveShowtimes(movie, today);
+
+  return viewing.isWatchable
+    || (viewing.firstHomeRelease !== null && viewing.firstHomeRelease <= today)
+    || (viewing.isSold && addDays(releaseDate, PREORDER_DAYS) <= today);
 }
 
 /**
@@ -36,27 +47,55 @@ function compareForVote(places: MoviePlaces, left: ListedMovie, right: ListedMov
     || left.id.localeCompare(right.id);
 }
 
+/** Keeps the movies that can be watched at home, asking about eight at a time until there are eight. */
+async function keepThoseAtHome<T extends Pick<ListedMovie, 'movie'>>(
+  listed: T[], lookUpAtHome: LookUpAtHome, today: string,
+): Promise<T[]> {
+  const kept: T[] = [];
+  let isLate = false;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<null>((resolve) => {
+    timer = setTimeout(() => { isLate = true; resolve(null); }, LOOKUPS_TAKE_AT_MOST_MS);
+  });
+  const ask = (tmdbId: number) =>
+    (isLate ? null : Promise.race([lookUpAtHome(tmdbId).catch(() => null), late]));
+
+  try {
+    for (let at = 0; at < listed.length && kept.length < MOVIES_AT_A_TIME; at += MOVIES_AT_A_TIME) {
+      const next = listed.slice(at, at + MOVIES_AT_A_TIME);
+      const found = await Promise.all(next.map(({ movie }) => ask(movie.tmdbId)));
+
+      kept.push(...next.filter(({ movie }, index) => movie.releaseDate !== null
+        && canBeWatchedAtHome(movie, movie.releaseDate, found[index], today)));
+    }
+  } finally {
+    clearTimeout(timer);
+  }
+
+  return kept.slice(0, MOVIES_AT_A_TIME);
+}
+
 /**
- * The next movies to vote on, best first: out, not in theaters any more,
- * watched by none of the people voting, and not offered before. Empty when none are left.
+ * The next movies to vote on, best first: out, to be watched at home, watched by none
+ * of the people voting, and not offered before. Empty when none are left.
  */
-export function chooseMovies({ items, offeredTmdbIds, places, watchedMovieIds }: {
+export async function chooseMovies({ items, lookUpAtHome, offeredTmdbIds, places, watchedMovieIds }: {
   items: WatchlistRow[];
+  lookUpAtHome: LookUpAtHome;
   offeredTmdbIds: ReadonlySet<number>;
   places: MoviePlaces;
   /** Movies that anyone voting has watched. */
   watchedMovieIds: ReadonlySet<number>;
-}): WatchlistMovieRow[] {
+}): Promise<WatchlistMovieRow[]> {
   const today = new Date().toISOString().slice(0, 10);
-
-  return items
+  const candidates = items
     .flatMap(({ added_at: addedAt, id, movie: row }) =>
       (row ? [{ addedAt, id, movie: mapWatchlistMovieRow(row), row }] : []))
-    .filter(({ movie }) => canBeWatchedAtHome(movie, today)
+    .filter(({ movie }) => movie.releaseDate !== null && movie.releaseDate <= today
       && !watchedMovieIds.has(movie.id) && !offeredTmdbIds.has(movie.tmdbId))
-    .sort((left, right) => compareForVote(places, left, right))
-    .slice(0, MOVIES_AT_A_TIME)
-    .map(({ row }) => row);
+    .sort((left, right) => compareForVote(places, left, right));
+
+  return (await keepThoseAtHome(candidates, lookUpAtHome, today)).map(({ row }) => row);
 }
 
 export const toOfferedMovie = (row: WatchlistMovieRow, places: MoviePlaces): OfferedMovie => ({

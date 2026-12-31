@@ -1,7 +1,7 @@
 import { RATE_LIMITED } from '../api/rate-limit';
 import { readImdbId } from '../imdb';
 import { placeAmpersandTitles, queryWithoutAnd } from '../movie-title';
-import { keepUsReleases, readShowtimesDates } from '../showtimes/dates';
+import { keepUsReleases, readFirstHomeRelease, readShowtimesDates } from '../showtimes/dates';
 import type { ShowtimesDates } from '../showtimes/shared';
 import type { Json } from '../supabase/database';
 import { createTMDbCacheKey, TMDbResponseCache } from './cache';
@@ -14,6 +14,8 @@ const RETRY_AFTER_CAP_MS = 2_000;
 const BACKOFF_BASE_MS = 250;
 export const TMDB_SEARCH_CACHE_TTL_MS = 60_000;
 export const TMDB_DETAILS_CACHE_TTL_MS = 10 * 60_000;
+/** TMDb gets where movies can be watched from JustWatch once a day. */
+export const TMDB_HOME_VIEWING_CACHE_TTL_MS = 24 * 60 * 60_000;
 
 const CAST_LIMIT = 15;
 const YOUTUBE_VIDEO_ID = /^[A-Za-z0-9_-]{11}$/;
@@ -63,6 +65,16 @@ export interface MoviePageDetails extends NormalizedMovieSummary {
   /** Null when it has none to expect, such as a movie that is only streaming. */
   showtimesDates: ShowtimesDates | null;
   trailerUrl: string | null;
+}
+
+/** What TMDb knows about watching a movie at home in the US. Providers come from JustWatch. */
+export interface HomeViewing {
+  /** The first digital, disc or TV release, which can be ahead. */
+  firstHomeRelease: string | null;
+  /** A shop sells it. That can be a preorder, which nobody can watch yet. */
+  isSold: boolean;
+  /** It can be streamed, rented or watched free now. */
+  isWatchable: boolean;
 }
 
 export interface MovieSearchPage {
@@ -574,6 +586,45 @@ export async function getMoviePageDetails(
   );
 
   return normalizeMoviePageResponse(payload);
+}
+
+function normalizeHomeViewing(payload: unknown): HomeViewing {
+  const providers = isJsonRecord(payload) ? payload['watch/providers'] : null;
+
+  // Without them, "nowhere" would be a guess.
+  if (!isJsonRecord(providers) || !isJsonRecord(providers.results)) {
+    throw new TMDbRequestError('TMDb returned an invalid response.');
+  }
+
+  const us = isJsonRecord(providers.results.US) ? providers.results.US : {};
+  const has = (kind: string) => readRecords(us[kind]).length > 0;
+
+  return {
+    firstHomeRelease: readFirstHomeRelease(payload),
+    isSold: has('buy'),
+    isWatchable: ['flatrate', 'free', 'ads', 'rent'].some(has),
+  };
+}
+
+/** One TMDb call. Only the short answer is kept, because the full one covers every country. */
+export async function getHomeViewing(
+  tmdbId: number,
+  fetchImpl: TMDbFetch = fetch,
+  options: TMDbRequestOptions = {},
+): Promise<HomeViewing> {
+  if (!Number.isInteger(tmdbId) || tmdbId <= 0) {
+    throw new TMDbRequestError('A valid TMDb movie id is required.', 400);
+  }
+
+  const path = `/movie/${tmdbId}`;
+  const searchParams = { append_to_response: 'release_dates,watch/providers' };
+  const load = async () =>
+    normalizeHomeViewing(await fetchTMDbJsonUncached(path, searchParams, fetchImpl, options));
+  const cache = options.cache === undefined ? defaultTMDbResponseCache : options.cache;
+
+  return cache
+    ? cache.getOrLoad(createTMDbCacheKey(path, searchParams), TMDB_HOME_VIEWING_CACHE_TTL_MS, load)
+    : load();
 }
 
 export async function getFreshMovieDetails(

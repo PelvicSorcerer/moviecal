@@ -115,8 +115,9 @@ async function requireMovies({ listId, memberIds, offeredTmdbIds, repository }: 
   const [items, places] = await Promise.all([
     repository.listItems(listId), repository.listPlaces(listId),
   ]);
-  const movies = chooseMovies({
+  const movies = await chooseMovies({
     items,
+    lookUpAtHome: repository.lookUpAtHome,
     offeredTmdbIds,
     places,
     watchedMovieIds: await repository.listWatchedMovieIds(

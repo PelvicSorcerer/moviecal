@@ -1,4 +1,5 @@
 import { createAccessTokenCookieOptions, type CookieValueReader } from '../auth/cookies';
+import { addDays } from '../showtimes/dates';
 import type { WatchlistItem, WatchlistMovieRow } from '../watchlist';
 import type { VoteAnswer, VoteRepository } from '../watchlist-vote';
 import { VoteError, listNotFound, voteOver } from '../watchlist-vote/errors';
@@ -105,6 +106,14 @@ export function createE2EVotes(reader: CookieValueReader, userId: string): {
     async listWatchedMovieIds(_listId, memberIds) {
       return new Set(own().state.people.filter(({ id }) => memberIds.includes(id))
         .flatMap((person) => Object.keys(readE2EWatchedByUser(reader)[person.userId] ?? {}).map(Number)));
+    },
+    /** Every movie comes out at home 90 days after its release. */
+    async lookUpAtHome(tmdbId) {
+      const releaseDate = items.find(({ movie }) => movie.tmdbId === tmdbId)?.movie.releaseDate;
+
+      return {
+        firstHomeRelease: releaseDate ? addDays(releaseDate, 90) : null, isSold: false, isWatchable: false,
+      };
     },
     async readPick(listId) {
       return own(listId).state.pick ?? null;

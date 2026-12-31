@@ -24,6 +24,14 @@ Movie page
 - The trailer is the first entry in `videos.results` with `site` `YouTube`, `type` `Trailer` and an 11-character video `key`, preferring those with `official` set. The server builds the link itself.
 - TMDb sends `0` or an empty string for some values it does not know; both become `null`.
 
+Watching at home
+- `getHomeViewing` asks for `release_dates` and `watch/providers` in one call (`append_to_response`). Votes use it to choose movies; the rule is in `docs/api/v1-contract.md`, "Which movies". The request names only the movie.
+- `watch/providers` has `results.US` with a `link` and, only where there are any, the lists `flatrate` (subscriptions), `free`, `ads`, `rent` and `buy`. A movie nobody offers in the US has no `US`.
+- **Preorders are listed under `buy`**, not marked as such. Checked live 2026-12-31: Wild Horse Nine, out at home on 2027-01-05, had one `buy` provider and nothing else. So `buy` alone doesn't count for a movie that came out within a year.
+- On the same day, all 180 dated movies on people's lists were checked. 160 of the 169 that were out could be watched at home, and each had a US provider besides `buy`, also those without a stored home release. The seven that were only in theaters had none, and neither had one from 1987.
+- The short answer is kept in memory for a day, because providers are updated daily. The full one, with every country, isn't kept.
+- The providers come from JustWatch. TMDb's documentation requires naming JustWatch as the source and revokes access otherwise. The website's footer does.
+
 Caching and rate limits
 - Cache search results and movie details in the local movies table (raw_json + release_date) to limit TMDb calls.
 - Refresh cached release_date with the refresh job (Vercel Cron) rather than on every calendar request.

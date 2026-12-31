@@ -9,6 +9,7 @@ export default function SiteFooter() {
           {' · Movie watchlists with release dates in your calendar.'}
         </p>
         <p className="mt-1">This product uses the TMDb API but is not endorsed or certified by TMDb.</p>
+        <p className="mt-1">Where movies can be watched at home comes from JustWatch.</p>
         <p className="mt-1">
           <TextLink href="/privacy" className="inline-flex min-h-11 items-center">Privacy policy</TextLink>
         </p>
