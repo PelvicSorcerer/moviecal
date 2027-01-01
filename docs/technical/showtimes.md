@@ -125,10 +125,20 @@ A premiere counts as neither. A stored movie gets its US releases when it is add
 
 A friend can offer a showing as a time in a movie plan (MOV-644, `src/lib/friends/plan-times.ts`).
 
-- The app sends which showing it was and the search it came from. The server runs that search again, normally from the cache, and copies the theater, time, format and links from its own answer, so a link that an app made up never reaches anyone. A showing it can't confirm is saved as sent, without links.
+- The app sends which showing it was and the search it came from. The server runs that search again, normally from the cache, and copies the theater, time, format, links and auditorium from its own answer, so a link or an auditorium that an app made up never reaches anyone. A showing it can't confirm is saved as sent, without links or an auditorium.
 - Only starting a plan and adding times do this, for at most 14 different days and ZIP codes per request. Opening, answering and picking never search.
 - A plan with times from a source that requires a credit carries that credit. The ZIP code is not saved.
 - Showings have no time zone, so the phone's is saved with the time. For a theater across a zone line the time shown is still right, but when it counts as past is off by the difference.
+
+## Auditoriums
+
+A showing has an `auditorium` when its source gives one (MOV-794), in the source's own words, such as "Auditorium 11". Otherwise it is `null`. Never work it out from a time, a format or a layout.
+
+- API Cinéma gives it as `room`, in the answers the app already asks for, so it takes no extra lookup. Checked on 2027-01-01 with the first 50 of 231 showings in area 727: all 37 at the four Malco theaters had one, and all 13 at AMC Fiesta Square had `null`. Two at Malco Rogers Towne matched Malco's own schedule.
+- It is always `null` for AMC's own times until MOV-798.
+- A movie plan's time keeps it. One over 40 characters is left out, not cut. In a plan, the same theater, time and format is one time. When one request offers it in two auditoriums, the plan has none for it. When someone offers it again later, it keeps what it had.
+- **A plan's time has no theater id, only the theater's name.** To find a person's seat notes for it, compare that name with `theater_name` of their notes, ignoring capitals. If notes of more than one `theater_id` have that name, show none of their rows with the time, because it can't be told which theater it is.
+- Votes don't have it.
 
 ## Adding a source
 

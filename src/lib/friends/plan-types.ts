@@ -19,6 +19,8 @@ export interface NewPlanTime {
 
 /** Only ever from the server's own lookup, never from a request. */
 export interface PlanTimeLinks {
+  /** In the source's own words, such as "Auditorium 11". Null when it doesn't say. */
+  auditorium: string | null;
   bookingUrl: string | null;
   source: ShowtimesSourceId;
   ticketsUrl: string | null;
@@ -27,6 +29,7 @@ export interface PlanTimeLinks {
 export type ConfirmedPlanTime = Omit<NewPlanTime, 'showing'> & { links: PlanTimeLinks | null };
 
 export interface StoredPlanTime extends Omit<NewPlanTime, 'showing'> {
+  auditorium: string | null;
   bookingUrl: string | null;
   id: string;
   /** The showtimes source it was found in, for the credit. Null when typed in. */

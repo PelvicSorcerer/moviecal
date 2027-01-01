@@ -39,7 +39,9 @@ const SEARCH = 'tmdb_id=1&zip=66062&date=2026-12-26';
 
 const theater = {
   id: 'api-cinema-1', name: 'Malco Test', city: 'Olathe', distanceMiles: 4.1,
-  showings: [{ id: 's1', startsAt: '2026-12-26T19:00', format: null, bookingUrl: null, soldOut: false }],
+  showings: [{
+    id: 's1', startsAt: '2026-12-26T19:00', format: null, auditorium: 'Auditorium 11', bookingUrl: null, soldOut: false,
+  }],
 };
 
 const get = (query = SEARCH, token: string | null = 'valid-token') => GET(new Request(

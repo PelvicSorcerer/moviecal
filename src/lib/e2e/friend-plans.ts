@@ -38,7 +38,7 @@ export function createE2EPlans(
     if (same) return same.id;
 
     const id = crypto.randomUUID();
-    plan.times.push({ ...time, bookingUrl: null, id, source: null, ticketsUrl: null });
+    plan.times.push({ ...time, auditorium: null, bookingUrl: null, id, source: null, ticketsUrl: null });
 
     return id;
   });

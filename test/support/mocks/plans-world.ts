@@ -23,7 +23,7 @@ export function createPlansWorld(friends: ReturnType<typeof createFriendsWorld>)
       if (same) return same.id;
       if (plan.times.length === 50) throw new FriendsError('too_many_times', 'Too many.');
       const id = nextId();
-      plan.times.push({ ...time, bookingUrl: null, id, source: null, ticketsUrl: null });
+      plan.times.push({ ...time, auditorium: null, bookingUrl: null, id, source: null, ticketsUrl: null });
       return id;
     });
   }

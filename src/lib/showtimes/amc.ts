@@ -212,6 +212,8 @@ function readShowing(showtime: JsonRecord): Showing | null {
     id: `amc-${showtime.id}`,
     startsAt,
     format: readFormat(showtime),
+    // AMC's documentation has one, but its answers haven't been seen yet (MOV-798).
+    auditorium: null,
     bookingUrl: soldOut ? null : readBookingUrl(showtime.purchaseUrl) ?? readBookingUrl(showtime.mobilePurchaseUrl),
     soldOut,
   };

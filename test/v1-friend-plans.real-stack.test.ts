@@ -156,7 +156,11 @@ describe('v1 movie plan routes — real database', () => {
         theaters: [{
           city: 'Memphis', distanceMiles: 3, id: 't', name: 'Malco Paradiso',
           showings: [{
-            bookingUrl: null, format: 'IMAX', id: 's', soldOut: false, startsAt: `${year}-03-10T23:59`,
+            auditorium: 'Auditorium 11', bookingUrl: null, format: 'IMAX', id: 's', soldOut: false,
+            startsAt: `${year}-03-10T23:59`,
+          }, {
+            auditorium: '4', bookingUrl: null, format: null, id: 's2', soldOut: false,
+            startsAt: `${year}-03-15T19:00`,
           }],
           ticketsUrl: 'https://go.api-cinema.com/c/x',
         }],
@@ -180,10 +184,10 @@ describe('v1 movie plan routes — real database', () => {
       pickedTimeId: null,
       times: [
         {
-          city: 'Memphis', format: 'IMAX', startsAt: `${year}-03-10T23:59`,
+          auditorium: 'Auditorium 11', city: 'Memphis', format: 'IMAX', startsAt: `${year}-03-10T23:59`,
           ticketsUrl: 'https://go.api-cinema.com/c/x', timeZone: 'America/Chicago',
         },
-        { ...typed, bookingUrl: null, city: null, format: null, ticketsUrl: null },
+        { ...typed, auditorium: null, bookingUrl: null, city: null, format: null, ticketsUrl: null },
       ],
     });
     expect((await call(ana, plansRoute.POST, request)).body).toEqual(started.body);
@@ -195,7 +199,6 @@ describe('v1 movie plan routes — real database', () => {
     expect((await admin.from('push_devices').select('token').eq('user_id', ben.id)).data)
       .toEqual([{ token: benPhone }]);
     const [first, second] = started.body.plan.times.map(({ id }: { id: string }) => id);
-    lookUpShowtimes.mockClear();
 
     // Cat is in the circle but wasn't asked.
     expect((await call(cat, plansRoute.GET)).body).toEqual({ plans: [] });
@@ -203,9 +206,16 @@ describe('v1 movie plan routes — real database', () => {
     expect((await call(cat, plansRoute.POST, { ...request, times: [typed] })).body.code)
       .toBe('access_denied');
 
-    const third = (await call(ben, timesRoute.POST, {
-      timeZone: 'America/Chicago', times: [{ ...typed, startsAt: `${year}-03-15T19:00` }],
-    })).body.plan.times[2].id;
+    await call(ben, timesRoute.POST, {
+      timeZone: 'America/Chicago',
+      times: [{ ...chosen, showing: { ...chosen.showing, date: `${year}-03-15`, id: 's2' } }],
+    });
+    // Read again by the other person in the plan.
+    const { times } = (await call(ana, planRoute.GET)).body.plan;
+    expect(times.map(({ auditorium }: { auditorium: string | null }) => auditorium))
+      .toEqual(['Auditorium 11', null, '4']);
+    const third = times[2].id;
+    lookUpShowtimes.mockClear();
     await call(ana, answerRoute.PUT, { notThisTime: false, timeIds: [first, second] });
     const answered = await call(ben, answerRoute.PUT, { notThisTime: false, timeIds: [second, third] });
     expect(answered.body.plan.people).toMatchObject([{ answer: 'times' }, { answer: 'times' }]);

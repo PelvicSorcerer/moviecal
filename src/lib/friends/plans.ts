@@ -187,8 +187,14 @@ async function saveLinks(
   const links = new Map<string, PlanTimeLinks>();
 
   times.forEach((time, index) => {
-    if (time.links && !links.has(timeIds[index])) {
-      links.set(timeIds[index], time.links);
+    const id = timeIds[index];
+    const first = links.get(id);
+
+    if (time.links && !first) {
+      links.set(id, time.links);
+    } else if (time.links && first && time.links.auditorium !== first.auditorium) {
+      // Two auditoriums at the same time are one time in a plan, so it can't say which.
+      links.set(id, { ...first, auditorium: null });
     }
   });
 

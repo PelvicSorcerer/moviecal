@@ -15,7 +15,8 @@ const PLAN_COLUMNS = `
   movie:movies(id, tmdb_id, title, release_date, raw_json, updated_at),
   people:friend_plan_people(member_id, answer, going, marks:friend_plan_marks(time_id)),
   times:friend_plan_times!friend_plan_times_plan_id_fkey(
-    id, theater_name, city, starts_at_local, time_zone, format, source, booking_url, tickets_url
+    id, theater_name, city, starts_at_local, time_zone, format, source, booking_url, tickets_url,
+    auditorium
   )
 `;
 
@@ -50,6 +51,7 @@ function toPlan(row: PlanRow, theaterFacts: TheaterFacts): StoredPlan {
     pickedTimeId: row.picked_time_id,
     startedBy: row.started_by,
     times: row.times.map((time) => ({
+      auditorium: time.auditorium,
       bookingUrl: time.booking_url,
       city: time.city,
       format: time.format,
@@ -155,9 +157,9 @@ export function createSupabaseFriendPlansRepository(clients: {
     },
 
     async saveLinks(planId, links) {
-      await Promise.all([...links].map(([timeId, { bookingUrl, source, ticketsUrl }]) =>
+      await Promise.all([...links].map(([timeId, { auditorium, bookingUrl, source, ticketsUrl }]) =>
         run(() => adminClient.from('friend_plan_times')
-          .update({ booking_url: bookingUrl, source, tickets_url: ticketsUrl })
+          .update({ auditorium, booking_url: bookingUrl, source, tickets_url: ticketsUrl })
           .eq('id', timeId).eq('plan_id', planId).is('source', null))));
     },
 

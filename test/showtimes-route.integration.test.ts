@@ -148,9 +148,9 @@ describe('GET /api/showtimes', () => {
         {
           id: 'amc-7', name: 'AMC 7', city: 'Olathe', distanceMiles: 3.2,
           showings: [
-            { id: 'amc-1', startsAt: '2026-12-26T14:30', format: null, bookingUrl: null, soldOut: true },
+            { id: 'amc-1', startsAt: '2026-12-26T14:30', format: null, auditorium: null, bookingUrl: null, soldOut: true },
             {
-              id: 'amc-2', startsAt: '2026-12-26T19:00', format: 'IMAX at AMC', soldOut: false,
+              id: 'amc-2', startsAt: '2026-12-26T19:00', format: 'IMAX at AMC', auditorium: null, soldOut: false,
               bookingUrl: 'https://www.amctheatres.com/showtimes/2',
             },
           ],
