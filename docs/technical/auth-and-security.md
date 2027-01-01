@@ -201,6 +201,7 @@ The question about a new account, and creating or connecting one, are the same c
 
 - `seat_notes` (MOV-792) holds the best seats a person wrote down for a theater's auditoriums. Row level security lets only that person read or change them, not the people on their lists, in their circles or in their plans. The service role has no access at all.
 - Never log a note, its theater or its auditorium, or the text of a database error about one, which can hold them.
+- `/api/v1/seat-notes` (MOV-793) takes the person from the bearer token only, and `/api/seat-notes` from the session cookies only. Both use that person's own client, and nothing in a request can name another account. A failure is logged without the error.
 
 ## Phones that get notifications
 
