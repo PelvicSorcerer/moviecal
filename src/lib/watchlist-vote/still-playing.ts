@@ -70,7 +70,7 @@ export function toTheaters(showings: VoteShowing[]): TheaterShowtimes[] {
     // Anyone on the list may have sent the link.
     const link = bookingUrl?.startsWith('https://') ? bookingUrl : null;
     const showing = {
-      bookingUrl: link, format, id: [startsAt, format, link].join('|'), soldOut: false, startsAt,
+      auditorium: null, bookingUrl: link, format, id: [startsAt, format, link].join('|'), soldOut: false, startsAt,
     };
 
     if (!theater.showings.some((other) => other.id === showing.id)) theater.showings.push(showing);

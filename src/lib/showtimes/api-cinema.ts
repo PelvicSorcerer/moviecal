@@ -549,6 +549,7 @@ function readShowing(showtime: JsonRecord): Showing | null {
     id: `api-cinema-${showtime.id}`,
     startsAt,
     format: readFormat(showtime),
+    auditorium: asText(showtime.room)?.replace(/\s+/g, ' ') ?? null,
     bookingUrl: readLink(showtime.bookingLink),
     soldOut: false,
   };

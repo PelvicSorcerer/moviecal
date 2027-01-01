@@ -64,6 +64,15 @@ describe('GET /api/showtimes with API Cinéma', () => {
     fetchMock.mockReset();
   });
 
+  it.each([
+    ['Auditorium 11', 'Auditorium 11'], ['11', '11'],
+    [null, null], [undefined, null], ['', null], ['  ', null], [11, null],
+  ])('gives the room %j as the auditorium %j', async (room, auditorium) => {
+    fetchMock.mockResolvedValueOnce(page([showtime('p1', '15:00', { room })]));
+    expect((await results())[0].theaters[0].showings[0].auditorium).toBe(auditorium);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
   it('is not used with the placeholder key', async () => {
     vi.stubEnv('API_CINEMA_KEY', 'your-api-cinema-key');
     expect((await get()).status).toBe(503);
@@ -75,6 +84,7 @@ describe('GET /api/showtimes with API Cinéma', () => {
       showtime('c1', '13:00', { cinema: collierville }),
       showtime('p2', '19:00', {
         format: 'IMAX', is3d: true, bookingLink: 'https://go.api-cinema.com/s/st_1.abc',
+        room: ' Auditorium  11 ',
       }),
       showtime('p1', '15:00'),
     ]));
@@ -89,9 +99,10 @@ describe('GET /api/showtimes with API Cinéma', () => {
           distanceMiles: expect.closeTo(0.55, 1),
           ticketsUrl: 'https://go.api-cinema.com/c/fdg_1.abc',
           showings: [
-            { id: 'api-cinema-p1', startsAt: '2026-12-26T15:00', format: null, bookingUrl: null, soldOut: false },
+            { id: 'api-cinema-p1', startsAt: '2026-12-26T15:00', format: null, auditorium: null, bookingUrl: null, soldOut: false },
             {
               id: 'api-cinema-p2', startsAt: '2026-12-26T19:00', format: 'IMAX 3D', soldOut: false,
+              auditorium: 'Auditorium 11',
               bookingUrl: 'https://go.api-cinema.com/s/st_1.abc',
             },
           ],

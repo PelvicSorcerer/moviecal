@@ -70,6 +70,7 @@ const theater = (source: string, links: { bookingUrl: string | null; ticketsUrl?
   city: 'Memphis', distanceMiles: 3, id: `${source}-1`, name: `${source} Palace`,
   ticketsUrl: links.ticketsUrl,
   showings: [{
+    auditorium: source === 'amc' ? null : 'Auditorium 11',
     bookingUrl: links.bookingUrl, format: 'IMAX', id: `${source}-2`, soldOut: false,
     startsAt: '2027-01-08T19:05',
   }],
@@ -193,7 +194,7 @@ describe('v1 movie plan routes', () => {
       pickedTimeId: null,
       startedBy: idOf(ANA),
       times: [friday, saturday].map((time) => ({
-        ...time, bookingUrl: null, city: null, format: null, id: expect.any(String),
+        ...time, auditorium: null, bookingUrl: null, city: null, format: null, id: expect.any(String),
         isPast: false, markedBy: [], ticketsUrl: null, timeZone: TIME_ZONE,
       })),
     });
@@ -258,7 +259,7 @@ describe('v1 movie plan routes', () => {
   });
 
   it('copies a chosen showing from its own lookup, with links and the credit', async () => {
-    const forged = { bookingUrl: 'https://evil.test', ticketsUrl: 'https://evil.test', source: 'amc' };
+    const forged = { auditorium: 'Fake 1', bookingUrl: 'https://evil.test', ticketsUrl: 'https://evil.test', source: 'amc' };
     const { body } = await start(ANA, {
       times: [
         { ...amcShowing, ...forged, city: 'Elsewhere', format: 'Fake', theaterName: 'Fake' },
@@ -269,11 +270,16 @@ describe('v1 movie plan routes', () => {
     expect(body.plan.credits).toEqual([CREDIT]);
     expect(body.plan.times).toMatchObject([
       {
-        bookingUrl: 'https://www.amctheatres.com/x', city: 'Memphis', format: 'IMAX',
+        auditorium: null, bookingUrl: 'https://www.amctheatres.com/x', city: 'Memphis', format: 'IMAX',
         startsAt: '2027-01-08T19:05', theaterName: 'amc Palace', ticketsUrl: null,
       },
-      { bookingUrl: null, theaterName: 'api-cinema Palace', ticketsUrl: 'https://go.api-cinema.com/c/x' },
+      {
+        auditorium: 'Auditorium 11', bookingUrl: null, theaterName: 'api-cinema Palace',
+        ticketsUrl: 'https://go.api-cinema.com/c/x',
+      },
     ]);
+    // Everyone in the plan reads the same.
+    expect((await planOf(BEN)).times).toEqual(body.plan.times);
     expect(answers.join()).not.toMatch(/evil|Fake|38103/);
     // The same question as the picker's, so its cached answer is used, and asked once.
     expect(mocks.findAmcShowtimes.mock.calls).toEqual([[{
@@ -282,8 +288,31 @@ describe('v1 movie plan routes', () => {
     }]]);
   });
 
-  it('saves a showing it can’t confirm without a link or credit', async () => {
-    const links = { bookingUrl: 'https://evil.test', ticketsUrl: 'https://evil.test' };
+  it('gives no auditorium when it can’t be sure, or when its name is too long to keep', async () => {
+    const palace = theater('api-cinema', { bookingUrl: null, ticketsUrl: 'https://go.api-cinema.com/c/x' });
+    const at = (id: string, auditorium: string, startsAt = '2027-01-08T19:05') =>
+      ({ ...palace.showings[0], auditorium, id, startsAt });
+    mocks.findApiCinemaShowtimes.mockResolvedValue({
+      status: 'ok',
+      theaters: [{
+        ...palace,
+        showings: [
+          at('a', 'Auditorium 1'), at('b', 'Auditorium 2'),
+          at('c', 'x'.repeat(41), '2027-01-08T20:00'), at('d', 'x'.repeat(40), '2027-01-08T21:00'),
+        ],
+      }],
+    });
+    const choose = (id: string) => ({ ...friday, showing: { ...search, id, source: 'api-cinema' } });
+    // The same theater, time and format is one time, here in two auditoriums.
+    const { body } = await start(ANA, { times: ['a', 'b', 'a', 'c', 'd'].map(choose) });
+
+    expect(body.plan.times.map(({ auditorium }: { auditorium: string | null }) => auditorium))
+      .toEqual([null, null, 'x'.repeat(40)]);
+    expect(body.plan.times[0].ticketsUrl).toBe('https://go.api-cinema.com/c/x');
+  });
+
+  it('saves a showing it can’t confirm without a link, auditorium or credit', async () => {
+    const links = { auditorium: 'Fake 1', bookingUrl: 'https://evil.test', ticketsUrl: 'https://evil.test' };
     const unconfirmed = [
       { ...cinemaShowing, ...links, showing: { ...cinemaShowing.showing, id: 'made-up' } },
       { ...saturday, ...links, showing: { ...cinemaShowing.showing, source: 'amc' } },
@@ -292,9 +321,16 @@ describe('v1 movie plan routes', () => {
 
     expect(body.plan.credits).toEqual([]);
     expect(body.plan.times).toMatchObject([
-      { ...friday, bookingUrl: null, ticketsUrl: null },
-      { ...saturday, bookingUrl: null, ticketsUrl: null },
+      { ...friday, auditorium: null, bookingUrl: null, ticketsUrl: null },
+      { ...saturday, auditorium: null, bookingUrl: null, ticketsUrl: null },
     ]);
+  });
+
+  it('ignores an auditorium sent with a typed-in time', async () => {
+    const forged = { ...friday, auditorium: 'Fake 1' };
+    await start(ANA, { times: [forged] });
+    await call(BEN, timesRoute.POST, { timeZone: TIME_ZONE, times: [{ ...saturday, auditorium: 'Fake 1' }] });
+    expect((await planOf(ANA)).times.map(({ auditorium }) => auditorium)).toEqual([null, null]);
   });
 
   it('works with the limit used up and with no source set up', async () => {

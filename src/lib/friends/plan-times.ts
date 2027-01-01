@@ -7,6 +7,7 @@ const MAX_TIMES = 50;
 const THEATER_LENGTH = 120;
 const DETAIL_LENGTH = 80;
 const LINK_LENGTH = 2_000;
+const AUDITORIUM_LENGTH = 40;
 /** Different days and ZIP codes looked up for one request. Other times go without links. */
 const MAX_SEARCHES = 14;
 
@@ -167,6 +168,7 @@ export async function confirmTimes(
             city: cutOrNull(theater.city),
             format: cutOrNull(match.format),
             links: {
+              auditorium: auditoriumOrNull(match.auditorium),
               bookingUrl: linkOrNull(match.bookingUrl),
               source,
               ticketsUrl: linkOrNull(theater.ticketsUrl),
@@ -184,6 +186,10 @@ export async function confirmTimes(
 }
 
 const cutOrNull = (value: string | null) => cut(value, DETAIL_LENGTH) as string || null;
+
+/** Never cut, because part of a name could be another auditorium's. */
+const auditoriumOrNull = (value: string | null) =>
+  (value && [...value].length <= AUDITORIUM_LENGTH ? value : null);
 
 /** What the database accepts as a link. */
 const linkOrNull = (value: string | null | undefined) =>

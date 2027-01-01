@@ -573,6 +573,7 @@ A `Plan` is what the caller sees of it:
       "startsAt": "2027-01-08T19:00",
       "timeZone": "America/Chicago",
       "format": "IMAX",
+      "auditorium": "Auditorium 11",
       "bookingUrl": null,
       "ticketsUrl": "https://go.api-cinema.com/c/example",
       "isPast": false,
@@ -585,12 +586,13 @@ A `Plan` is what the caller sees of it:
 }
 ```
 
-- Every field is always present, except `movie.imdbId`, which is left out when unknown, and `movie.showtimesDates`, left out when the movie has none. `releaseDate`, `posterPath`, `overview`, `startedBy`, `going`, `city`, `format`, `bookingUrl`, `ticketsUrl` and `pickedTimeId` can be `null`.
+- Every field is always present, except `movie.imdbId`, which is left out when unknown, and `movie.showtimesDates`, left out when the movie has none. `releaseDate`, `posterPath`, `overview`, `startedBy`, `going`, `city`, `format`, `auditorium`, `bookingUrl`, `ticketsUrl` and `pickedTimeId` can be `null`.
 - `circle` is the caller's circle that the plan is with (app builds up to 17 ignore it). It never changes. Show its name only to someone in several.
 - `people`, `startedBy` and `markedBy` use that circle's member ids and names. `people` comes longest in the circle first. `startedBy` is `null` once that person is gone.
 - `canManage`: the caller can pick, change and cancel. Someone who manages a plan they were never asked to is not in `people`, and can't answer or go.
 - `answer` is `"none"`, `"times"` or `"not_this_time"`. `going` is `null` until a time is picked.
 - `times` comes soonest first. `startsAt` is the theater's own clock, with no offset; show it as it is. `isPast` is worked out with `timeZone`. Link `bookingUrl`, or else `ticketsUrl`.
+- `auditorium` (MOV-794) is what the showtimes source gave when the time was offered, as in `GET /api/v1/showtimes`. It is `null` for a time that was typed in or that the server couldn't confirm, for plans from before, and when the source doesn't say. To find the person's own seat notes for a time, compare `theaterName` with the theater names in their notes, ignoring capitals. If notes for two different theaters have that name, show none of their rows with the time.
 - Show every entry of `credits` wherever the plan's times are shown. It is `[]` when no time needs one.
 - `isOver` turns `true` the day after the picked time, or after the last time if none was picked.
 - No answer holds an email address or an account ID.
@@ -620,7 +622,7 @@ A `Plan` is what the caller sees of it:
   ```
 
   - For a time that was typed in, leave out `showing`, and `format` and `city` if there are none. A theater's name has 1 to 120 characters, and the other two up to 80.
-  - For a time from `GET /api/v1/showtimes`, send what it said, and `showing` with the source's `source`, the showing's `id`, and the `zip` and `date` of the search. The server finds it in its own lookup and takes the theater, time, format and links from there. If it can't, the time is saved as sent, without links. Links in a request are ignored.
+  - For a time from `GET /api/v1/showtimes`, send what it said, and `showing` with the source's `source`, the showing's `id`, and the `zip` and `date` of the search. The server finds it in its own lookup and takes the theater, time, format, links and auditorium from there. If it can't, the time is saved as sent, without links or an auditorium. Links and an auditorium in a request are ignored.
   - The same theater, time and format is one time, whoever adds it.
 - **Answering** replaces the whole answer, so send every time the person is in for. `notThisTime: true` goes with an empty `timeIds`. An empty `timeIds` and `false` takes the answer back. A past time can't be newly marked, but a mark made before stays if it is sent again.
 - **Picking** makes exactly those who marked that time `going`. Picking another time starts again from its marks. Picking the same one again changes nothing.
@@ -899,6 +901,7 @@ When a movie plays near a ZIP code on one day. It is the same lookup as the webs
                 "id": "api-cinema-2",
                 "startsAt": "2026-12-26T19:00",
                 "format": null,
+                "auditorium": "Auditorium 11",
                 "bookingUrl": null,
                 "soldOut": false
               }
@@ -919,6 +922,7 @@ When a movie plays near a ZIP code on one day. It is the same lookup as the webs
 - `isUncertain` (optional boolean): no nearby theater was found, but the search didn't reach all of them, or some list a movie that may be this one. Say that the movie may still be playing nearby, never that there are no showtimes.
 - `nearestFarther` (optional theater): with no nearby theater, the closest one farther away among those the source already had.
 - `startsAt` is the theater's own clock, with no offset; do not convert it. `bookingUrl` is `null` when the showing cannot be booked online; link the theater's `ticketsUrl` when there is one. `format`, `city`, `distanceMiles` and `ticketsUrl` can be `null`, and `ticketsUrl` can be absent.
+- `auditorium` (MOV-794) is the source's own words, such as `"Auditorium 11"` or `"11"`, which are the same one. It is `null` when the source doesn't say, as at every AMC today. Never guess it.
 - The server answers for any movie and day. Offer showtimes by the movie's `theaterStatus`: always for `playing`, and never for `upcoming` (not out, nothing on sale) or `left` (out, and no showtimes anywhere in the US). For `unknown`, or a value the app does not know, offer them only from `showtimesDates.from` to `showtimesDates.until`, both included, by the person's own date, and not at all when a movie has no `showtimesDates`. Only `left` may be shown as having left theaters. The status is for the whole US, not the person's area, and `playing` includes advance sales, so it can come before the release date. It is stored, so reading it uses no showtimes search. The server works the days out from the release date and the US release types, so a movie that is only streaming has none. Search results do not carry the field. The website does the same: one of the sources has a small weekly search limit.
 - `400` for a bad movie id, ZIP code or date. `401` for a missing or invalid bearer. `404` if TMDb does not know the movie; other TMDb failures pass through their status. `503` `{ "error": "Showtimes are not set up." }` with no source set up, or `"Showtimes are unavailable right now."` when the lookup fails.
 - The ZIP code and token are never logged.

@@ -25,6 +25,8 @@ export interface Showing {
   startsAt: string;
   /** Such as "IMAX" or "Dolby Cinema". */
   format: string | null;
+  /** In the source's own words, such as "Auditorium 11". Null when it doesn't say. */
+  auditorium: string | null;
   /** The theater's page for this showing. Null when it cannot be booked. */
   bookingUrl: string | null;
   soldOut: boolean;

@@ -188,7 +188,7 @@ describe('findStillPlaying', () => {
             showings: [
               expect.objectContaining({ startsAt: `${DATE}T19:00`, startsAtMoment: '2026-12-31T01:00:00.000Z' }),
               {
-                bookingUrl: 'https://go.api-cinema.com/s/1', format: 'IMAX', id: expect.stringMatching(/^api-cinema-/),
+                auditorium: null, bookingUrl: 'https://go.api-cinema.com/s/1', format: 'IMAX', id: expect.stringMatching(/^api-cinema-/),
                 soldOut: false, startsAt: `${DATE}T21:00`, startsAtMoment: '2026-12-31T03:00:00.000Z',
               },
             ],
