@@ -3,14 +3,16 @@ name: testflight
 # MOV-296: builds one chosen master commit on a GitHub-hosted Mac, signs it, and
 # only when `upload` is ticked sends it to TestFlight, saves What to Test, adds
 # the testing groups and submits it for beta review. Started by hand only. Every
-# upload needs the repository owner's OK first. See docs/operators/testflight.md.
+# upload needs the repository owner's OK first. With `text_only_build`, only the
+# `text` job runs: it replaces What to Test on that build and does nothing else
+# (MOV-800). See docs/operators/testflight.md.
 
 on:
   workflow_dispatch:
     inputs:
       commit:
-        description: "Commit on master to build"
-        required: true
+        description: "Commit on master to build (leave empty to only replace the text)"
+        required: false
         type: string
       notes:
         description: 'What to Test (plain text; \n starts a new line)'
@@ -27,6 +29,10 @@ on:
         description: "Upload it. Unticked, the run only checks that it could"
         type: boolean
         default: false
+      text_only_build:
+        description: "Only replace What to Test on this existing build number. Nothing is built or uploaded"
+        required: false
+        type: string
 
 permissions:
   contents: read
@@ -37,8 +43,34 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  text:
+    name: Replace What to Test
+    if: ${{ inputs.text_only_build != '' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: testflight
+    steps:
+      - name: Refuse a request to upload as well
+        if: ${{ inputs.upload }}
+        run: |
+          echo "::error title=Choose one::Untick 'Upload it' to replace the text, or leave the build number empty to upload."
+          exit 1
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Save the text and read it back
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_PRIVATE_KEY: ${{ secrets.ASC_PRIVATE_KEY }}
+          NOTES: ${{ inputs.notes }}
+          BUILD_NUMBER: ${{ inputs.text_only_build }}
+        run: node scripts/testflight.mjs text
+
+  # Every job below needs this one, so a text-only run skips them all.
   check:
     name: Check the request
+    if: ${{ inputs.text_only_build == '' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     # Only master can use this environment, and only its jobs can read the key.
