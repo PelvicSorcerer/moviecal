@@ -11,13 +11,14 @@ import { requireAuthenticatedPageSession } from '../../../lib/auth/session';
 import { getE2EAccountDeletionPreview } from '../../../lib/e2e/account-deletion';
 import { hasE2EAuthenticatedSession } from '../../../lib/e2e/fixtures';
 import { createServerSupabaseClient } from '../../../lib/supabase/server';
+import { SavedSeats } from '../../best-seats/saved-seats';
 import { Alert, Card, PageHeader, TextLink } from '../../ui';
 import DeleteAccount from './delete-account';
 import HomeZip from './home-zip';
 
 export const metadata: Metadata = {
   title: 'Account',
-  description: 'See which account you are signed in to, set your home ZIP code, or delete your account.',
+  description: 'See which account you are signed in to, set your home ZIP code and your best seats, or delete your account.',
   // Someone can arrive from an invite page, whose no-referrer policy would stay
   // in force and blank the Origin that deleting requires.
   referrer: 'strict-origin-when-cross-origin',
@@ -108,6 +109,14 @@ export default async function AccountPage({
         <HomeZip />
       </Card>
 
+      <Card
+        as="section"
+        title="Best seats"
+        description="The rows you like in each theater’s auditoriums. Only you can see them."
+      >
+        <SavedSeats />
+      </Card>
+
       <Card as="section" title="Delete account" description="This deletes your account for good. It can’t be undone.">
         <div className="text-sm text-ink">
           <h3 className="font-semibold">What is deleted</h3>
@@ -116,6 +125,7 @@ export default async function AccountPage({
             <li>Your own watchlist, and which movies you’ve marked as watched.</li>
             <li>Your place in every friends circle, and your name there.</li>
             <li>Your home ZIP code, if you saved one.</li>
+            <li>Your best seats, if you saved any.</li>
             <li>Your calendar link. Calendars that use it stop updating.</li>
           </ul>
 

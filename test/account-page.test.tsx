@@ -41,11 +41,15 @@ async function open(changes: Partial<AccountDeletionPreview> = {}, params: Recor
 const confirmStep = () => screen.queryByRole('group', { name: 'Delete your account for good?' });
 
 const fetchMock = vi.fn();
+const seatNotes = vi.fn();
 
 beforeEach(() => {
   mocks.getOptionalUser.mockResolvedValue(null);
   fetchMock.mockReset().mockImplementation(async () => Response.json({ zip: null }));
-  vi.stubGlobal('fetch', fetchMock);
+  seatNotes.mockReset().mockImplementation(async () => Response.json({ theaters: [] }));
+  vi.stubGlobal('fetch', (url: string, init: RequestInit) => (
+    url.startsWith('/api/seat-notes') ? seatNotes(url, init) : fetchMock(url, init)
+  ));
 });
 afterEach(() => {
   cleanup();
@@ -115,6 +119,29 @@ describe('home ZIP on the account page', () => {
     expect(await screen.findByText('We couldn’t load your home ZIP.')).toBeTruthy();
     press('Try again');
     expect((await field()).value).toBe('');
+  });
+});
+
+describe('best seats on the account page', () => {
+  it('lists every theater’s, and drops a theater with its last one', async () => {
+    const note = { id: 'n1', auditorium: '11', bestRow: null, layout: null, rows: 'F' };
+    seatNotes.mockResolvedValueOnce(Response.json({ theaters: [
+      { id: 'a', name: 'Malco Grill', notes: [note] }, { id: 'b', name: 'Rialto', notes: [{ ...note, id: 'n2' }] },
+    ] }));
+    await open();
+    expect(await screen.findByRole('heading', { name: 'Rialto' })).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Delete auditorium 11 at Malco Grill' }));
+    seatNotes.mockResolvedValueOnce(new Response(null, { status: 204 }));
+    fireEvent.click(screen.getByRole('button', { name: 'Yes, delete them' }));
+    await vi.waitFor(() => expect(screen.queryByRole('heading', { name: 'Malco Grill' })).toBeNull());
+    expect(screen.getByRole('heading', { name: 'Rialto' })).toBeTruthy();
+    expect(document.activeElement!.textContent).toMatch(/^To add another theater/);
+  });
+
+  it('says how to add some when there are none', async () => {
+    await open();
+    expect(await screen.findByText(/^No best seats saved yet\. To add some, open a movie’s showtimes/)).toBeTruthy();
   });
 });
 

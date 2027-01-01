@@ -1,15 +1,22 @@
 import type { NextRequest } from 'next/server';
 
-import { deleteSeatNote, putSeatNote } from '../../../../lib/api/seat-notes';
+import { deleteSeatNote, putSeatNote, type SeatNotesOperation } from '../../../../lib/api/seat-notes';
 import { withSeatNotesCookies } from '../../../../lib/api/seat-notes-web';
+import { hasE2EAuthenticatedSession } from '../../../../lib/e2e/fixtures';
+import { answerE2ESeatNotes } from '../../../../lib/e2e/seat-notes';
 
 type Context = { params: Promise<{ noteId: string }> };
 
-/** Replaces one of the caller's own notes, but not its theater. */
-export const PUT = async (request: NextRequest, { params }: Context) => (
-  withSeatNotesCookies(request, putSeatNote((await params).noteId))
-);
+async function answer(
+  request: NextRequest, { params }: Context, operation: (noteId: string) => SeatNotesOperation,
+) {
+  const { noteId } = await params;
 
-export const DELETE = async (request: NextRequest, { params }: Context) => (
-  withSeatNotesCookies(request, deleteSeatNote((await params).noteId))
-);
+  return hasE2EAuthenticatedSession(request.cookies)
+    ? answerE2ESeatNotes(request, noteId)
+    : withSeatNotesCookies(request, operation(noteId));
+}
+
+/** Replaces one of the caller's own notes, but not its theater. */
+export const PUT = (request: NextRequest, context: Context) => answer(request, context, putSeatNote);
+export const DELETE = (request: NextRequest, context: Context) => answer(request, context, deleteSeatNote);

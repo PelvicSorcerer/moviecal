@@ -46,6 +46,7 @@ function renderList(showtimesEnabled = true) {
 const lookUp = vi.fn();
 let homeZip: () => Response;
 let nearestZip: () => Response;
+const seatNotes = vi.fn<(method: string, url: string, body?: Record<string, string>) => Response>();
 const respond = (body: unknown, status = 200) =>
   lookUp.mockResolvedValueOnce(Response.json(body, { status }));
 const press = (name: string | RegExp, index = 0) =>
@@ -67,8 +68,12 @@ describe('showtimes on a list', () => {
     lookUp.mockReset();
     homeZip = () => Response.json({ zip: null });
     nearestZip = () => Response.json({ zip: '38103' });
+    seatNotes.mockReset().mockImplementation(() => Response.json({ theaters: [] }));
     vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
       if (url === '/api/nearest-zip') return nearestZip();
+      if (url.startsWith('/api/seat-notes')) {
+        return seatNotes(init!.method!, url, init?.body ? JSON.parse(String(init.body)) : undefined);
+      }
       if (url !== '/api/home-zip') return lookUp(url);
       return init?.method === 'PUT' ? Response.json(JSON.parse(String(init.body))) : homeZip();
     }));
@@ -427,6 +432,130 @@ describe('showtimes on a list', () => {
       await new Promise((resolve) => setTimeout(resolve, 20));
 
       expect(requests()).toEqual([expect.stringContaining('zip=66062')]);
+    });
+  });
+
+  describe('with best seats', () => {
+    const MALCO = { id: 'api-cinema-1', name: 'Malco Test Cinema Grill' };
+    const two = { id: 'n2', auditorium: '2', bestRow: 'F', layout: 'Two aisles', rows: 'F, G' };
+    const nine = { id: 'n9', auditorium: '9', bestRow: null, layout: null, rows: 'D' };
+    const open = async () => {
+      window.localStorage.setItem('moviecal:showtimes-zip', '66062');
+      respond(found);
+      renderList();
+      press('Showtimes');
+      await screen.findByText(MALCO.name);
+    };
+    const showingAt = (time: string) => screen.getAllByText(new RegExp(`^${time}`))
+      .map((each) => each.closest('li')!.textContent);
+    const openSeats = async (name: string) =>
+      fireEvent.click(await screen.findByRole('button', { name: `${name} at ${MALCO.name}` }));
+    const type = (label: string, value: string) =>
+      fireEvent.change(screen.getByLabelText(label), { target: { value } });
+    const changes = () => seatNotes.mock.calls.filter(([method]) => method !== 'GET');
+
+    it('shows the rows of a showing’s own auditorium only, and reads the notes once', async () => {
+      seatNotes.mockImplementation(() => Response.json({ theaters: [
+        { ...MALCO, notes: [two, nine] }, { id: 'amc-1', name: 'AMC Test Town 12', notes: [{ ...two, id: 'a' }] },
+      ] }));
+      await open();
+      await screen.findByText('Rows F, G (best F)');
+      expect(showingAt('3:35 PM')).toEqual(['3:35 PMAuditorium 2Your best seats: Rows F, G (best F)']);
+      expect(showingAt('12:10 PM')).toEqual(['12:10 PMAuditorium 1']);
+      // AMC gives no number, so its notes are only under "Best seats".
+      const link = screen.getByRole('link', { name: /4:30 PM/ });
+      expect(document.getElementById(link.getAttribute('aria-describedby')!)!.textContent)
+        .toBe('IMAX with Laser at AMC');
+      expect(screen.getByRole('button', { name: 'Best seats (1) at AMC Test Town 12' })).toBeTruthy();
+      expect(seatNotes).toHaveBeenCalledTimes(1);
+
+      await openSeats('Best seats (2)');
+      expect(screen.getByText('Two aisles')).toBeTruthy();
+      expect(screen.getAllByRole('button', { name: /^Add auditorium/ }).map((each) => each.textContent))
+        .toEqual([`Add auditorium 1 at ${MALCO.name}`, `Add auditorium 3 at ${MALCO.name}`]);
+    });
+
+    it('adds, changes and deletes one, and asks before deleting', async () => {
+      await open();
+      await openSeats('Best seats');
+      fireEvent.click(await screen.findByRole('button', { name: `Add auditorium 2 at ${MALCO.name}` }));
+      press('Save');
+      expect(screen.getByText('Enter the rows to buy in.')).toBeTruthy();
+      expect(document.activeElement).toBe(screen.getByLabelText('Rows to buy in'));
+      expect(changes()).toEqual([]);
+
+      type('Rows to buy in', 'F, G');
+      seatNotes.mockReturnValueOnce(Response.json({ note: two }, { status: 201 }));
+      press('Save');
+      expect(await screen.findByText('Best seats saved.')).toBeTruthy();
+      expect(showingAt('3:35 PM')[0]).toContain('Rows F, G (best F)');
+      const add = screen.getByRole('button', { name: `Add an auditorium at ${MALCO.name}` });
+      expect(document.activeElement).toBe(add);
+
+      press(/^Change auditorium 2/);
+      type('Best row (optional)', '');
+      type('Rows to buy in', 'E');
+      seatNotes.mockReturnValueOnce(Response.json({ note: { ...two, bestRow: null, rows: 'E' } }));
+      press('Save');
+      await waitFor(() => expect(showingAt('3:35 PM')[0]).toContain('Row E'));
+      expect(document.activeElement).toBe(screen.getByRole('button', { name: /^Change auditorium 2/ }));
+
+      press(/^Delete auditorium 2/);
+      expect(changes()).toHaveLength(2);
+      seatNotes.mockReturnValueOnce(new Response(null, { status: 500 }));
+      press('Yes, delete them');
+      expect((await screen.findByRole('alert')).textContent).toBe('We couldn’t delete these best seats. Try again.');
+      seatNotes.mockReturnValueOnce(new Response(null, { status: 204 }));
+      press('Yes, delete them');
+      expect(await screen.findByText('Best seats deleted.')).toBeTruthy();
+      expect(showingAt('3:35 PM')).toEqual(['3:35 PMAuditorium 2']);
+      const sentFields = { auditorium: '2', bestRow: '', layout: '', rows: 'F, G' };
+      expect(changes()).toEqual([
+        ['POST', '/api/seat-notes', { ...sentFields, theaterId: MALCO.id, theaterName: MALCO.name }],
+        ['PUT', '/api/seat-notes/n2', { ...sentFields, layout: 'Two aisles', rows: 'E' }],
+        ['DELETE', '/api/seat-notes/n2', undefined],
+        ['DELETE', '/api/seat-notes/n2', undefined],
+      ]);
+    });
+
+    it('keeps what was typed when the auditorium has a note already, and shows that note', async () => {
+      await open();
+      await openSeats('Best seats');
+      fireEvent.click(await screen.findByRole('button', { name: `Add an auditorium at ${MALCO.name}` }));
+      type('Auditorium number', '9');
+      type('Rows to buy in', 'A');
+      seatNotes
+        .mockReturnValueOnce(Response.json({ code: 'duplicate_seat_note', error: 'You have one.' }, { status: 409 }))
+        .mockReturnValueOnce(Response.json({ theaters: [{ ...MALCO, notes: [nine] }] }));
+      press('Save');
+      expect((await screen.findByRole('alert')).textContent).toBe('You have one.');
+      expect(screen.getByText('Row D')).toBeTruthy();
+      expect(screen.getByLabelText<HTMLInputElement>('Rows to buy in').value).toBe('A');
+    });
+
+    it('says when a note to change is gone', async () => {
+      seatNotes.mockReturnValueOnce(Response.json({ theaters: [{ ...MALCO, notes: [nine] }] }));
+      await open();
+      await openSeats('Best seats (1)');
+      press(/^Change auditorium 9/);
+      seatNotes.mockReturnValueOnce(Response.json({ error: 'It isn’t there.' }, { status: 404 }));
+      press('Save');
+      expect((await screen.findByRole('alert')).textContent).toBe('It isn’t there.');
+      expect(screen.queryByLabelText('Rows to buy in')).toBeNull();
+      expect(screen.getByText('No best seats saved here yet.')).toBeTruthy();
+    });
+
+    it('still shows the times when the notes can’t be read, and says so', async () => {
+      seatNotes.mockReturnValueOnce(Response.json({ error: 'Internal server error.' }, { status: 500 }));
+      await open();
+      expect(await screen.findByText('We couldn’t load your best seats.')).toBeTruthy();
+      expect(showingAt('3:35 PM')).toEqual(['3:35 PMAuditorium 2']);
+      expect(screen.queryByRole('button', { name: /^Best seats/ })).toBeNull();
+
+      seatNotes.mockReturnValueOnce(Response.json({ theaters: [{ ...MALCO, notes: [two] }] }));
+      press('Try again to load your best seats');
+      expect(await screen.findByText('Rows F, G (best F)')).toBeTruthy();
+      expect(screen.queryByText('We couldn’t load your best seats.')).toBeNull();
     });
   });
 });

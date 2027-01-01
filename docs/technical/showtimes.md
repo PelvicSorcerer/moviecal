@@ -39,6 +39,16 @@ A person's own notes about where to sit in each auditorium (MOV-795). What is sa
 - A movie plan's page shows the picked time's auditorium, and the person's rows there (MOV-796). When the auditorium isn't known and they have notes for the theater, it offers "Best Seats" with the layouts. Both say that only they can see them, because the rest of the page is shared. A plan has only the theater's name, so the notes are found by name. The notes are read when the page opens with a picked time, when a time is picked, and on pull to refresh.
 - Tonight's vote shows neither. It shares the theater view, without the notes.
 
+## Best seats on the website
+
+The same notes and words as in the app (MOV-797), in `src/app/best-seats`. The rules for which rows a showing gets are in `src/lib/seat-notes.ts`.
+
+- `useBestSeats` reads all notes once when the showtimes panel, a plan's picked time or the Account page is on screen, and keeps them only there. Two of them on one page share each change.
+- The panel shows each time's auditorium and the person's rows under it, and "Best seats" under every theater, on lists, the movie page and plans. Tonight's vote shows neither.
+- A plan's picked time shows its auditorium and, only to this person, their rows. When the auditorium isn't known, it offers their notes for that theater. A plan's time has no theater id, so the theater is found by name, and nothing is shown when two have that name.
+- When the notes can't be read, the showtimes stay, with a message and a way to try again.
+- The Account page lists every theater with notes. A new theater is added from showtimes only, because that is where its id comes from.
+
 ## Which movies are playing
 
 Each movie is sent with a `theaterStatus` (`readTheaterStatus` in `src/lib/showtimes/theater-status.ts`, MOV-685). The website and the iOS app offer Showtimes by it and `nearHome`, below, and put movies under "Left theaters" by it. On the Friends page and tab, "In theaters now" is for `playing` movies that are out:

@@ -300,6 +300,13 @@ adding it when it is on no list. A soft accent box names the friends who want to
 see it too; it loads after the rest and is left out when there are none. Link to it with `moviePageHref`, passing the
 page the person is on so the back link returns there.
 
+## Best seats
+
+`src/app/best-seats` shows a theater's notes in place, under its name, with no
+dialog. One form or question is open at a time, and the other buttons go away
+until it closes. Say "Only you can see this" wherever the rest of the page is
+shared.
+
 ## Lists and their movies
 
 - **Watchlists is an index.** It never shows a list's movies, so it is always
