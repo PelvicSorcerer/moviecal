@@ -7,7 +7,7 @@ The `testflight` workflow (`.github/workflows/testflight.yml`, MOV-296) builds a
 ## Upload a build
 
 1. Pick the commit: a full or short hash that is on `master` and whose checks are green.
-2. Write What to Test. TestFlight shows plain text, so use no Markdown: a one-line intro, short headings on their own lines, `•` bullets, and blank lines between sections.
+2. Write What to Test in [this layout](#what-to-test-layout).
 3. Open [Actions → testflight](https://github.com/PelvicSorcerer/moviecal/actions/workflows/testflight.yml) and choose **Run workflow** on `master`. GitHub's form has one-line fields, so type `\n` for a new line. Through GitHub's API, real line breaks work too.
 4. Tick **Upload it**. Without the tick, the run is a [check](#check-without-uploading).
 
@@ -17,8 +17,43 @@ The `testflight` workflow (`.github/workflows/testflight.yml`, MOV-296) builds a
 | What to Test | The notes, up to 4,000 characters. They show in the public run log. |
 | Who gets the build | `everyone` is every testing group the app has, with beta review. `internal` is the internal group only, with no review. |
 | Upload it | Off by default. |
+| Only replace What to Test | Leave empty for an upload. See [Change the text on a live build](#change-the-text-on-a-live-build). |
 
 The build number is chosen for you: one more than the highest number Apple has seen, including uploads that are still processing. The groups are looked up in App Store Connect, so a new group is included without a change here, and their names stay out of this public repository.
+
+## What to Test layout
+
+TestFlight shows plain text in one size, so Markdown does nothing, and only capitals and blank lines set things apart.
+
+- Start with one line on what the build is about.
+- Write headings in CAPITALS, with two blank lines before and one after.
+- Put a blank line between bullets, too. Without it, long bullets run together.
+- One short action per `•` bullet, about two lines on a phone. Keep only the steps that matter.
+- No ZIP codes, local theater names or other private details: the run log is public.
+
+```
+Save your favorite seats, and see them when you pick a showing.
+
+
+SAVE YOUR SEATS
+
+• Open Showtimes for a movie and tap "Best Seats" under a theater.
+
+• Add an auditorium and the rows you like.
+
+
+Something off? Send a screenshot from TestFlight.
+```
+
+## Change the text on a live build
+
+This replaces What to Test on a build that is already in TestFlight. It builds and uploads nothing, and leaves the groups and beta review alone.
+
+1. Open **Run workflow** as for an upload, on `master`.
+2. Put the new text in What to Test and the build's number, such as `30`, in **Only replace What to Test**. Leave the commit empty and **Upload it** unticked. "Who gets the build" is ignored.
+3. The run's "Replace What to Test" job ends by printing the text App Store Connect now holds. It fails if that isn't the text you sent.
+
+Through GitHub's API, the field is `text_only_build`. Testers get no new notification; they see the new text when they open the build in TestFlight.
 
 ## Check without uploading
 
@@ -45,6 +80,7 @@ To replace the key, make a new one under [Users and Access → Integrations](htt
 - **Check the request:** nothing was built. The message says whether it was the commit, the key, the notes or the groups.
 - **Sign and upload:** if it failed before "Upload to TestFlight", nothing was sent. If the upload itself failed, look for the build in App Store Connect before starting again.
 - **Notes, groups and beta review:** the build is already uploaded. Use **Re-run failed jobs**. It skips what is done, and never uploads again. Starting a new run would upload a second build.
+- **Replace What to Test:** the message says why. Fix it and start the run again; repeating it is safe.
 - **Apple's agreements:** when Apple changes its terms, everything fails until the account holder accepts them in App Store Connect.
 
 ## Fallback: upload from the Mac

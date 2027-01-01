@@ -1,7 +1,7 @@
 import { generateKeyPairSync, verify } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
-import { check, cleanNotes, createClient, makeToken, nextBuildNumber, publish, toPem } from "../scripts/testflight.mjs";
+import { check, cleanNotes, createClient, makeToken, nextBuildNumber, publish, replaceText, toPem } from "../scripts/testflight.mjs";
 
 const { privateKey, publicKey } = generateKeyPairSync("ec", { namedCurve: "P-256" });
 const pem = privateKey.export({ format: "pem", type: "pkcs8" });
@@ -168,6 +168,47 @@ describe("handing the build out", () => {
   });
 });
 
+describe("replacing the text on a live build", () => {
+  const request = { notes: "NEW\\n\\n• One", buildNumber: "28" };
+  /** App Store Connect that keeps the text it is given, changed by `keep`. */
+  function withText(options, keep = (text) => text) {
+    const saved = [{ id: "fr", attributes: { locale: "fr-FR", whatsNew: "Vieux" } }, { id: "loc", attributes: { locale: "en-US", whatsNew: "Old" } }];
+    const api = fakeApple({ localizations: saved, ...options });
+    api.patch.mockImplementation(async (_path, { data }) => {
+      saved.find((item) => item.id === data.id).attributes.whatsNew = keep(data.attributes.whatsNew);
+    });
+    return api;
+  }
+
+  it("changes the English text and nothing else, then shows what Apple holds", async () => {
+    const api = withText();
+    const log = vi.fn();
+    await replaceText(api, request, { log });
+    expect(api.patch.mock.calls).toEqual([
+      ["/v1/betaBuildLocalizations/loc", { data: { type: "betaBuildLocalizations", id: "loc", attributes: { whatsNew: "NEW\n\n• One" } } }],
+    ]);
+    expect(api.post).not.toHaveBeenCalled();
+    expect(log.mock.calls.flat().join()).toContain("NEW\n\n• One");
+  });
+
+  it("fails when Apple holds something else afterwards", async () => {
+    const api = withText({}, (text) => text.replace(/\n+/g, " "));
+    await expect(replaceText(api, request, quiet)).rejects.toThrow("not the text that was sent");
+  });
+
+  it.each([
+    ["an unknown build", { builds: [] }, {}, "no build 28"],
+    ["a build Apple is still processing", { builds: [{ id: "b28", attributes: { version: "28", processingState: "PROCESSING" } }] }, {}, "not ready"],
+    ["something that is not a build number", {}, { buildNumber: "1.0 (28)" }, "not a build number"],
+    ["an empty text", {}, { notes: " " }, "empty"],
+  ])("changes nothing for %s", async (_name, options, change, message) => {
+    const api = withText(options);
+    await expect(replaceText(api, { ...request, ...change }, quiet)).rejects.toThrow(message);
+    expect(api.patch).not.toHaveBeenCalled();
+    expect(api.post).not.toHaveBeenCalled();
+  });
+});
+
 describe("the TestFlight workflow", () => {
   const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), "utf8");
   const workflow = read(".github/workflows/testflight.yml");
@@ -183,9 +224,23 @@ describe("the TestFlight workflow", () => {
     expect(jobs.sign).toMatch(/- name: Upload to TestFlight\n {8}if: \$\{\{ inputs\.upload \}\}/);
   });
 
+  it("runs only the text job when it is given an existing build", () => {
+    expect(jobs.text).toContain("if: ${{ inputs.text_only_build != '' }}");
+    expect(jobs.check).toContain("if: ${{ inputs.text_only_build == '' }}");
+    // A job is skipped along with one it needs, unless its condition says always().
+    expect(jobs.build).toMatch(/^ {4}needs: check$/m);
+    expect(jobs.sign).toMatch(/^ {4}needs: \[check, build\]$/m);
+    expect(jobs.publish).toMatch(/^ {4}needs: \[check, sign\]$/m);
+    for (const name of ["build", "sign", "publish"]) expect(jobs[name]).not.toMatch(/^ {4}if: .*(always|failure|cancelled)\(/m);
+
+    expect(jobs.text).toMatch(/if: \$\{\{ inputs\.upload \}\}\n {8}run: \|\n.*::error[^\n]*\n {10}exit 1\n/);
+    expect(jobs.text.match(/testflight\.mjs .*/g)).toEqual(["testflight.mjs text"]);
+    expect(jobs.text).not.toMatch(/xcodebuild|altool/);
+  });
+
   it("gives the key only to jobs locked to master, never to the one that runs the app's build", () => {
-    expect(Object.keys(jobs)).toEqual(["check", "build", "sign", "publish"]);
-    for (const name of ["check", "sign", "publish"]) expect(jobs[name]).toContain("environment: testflight");
+    expect(Object.keys(jobs)).toEqual(["text", "check", "build", "sign", "publish"]);
+    for (const name of ["text", "check", "sign", "publish"]) expect(jobs[name]).toContain("environment: testflight");
     expect(jobs.build).not.toMatch(/secrets\.|environment:/);
   });
 

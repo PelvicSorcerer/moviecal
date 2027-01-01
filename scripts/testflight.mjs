@@ -4,6 +4,8 @@
 //                                         the key, the notes and the groups
 //   node scripts/testflight.mjs publish   once Apple has processed the upload:
 //                                         notes, groups, beta review
+//   node scripts/testflight.mjs text      replace the notes on a build that is
+//                                         already in TestFlight, nothing else
 //   node scripts/testflight.mjs key-file <path>   write the key for Xcode
 //
 // `check` only reads. `publish` can be run again after a failure: it skips
@@ -162,6 +164,46 @@ export async function check(api, { notes, audience }) {
   return { buildNumber, internal: groups.internal.length, outside: groups.outside.length };
 }
 
+/** The build's What to Test in App Store Connect, if it has one. */
+async function findNotes(api, buildId) {
+  const localizations = await api.list(`/v1/builds/${buildId}/betaBuildLocalizations`);
+  return localizations.find((item) => item.attributes.locale === LOCALE);
+}
+
+async function saveNotes(api, buildId, whatsNew) {
+  const existing = await findNotes(api, buildId);
+  if (existing) {
+    await api.patch(`/v1/betaBuildLocalizations/${existing.id}`, {
+      data: { type: "betaBuildLocalizations", id: existing.id, attributes: { whatsNew } },
+    });
+  } else {
+    await api.post("/v1/betaBuildLocalizations", {
+      data: {
+        type: "betaBuildLocalizations",
+        attributes: { locale: LOCALE, whatsNew },
+        relationships: { build: { data: { type: "builds", id: buildId } } },
+      },
+    });
+  }
+}
+
+/** Replaces What to Test on a build that is already in TestFlight, and nothing else. */
+export async function replaceText(api, { notes, buildNumber }, { log = console.log } = {}) {
+  const whatsNew = cleanNotes(notes);
+  if (!/^\d+$/.test(buildNumber ?? "")) throw new Error(`"${buildNumber}" is not a build number.`);
+  const appId = await findApp(api);
+  const builds = await api.list(`/v1/builds?filter[app]=${appId}&filter[version]=${buildNumber}`);
+  const build = builds.find((item) => item.attributes.version === buildNumber);
+  if (!build) throw new Error(`TestFlight has no build ${buildNumber}.`);
+  const { processingState } = build.attributes;
+  if (processingState !== "VALID") throw new Error(`Build ${buildNumber} is not ready in TestFlight (${processingState}).`);
+
+  await saveNotes(api, build.id, whatsNew);
+  const held = (await findNotes(api, build.id))?.attributes.whatsNew ?? "";
+  log(`App Store Connect now holds this for build ${buildNumber}:\n\n${held}\n`);
+  if (held.replace(/\r\n?/g, "\n").trim() !== whatsNew) throw new Error("That is not the text that was sent.");
+}
+
 async function waitFor(read, { wait, minutes, what }) {
   const tries = minutes * 2;
   for (let attempt = 1; attempt <= tries; attempt += 1) {
@@ -192,21 +234,7 @@ export async function publish(api, { notes, audience, buildNumber }, { wait = sl
     throw new Error(`Build ${buildNumber} was exported for internal testing only, so outside groups can't get it.`);
   }
 
-  const localizations = await api.list(`/v1/builds/${build.id}/betaBuildLocalizations`);
-  const existing = localizations.find((item) => item.attributes.locale === LOCALE);
-  if (existing) {
-    await api.patch(`/v1/betaBuildLocalizations/${existing.id}`, {
-      data: { type: "betaBuildLocalizations", id: existing.id, attributes: { whatsNew } },
-    });
-  } else {
-    await api.post("/v1/betaBuildLocalizations", {
-      data: {
-        type: "betaBuildLocalizations",
-        attributes: { locale: LOCALE, whatsNew },
-        relationships: { build: { data: { type: "builds", id: build.id } } },
-      },
-    });
-  }
+  await saveNotes(api, build.id, whatsNew);
   log("Saved What to Test.");
 
   // A group with automatic access already has the build, and refuses to be given it.
@@ -281,8 +309,10 @@ async function main() {
     appendFileSync(env.GITHUB_OUTPUT, `build_number=${result.buildNumber}\n`);
   } else if (command === "publish") {
     await publish(api, input);
+  } else if (command === "text") {
+    await replaceText(api, input);
   } else {
-    throw new Error("Usage: node scripts/testflight.mjs check|publish|key-file <path>");
+    throw new Error("Usage: node scripts/testflight.mjs check|publish|text|key-file <path>");
   }
 }
 
