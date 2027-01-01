@@ -75,6 +75,46 @@ final class BestSeatsTests: XCTestCase {
         XCTAssertNil(try showing("").auditorium)
     }
 
+    private func planTime(_ auditorium: String?, at theater: String = "MALCO Cinema Grill") -> MoviePlan.Time {
+        MoviePlan.Time(
+            id: "t", theaterName: theater, startsAt: "2027-01-08T19:00", format: nil, markedBy: [], auditorium: auditorium
+        )
+    }
+
+    func testAPlansTimeGetsTheRowsOfItsAuditorium() async {
+        XCTAssertNil(bestSeats.forPlan(planTime("Auditorium 11")), "Nothing before they are loaded")
+        await load()
+        XCTAssertEqual(bestSeats.forPlan(planTime("Auditorium 11")), bestSeats.note(for: "11", at: "malco").map { .rows($0) })
+        XCTAssertNil(bestSeats.forPlan(planTime("Auditorium 1")), "No note for that one")
+        XCTAssertNil(bestSeats.forPlan(planTime("Auditorium 11", at: "AMC Fiesta Square")))
+    }
+
+    func testAPlansTimeWithoutAnAuditoriumOffersTheTheatersNotes() async {
+        await load()
+        for unknown in [nil, "", "Auditorium"] {
+            XCTAssertEqual(bestSeats.forPlan(planTime(unknown)), .choices(bestSeats.theaters[0]))
+        }
+        XCTAssertNil(bestSeats.forPlan(planTime(nil, at: "AMC Fiesta Square")))
+    }
+
+    func testTwoTheatersWithOneNameAreNotToldApart() async {
+        let notes = #"[{"id":"n","auditorium":"11","layout":null,"rows":"F","bestRow":null}]"#
+        await load(#"{"theaters":[{"id":"a","name":"Paradiso","notes":\#(notes)},{"id":"b","name":"PARADISO","notes":\#(notes)}]}"#)
+        XCTAssertNil(bestSeats.forPlan(planTime("11", at: "Paradiso")))
+        XCTAssertNil(bestSeats.forPlan(planTime(nil, at: "Paradiso")))
+    }
+
+    func testAPlansAuditoriumIsReadAndOldPlansHaveNone() throws {
+        func time(_ auditorium: String) throws -> MoviePlan.Time {
+            try JSONDecoder().decode(MoviePlan.Time.self, from: Data("""
+                {"id":"t","theaterName":"Malco","startsAt":"2027-01-08T19:00","format":null,"markedBy":[],"isPast":false\(auditorium)}
+                """.utf8))
+        }
+        XCTAssertEqual(try time(#","auditorium":"Auditorium 11""#).auditorium, "Auditorium 11")
+        XCTAssertNil(try time(#","auditorium":null"#).auditorium)
+        XCTAssertNil(try time("").auditorium)
+    }
+
     func testAddingChangingAndDeletingShowsAtOnce() async throws {
         await load(#"{"theaters":[]}"#)
         var draft = SeatNoteDraft(auditorium: "Auditorium 7")

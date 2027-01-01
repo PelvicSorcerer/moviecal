@@ -61,6 +61,22 @@ final class BestSeats {
         return theaters.first { $0.id == theaterId }?.notes.first { Auditorium.isSame($0.auditorium, auditorium) }
     }
 
+    /// What the person's notes say about a movie plan's time.
+    enum ForPlan: Equatable {
+        case rows(SeatNote)
+        /// The auditorium isn't known, so these are all they have for the theater.
+        case choices(TheaterSeatNotes)
+    }
+
+    /// A plan has only the theater's name. Two theaters with one name can't be told
+    /// apart, so then there is nothing.
+    func forPlan(_ time: MoviePlan.Time) -> ForPlan? {
+        let named = theaters.filter { $0.name.lowercased() == time.theaterName.lowercased() && !$0.notes.isEmpty }
+        guard named.count == 1, let theater = named.first else { return nil }
+        guard let auditorium = Auditorium.name(time.auditorium) else { return .choices(theater) }
+        return note(for: auditorium, at: theater.id).map(ForPlan.rows)
+    }
+
     /// The auditoriums among these that have no note, each once.
     func withoutNote(_ auditoriums: [String], at theaterId: String) -> [String] {
         var found: [String] = []

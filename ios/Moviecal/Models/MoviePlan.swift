@@ -31,6 +31,9 @@ struct MoviePlan: Decodable, Equatable, Identifiable {
         let startsAt: String
         let format: String?
         var markedBy: [String]
+        /// As the showtimes source gave it to the server, such as "Auditorium 11".
+        /// Nil when it didn't say, or the time was typed in.
+        var auditorium: String?
         /// The showing's own page.
         var bookingUrl: String?
         /// The theater's ticket page.
