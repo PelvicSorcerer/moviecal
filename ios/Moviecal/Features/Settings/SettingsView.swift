@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// Settings, a sheet opened from the account button: account info, the page the
-/// app opens on, notifications, the home ZIP code, the calendar subscription's own page (MOV-602), the privacy
+/// app opens on, notifications, the home ZIP code, the best seats, the calendar subscription's own page (MOV-602), the privacy
 /// policy, sign-out and deleting the account.
 struct SettingsView: View {
     let apiClient: APIClient
@@ -11,6 +11,7 @@ struct SettingsView: View {
     @Environment(OpeningPageSetting.self) private var openingPage: OpeningPageSetting?
     @Environment(PlanNotifications.self) private var notifications: PlanNotifications?
     @Environment(HomeZipSetting.self) private var homeZip: HomeZipSetting?
+    @Environment(BestSeats.self) private var bestSeats: BestSeats?
     @State private var openPage: SitePage?
     @State private var isSigningOut = false
     @State private var errorMessage: String?
@@ -38,6 +39,15 @@ struct SettingsView: View {
                 if let notifications { PlanNotificationsSection(notifications: notifications) }
 
                 if let homeZip { HomeZipSection(setting: homeZip) }
+
+                if let bestSeats {
+                    Section {
+                        NavigationLink("Best Seats") { SavedSeatsView(bestSeats: bestSeats) }
+                            .accessibilityIdentifier("settings.bestSeats")
+                    } footer: {
+                        Text("The rows you like in each theater’s auditoriums. Only you can see them.")
+                    }
+                }
 
                 Section {
                     NavigationLink("Calendar Subscription") {

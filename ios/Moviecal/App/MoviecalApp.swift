@@ -21,6 +21,7 @@ private struct AppDependencies {
     let votes: TonightsVotes
     let notifications: PlanNotifications
     let homeZip: HomeZipSetting
+    let bestSeats: BestSeats
     let siriLibrary: SiriLibrary
 
     init() throws {
@@ -38,6 +39,8 @@ private struct AppDependencies {
         openingPage = opening
         let homeZip = HomeZipSetting(apiClient: apiClient)
         self.homeZip = homeZip
+        let bestSeats = BestSeats(apiClient: apiClient)
+        self.bestSeats = bestSeats
         let steps = FirstSteps()
         firstSteps = steps
         let notifications = PlanNotifications(apiClient: apiClient, system: .live)
@@ -61,6 +64,7 @@ private struct AppDependencies {
             steps.accountChanged(to: user?.id, createdAt: user?.createdAt)
             opening.accountChanged(to: user?.id)
             homeZip.accountChanged(to: user?.id)
+            bestSeats.accountChanged(to: user?.id)
             notifications.accountChanged(to: user?.id)
             opener.accountChanged(to: user?.id)
         }
@@ -144,6 +148,7 @@ struct MoviecalApp: App {
                 .environment(dependencies.siriLibrary)
                 .environment(dependencies.notifications)
                 .environment(dependencies.homeZip)
+                .environment(dependencies.bestSeats)
                 // In the meantime, someone may have been taken off a list, or
                 // changed what iOS allows.
                 .onChange(of: scenePhase, initial: true) { _, phase in

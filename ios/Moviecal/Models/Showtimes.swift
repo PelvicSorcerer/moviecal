@@ -61,6 +61,8 @@ struct TheaterShowtimes: Decodable, Equatable, Identifiable {
         /// Nil when the showing can't be booked online.
         let bookingUrl: String?
         let soldOut: Bool
+        /// In the source's words, such as "Auditorium 11" or "11". Nil when it doesn't say.
+        var auditorium: String?
 
         var bookingLink: URL? { webLink(bookingUrl) }
 

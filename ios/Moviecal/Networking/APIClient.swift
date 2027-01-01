@@ -626,6 +626,41 @@ public final class APIClient {
         return body.zip
     }
 
+    // MARK: - Best seats
+
+    // Private notes, so no reply is saved.
+
+    /// All of the caller's notes, by theater.
+    func fetchSeatNotes() async throws -> [TheaterSeatNotes] {
+        var request = try await makeRequest(path: "/api/v1/seat-notes", method: "GET")
+        request.timeoutInterval = 15
+        let body: SeatNotesResponseBody = try await send(request, savingReply: false)
+        return body.theaters
+    }
+
+    /// Throws `unexpectedStatus` with the code 409, and words to show, when there is a
+    /// note for that auditorium already, or too many notes.
+    func addSeatNote(_ draft: SeatNoteDraft, theaterId: String, theaterName: String) async throws -> SeatNote {
+        let theater = ["theaterId": theaterId, "theaterName": theaterName]
+        return try await sendSeatNote(path: "/api/v1/seat-notes", method: "POST", body: draft.fields.merging(theater) { $1 })
+    }
+
+    func changeSeatNote(_ id: SeatNote.ID, to draft: SeatNoteDraft) async throws -> SeatNote {
+        try await sendSeatNote(path: "/api/v1/seat-notes/\(id)", method: "PUT", body: draft.fields)
+    }
+
+    /// Succeeds when it was already gone.
+    func deleteSeatNote(_ id: SeatNote.ID) async throws {
+        try await sendExpectingNoContent(makeRequest(path: "/api/v1/seat-notes/\(id)", method: "DELETE"))
+    }
+
+    private func sendSeatNote(path: String, method: String, body: [String: String]) async throws -> SeatNote {
+        var request = try await makeRequest(path: path, method: method)
+        request.httpBody = try encoder.encode(body)
+        let reply: SeatNoteResponseBody = try await send(request, savingReply: false)
+        return reply.note
+    }
+
     // MARK: - List import
 
     /// The server's limit on `line`.
@@ -902,6 +937,14 @@ private struct RemoveWatchlistItemRequestBody: Encodable {
 
 private struct HomeZipResponseBody: Decodable {
     let zip: String?
+}
+
+private struct SeatNotesResponseBody: Decodable {
+    let theaters: [TheaterSeatNotes]
+}
+
+private struct SeatNoteResponseBody: Decodable {
+    let note: SeatNote
 }
 
 private struct NearestZipResponseBody: Decodable {
