@@ -121,6 +121,17 @@ home_zip_checks
 - started_on DATE NOT NULL (UTC)
 - checks INTEGER NOT NULL (more than 0)
 
+seat_notes
+- id UUID PRIMARY KEY DEFAULT gen_random_uuid()
+- user_id UUID NOT NULL REFERENCES users(id)
+- theater_id TEXT NOT NULL (the showtimes source's own, no spaces, up to 100 characters)
+- theater_name TEXT NOT NULL (up to 120 characters)
+- auditorium TEXT NOT NULL (trimmed, single spaces, 1–40 characters)
+- layout TEXT NULL (up to 1,000 characters)
+- rows TEXT NOT NULL (up to 100 characters)
+- best_row TEXT NULL (up to 40 characters)
+- UNIQUE(user_id, theater_id, lower(auditorium))
+
 vote_theater_lookups
 - user_id UUID PRIMARY KEY REFERENCES users(id)
 - looked_up_on DATE NOT NULL (UTC)
@@ -153,6 +164,7 @@ friend_plan_times
 - starts_at_local TIMESTAMP WITHOUT TIME ZONE NOT NULL (the theater's clock)
 - time_zone TEXT NOT NULL
 - format, city, source, booking_url, tickets_url TEXT NULL (links need a source)
+- auditorium TEXT NULL (1–40 characters; needs a source)
 - created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now()
 - UNIQUE(plan_id, lower(theater_name), starts_at_local, lower(coalesce(format, '')))
 
@@ -367,6 +379,16 @@ Checks started by a new home ZIP code (MOV-771, `20261230170000_mov_771_home_zip
 - `showtimes_lookups` has how many of the week's API Cinéma lookups were left when a check last asked. A row from before this Monday (UTC) says nothing.
 - Only the service role can touch either.
 - To undo it, a new migration drops the function and both tables. Nothing refers to them.
+
+Best seats (MOV-792, `20270101060000_mov_792_seat_notes.sql`):
+
+- A row in `seat_notes` is what one person wrote down about one auditorium of a theater. Row level security gives a signed-in person their own rows and nobody else's, so routes read and change them with the caller's own client. The service role can't touch the table. The rows go with the account.
+- A person can have 200 notes. One more is refused with `MC014`, and a second one for the same auditorium of a theater, whatever its capitals, with `23505`. Anything else that doesn't fit is `23514`, or `23502` if it is missing. Only an update by `id` changes a note: an upsert can't name the unique index, and `id` and `user_id` can't change. An error can hold what the person wrote, so never log its text.
+- Store the auditorium without the word "Auditorium", or "11" and "Auditorium 11" are two. The database doesn't drop it; the server does (MOV-793). Extra spaces are refused.
+- `theater_id` is the `id` of a theater in the showtimes answer, such as `api-cinema-123`. Another source has another id for the same theater, so AMC's theaters change when AMC's own times take over.
+  - To move the notes, a migration sets `theater_id` from the old id to the new one; `theater_name` helps to match the two. Where a person already has a note for that auditorium under the new id, the unique index refuses the move, so leave that row as it is or merge the two. Never delete it unseen.
+- `friend_plan_times.auditorium` is what the showtimes source gives for a plan's time. Only the service role can write it, together with `source`, as it does the links. The functions for plans refuse it from a client.
+- To undo it, first put back server code that doesn't use it. Then a new migration drops the table, `limit_seat_notes()` and the column. That deletes every note. Nothing refers to them.
 
 Tonight's vote (MOV-714, `20261229010000_mov_714_tonights_vote.sql` and `20261229020000_mov_714_vote_places_unchanged.sql`):
 

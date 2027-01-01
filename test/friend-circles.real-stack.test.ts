@@ -1205,7 +1205,7 @@ describe('movie plans — real database', () => {
       at('2027-01-01T19:00', { theater_name: ' ' }), at('2027-01-01T19:00', { theater_name: 'x'.repeat(121) }),
       at('2027-01-01T19:00', { city: 'x'.repeat(81) }), at('2027-01-01T19:00', { format: 'x'.repeat(81) }),
       at('2027-01-01T19:00', { time_zone: 'America/Nowhere' }), at('2027-01-01T19:00', { time_zone: 'ABC5' }),
-      { ...FRIDAY, booking_url: 'https://example.com' }, { ...FRIDAY, source: 'amc' }, null, 'soon',
+      { ...FRIDAY, booking_url: 'https://example.com' }, { ...FRIDAY, source: 'amc' }, { ...FRIDAY, auditorium: '11' }, null, 'soon',
     ]) {
       expect(await refusal(addTimes(ben, plan, [bad as NewTime])), JSON.stringify(bad)).toBe(INVALID);
     }
@@ -1230,6 +1230,31 @@ describe('movie plans — real database', () => {
     expect(await refusal(save({ booking_url: 'https://example.com' }))).toBe('23514');
     expect(await refusal(save({ source: 'amc', tickets_url: 'javascript:alert(1)' }))).toBe('23514');
     await ok(save({ booking_url: 'https://example.com', source: 'amc' }));
+  }, 60_000);
+
+  it('takes the auditorium of a time from the server only, and never without a source', async () => {
+    const people = await makeFriends(2);
+    const [ana, ben] = people;
+    const { plan, friday } = await makePlan(ana, ben);
+    const save = (values: { auditorium: string | null; source?: string }, client = admin) =>
+      client.from('friend_plan_times').update(values).eq('id', friday);
+    const stored = async () => (await stateOf(plan, people)).times.find((time) => time.id === friday)!.auditorium;
+
+    for (const { client } of [ana, ben]) {
+      expect(await refusal(save({ auditorium: '11', source: 'amc' }, client))).toBe(DENIED);
+    }
+    for (const bad of [{ auditorium: '11' }, { auditorium: '', source: 'amc' }, { auditorium: 'x'.repeat(41), source: 'amc' }]) {
+      expect(await refusal(save(bad))).toBe('23514');
+    }
+    expect(await stored()).toBeNull();
+
+    await ok(save({ auditorium: 'Auditorium 11', source: 'amc' }));
+    // The people in the plan can read it, and adding the same time again keeps it.
+    expect(await ok(ben.client.from('friend_plan_times').select('auditorium').eq('id', friday)))
+      .toEqual([{ auditorium: 'Auditorium 11' }]);
+    expect(await ok(addTimes(ben, plan, [FRIDAY]))).toEqual([friday]);
+    await ok(pick(ana, plan, friday));
+    expect(await stored()).toBe('Auditorium 11');
   }, 60_000);
 
   it('replaces an answer as a whole', async () => {

@@ -241,6 +241,7 @@ export interface Database {
       };
       friend_plan_times: {
         Row: {
+          auditorium: string | null;
           booking_url: string | null;
           city: string | null;
           created_at: string;
@@ -254,6 +255,7 @@ export interface Database {
           time_zone: string;
         };
         Insert: {
+          auditorium?: string | null;
           booking_url?: string | null;
           city?: string | null;
           created_at?: string;
@@ -356,6 +358,31 @@ export interface Database {
           user_id: string;
         };
         Update: Partial<Database['public']['Tables']['push_devices']['Row']>;
+        Relationships: [];
+      };
+      /** Private: read and change only with the person's own client. The service role can't. */
+      seat_notes: {
+        Row: {
+          auditorium: string;
+          best_row: string | null;
+          id: string;
+          layout: string | null;
+          rows: string;
+          theater_id: string;
+          theater_name: string;
+          user_id: string;
+        };
+        Insert: {
+          auditorium: string;
+          best_row?: string | null;
+          id?: string;
+          layout?: string | null;
+          rows: string;
+          theater_id: string;
+          theater_name: string;
+          user_id: string;
+        };
+        Update: Partial<Omit<Database['public']['Tables']['seat_notes']['Row'], 'id' | 'user_id'>>;
         Relationships: [];
       };
       region_theaters: {

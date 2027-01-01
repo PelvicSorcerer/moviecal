@@ -738,6 +738,46 @@ describe('home ZIP checks migration (MOV-771)', () => {
   });
 });
 
+describe('seat notes migration (MOV-792)', () => {
+  const sql = readFileSync('supabase/migrations/20270101060000_mov_792_seat_notes.sql', 'utf8');
+
+  it('only adds a table, its trigger and a column', () => {
+    expect(sql).not.toMatch(/^(drop|update|delete|truncate|insert)\b|or replace/im);
+    expect(sql.match(/^create (?!policy).*$/gm)).toEqual([
+      'create table public.seat_notes (',
+      'create unique index seat_notes_same_auditorium_key',
+      'create function public.limit_seat_notes()',
+      'create trigger limit_seat_notes',
+    ]);
+    expect(sql.match(/^alter .*$/gm)).toEqual([
+      'alter table public.seat_notes enable row level security;', 'alter table public.friend_plan_times',
+    ]);
+    expect(sql).toContain('  add column auditorium text,\n');
+  });
+
+  it('gives people their own notes only, and the server none', () => {
+    expect(sql).toContain('revoke all on table public.seat_notes from public, anon, authenticated, service_role;');
+    expect(sql).toContain(
+      'revoke all on function public.limit_seat_notes() from public, anon, authenticated, service_role;',
+    );
+    const grants = sql.match(/^grant [\s\S]*?;$/gm)!;
+    expect(grants).toHaveLength(2);
+    for (const grant of grants) expect(grant).toMatch(/on table public\.seat_notes to authenticated;$/);
+    expect(grants[1]).not.toContain('user_id');
+    expect(sql).not.toMatch(/security definer/i);
+
+    const policies = sql.match(/^create policy[\s\S]*?;$/gm)!;
+    expect(policies.map((policy) => policy.match(/for (\w+)/)![1])).toEqual(['select', 'insert', 'update', 'delete']);
+    for (const policy of policies) {
+      expect(policy).toMatch(/to authenticated\s+(using|with check) \(user_id = \(select auth\.uid\(\)\)\)/);
+    }
+  });
+
+  it('deletes the notes with their account', () => {
+    expect(sql).toContain('user_id uuid not null references auth.users (id) on delete cascade');
+  });
+});
+
 describe("tonight's vote migration (MOV-714)", () => {
   const sql = readFileSync('supabase/migrations/20261229010000_mov_714_tonights_vote.sql', 'utf8');
   const list = (pattern: RegExp) => [...(sql.match(pattern)?.[1] ?? '').matchAll(/public\.(\w+)\(/g)]

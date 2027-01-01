@@ -181,7 +181,7 @@ The question about a new account, and creating or connecting one, are the same c
 
 - `friend_plans`, `friend_plan_people`, `friend_plan_times` and `friend_plan_marks` (MOV-643) are readable by the people in the plan, and by the person in charge of the circle once whoever started it is gone. Others in the circle can't see that a plan exists. People are member ids, never account ids. A plan belongs to one circle; the server refuses to ask people from two, and so does the database.
 - `authenticated` can only `SELECT`. All writes go through `SECURITY DEFINER` functions that take the person from `auth.uid()` and are executable by `authenticated` alone; their helpers are executable by no API role. A plan that doesn't exist and one the caller may not touch get the same refusal.
-- **A link in a plan must come from the server's own showtimes lookup.** Anyone signed in can call the functions directly, so these take no link and refuse one. Only the service role can write `booking_url`, `tickets_url` and `source`. Never pass on a link that a client sent. The columns take only `https` addresses, and none without a source.
+- **A link in a plan must come from the server's own showtimes lookup.** Anyone signed in can call the functions directly, so these take no link and refuse one. Only the service role can write `booking_url`, `tickets_url`, `source` and `auditorium` (MOV-792). Never pass on a link that a client sent. The columns take only `https` addresses, and none without a source.
 - `/api/v1/friends/plans` (MOV-644) reads plans with the caller's own client, so row level security decides what they see, and uses the service role only for names, the movie, and those three columns. It logs no ZIP code, name or database error.
 - `/api/friends/plans` (MOV-682, and MOV-679 for starting a plan and adding times) and the plan's page (MOV-678) are the same for the website: through `withFriendsWebActor`, with the same domain code, refusals and notifications. A chosen showing is sent as its source, id, ZIP code and date, never with a link. A browser keeps only plan ids and a fingerprint of each plan, under the account's id, to mark new and changed ones; deleting the account there clears it.
 - The calendar feed (MOV-645) has no signed-in user, so it reads plans with the service role, limited to those the calendar token's owner is going to. It takes no names.
@@ -196,6 +196,11 @@ The question about a new account, and creating or connecting one, are the same c
 - `/api/v1/nearest-zip` and `/api/nearest-zip` need the same sign-in. They take a location in the body, never in the address, because addresses are logged. It is used in memory to find a ZIP code and is not saved, logged, repeated in an answer or sent to another service.
 - `home_zip_checks` (MOV-771) counts the theater checks a person started on the latest day they did, without a ZIP code or area. Only the service role can touch it, `showtimes_lookups` and `claim_home_zip_check`.
 - `area_checks` and `region_theaters` hold no person and no home ZIP. No signed-in client can read them, because which areas are checked hints at where people live.
+
+## Seat notes
+
+- `seat_notes` (MOV-792) holds the best seats a person wrote down for a theater's auditoriums. Row level security lets only that person read or change them, not the people on their lists, in their circles or in their plans. The service role has no access at all.
+- Never log a note, its theater or its auditorium, or the text of a database error about one, which can hold them.
 
 ## Phones that get notifications
 
