@@ -1,4 +1,5 @@
 import SwiftUI
+import XCTest
 @testable import Moviecal
 
 /// The card under Siri's answers about lists. An extension, so the lane without a
@@ -70,5 +71,49 @@ extension AppShellSnapshotTests {
         let size = CGSize(width: 360, height: 220)
         assertSnapshot(of: AnswerCard(answer: answer), named: "Siri-Plans", size: size)
         assertSnapshot(of: AnswerCard(answer: answer).preferredColorScheme(.dark), named: "Siri-Plans-Dark", size: size)
+    }
+
+    func testSiriBestSeatsCardSnapshots() {
+        let few = SiriAnswer(
+            spoken: "",
+            heading: "Malco Rogers Towne Cinema",
+            lines: [
+                .init(
+                    title: "Auditorium 11 · Rows F, G (best F)",
+                    detail: "Two aisles, four seats on each side and twelve in the middle, with a gap for wheelchairs in row D"
+                ),
+                .init(title: "Auditorium 2 · Row D", details: []),
+            ],
+            putsDetailsBelow: true
+        )
+        let size = CGSize(width: 360, height: 180)
+        assertSnapshot(of: AnswerCard(answer: few), named: "Siri-BestSeats", size: size)
+        assertSnapshot(of: AnswerCard(answer: few).preferredColorScheme(.dark), named: "Siri-BestSeats-Dark", size: size)
+    }
+
+    /// The two tallest cards stay under Apple's limit of 400 points.
+    func testSiriBestSeatsFullCardSnapshots() {
+        func answer(_ count: Int, layout: String?, hidden: Int = 0) -> SiriAnswer {
+            SiriAnswer(
+                spoken: "", heading: "Malco Rogers Towne Cinema",
+                lines: (1...count).map {
+                    .init(title: "Auditorium \($0) · Rows F, G (best F)", details: [layout].compactMap { $0 })
+                },
+                hidden: hidden, putsDetailsBelow: true
+            )
+        }
+        let size = CGSize(width: 360, height: 480)
+        let many = answer(SiriSeatService.cardLimit, layout: nil, hidden: 2)
+        assertSnapshot(of: AnswerCard(answer: many), named: "Siri-BestSeats-Many", size: size)
+        let layouts = answer(
+            SiriSeatService.layoutLimit,
+            layout: "Two aisles, four seats on each side and twelve in the middle, with a gap for wheelchairs in row D"
+        )
+        assertSnapshot(of: AnswerCard(answer: layouts), named: "Siri-BestSeats-Layouts", size: size)
+        for answer in [many, layouts] {
+            let fitting = CGSize(width: size.width, height: .greatestFiniteMagnitude)
+            let height = UIHostingController(rootView: AnswerCard(answer: answer)).sizeThatFits(in: fitting).height
+            XCTAssertLessThanOrEqual(height, 400)
+        }
     }
 }

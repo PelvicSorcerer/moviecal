@@ -54,7 +54,7 @@ struct SiriAnswer: Equatable {
     let heading: String
     /// What the card shows, which can be more than is said.
     var lines: [Line] = []
-    /// How many movies didn't fit on the card.
+    /// How many rows didn't fit on the card.
     var hidden = 0
     /// Whether each detail goes under its title, as names do, and not beside it.
     var putsDetailsBelow = false

@@ -13,9 +13,16 @@ struct SeatNote: Decodable, Hashable, Identifiable {
 
     /// "Rows F, G (best F)"
     var rowsText: String {
-        let named = rows.lowercased().hasPrefix("row") ? rows : (rows.count < 3 ? "Row " : "Rows ") + rows
+        let named = namesRows ? rows : (rows.count < 3 ? "Row " : "Rows ") + rows
         return bestRow.map { "\(named) (best \($0))" } ?? named
     }
+
+    /// "rows F, G", for the middle of a sentence.
+    var spokenRows: String {
+        namesRows ? rows.prefix(1).lowercased() + rows.dropFirst() : (rows.count < 3 ? "row " : "rows ") + rows
+    }
+
+    private var namesRows: Bool { rows.lowercased().hasPrefix("row") }
 }
 
 struct TheaterSeatNotes: Decodable, Hashable, Identifiable {
