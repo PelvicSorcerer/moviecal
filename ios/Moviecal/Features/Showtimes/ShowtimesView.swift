@@ -292,7 +292,7 @@ struct TheaterShowtimesView: View {
     @ViewBuilder
     private func showing(_ showing: TheaterShowtimes.Showing) -> some View {
         let time = showing.timeText(on: date)
-        let auditorium = bestSeats.flatMap { _ in showing.auditorium.map(Auditorium.tidy) }.flatMap { $0.isEmpty ? nil : $0 }
+        let auditorium = bestSeats.flatMap { _ in Auditorium.name(showing.auditorium) }
         let rows = bestSeats?.note(for: auditorium, at: theater.id)?.rowsText
         let label = [time, showing.format, auditorium.map { "auditorium \($0)" }, rows.map { "your best seats: \($0)" }]
             .compactMap { $0 }.joined(separator: ", ")

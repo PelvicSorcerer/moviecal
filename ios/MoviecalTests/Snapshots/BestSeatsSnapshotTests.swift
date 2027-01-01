@@ -51,6 +51,32 @@ extension AppShellSnapshotTests {
         assertSnapshot(of: await sheet(nil), named: "BestSeats-Showtimes-Failed", size: size)
     }
 
+    func testBestSeatsInAPlanSnapshots() async {
+        func plan(_ auditorium: String?, _ answer: String?) async -> some View {
+            let time = MoviePlan.Time(
+                id: "1", theaterName: "Malco Cinema Grill", startsAt: "2027-01-08T19:00", format: nil, markedBy: ["a", "s"],
+                auditorium: auditorium, bookingUrl: "https://tickets.example.test"
+            )
+            let plan = MoviePlan(
+                id: "p", circle: .init(id: "c", name: "Friday Crew"), movie: Make.movie, people: [
+                    .init(id: "a", name: "Adam", isYou: true, answer: .times, going: true),
+                    .init(id: "s", name: "Sam", isYou: false, answer: .times, going: true),
+                ],
+                times: [time], credits: [], pickedTimeId: "1"
+            )
+            return PlanContentView(plan: plan, circle: nil, hasCalendar: true).environment(await bestSeats(answer))
+        }
+        let tall = CGSize(width: 390, height: 2300)
+        let rows = await plan("Auditorium 11", SeatNoteFixtures.answer)
+        assertSnapshot(of: rows, named: "BestSeats-Plan-Rows")
+        assertSnapshot(of: rows.dynamicTypeSize(.accessibility5), named: "BestSeats-Plan-Rows-LargeText", size: tall)
+        let offer = await plan(nil, SeatNoteFixtures.answer)
+        assertSnapshot(of: offer, named: "BestSeats-Plan-Offer")
+        assertSnapshot(of: offer.dynamicTypeSize(.accessibility5), named: "BestSeats-Plan-Offer-LargeText", size: tall)
+        assertSnapshot(of: await plan("Auditorium 11", #"{"theaters":[]}"#), named: "BestSeats-Plan-NoNotes")
+        assertSnapshot(of: await plan("Auditorium 11", nil), named: "BestSeats-Plan-Failed")
+    }
+
     func testBestSeatsOfATheaterSnapshots() async {
         func list(_ answer: String) async -> some View {
             let seats = await bestSeats(answer)

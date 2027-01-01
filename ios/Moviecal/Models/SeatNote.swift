@@ -64,6 +64,11 @@ enum Auditorium {
             .trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
+    /// What to call one on screen, without the word. Nil when it isn't known.
+    static func name(_ value: String?) -> String? {
+        value.map(tidy).flatMap { $0.isEmpty ? nil : $0 }
+    }
+
     /// Nothing is the same as an empty one.
     static func isSame(_ left: String, _ right: String) -> Bool {
         let auditorium = tidy(left).lowercased()

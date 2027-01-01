@@ -36,6 +36,7 @@ A person's own notes about where to sit in each auditorium (MOV-795). What is sa
 - `BestSeats` holds all of them in memory, never on disk, and sign-out clears it. The showtimes sheet reads them once when it opens, and Settings when its page opens.
 - Each time shows its auditorium when the source gives one, and the person's rows there. Every theater has "Best Seats", with the layouts on top, for theaters that give no number.
 - A time stays one link. Its number can't be tapped by itself, because that would be too easy to hit instead of the time. The theater's "Best Seats" offers to add the auditoriums in those showtimes that have no note.
+- A movie plan's page shows the picked time's auditorium, and the person's rows there (MOV-796). When the auditorium isn't known and they have notes for the theater, it offers "Best Seats" with the layouts. Both say that only they can see them, because the rest of the page is shared. A plan has only the theater's name, so the notes are found by name. The notes are read when the page opens with a picked time, when a time is picked, and on pull to refresh.
 - Tonight's vote shows neither. It shares the theater view, without the notes.
 
 ## Best seats on the website

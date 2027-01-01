@@ -9,8 +9,11 @@ struct PlanScreen: View {
     @State private var isCancelling = false
     @State private var isSettingUpCalendar = false
     @State private var adding: PlanDraft?
+    /// The theater whose best seats are open.
+    @State private var comparing: TheaterSeatNotes?
     @State private var isShown = false
     @Environment(FirstSteps.self) private var firstSteps: FirstSteps?
+    @Environment(BestSeats.self) private var bestSeats: BestSeats?
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
 
@@ -28,9 +31,14 @@ struct PlanScreen: View {
                     onAnswer: { answer in Task { await plans.answer(id, answer) } },
                     onGoing: { going in Task { await plans.setGoing(going, in: id) } },
                     onPick: { isPicking = true },
-                    onCalendar: { isSettingUpCalendar = true }
+                    onCalendar: { isSettingUpCalendar = true },
+                    onBestSeats: { comparing = $0 }
                 )
-                .refreshable { await plans.load() }
+                .refreshable {
+                    async let seats: Void? = plan.picked == nil ? nil : bestSeats?.load()
+                    await plans.load()
+                    _ = await seats
+                }
                 .toolbar {
                     if !plan.isOver {
                         ToolbarItem(placement: .topBarTrailing) {
@@ -81,6 +89,19 @@ struct PlanScreen: View {
                     .toolbar { ToolbarItem(placement: .topBarTrailing) { SheetCloseButton() } }
             }
             .closesWhenNavigating()
+        }
+        .sheet(item: $comparing) { theater in
+            if let bestSeats {
+                NavigationStack {
+                    TheaterSeatsView(bestSeats: bestSeats, theaterId: theater.id, theaterName: theater.name)
+                        .toolbar { ToolbarItem(placement: .topBarTrailing) { SheetCloseButton() } }
+                }
+                .closesWhenNavigating()
+            }
+        }
+        // Only a picked time shows them.
+        .task(id: plans.plan(id)?.pickedTimeId) {
+            if plans.plan(id)?.pickedTimeId != nil { await bestSeats?.load() }
         }
         // Not while another tab is in front.
         .onChange(of: isShown ? plans.plan(id) : nil, initial: true) { _, plan in
@@ -135,7 +156,9 @@ struct PlanContentView: View {
     var onGoing: (Bool) -> Void = { _ in }
     var onPick: () -> Void = {}
     var onCalendar: () -> Void = {}
+    var onBestSeats: (TheaterSeatNotes) -> Void = { _ in }
 
+    @Environment(BestSeats.self) private var bestSeats: BestSeats?
     @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
@@ -214,10 +237,16 @@ struct PlanContentView: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(TheaterClock.text(time.startsAt, "EEEE, MMMM d"))
                 Text(TheaterClock.text(time.startsAt, "h:mm a"))
-                Text(verbatim: time.place).font(.subheadline).foregroundStyle(.secondary)
+                Group {
+                    Text(verbatim: time.place)
+                    if let auditorium = Auditorium.name(time.auditorium) { Text("Auditorium \(auditorium)") }
+                }
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
             }
             .font(.title3.weight(.semibold))
             .accessibilityElement(children: .combine)
+            if !time.isPast { seats(time) }
             if isGoing, !time.isPast, let link = time.ticketsLink {
                 Link(destination: link) { Text("Get Tickets").font(.headline).frame(maxWidth: .infinity) }
                     .controlSize(.large)
@@ -226,6 +255,10 @@ struct PlanContentView: View {
                     .accessibilityHint("Opens in your browser")
                     .accessibilityIdentifier("plan.tickets")
             }
+        }
+        // Without an answer, they could have notes for this theater.
+        if let bestSeats, !bestSeats.isLoaded, bestSeats.loadError != nil, !time.isPast {
+            BestSeatsLoadRows(bestSeats: bestSeats)
         }
         if isGoing, !time.isPast { calendar }
         Section("Who’s going") {
@@ -239,6 +272,32 @@ struct PlanContentView: View {
                 }
                 .accessibilityElement(children: .combine)
             }
+        }
+    }
+
+    /// The person's own, on a page that is otherwise shared.
+    @ViewBuilder private func seats(_ time: MoviePlan.Time) -> some View {
+        switch bestSeats?.forPlan(time) {
+        case .rows(let note):
+            VStack(alignment: .leading, spacing: 2) {
+                Text(note.rowsText).font(.headline)
+                Text("Your best seats. Only you can see this.").font(.subheadline).foregroundStyle(.secondary)
+            }
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier("plan.seats")
+        case .choices(let theater):
+            Button { onBestSeats(theater) } label: {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Best Seats").font(.headline)
+                    Text("We don’t know the auditorium. See your rows in each one. Only you can see them.")
+                        .font(.subheadline)
+                        .foregroundStyle(Color.secondary)
+                }
+                .multilineTextAlignment(.leading)
+            }
+            .accessibilityIdentifier("plan.best-seats")
+        case nil:
+            EmptyView()
         }
     }
 
