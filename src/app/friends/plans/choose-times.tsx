@@ -122,7 +122,7 @@ export function ChooseTimes({ chosenTitle, draft, isBusy, movie, showtimesEnable
           choice={{
             date: day,
             days: <Days chosen={chosen} day={day} days={days} onChange={setChosenDay} />,
-            showing: (showing, { date, source, theater, zip }) => {
+            showing: (showing, { date, describedBy, source, theater, zip }) => {
               const time: DraftTime = {
                 city: theater.city,
                 format: showing.format,
@@ -136,6 +136,7 @@ export function ChooseTimes({ chosenTitle, draft, isBusy, movie, showtimesEnable
 
               return (
                 <Button
+                  aria-describedby={describedBy}
                   aria-pressed={isChosen}
                   disabled={isBusy || (reason !== null && !isChosen)}
                   variant={isChosen ? 'primary' : 'secondary'}
