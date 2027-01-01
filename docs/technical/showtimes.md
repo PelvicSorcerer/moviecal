@@ -29,6 +29,15 @@ On the website (`src/app/watchlist/showtimes-panel.tsx`, `src/app/home-zip-clien
 - With no ZIP code's middle within 30 miles, the answer is a refusal. That covers Toronto, and also a few empty places such as parts of Nevada and Alaska, so the message doesn't claim that the person is abroad. A place just across the border, such as Tijuana or Vancouver, gets the closest US ZIP code.
 - Screens never put a location in an address, because addresses are logged, and round it to about a kilometer (two decimals) before sending it.
 
+## Best seats in the iOS app
+
+A person's own notes about where to sit in each auditorium (MOV-795). What is saved and the rules for matching are under "Best seats" in `docs/api/v1-contract.md`.
+
+- `BestSeats` holds all of them in memory, never on disk, and sign-out clears it. The showtimes sheet reads them once when it opens, and Settings when its page opens.
+- Each time shows its auditorium when the source gives one, and the person's rows there. Every theater has "Best Seats", with the layouts on top, for theaters that give no number.
+- A time stays one link. Its number can't be tapped by itself, because that would be too easy to hit instead of the time. The theater's "Best Seats" offers to add the auditoriums in those showtimes that have no note.
+- Tonight's vote shows neither. It shares the theater view, without the notes.
+
 ## Which movies are playing
 
 Each movie is sent with a `theaterStatus` (`readTheaterStatus` in `src/lib/showtimes/theater-status.ts`, MOV-685). The website and the iOS app offer Showtimes by it and `nearHome`, below, and put movies under "Left theaters" by it. On the Friends page and tab, "In theaters now" is for `playing` movies that are out:

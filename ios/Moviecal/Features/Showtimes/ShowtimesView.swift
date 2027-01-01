@@ -3,6 +3,7 @@ import SwiftUI
 /// The sheet with one movie's showtimes near a ZIP code.
 struct ShowtimesView: View {
     @State private var viewModel: ShowtimesViewModel
+    @Environment(BestSeats.self) private var bestSeats: BestSeats?
     @Environment(\.dismiss) private var dismiss
 
     init(viewModel: ShowtimesViewModel) {
@@ -19,6 +20,7 @@ struct ShowtimesView: View {
                 }
         }
         .task { await viewModel.begin() }
+        .task { await bestSeats?.load() }
         .task(id: viewModel.search) {
             guard viewModel.search != nil else { return }
             await viewModel.load()
@@ -32,6 +34,7 @@ struct ShowtimesView: View {
 /// The sheet's content, apart from the loading so it can be snapshot-tested.
 struct ShowtimesContentView: View {
     let viewModel: ShowtimesViewModel
+    @Environment(BestSeats.self) private var bestSeats: BestSeats?
 
     var body: some View {
         Form {
@@ -39,13 +42,37 @@ struct ShowtimesContentView: View {
                 ShowtimesZipSection(viewModel: viewModel)
             } else {
                 searchSection
+                if let bestSeats, bestSeats.loadError != nil, hasTheaters {
+                    BestSeatsLoadRows(bestSeats: bestSeats)
+                }
                 ShowtimesResults(viewModel: viewModel) { theater in
-                    TheaterShowtimesView(theater: theater, date: viewModel.date, movieTitle: viewModel.movie.title)
+                    TheaterShowtimesView(
+                        theater: theater, date: viewModel.date, movieTitle: viewModel.movie.title, bestSeats: bestSeats
+                    )
+                    if let bestSeats { bestSeatsLink(theater, bestSeats) }
                 }
             }
         }
         .navigationTitle("Showtimes")
         .navigationBarTitleDisplayMode(.inline)
+    }
+
+    private var hasTheaters: Bool {
+        if case .loaded(let response) = viewModel.state { !response.shownTheaters.isEmpty } else { false }
+    }
+
+    private func bestSeatsLink(_ theater: TheaterShowtimes, _ bestSeats: BestSeats) -> some View {
+        let count = bestSeats.notes(at: theater.id).count
+        return NavigationLink {
+            TheaterSeatsView(
+                bestSeats: bestSeats, theaterId: theater.id, theaterName: theater.name,
+                playing: theater.showings.compactMap(\.auditorium)
+            )
+        } label: {
+            LabeledContent("Best Seats") { if count > 0 { Text(count.formatted()) } }
+        }
+        .accessibilityLabel("Best seats at \(theater.name)")
+        .accessibilityValue(count > 0 ? "\(count) saved" : "")
     }
 
     private var searchSection: some View {
@@ -248,6 +275,8 @@ struct TheaterShowtimesView: View {
     let theater: TheaterShowtimes
     let date: String
     let movieTitle: String
+    /// With these, each time has its auditorium and the person's rows there.
+    var bestSeats: BestSeats?
 
     var body: some View {
         TheaterTimes(theater: theater) { showing($0) } footer: {
@@ -263,16 +292,22 @@ struct TheaterShowtimesView: View {
     @ViewBuilder
     private func showing(_ showing: TheaterShowtimes.Showing) -> some View {
         let time = showing.timeText(on: date)
-        let label = [time, showing.format].compactMap { $0 }.joined(separator: ", ")
+        let auditorium = bestSeats.flatMap { _ in showing.auditorium.map(Auditorium.tidy) }.flatMap { $0.isEmpty ? nil : $0 }
+        let rows = bestSeats?.note(for: auditorium, at: theater.id)?.rowsText
+        let label = [time, showing.format, auditorium.map { "auditorium \($0)" }, rows.map { "your best seats: \($0)" }]
+            .compactMap { $0 }.joined(separator: ", ")
         if let link = showing.bookingLink {
             Link(destination: link) {
-                ShowtimeChip(time: time, format: showing.format)
+                ShowtimeChip(time: time, format: showing.format, auditorium: auditorium, rows: rows)
                     .background(Color.accentColor.opacity(0.15), in: .rect(cornerRadius: 8))
             }
             .accessibilityLabel(label)
             .accessibilityHint("Books \(movieTitle) at \(theater.name) in your browser")
         } else {
-            ShowtimeChip(time: showing.soldOut ? "\(time) · Sold out" : time, format: showing.format)
+            ShowtimeChip(
+                time: showing.soldOut ? "\(time) · Sold out" : time, format: showing.format,
+                auditorium: auditorium, rows: rows
+            )
                 .foregroundStyle(.secondary)
                 .background(Color(.secondarySystemFill), in: .rect(cornerRadius: 8))
                 .accessibilityElement(children: .ignore)
@@ -320,6 +355,9 @@ struct TheaterTimes<Chip: View, Footer: View>: View {
 struct ShowtimeChip: View {
     let time: String
     let format: String?
+    var auditorium: String?
+    /// The person's own, for that auditorium.
+    var rows: String?
 
     var body: some View {
         VStack(spacing: 2) {
@@ -328,6 +366,15 @@ struct ShowtimeChip: View {
             if let format {
                 Text(format)
                     .font(.caption)
+            }
+            if let auditorium {
+                Text("Aud. \(auditorium)")
+                    .font(.caption)
+            }
+            if let rows {
+                Text(rows)
+                    .font(.caption.bold())
+                    .lineLimit(4)
             }
         }
         .multilineTextAlignment(.center)
