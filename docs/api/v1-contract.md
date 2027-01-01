@@ -24,7 +24,7 @@ All errors use `{ "error": string }` with an appropriate HTTP status:
 | `401` | Missing, malformed, expired, or otherwise invalid bearer token — `{ "error": "Unauthorized." }`. |
 | `403` | Access denied by domain/RLS (`WatchlistAccessError`). With `"code": "only_owner_can_change"`, the list's owner keeps changes to its order to themselves. |
 | `404` | Item or watchlist not found (`WatchlistNotFoundError`). |
-| `409` | The order changed, so the movie to go after has no place now (`WatchlistOrderChangedError`). |
+| `409` | The order changed, so the movie to go after has no place now (`WatchlistOrderChangedError`), or a seat note can't be added (see Best seats). |
 | `500` | Unexpected/data error. |
 | `503` | TMDb not configured (write paths that fetch movie metadata, and the movie search path), or TMDb limiting requests. |
 
@@ -932,6 +932,40 @@ Bearer-only (MOV-763). `/api/v1/home-zip` holds the ZIP code the caller saved as
 - `DELETE` answers `204`, also when there was none.
 - `400` for anything but a string of five digits. `422` with `"code": "unknown_zip"` for five digits that aren't a ZIP code the server knows; the old one stays. Show its `error`. `401` and `500` are as everywhere.
 - Deleting the account deletes it.
+
+### Best seats
+
+Bearer-only (MOV-793). The caller's own notes about which seats to buy in a theater's auditoriums. Nobody else can read them, including friends and people on shared lists. The website uses the same ones.
+
+- `GET /api/v1/seat-notes` answers `200` with all of them, so ask once however many theaters a screen shows. Theaters are in order of name, and their notes in order of auditorium.
+
+  ```json
+  {
+    "theaters": [
+      {
+        "id": "api-cinema-123",
+        "name": "Malco Rogers Towne Cinema",
+        "notes": [
+          {
+            "id": "0b9f6f5e-3c43-4d0c-9a58-0d8f0f9c2b11",
+            "auditorium": "11",
+            "layout": "Two aisles, four seats on each side",
+            "rows": "F, G",
+            "bestRow": "F"
+          }
+        ]
+      }
+    ]
+  }
+  ```
+
+- `POST /api/v1/seat-notes` adds one and answers `201` `{ "note": { ... } }`, a note as above. Body: `theaterId` and `theaterName`, which are a theater's `id` and `name` in the showtimes answer, `auditorium`, `rows`, and optionally `layout` and `bestRow`.
+- `PUT /api/v1/seat-notes/{id}` replaces one and answers `200` with the same shape. Body: `auditorium`, `rows`, `layout` and `bestRow`. Send all four: an optional one left out is cleared. The theater can't change, and is ignored.
+- `DELETE /api/v1/seat-notes/{id}` answers `204`, also when it was already gone.
+- `layout` and `bestRow` are `null` when empty. The most characters: `theaterId` 100, `theaterName` 120, `auditorium` 40, `layout` 1000, `rows` 100, `bestRow` 40.
+- **The same auditorium.** The server drops the word "Auditorium", in any capitals and wherever it stands on its own, and extra spaces, so "Auditorium 11" is saved as "11". To match a showing's auditorium with a note, do the same to both and ignore capitals (`isSameAuditorium` in `src/lib/seat-notes.ts`). Never guess one from a time, a format or a layout.
+- Show the `error` of these. `400` for a missing or too long field, each with its own text. `409` with `"code": "duplicate_seat_note"` when the caller has a note for that auditorium of the theater, and with `"code": "too_many_seat_notes"` at 200 notes. `404` when the note to change isn't there or isn't the caller's, or an id is malformed. `401` and `500` are as everywhere.
+- Deleting the account deletes them.
 
 ### Near home
 

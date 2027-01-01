@@ -11,7 +11,7 @@ export const metadata: Metadata = {
 // Every statement on this page describes what the code and the production setup
 // do today. If you change what is stored, sent to another company or kept in the
 // browser, change this page and the date in the same pull request.
-const LAST_UPDATED = 'December 31, 2026';
+const LAST_UPDATED = 'January 1, 2027';
 const CONTACT_EMAIL = 'privacy@pelvicsorcerer.com';
 const GOOGLE_POLICY_URL = 'https://developers.google.com/terms/api-services-user-data-policy';
 
@@ -81,6 +81,12 @@ export default function PrivacyPage() {
             we find out about the theaters in an area is kept without anyone’s name or ZIP code. Because
             a new home ZIP code makes us look up the theaters near it, we also keep how many times yours
             did so on the latest day, to limit it.
+          </li>
+          <li>
+            If you save notes about the best seats in a theater: the theater, the auditorium, what its
+            seats look like and the rows you like. Only you can see them. Friends and people on your
+            shared lists cannot. You can change or remove them at any time, and deleting your account
+            deletes them.
           </li>
           <li>Your private calendar link, and the invite links for lists you share and for your circles.</li>
           <li>
