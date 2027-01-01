@@ -16,6 +16,7 @@ enum SiriError: Error, Equatable, CustomLocalizedStringResourceConvertible {
     case listNameBlank, listNameTooLong, listUnconfirmed
     case noListToVoteOn, nobodyToVoteWith, voteNeedsSharedList
     case noPlans, noPlanForMovie, planGone, planTimePicked, planTimePast, planChanged, plansLookAlike
+    case noSeatNotes, theatersShareName
 
     var localizedStringResource: LocalizedStringResource {
         switch self {
@@ -60,6 +61,10 @@ enum SiriError: Error, Equatable, CustomLocalizedStringResourceConvertible {
         case .planTimePast: "That time has already started, so nothing changed."
         case .planChanged: "Your answer changed in the meantime, so I left it as it is. Open the plan in MovieCal to see it."
         case .plansLookAlike: "More than one of your plans fits that, so nothing changed. Open the one you mean in MovieCal."
+        case .noSeatNotes:
+            "You haven't saved any best seats in MovieCal yet. To add some, open a movie's showtimes and tap Best Seats under a theater."
+        case .theatersShareName:
+            "More than one of your theaters has that name. Open Best Seats in the app's Settings to see them."
         }
     }
 }

@@ -92,6 +92,7 @@ Apple says that any tool in the app makes **all** of its set phrases unavailable
 | Open a movie plan | `OpenMoviePlanIntent` (Shortcuts only, no set phrase) | The same intent, likewise |
 | Pick a movie for tonight | `PickForTonightIntent` (Shortcuts only, no set phrase) | The same intent, likewise |
 | What was picked for tonight | `WhatDidWePickIntent` (Shortcuts only, no set phrase) | The same intent, likewise |
+| What my best seats are at a theater | `BestSeatsIntent` (Shortcuts only, no set phrase) | The same intent, likewise |
 
 Apple allows an app ten App Shortcuts, and all ten are now in use. A new action with a set phrase has to take the place of one of them.
 
@@ -142,6 +143,11 @@ Apple allows an app ten App Shortcuts, and all ten are now in use. A new action 
   - The pick and the best match come with "to watch at home" or "to see at a theater", and at a theater with the next showing and its theater. A pick with no showing left is no longer suggested: Siri says that it has no more showings tonight. A pick doesn't say where it is for, so Siri goes by the vote it came from, and leaves the place out once that vote has ended. Someone who wasn't asked hears the place without a showing. The card keeps the showtimes source's credit.
   - The list is a `WatchlistEntity`. `VoteListOptions` offers only lists that can vote in Shortcuts. My Watchlist gets an answer that says why not.
   - **Not opened to Siri:** starting a vote, because it notifies people. Voting, because answers are private and saying one aloud gives it away. Choosing the movie, trying more and starting over. Siri never says an answer, how many people gave one, who voted or who is still to answer.
+- **Best seats** (`SiriSeatService`) only reads the person's own notes, from the server each time, and looks up no showtimes. It needs an unlocked phone, because the theaters give away roughly where the person lives. Theaters and notes are never logged, saved by us, donated or put into Spotlight. A theater picked in a saved shortcut stays in that shortcut.
+  - With an auditorium's number it says that one's rows and the best one. Without one, it says how many auditoriums have notes at the theater and shows them on the card. Up to five come with what their seats look like, layouts first. More stand in order of number, without it, up to twelve.
+  - The theater is text, so one without notes gets an answer that says so and names up to three that have them. Part of a name is enough, and "Rogers Town" finds "Rogers Towne". If several fit, `needsDisambiguationError` asks which, even when only one has the number asked for. Two theaters with the same name can't be told apart in words, so the answer points to the app.
+  - `SeatTheaterOptions` offers only theaters with notes in Shortcuts.
+  - **Not opened to Siri:** adding, changing and deleting, because a layout is easier to type in the app.
 - **Searching** uses Apple's `.system.searchInApp` category, which Siri handles without a tool. It needs iOS 27.0.
 - **"Add this"** is its own tool with a movie parameter, because `AddMovieByTitleIntent` takes text. Movie rows, the movie page, the About page in Help Me Order and rows of lists carry their entity (`showsToSiri`, iOS 18.4). Siri gets only an ID and looks it up through the entity's `defaultQuery`, so `SiriLibrary` remembers the movies shown.
 - **Spotlight** holds the person's lists and the movies on them, by title, year, overview and list name only. A movie opens its page and a list opens itself, through the two `OpenIntent`s Apple asks for.
@@ -212,3 +218,4 @@ The checks compile the iOS 27.3 code but never run it, because the hosted Mac is
 - [ ] Tonight's vote: "Pick a movie for tonight in MovieCal" opens the vote, or "Who's watching?", with the app closed and open. With several shared lists it asks which one first. Nobody gets a notification from it.
 - [ ] Tonight's vote: "Pick a movie to see at a theater tonight in MovieCal" opens the page with "At a theater" chosen and the home ZIP code in sight, and starts nothing. While a vote for home is open, that one opens and Siri says it is for home.
 - [ ] Tonight's vote: "What did we pick in MovieCal?" names the pick. While someone still has to answer, it says only how many.
+- [ ] Best seats: "What are my best seats at Rogers Towne in MovieCal?" shows the auditoriums there, and "in auditorium 11" gives its rows and the best one. A theater without notes gets an answer that says so. With the phone locked, it asks to unlock first.
