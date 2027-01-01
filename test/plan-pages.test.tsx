@@ -9,6 +9,8 @@ import type { PlanView } from '../src/lib/friends/plan-types';
 
 const router = { push: vi.fn(), refresh: vi.fn() };
 const fetchMock = vi.fn();
+/** The answer to reading the person's best seats. */
+let seatNotes: () => Response;
 const KEY = 'moviecal:plans-seen:account-1';
 
 vi.mock('next/navigation', () => ({ useRouter: () => router }));
@@ -52,7 +54,10 @@ const sent = () => fetchMock.mock.calls.map(([url, { body, method }]) =>
   [method, url.replace('/api/friends/plans/plan-1', ''), body && JSON.parse(body)]);
 
 beforeEach(() => {
-  vi.stubGlobal('fetch', fetchMock);
+  seatNotes = () => Response.json({ theaters: [] });
+  vi.stubGlobal('fetch', async (url: string, init: RequestInit) => (
+    url === '/api/seat-notes' ? seatNotes() : fetchMock(url, init)
+  ));
   window.localStorage.clear();
 });
 afterEach(() => {
@@ -208,6 +213,57 @@ describe('a picked time', () => {
     expect((await screen.findByRole('alert')).textContent)
       .toBe('The time was changed in the meantime. This is the new one.');
     expect(screen.getByText(/Saturday, January 9/)).toBeTruthy();
+  });
+});
+
+describe('best seats at the picked time', () => {
+  const notes = [
+    { id: 'n11', auditorium: '11', bestRow: 'F', layout: 'Two aisles', rows: 'F, G' },
+    { id: 'n2', auditorium: '2', bestRow: null, layout: null, rows: 'D' },
+  ];
+  const malco = { id: 'api-cinema-1', name: 'Malco Grill', notes };
+  const openAt = async (auditorium: string | null | undefined, theaters: object[]) => {
+    const answer = vi.fn(() => Response.json({ theaters }));
+    seatNotes = answer;
+    open({ ...picked, times: [{ ...plan.times[0], auditorium } as PlanView['times'][number], plan.times[1]] });
+    await act(async () => {});
+    expect(answer).toHaveBeenCalledTimes(1);
+  };
+  const offer = () => screen.queryByRole('button', { name: /^Best seats/ });
+
+  it('are the rows in its auditorium, which only this person sees', async () => {
+    await openAt('Auditorium 11', [malco]);
+    expect(screen.getByText('Auditorium 11')).toBeTruthy();
+    expect(screen.getByText('Your best seats: Rows F, G (best F)').parentElement!.textContent)
+      .toContain('Only you can see this.');
+    expect(offer()).toBeNull();
+  });
+
+  it('are left out without a note for it', async () => {
+    await openAt('Auditorium 3', [malco]);
+    expect(screen.getByText('Auditorium 3')).toBeTruthy();
+    expect(screen.queryByText(/best seats/i)).toBeNull();
+  });
+
+  it.each([null, undefined])('are offered by their layouts when it isn’t known (%s)', async (auditorium) => {
+    await openAt(auditorium, [malco]);
+    expect(screen.queryByText(/^Auditorium/)).toBeNull();
+    fireEvent.click(offer()!);
+    expect(screen.getByText('Two aisles')).toBeTruthy();
+  });
+
+  it('are not offered without notes there, or when two theaters have the name', async () => {
+    await openAt(null, [{ ...malco, name: 'Another' }]);
+    expect(offer()).toBeNull();
+    cleanup();
+    await openAt('Auditorium 11', [malco, { ...malco, id: 'amc-1' }]);
+    expect(screen.queryByText(/best seats/i)).toBeNull();
+  });
+
+  it('say so when they can’t be read', async () => {
+    seatNotes = () => Response.json({}, { status: 500 });
+    open(picked);
+    expect(await screen.findByText('We couldn’t load your best seats.')).toBeTruthy();
   });
 });
 

@@ -1,4 +1,4 @@
-import type { SeatNote, TheaterSeatNotes } from '../seat-notes';
+import { compareSeatText, type SeatNote, type TheaterSeatNotes } from '../seat-notes';
 import type { ServerSupabaseClient } from './server';
 
 /**
@@ -52,9 +52,6 @@ const toColumns = ({ auditorium, bestRow, layout, rows }: SeatNoteFields) => (
   { auditorium, best_row: bestRow, layout, rows }
 );
 
-/** Numbers by size, so that 2 comes before 11. */
-const compare = new Intl.Collator('en', { numeric: true, sensitivity: 'base' }).compare;
-
 /** All of them, by theater. */
 export async function listSeatNotes(
   userClient: ServerSupabaseClient,
@@ -75,11 +72,11 @@ export async function listSeatNotes(
   }
 
   for (const { notes } of theaters.values()) {
-    notes.sort((left, right) => compare(left.auditorium, right.auditorium));
+    notes.sort((left, right) => compareSeatText(left.auditorium, right.auditorium));
   }
 
   return [...theaters.values()]
-    .sort((left, right) => compare(left.name, right.name) || compare(left.id, right.id));
+    .sort((left, right) => compareSeatText(left.name, right.name) || compareSeatText(left.id, right.id));
 }
 
 export async function addSeatNote(

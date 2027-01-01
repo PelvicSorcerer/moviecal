@@ -46,3 +46,73 @@ export function isSameAuditorium(left: string, right: string): boolean {
 
   return auditorium !== '' && auditorium === tidyAuditorium(right).toLowerCase();
 }
+
+/** In order of name or number, so that 2 comes before 11. */
+export const compareSeatText = new Intl.Collator('en', { numeric: true, sensitivity: 'base' }).compare;
+
+/** "Rows F, G (best F)" */
+export function describeRows({ bestRow, rows }: Pick<SeatNote, 'bestRow' | 'rows'>): string {
+  const named = /^row/i.test(rows) ? rows : `${rows.length < 3 ? 'Row' : 'Rows'} ${rows}`;
+
+  return bestRow ? `${named} (best ${bestRow})` : named;
+}
+
+/** Those with a layout first, since that is how to recognize an auditorium. */
+export function listSeatNotesAt(theaters: TheaterSeatNotes[], theaterId: string): SeatNote[] {
+  const notes = theaters.find(({ id }) => id === theaterId)?.notes ?? [];
+
+  return [...notes.filter(({ layout }) => layout), ...notes.filter(({ layout }) => !layout)];
+}
+
+/** Only for the same auditorium of the same theater. */
+export function findSeatNote(
+  theaters: TheaterSeatNotes[], theaterId: string, auditorium: string | null,
+): SeatNote | undefined {
+  return auditorium === null ? undefined : theaters.find(({ id }) => id === theaterId)
+    ?.notes.find((note) => isSameAuditorium(note.auditorium, auditorium));
+}
+
+/** The auditoriums among these that have no note, each once and tidied. */
+export function listWithoutSeatNote(
+  theaters: TheaterSeatNotes[], theaterId: string, auditoriums: Array<string | null>,
+): string[] {
+  const found: string[] = [];
+
+  for (const auditorium of auditoriums.map((each) => tidyAuditorium(each ?? ''))) {
+    if (
+      auditorium && !findSeatNote(theaters, theaterId, auditorium)
+      && !found.some((each) => isSameAuditorium(each, auditorium))
+    ) found.push(auditorium);
+  }
+
+  return found.sort(compareSeatText);
+}
+
+/**
+ * The theater with this name, for a movie plan, whose times don't say which theater they
+ * are at otherwise. None when two have the name, because it could be either.
+ */
+export function findTheaterNamed(theaters: TheaterSeatNotes[], name: string): TheaterSeatNotes | null {
+  const plain = (text: string) => text.trim().toLowerCase();
+  const [theater, ...others] = theaters.filter((each) => plain(each.name) === plain(name));
+
+  return theater && others.length === 0 ? theater : null;
+}
+
+/** With a note added, or put in the place of the one with its id. */
+export function withSeatNote(
+  theaters: TheaterSeatNotes[], { id, name }: Pick<TheaterSeatNotes, 'id' | 'name'>, note: SeatNote,
+): TheaterSeatNotes[] {
+  const theater = theaters.find((each) => each.id === id) ?? { id, name, notes: [] };
+  const notes = [...theater.notes.filter((each) => each.id !== note.id), note]
+    .sort((left, right) => compareSeatText(left.auditorium, right.auditorium));
+
+  return [...theaters.filter((each) => each.id !== id), { ...theater, notes }]
+    .sort((left, right) => compareSeatText(left.name, right.name) || compareSeatText(left.id, right.id));
+}
+
+export function withoutSeatNote(theaters: TheaterSeatNotes[], noteId: string): TheaterSeatNotes[] {
+  return theaters
+    .map((theater) => ({ ...theater, notes: theater.notes.filter(({ id }) => id !== noteId) }))
+    .filter(({ notes }) => notes.length > 0);
+}

@@ -11,6 +11,7 @@ import {
 import { Disclosure, Question } from '../circle/disclosure';
 import { ChooseTimes } from './choose-times';
 import { GroupChatMessage, PickTime } from './pick-time';
+import { PickedSeats } from './picked-seats';
 import { PlanDays } from './plan-days';
 import { useDraft } from './plan-draft';
 import {
@@ -82,6 +83,7 @@ function Picked({ plan, time, changes: { activity, setGoing } }: {
           {showDay(time)}<br />{showHour(time)}{time.isPast ? ' · Started' : ''}
         </p>
         <p className="mt-1 text-sm text-muted [overflow-wrap:anywhere]">{showPlace(time)}</p>
+        <PickedSeats time={time} />
         <div className="mt-4 flex flex-wrap gap-3 empty:hidden">
           {isComing && ticketsUrl ? (
             <ButtonLink

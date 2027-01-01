@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react';
 
 import { RateLimitedError, readRequestError } from '../../lib/api/rate-limit';
 import {
@@ -16,7 +16,10 @@ import {
   type ShowtimesSourceResult,
   type TheaterShowtimes,
 } from '../../lib/showtimes/shared';
+import { describeRows, findSeatNote, tidyAuditorium } from '../../lib/seat-notes';
 import type { WatchlistItem } from '../../lib/watchlist';
+import { BestSeatsButton, BestSeatsProblem } from '../best-seats/theater-seats';
+import { useBestSeats, type BestSeats } from '../best-seats/use-best-seats';
 import {
   findZipHere, loadHomeZip, readBrowserZip, saveBrowserZip, saveHomeZip, ZipMessageError,
 } from '../home-zip-client';
@@ -30,6 +33,8 @@ export interface ShowingChoice {
   showing: (showing: Showing, at: {
     /** The day that was searched. A showing after midnight starts the day after. */
     date: string;
+    /** The id of what stands under the time: its format, auditorium and the person's rows. */
+    describedBy: string;
     source: ShowtimesSourceResult['source'];
     theater: TheaterShowtimes;
     zip: string;
@@ -115,13 +120,16 @@ function ZipForm({ backTo, hint, initialZip, isLocating, onBack, onLocate, onSub
   );
 }
 
-export function Theater({ date, heading: Heading, movieTitle, renderShowing, theater }: {
+export function Theater({ bestSeats, date, heading: Heading, movieTitle, renderShowing, theater }: {
+  /** With these, each time has its auditorium and the person's rows there. */
+  bestSeats?: BestSeats;
   date: string;
   heading: 'h3' | 'h4';
   movieTitle: string;
-  renderShowing?: (showing: Showing) => ReactNode;
+  renderShowing?: (showing: Showing, describedBy: string) => ReactNode;
   theater: TheaterShowtimes;
 }) {
+  const id = useId();
   const distance = theater.distanceMiles === null ? null : `${theater.distanceMiles.toFixed(1)} miles away`;
 
   return (
@@ -129,21 +137,41 @@ export function Theater({ date, heading: Heading, movieTitle, renderShowing, the
       <Heading className="font-semibold text-ink">{theater.name}</Heading>
       <p>{[theater.city, distance].filter(Boolean).join(' · ')}</p>
       <ul className="mt-2 flex flex-wrap gap-x-2 gap-y-3">
-        {theater.showings.map((showing) => (
-          <li key={showing.id} className="flex flex-col items-start gap-1">
-            {renderShowing ? renderShowing(showing) : showing.bookingUrl ? (
-              <ButtonLink href={showing.bookingUrl} prefetch={false} target="_blank" rel="noopener noreferrer">
-                {formatShowingTime(showing.startsAt, date)}{' '}
-                <span className="sr-only">({movieTitle} at {theater.name}, opens in a new tab)</span>
-              </ButtonLink>
-            ) : (
-              <span className="inline-flex min-h-11 items-center rounded-lg bg-subtle px-4 text-sm text-muted">
-                {formatShowingTime(showing.startsAt, date)}{showing.soldOut ? ' · Sold out' : ''}
+        {theater.showings.map((showing, index) => {
+          const describedBy = `${id}-${index}`;
+          const auditorium = bestSeats ? tidyAuditorium(showing.auditorium ?? '') : '';
+          const note = bestSeats && findSeatNote(bestSeats.theaters, theater.id, auditorium);
+
+          return (
+            <li key={showing.id} className="flex flex-col items-start gap-1">
+              {renderShowing ? renderShowing(showing, describedBy) : showing.bookingUrl ? (
+                <ButtonLink
+                  href={showing.bookingUrl}
+                  aria-describedby={describedBy}
+                  prefetch={false}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  {formatShowingTime(showing.startsAt, date)}{' '}
+                  <span className="sr-only">({movieTitle} at {theater.name}, opens in a new tab)</span>
+                </ButtonLink>
+              ) : (
+                <span className="inline-flex min-h-11 items-center rounded-lg bg-subtle px-4 text-sm text-muted">
+                  {formatShowingTime(showing.startsAt, date)}{showing.soldOut ? ' · Sold out' : ''}
+                </span>
+              )}
+              <span id={describedBy} className="flex max-w-48 flex-col gap-1 text-xs text-muted [overflow-wrap:anywhere] empty:hidden">
+                {showing.format ? <span>{showing.format}</span> : null}
+                {auditorium ? <span>Auditorium {auditorium}</span> : null}
+                {note ? (
+                  <span className="font-semibold text-ink">
+                    <span className="sr-only">Your best seats: </span>{describeRows(note)}
+                  </span>
+                ) : null}
               </span>
-            )}
-            {showing.format ? <span className="text-xs text-muted">{showing.format}</span> : null}
-          </li>
-        ))}
+            </li>
+          );
+        })}
       </ul>
       {!renderShowing && theater.ticketsUrl && theater.showings.some(({ bookingUrl, soldOut }) => !bookingUrl && !soldOut) ? (
         <p className="mt-2">
@@ -151,6 +179,14 @@ export function Theater({ date, heading: Heading, movieTitle, renderShowing, the
             Get tickets <span className="sr-only">at {theater.name} (opens in a new tab)</span>
           </TextLink>
         </p>
+      ) : null}
+      {bestSeats ? (
+        <BestSeatsButton
+          bestSeats={bestSeats}
+          className="mt-1 -ml-4"
+          playing={theater.showings.map(({ auditorium }) => auditorium)}
+          theater={theater}
+        />
       ) : null}
     </li>
   );
@@ -271,6 +307,7 @@ export function ShowtimesPanel({
   /** The days already looked up here, by ZIP code and date. */
   const answersRef = useRef(new Map<string, ShowtimesResponse>());
   const { tmdbId } = movie;
+  const bestSeats = useBestSeats();
 
   useEffect(() => {
     let isCurrent = true;
@@ -507,15 +544,17 @@ export function ShowtimesPanel({
 
       {shown.length > 0 ? (
         <>
+          <BestSeatsProblem bestSeats={bestSeats} />
           <ul className="flex flex-col gap-5">
             {shown.map((theater) => (
               <Theater
                 key={theater.id}
+                bestSeats={bestSeats}
                 date={date}
                 heading={isOnMoviePage || choice ? 'h3' : 'h4'}
                 movieTitle={movie.title}
-                renderShowing={choice && ((showing) => choice.showing(showing, {
-                  date, source: sourceOf(theater), theater, zip,
+                renderShowing={choice && ((showing, describedBy) => choice.showing(showing, {
+                  date, describedBy, source: sourceOf(theater), theater, zip,
                 }))}
                 theater={theater}
               />
